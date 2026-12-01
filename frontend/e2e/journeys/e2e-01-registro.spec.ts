@@ -25,7 +25,11 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
     let invite = "";
     await test.step("la empresa se registra sola con su RUC", async () => {
       await page.route("**/api/v1/public/trial", async (route) => {
-        const r = await postWithoutMail("/api/v1/public/trial", route.request().postDataJSON());
+        // Playwright llena el formulario en menos tiempo que una persona: se respeta el resto de la defensa anti-robots
+        // pero no el tiempo mínimo de llenado (FormShield), que es para robots que envían al instante.
+        const sent = route.request().postDataJSON() as Record<string, unknown>;
+        expect(sent._elapsed_ms, "el sitio envía el tiempo de llenado").toBeDefined();
+        const r = await postWithoutMail("/api/v1/public/trial", { ...sent, _elapsed_ms: Math.max(Number(sent._elapsed_ms) || 0, 10_000) });
         invite = r.urls[0] ?? "";
         await route.fulfill({ status: r.status, contentType: "application/json", body: JSON.stringify(r.body) });
       });
