@@ -117,7 +117,9 @@ services:
   # Programador: copias diarias, boletín, recordatorios de demos, CRM, métricas y vencimientos (zona America/Lima).
   scheduler:
     <<: *api-base
-    command: ["php", "artisan", "schedule:work"]
+    # Vuelta nueva cada minuto con tope de 5 minutos (docker/php/scheduler-loop.sh): no hay un proceso largo que se trabe.
+    command: ["escudo-scheduler"]
+    init: true   # recoge los procesos de las tareas en segundo plano que terminan
     mem_limit: ${MEM_SCHEDULER:-768m}   # aquí corren la copia diaria y la prueba de restauración semanal (pg_dump / pg_restore)
     restart: unless-stopped   # si el programador se cae, Docker lo vuelve a levantar (copias y avisos no se detienen)
     # Si el programador se traba sin caerse (pasó del 21 al 30/11/2026: sin copias ni avisos), el contenedor queda «unhealthy»

@@ -37,6 +37,7 @@ RUN composer dump-autoload --optimize --no-dev \
 RUN rm -f .env
 
 COPY docker/php/entrypoint.prod.sh /usr/local/bin/escudo-entrypoint
-RUN chmod +x /usr/local/bin/escudo-entrypoint
+COPY docker/php/scheduler-loop.sh /usr/local/bin/escudo-scheduler
+RUN chmod +x /usr/local/bin/escudo-entrypoint /usr/local/bin/escudo-scheduler
 ENTRYPOINT ["escudo-entrypoint"]
 CMD ["php-fpm"]
