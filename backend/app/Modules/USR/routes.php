@@ -95,4 +95,9 @@ Route::middleware(['auth:sanctum', 'platform', 'platform.owner'])->prefix('inter
     Route::post('team', [AccountSecurityController::class, 'invite']);
     Route::patch('team/{id}', [AccountSecurityController::class, 'update'])->whereUuid('id');
     Route::post('team/{id}/{action}', [AccountSecurityController::class, 'action'])->whereUuid('id')->whereIn('action', ['resend', 'disable', 'enable']);
+    // Roles del equipo: Dueño y Soporte (base) y roles propios con permisos por sección del panel.
+    Route::get('platform-roles', [AccountSecurityController::class, 'roles']);
+    Route::post('platform-roles', [AccountSecurityController::class, 'saveRole']);
+    Route::patch('platform-roles/{code}', [AccountSecurityController::class, 'saveRole'])->where('code', '[a-z][a-z0-9_]{1,39}');
+    Route::delete('platform-roles/{code}', [AccountSecurityController::class, 'deleteRole'])->where('code', '[a-z][a-z0-9_]{1,39}');
 });

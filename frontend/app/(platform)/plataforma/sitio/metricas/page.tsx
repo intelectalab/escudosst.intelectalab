@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { BarList, ColumnChart, SERIES_COLORS } from "@/components/ui/Charts";
 import { PageHeader, StatCard } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -53,7 +53,7 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-P
 
 export default function MetricasSitioPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [days, setDays] = useState(30);
   const [device, setDevice] = useState("");
   const [d, setD] = useState<Data | null>(null);

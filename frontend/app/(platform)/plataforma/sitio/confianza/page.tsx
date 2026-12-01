@@ -4,7 +4,7 @@
 // administradores de cuenta cuando publica un cambio (RN-WEB-52).
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -18,7 +18,7 @@ type Sub = { id: string; name: string; purpose: string; country: string; data_ca
 
 export default function SubencargadosPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [rows, setRows] = useState<Sub[] | null>(null);
   const [editing, setEditing] = useState<Sub | "new" | null>(null);
   const [notify, setNotify] = useState(false);

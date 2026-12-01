@@ -8,7 +8,11 @@ export type User = {
   timezone: string;
   mfa_enabled: boolean;
   is_platform_staff: boolean;
-  platform_role?: "owner" | "support" | null;
+  /** «owner», «support» o el código de un rol propio del panel. */
+  platform_role?: string | null;
+  platform_role_name?: string | null;
+  /** Permisos por sección del panel: «view» (ver) o «edit» (ver y cambiar). */
+  platform_permissions?: Partial<Record<string, "view" | "edit">> | null;
   last_login_at: string | null;
 };
 

@@ -6,7 +6,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -35,7 +35,7 @@ export default function ChatbotPage() {
 
 function ChatbotPanel() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const params = useSearchParams();
   const [data, setData] = useState<Data | null>(null);
   const [ctas, setCtas] = useState<Record<string, string>>({});

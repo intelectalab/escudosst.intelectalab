@@ -4,7 +4,7 @@
 // de pantalla, en el botón «Ayuda» dentro de la aplicación. Soporte redacta; solo el Dueño publica o elimina.
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { HelpBody } from "@/components/site/HelpBody";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
@@ -41,7 +41,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function AyudaPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [data, setData] = useState<{ categories: Category[]; articles: Article[] } | null>(null);
   const [icons, setIcons] = useState<string[]>([]);
   const [cat, setCat] = useState<string>("all");

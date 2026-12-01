@@ -93,7 +93,7 @@ class ProductUpdatesController extends Controller
 
             return response()->noContent();
         }
-        if ($request->user()->platform_role !== 'owner') {
+        if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
             throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica novedades.');
         }
         $this->assertAllowedText('body', $u->title, $u->body);

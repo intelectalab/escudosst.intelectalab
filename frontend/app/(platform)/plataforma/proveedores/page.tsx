@@ -7,7 +7,7 @@
 // proveedor aún no está decidido muestran «Pendiente de definir proveedor» con las preguntas para el equipo.
 
 import { useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -27,7 +27,7 @@ const lastFour = (v: string | null | undefined) => (v ? `Configurada · termina 
 
 export default function ProveedoresPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role === "owner";
+  const owner = canManage(me, "providers");
   const [items, setItems] = useState<Prov[] | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
   const load = useCallback(() => {

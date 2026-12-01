@@ -4,7 +4,7 @@
 // motivo, regla de recompensa (por definir hasta que la configures) y referidos de cada partner. Solo el Dueño decide.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -47,7 +47,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function PartnersPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [data, setData] = useState<{ applications: App[]; referrals: Ref[] } | null>(null);
   const [types, setTypes] = useState<Record<string, string>>({});
   const [rewards, setRewards] = useState<Record<string, string>>({});

@@ -4,7 +4,7 @@
 // prueba a tu correo, programar o enviar ya). Solo el Dueño envía o programa. Una edición enviada no se edita.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { HelpBody } from "@/components/site/HelpBody";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
@@ -42,7 +42,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function BoletinPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [data, setData] = useState<Data | null>(null);
   const [topics, setTopics] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<"issues" | "subs">("issues");

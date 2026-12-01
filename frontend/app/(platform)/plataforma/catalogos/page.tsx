@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { HazardsTab, HolidaysTab, NormsTab, PacksTab } from "@/components/catalogs/OtherTabs";
 import { ParametersTab } from "@/components/catalogs/ParametersTab";
 import { ScatTab } from "@/components/catalogs/ScatTab";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { PageHeader, StatCard } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
@@ -28,7 +28,7 @@ const TABS: [Tab, string, string][] = [
 ];
 
 export default function CatalogosPage() {
-  const owner = usePlatformUser().platform_role === "owner";
+  const owner = canManage(usePlatformUser(), "catalogs");
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("parameters");

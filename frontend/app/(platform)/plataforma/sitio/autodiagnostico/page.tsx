@@ -4,7 +4,7 @@
 // publicar (la anterior se archiva) y los resultados que llegan. La versión publicada no se edita: se crea otra.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -26,7 +26,7 @@ const LEVEL = { low: ["Bajo", "bad"], medium: ["Medio", "amber"], high: ["Alto",
 
 export default function AutodiagnosticoPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [d, setD] = useState<Data | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);

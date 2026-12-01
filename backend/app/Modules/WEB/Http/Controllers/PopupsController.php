@@ -84,7 +84,7 @@ class PopupsController extends Controller
     {
         $w = $this->row('site_popups', $id, 'La ventana no existe.');
         if ($action === 'activate') {
-            if ($request->user()->platform_role !== 'owner') {
+            if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
                 throw ApiProblem::forbidden('Solo el Dueño de la plataforma activa ventanas emergentes.');
             }
             $this->assertAllowedText('title', $w->title, (string) $w->body);

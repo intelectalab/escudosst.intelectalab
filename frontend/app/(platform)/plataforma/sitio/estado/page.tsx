@@ -5,7 +5,7 @@
 // Publicar o actualizar un incidente publicado avisa por correo a quienes pidieron avisos.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -34,7 +34,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function EstadoPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [data, setData] = useState<{ components: Comp[]; incidents: Incident[]; status_subscribers: number } | null>(null);
   const [labels, setLabels] = useState<Labels | null>(null);
   const [editComp, setEditComp] = useState<Comp | null>(null);

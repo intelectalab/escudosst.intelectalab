@@ -127,7 +127,7 @@ class WebinarsController extends Controller
         $w = $this->row('webinars', $id, 'El webinar no existe.');
         $status = ['publish' => 'published', 'live' => 'live', 'finish' => 'finished', 'cancel' => 'cancelled'][$action];
         if ($action === 'publish') {
-            if ($request->user()->platform_role !== 'owner') {
+            if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
                 throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica webinars.');
             }
             if (strtotime($w->starts_at) <= time()) {

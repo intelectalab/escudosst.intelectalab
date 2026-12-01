@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { type Media, MediaPicker, MediaThumb } from "@/components/platform/MediaKit";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -44,7 +44,7 @@ const STATUS = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], a
 
 export default function RecursosPanelPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [rows, setRows] = useState<Item[] | null>(null);
   const [types, setTypes] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Item | "new" | null>(null);

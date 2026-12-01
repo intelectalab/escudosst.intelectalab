@@ -17444,7 +17444,7 @@ ALTER TABLE sites ADD CONSTRAINT sites_evacuation_target_seconds_check CHECK (((
 ALTER TABLE sites ADD CONSTRAINT sites_min_extinguishers_check CHECK (((min_extinguishers IS NULL) OR (min_extinguishers >= 0)));
 ALTER TABLE users ADD CONSTRAINT users_platform_role_check CHECK (
 CASE
-    WHEN is_platform_staff THEN COALESCE((platform_role = ANY (ARRAY['owner'::text, 'support'::text])), false)
+    WHEN is_platform_staff THEN (platform_role IS NOT NULL)
     ELSE (platform_role IS NULL)
 END);
 ALTER TABLE vendor_evaluation_templates ADD CONSTRAINT vendor_evaluation_templates_validity_months_check CHECK (((validity_months IS NULL) OR (validity_months > 0)));
@@ -17566,6 +17566,35 @@ ALTER TABLE backup_restore_tests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE backup_restore_tests FORCE ROW LEVEL SECURITY;
 CREATE POLICY rls_backup_restore_tests_platform ON backup_restore_tests TO escudo_platform USING (true) WITH CHECK (true);
 GRANT SELECT, INSERT, UPDATE ON backup_restore_tests TO escudo_platform;
+
+-- SUS · platform_roles (platform, added): roles del equipo de la plataforma con permisos por sección del panel
+CREATE TABLE IF NOT EXISTS platform_roles (
+  code text PRIMARY KEY CHECK (code ~ '^[a-z][a-z0-9_]{1,39}$'),
+  name text NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 60),
+  description text,
+  permissions jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(permissions) = 'object'),
+  is_system boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_platform_roles_name ON platform_roles (lower(name));
+COMMENT ON TABLE platform_roles IS '[SUS] Roles del equipo de la plataforma: Dueño y Soporte (base) y roles propios con permisos por sección del panel (ver o ver y cambiar)';
+ALTER TABLE platform_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform_roles FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_platform_roles_platform ON platform_roles TO escudo_platform USING (true) WITH CHECK (true);
+GRANT SELECT, INSERT, UPDATE, DELETE ON platform_roles TO escudo_platform;
+INSERT INTO platform_roles (code, name, description, permissions, is_system) VALUES
+  ('owner', 'Dueño de la plataforma', 'Todo el panel: aprueba, publica, exporta, cambia claves y administra el equipo.', '{}', true),
+  ('support', 'Soporte de la plataforma', 'Atiende consultas, solicitudes y reclamos; prepara contenido. Ve cuentas, métricas y bitácora. No publica, no exporta ni cambia planes, cobros o claves.', '{}', true),
+  ('billing', 'Cobranzas', 'Registra pagos, cambia planes y complementos y ve la facturación y las métricas.',
+    '{"accounts": "edit", "billing": "edit", "metrics": "view", "plans": "view", "audit": "view"}', false),
+  ('web_content', 'Contenido web', 'Redacta y publica el contenido del sitio web y atiende sus bandejas.',
+    '{"site": "edit", "assistant": "view"}', false),
+  ('sales', 'Ventas', 'Atiende solicitudes, demos y cotizaciones del sitio; ve cuentas, planes y métricas.',
+    '{"site": "edit", "accounts": "view", "plans": "view", "metrics": "view", "tickets": "view"}', false)
+ON CONFLICT (code) DO NOTHING;
 
 -- ---------- Propiedad de lo agregado después del bloque de propiedad (sin tocar permisos de escudo_definer)
 DO $$

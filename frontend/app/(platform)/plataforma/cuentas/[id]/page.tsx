@@ -6,7 +6,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AddAddonModal, ChangePlanModal, ReactivateModal, RegisterPaymentModal, RemoveAddonModal, SuspendModal } from "@/components/sus/SubscriptionActions";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, Code, EmptyState, PageHeader } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -145,7 +145,7 @@ function CompanyCard({
 }) {
   const s = c.subscription;
   // Soporte solo consulta: cobros, planes y complementos los cambia el Dueño (docs/05 §1).
-  const owner = usePlatformUser().platform_role === "owner";
+  const owner = canManage(usePlatformUser(), "accounts");
   const [showModules, setShowModules] = useState(false);
   const canChange = s && ["trialing", "active", "past_due", "pending_cancellation"].includes(s.status) && s.plan_code !== "K";
   const trialDays = s?.status === "trialing" ? daysUntil(s.trial_ends_at) : null;

@@ -12,13 +12,13 @@ import { useEffect, useState } from "react";
 import { AppBrand } from "@/components/AppBrand";
 import { NotificationsBell } from "@/components/platform/NotificationsBell";
 import { UserMenu } from "@/components/platform/UserMenu";
-import { PlatformUserContext } from "@/components/PlatformContext";
+import { canView, type PlatformSection, PlatformUserContext, roleLabel } from "@/components/PlatformContext";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
 import type { User } from "@/lib/types";
 
-type Item = { href: string; label: string; icon: string; ready: boolean };
+type Item = { href: string; label: string; icon: string; ready: boolean; section: PlatformSection };
 
 // Menú del panel del dueño según docs/07-pantallas-y-ux.md §5.6 y docs/03 §11:
 // Cuentas (y suscripciones), Facturación, Planes, Catálogos, Métricas, Soporte, Salud; más Bitácora y Sitio web.
@@ -26,29 +26,29 @@ const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Clientes",
     items: [
-      { href: "/plataforma/cuentas", label: "Cuentas y suscripciones", icon: "building", ready: true },
-      { href: "/plataforma/facturacion", label: "Facturación", icon: "file", ready: true },
-      { href: "/plataforma/metricas", label: "Métricas", icon: "grid", ready: true },
-      { href: "/plataforma/consultas", label: "Consultas de empresas", icon: "chat", ready: true },
-      { href: "/plataforma/soporte", label: "Accesos de soporte", icon: "shield", ready: true },
+      { href: "/plataforma/cuentas", label: "Cuentas y suscripciones", icon: "building", ready: true, section: "accounts" },
+      { href: "/plataforma/facturacion", label: "Facturación", icon: "file", ready: true, section: "billing" },
+      { href: "/plataforma/metricas", label: "Métricas", icon: "grid", ready: true, section: "metrics" },
+      { href: "/plataforma/consultas", label: "Consultas de empresas", icon: "chat", ready: true, section: "tickets" },
+      { href: "/plataforma/soporte", label: "Accesos de soporte", icon: "shield", ready: true, section: "support_access" },
     ],
   },
   {
     title: "Configuración",
     items: [
-      { href: "/plataforma/planes", label: "Planes y módulos", icon: "tag", ready: true },
-      { href: "/plataforma/catalogos", label: "Catálogos globales", icon: "box", ready: true },
-      { href: "/plataforma/proveedores", label: "Proveedores y claves", icon: "plug", ready: true },
-      { href: "/plataforma/asistente", label: "Asistente IA", icon: "sparkle", ready: true },
-      { href: "/plataforma/sitio", label: "Sitio web", icon: "globe", ready: true },
+      { href: "/plataforma/planes", label: "Planes y módulos", icon: "tag", ready: true, section: "plans" },
+      { href: "/plataforma/catalogos", label: "Catálogos globales", icon: "box", ready: true, section: "catalogs" },
+      { href: "/plataforma/proveedores", label: "Proveedores y claves", icon: "plug", ready: true, section: "providers" },
+      { href: "/plataforma/asistente", label: "Asistente IA", icon: "sparkle", ready: true, section: "assistant" },
+      { href: "/plataforma/sitio", label: "Sitio web", icon: "globe", ready: true, section: "site" },
     ],
   },
   {
     title: "Operación",
     items: [
-      { href: "/plataforma/equipo", label: "Equipo de la plataforma", icon: "people", ready: true },
-      { href: "/plataforma/bitacora", label: "Bitácora de auditoría", icon: "history", ready: true },
-      { href: "/plataforma/salud", label: "Salud del sistema", icon: "heart", ready: true },
+      { href: "/plataforma/equipo", label: "Equipo de la plataforma", icon: "people", ready: true, section: "team" },
+      { href: "/plataforma/bitacora", label: "Bitácora de auditoría", icon: "history", ready: true, section: "audit" },
+      { href: "/plataforma/salud", label: "Salud del sistema", icon: "heart", ready: true, section: "health" },
     ],
   },
 ];
@@ -62,8 +62,13 @@ const EXTRA: Record<string, [string, string]> = {
 
 /** Sección actual (para la barra superior). */
 function current(pathname: string): [string, string] | null {
-  for (const s of SECTIONS) for (const i of s.items) if (pathname === i.href || pathname.startsWith(i.href + "/")) return [i.label, i.icon];
-  return EXTRA[pathname] ?? null;
+  const i = itemOf(pathname);
+  return i ? [i.label, i.icon] : (EXTRA[pathname] ?? null);
+}
+
+function itemOf(pathname: string): Item | null {
+  for (const s of SECTIONS) for (const i of s.items) if (pathname === i.href || pathname.startsWith(i.href + "/")) return i;
+  return null;
 }
 
 export default function PlatformLayout({ children }: { children: React.ReactNode }) {
@@ -85,6 +90,12 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   }, [router]);
 
   useEffect(() => setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "collapsed"), []);
+  // Un rol propio sin «Cuentas» entra directo a la primera sección que tiene.
+  useEffect(() => {
+    if (!user || pathname !== "/plataforma/cuentas" || canView(user, "accounts")) return;
+    const first = SECTIONS.flatMap((s) => s.items).find((i) => canView(user, i.section));
+    if (first) router.replace(first.href);
+  }, [user, pathname, router]);
   useEffect(() => setDrawer(false), [pathname]);
 
   function toggle() {
@@ -103,12 +114,15 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   if (error) return <p className="p-8 text-bad">{error}</p>;
   if (!user) return <p className="p-8 text-muted">Cargando…</p>;
 
+  // Menú según el rol: Dueño y Soporte como siempre (Soporte no ve el equipo); un rol propio, solo sus secciones.
+  const visible = SECTIONS.map((sec) => ({ ...sec, items: sec.items.filter((i) => canView(user, i.section)) })).filter((sec) => sec.items.length > 0);
+
   // Con el menú contraído, los textos se ocultan y aparecen al pasar el mouse (el menú se despliega encima).
   const fade = (mini: boolean) => (mini ? "opacity-0 transition-opacity duration-150 group-hover/side:opacity-100" : "");
 
   const nav = (mini: boolean) => (
     <nav className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-3 text-[13.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Panel de la plataforma">
-      {SECTIONS.map((s) => (
+      {visible.map((s) => (
         <div key={s.title}>
           <div className="relative h-5">
             <p className={`absolute inset-x-0 top-0 whitespace-nowrap px-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-white/65 ${fade(mini)}`}>{s.title}</p>
@@ -170,6 +184,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   );
 
   const here = current(pathname);
+  const hereItem = itemOf(pathname);
+  const blocked = hereItem !== null && !canView(user, hereItem.section);
   const toggleLabel = collapsed ? "Fijar el menú abierto" : "Contraer el menú";
 
   return (
@@ -225,10 +241,20 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
             <div className="flex items-center gap-1.5">
               <NotificationsBell />
               <span className="mx-1 hidden h-8 w-px bg-line sm:block" aria-hidden="true" />
-              <UserMenu name={user.full_name} email={user.email} role={user.platform_role === "support" ? "Soporte de la plataforma" : "Dueño de la plataforma"} accountHref="/plataforma/cuenta" noticesHref="/plataforma/avisos" onLogout={logout} />
+              <UserMenu name={user.full_name} email={user.email} role={roleLabel(user)} accountHref="/plataforma/cuenta" noticesHref="/plataforma/avisos" onLogout={logout} />
             </div>
           </header>
-          <main className="flex-1 p-3 sm:p-4 xl:p-5">{children}</main>
+          <main className="flex-1 p-3 sm:p-4 xl:p-5">
+            {blocked ? (
+              <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-line bg-surface p-8 text-center shadow-sm">
+                <Icon name="lock" size={24} className="mx-auto text-muted" />
+                <p className="mt-2 font-semibold">Tu rol no tiene acceso a esta sección.</p>
+                <p className="mt-1 text-sm text-muted">Si la necesitas, pídele a un Dueño de la plataforma que la agregue a tu rol en Equipo de la plataforma › Roles.</p>
+              </div>
+            ) : (
+              children
+            )}
+          </main>
         </div>
       </div>
     </PlatformUserContext.Provider>

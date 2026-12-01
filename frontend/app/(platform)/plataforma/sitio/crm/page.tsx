@@ -5,7 +5,7 @@
 // El Libro de Reclamaciones nunca se envía. El secreto vive en el servidor y nunca se muestra.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -52,7 +52,7 @@ export default function CrmPage() {
     }
   }
 
-  if (me.platform_role === "support" || denied) {
+  if (!canManage(me, "site") || denied) {
     return (
       <div className="w-full space-y-5">
         <PageHeader crumbs={[["Panel de la plataforma"], ["Sitio web", "/plataforma/sitio"], ["Conexión con el CRM"]]} icon="refresh" title="Conexión con el CRM" description="Solo el Dueño de la plataforma gestiona la conexión con el CRM." />

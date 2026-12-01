@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -72,7 +72,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
         <h2 className="flex items-center gap-2 font-display font-semibold">
           <Icon name="database" size={18} /> Copias de seguridad
         </h2>
-        {me.platform_role !== "support" && (
+        {canManage(me, "health") && (
           <Button size="sm" variant="secondary" icon="refresh" loading={busy} onClick={runNow}>
             Hacer copia ahora
           </Button>
@@ -189,7 +189,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
                 {!s.restore.config.ready && " ⚠ Falta BACKUP_RESTORE_DB_PASSWORD en el servidor."}
               </p>
             </div>
-            {me.platform_role !== "support" && (
+            {canManage(me, "health") && (
               <Button size="sm" variant="secondary" icon="refresh" loading={testing} onClick={restoreNow}>
                 Probar restauración ahora
               </Button>

@@ -147,7 +147,7 @@ class AccountSecurityService
         $data = $this->find($token);
         $row = $this->user($data['user_id']);
 
-        return ['purpose' => $data['purpose'], 'email' => $row->email, 'full_name' => $row->full_name, 'role' => self::ROLES[$row->platform_role] ?? null];
+        return ['purpose' => $data['purpose'], 'email' => $row->email, 'full_name' => $row->full_name, 'role' => $this->roleName($row->platform_role)];
     }
 
     /** Crea la contraseña desde un enlace de restablecer o de invitación al equipo. Devuelve el correo. */
@@ -274,7 +274,7 @@ class AccountSecurityService
     {
         $row = $this->member($id);
         $token = $this->issue('team', $id, []);
-        $role = self::ROLES[$row->platform_role] ?? 'equipo';
+        $role = $this->roleName($row->platform_role) ?? 'equipo';
         $this->mail($row->email, $row->full_name, 'Te invitaron al panel de EscudoSST',
             "Te sumaron al equipo de la plataforma EscudoSST como {$role}. Crea tu contraseña con el botón (el enlace vence en 72 horas). "
             .'Al ingresar por primera vez configurarás la verificación en dos pasos con una app de autenticación.',
@@ -337,6 +337,101 @@ class AccountSecurityService
     private function user(string $id): object
     {
         return $this->db()->selectOne('select * from users where id = ? and deleted_at is null', [$id]) ?? throw $this->invalid();
+    }
+
+    // ------------------------------------------------------------ Roles del equipo (solo Dueño)
+
+    public function roleName(?string $code): ?string
+    {
+        return $code ? ($this->db()->selectOne('select name from platform_roles where code = ?', [$code])?->name ?? self::ROLES[$code] ?? null) : null;
+    }
+
+    public function roles(): array
+    {
+        return array_map(function ($r) {
+            $r->permissions = (object) json_decode($r->permissions, true);
+            $r->members = (int) $r->members;
+
+            return $r;
+        }, $this->db()->select(
+            "select r.code, r.name, r.description, r.permissions, r.is_system,
+                    (select count(*) from users u where u.is_platform_staff and u.deleted_at is null and u.platform_role = r.code) as members
+               from platform_roles r order by r.is_system desc, (r.code = 'owner') desc, r.name"
+        ));
+    }
+
+    public function roleExists(string $code): bool
+    {
+        return (bool) $this->db()->selectOne('select 1 as ok from platform_roles where code = ?', [$code]);
+    }
+
+    /** Crea ($code null) o cambia un rol propio. $permissions: [sección => view|edit|none]. */
+    public function saveRole(string $actor, ?string $code, string $name, ?string $description, array $permissions): string
+    {
+        $name = trim($name);
+        $perms = [];
+        foreach ($permissions as $section => $level) {
+            if (! isset(\App\Core\Auth\PlatformAccess::SECTIONS[$section])) {
+                throw $this->field('permissions', 'Esa sección del panel no existe.');
+            }
+            if (in_array($level, ['view', 'edit'], true)) {
+                $perms[$section] = $level;
+            }
+        }
+        if (! $perms) {
+            throw $this->field('permissions', 'Marca al menos una sección que el rol pueda ver.');
+        }
+        $dup = $this->db()->selectOne('select code from platform_roles where lower(name) = lower(?)', [$name]);
+        if ($dup && $dup->code !== $code) {
+            throw $this->field('name', 'Ya hay un rol con ese nombre.');
+        }
+        if ($code === null) {
+            $base = substr(trim((string) preg_replace('~[^a-z0-9]+~', '_', Str::lower(Str::ascii($name))), '_'), 0, 30) ?: 'rol';
+            $base = preg_match('~^[a-z]~', $base) ? $base : 'rol_'.$base;
+            $code = $base;
+            for ($i = 2; $this->roleExists($code) || \App\Core\Auth\PlatformAccess::isBase($code); $i++) {
+                $code = $base.'_'.$i;
+            }
+            $this->db()->insert('insert into platform_roles (code, name, description, permissions, created_by, updated_by) values (?, ?, ?, ?::jsonb, ?, ?)',
+                [$code, $name, $description, json_encode($perms), $actor, $actor]);
+            $this->roleAudit($actor, 'platform_role_created', $code, ['name' => $name, 'permissions' => $perms]);
+        } else {
+            $row = $this->db()->selectOne('select * from platform_roles where code = ?', [$code]) ?? throw ApiProblem::notFound('Ese rol no existe.');
+            if ($row->is_system) {
+                throw $this->field('code', 'Dueño y Soporte son los roles base: no se cambian.');
+            }
+            $this->db()->update('update platform_roles set name = ?, description = ?, permissions = ?::jsonb, updated_at = now(), updated_by = ? where code = ?',
+                [$name, $description, json_encode($perms), $actor, $code]);
+            $this->roleAudit($actor, 'platform_role_updated', $code, ['from' => json_decode($row->permissions, true), 'to' => $perms, 'name' => $name]);
+        }
+        \App\Core\Auth\PlatformAccess::flush();
+
+        return $code;
+    }
+
+    public function deleteRole(string $actor, string $code): void
+    {
+        $row = $this->db()->selectOne('select * from platform_roles where code = ?', [$code]) ?? throw ApiProblem::notFound('Ese rol no existe.');
+        if ($row->is_system) {
+            throw $this->field('code', 'Dueño y Soporte son los roles base: no se borran.');
+        }
+        $n = (int) $this->db()->selectOne('select count(*) as n from users where is_platform_staff and deleted_at is null and platform_role = ?', [$code])->n;
+        if ($n > 0) {
+            throw $this->field('code', "Hay {$n} ".($n === 1 ? 'persona' : 'personas').' con este rol: cámbiales el rol antes de borrarlo.');
+        }
+        $this->db()->delete('delete from platform_roles where code = ?', [$code]);
+        $this->roleAudit($actor, 'platform_role_deleted', $code, ['name' => $row->name]);
+        \App\Core\Auth\PlatformAccess::flush();
+    }
+
+    private function roleAudit(string $actor, string $action, string $code, array $changes): void
+    {
+        $role = $this->db()->selectOne('select platform_role from users where id = ?', [$actor])?->platform_role;
+        $this->db()->insert(
+            "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes)
+             values (null, ?, ?, 'user', ?, 'USR', 'platform_roles', null, ?::jsonb)",
+            [$actor, $role ? "platform_{$role}" : null, $action, json_encode(['code' => $code] + $changes, JSON_UNESCAPED_UNICODE)]
+        );
     }
 
     private function member(string $id): object

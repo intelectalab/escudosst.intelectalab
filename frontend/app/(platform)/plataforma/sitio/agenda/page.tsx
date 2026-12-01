@@ -5,7 +5,7 @@
 // Solo el Dueño asigna y cambia ajustes; Soporte ve y confirma solo las reuniones donde es el anfitrión.
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -71,7 +71,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function AgendaPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [month, setMonth] = useState(() => new Date());
   const [view, setView] = useState<"month" | "list">("month");
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);

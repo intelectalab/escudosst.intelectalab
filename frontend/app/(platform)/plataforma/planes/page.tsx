@@ -6,7 +6,7 @@
 // - «Complementos»: lista con filtros y «Editar».
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { AnnualDiscountCard } from "@/components/sus/AnnualDiscountCard";
 import { EditAddonModal } from "@/components/sus/EditAddonModal";
 import { EditPlanModal } from "@/components/sus/EditPlanModal";
@@ -28,7 +28,7 @@ const EMPTY_FILTERS = { q: "", group: "", kind: "plan", plan: "", inclusion: "" 
 
 export default function PlanesPage() {
   // Soporte ve los planes; solo el Dueño los cambia (docs/05 §1).
-  const owner = usePlatformUser().platform_role === "owner";
+  const owner = canManage(usePlatformUser(), "plans");
   const [matrix, setMatrix] = useState<PlanMatrix | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);

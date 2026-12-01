@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { bytes, KIND_LABEL, type Media, type MediaKind, MediaThumb, MediaUploadForm, sendMedia } from "@/components/platform/MediaKit";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -203,7 +203,7 @@ export default function MediosPage() {
         <MediaDetail
           m={open}
           folders={folders}
-          canDelete={me.platform_role !== "support"}
+          canDelete={canManage(me, "site")}
           onClose={() => setOpen(null)}
           onChanged={(t, closeIt) => {
             setToast({ text: t, tone: "ok" });

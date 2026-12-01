@@ -5,7 +5,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { LinkPicker, type LinkPage } from "@/components/site/LinkPicker";
 import { BrokenLinksReport } from "@/components/site/SiteReports";
 import { Button } from "@/components/ui/Button";
@@ -23,7 +23,7 @@ type SitePage = { path: string; title: string; group: string; in_google: boolean
 
 export default function SeoPage() {
   const me = usePlatformUser();
-  const owner = me.platform_role !== "support";
+  const owner = canManage(me, "site");
   const [rows, setRows] = useState<Redirect[] | null>(null);
   const [seo, setSeo] = useState<Seo | null>(null);
   const [pages, setPages] = useState<SitePage[] | null>(null);

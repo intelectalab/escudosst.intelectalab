@@ -103,7 +103,8 @@ class AccountSecurityController extends Controller
 
     public function team(Request $request): JsonResponse
     {
-        return response()->json(['data' => $this->svc->team(), 'me' => $request->user()->id, 'roles' => AccountSecurityService::ROLES]);
+        return response()->json(['data' => $this->svc->team(), 'me' => $request->user()->id,
+            'roles' => collect($this->svc->roles())->mapWithKeys(fn ($r) => [$r->code => $r->name])->all()]);
     }
 
     public function invite(Request $request): JsonResponse
@@ -111,7 +112,7 @@ class AccountSecurityController extends Controller
         $d = $request->validate([
             'full_name' => ['required', 'string', 'min:3', 'max:120'],
             'email' => ['required', 'email', 'max:160'],
-            'platform_role' => ['required', 'in:owner,support'],
+            'platform_role' => ['required', 'string', fn ($a, $v, $fail) => $this->svc->roleExists((string) $v) || $fail('Elige un rol de la lista.')],
         ], self::MESSAGES);
 
         return response()->json(['data' => ['id' => $this->svc->invite($request->user()->id, $d['full_name'], $d['email'], $d['platform_role'])]], 201);
@@ -119,8 +120,37 @@ class AccountSecurityController extends Controller
 
     public function update(Request $request, string $id): Response
     {
-        $d = $request->validate(['platform_role' => ['required', 'in:owner,support']], self::MESSAGES);
+        $d = $request->validate(['platform_role' => ['required', 'string', fn ($a, $v, $fail) => $this->svc->roleExists((string) $v) || $fail('Elige un rol de la lista.')]], self::MESSAGES);
         $this->svc->setRole($request->user()->id, $id, $d['platform_role']);
+
+        return response()->noContent();
+    }
+
+    // ---------------------------------------------------------------- Roles del equipo (solo Dueño)
+
+    public function roles(): JsonResponse
+    {
+        $sections = collect(\App\Core\Auth\PlatformAccess::SECTIONS)->map(fn ($s, $code) => ['code' => $code, 'name' => $s[0]])->values();
+
+        return response()->json(['data' => $this->svc->roles(), 'sections' => $sections]);
+    }
+
+    public function saveRole(Request $request, ?string $code = null): JsonResponse
+    {
+        $d = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:60'],
+            'description' => ['nullable', 'string', 'max:300'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['nullable', 'in:none,view,edit'],
+        ], self::MESSAGES + ['permissions.required' => 'Marca al menos una sección que el rol pueda ver.']);
+        $code = $this->svc->saveRole($request->user()->id, $code, $d['name'], $d['description'] ?? null, $d['permissions']);
+
+        return response()->json(['data' => ['code' => $code]], $request->isMethod('post') ? 201 : 200);
+    }
+
+    public function deleteRole(Request $request, string $code): Response
+    {
+        $this->svc->deleteRole($request->user()->id, $code);
 
         return response()->noContent();
     }

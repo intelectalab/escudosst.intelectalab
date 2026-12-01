@@ -4,7 +4,7 @@
 // periodo con estado SUNAT». Elige el periodo (por defecto, el mes en curso) y descarga el archivo.
 
 import { useState } from "react";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
@@ -18,7 +18,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/
 
 export function PlatformReportDownload({ report }: { report: keyof typeof REPORTS }) {
   const r = REPORTS[report];
-  const owner = usePlatformUser().platform_role === "owner";
+  const owner = canManage(usePlatformUser(), report === "invoices" ? "billing" : "metrics");
   const [from, setFrom] = useState(() => `${today().slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
   const [busy, setBusy] = useState(false);
