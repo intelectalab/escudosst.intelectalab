@@ -21,8 +21,9 @@ final class FichaEvents
                     'select title as name from annual_plans where id = ?', '/m/pla?t=annual_plans&open='),
                 'training_programs' => self::entered($values, $current, 'committee_review') && self::submitted($id, 'pca.submitted', 'PCA', 'Programa de capacitación por aprobar',
                     'select title as name from training_programs where id = ?', '/m/pca?t=training_programs&open='),
-                'baseline_assessments' => self::entered($values, $current, 'completed') && self::submitted($id, 'lba.submitted', 'LBA', 'Diagnóstico de línea base por revisar',
-                    'select title as name from baseline_assessments where id = ?', '/m/lba?t=baseline_assessments&open='),
+                // LBA: el aviso de «enviado a revisión» y «devuelto» lo da DiagnosticRules::after.
+                'annual_programs' => self::entered($values, $current, 'committee_review') && self::submitted($id, 'pas.submitted', 'PAS', 'Programa anual SST por aprobar',
+                    'select title as name from annual_programs where id = ?', '/m/pas?t=annual_programs&open='),
                 'psychosocial_surveys' => self::entered($values, $current, 'open') && self::surveyOpen($id),
                 'ergonomic_assessments' => self::ergonomic($id, $values, $current),
                 'procedure_versions' => self::procedureApproved($id, $values, $current),

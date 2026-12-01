@@ -37,7 +37,7 @@ final class AlertDelivery
         'cap.pending_validation', 'com.term_ending', 'com.meeting_upcoming', 'doc.review_pending', 'doc.review_due', 'dsh.kpi_red', 'emo.appointment', 'est.month_missing',
         'inv.team_assigned', 'ipc.submitted', 'ipc.review_required', 'ipc.review', 'mag.exceeds_limit', 'mag.upcoming', 'pas.activity_overdue', 'pla.submitted', 'pla.plan_missing',
         'pol.in_review', 'pol.review_due', 'pre.submitted', 'ris.grace_exceeded', 'sct.policy_expiring', 'sim.upcoming', 'sun.share_link_pending', 'sun.critical_gap',
-        'trb.import_finished', 'trb.doc_expiring', 'ten.committee_threshold', 'ten.site_closing', 'lba.submitted', 'lba.reassessment_due', 'eqe.due', 'fir.signature_requested',
+        'trb.import_finished', 'trb.doc_expiring', 'ten.committee_threshold', 'ten.site_closing', 'lba.review_requested', 'lba.reassessment_due', 'eqe.due', 'fir.signature_requested',
         'sus.plan_changed', 'aud.mass_export', 'aud.medical_denied', 'dsh.monthly_summary', 'con.weekly_due', 'pas.monthly_progress'];
 
     /** Avisos que van por WhatsApp uno a uno (además de los críticos). */

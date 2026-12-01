@@ -30,21 +30,24 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups'])->middleware(['platform.owner', 'throttle:10,1']);
     // SCR-SUS-01 · Planes y módulos
     Route::get('plans', [PlanModulesController::class, 'index']);
-    Route::patch('plans/{plan}', [PlanCatalogController::class, 'updatePlan'])->where('plan', '[A-Za-z]');
-    Route::put('plans/{plan}/modules/{module}', [PlanModulesController::class, 'update'])
-        ->where(['plan' => '[A-Za-z]', 'module' => '[A-Za-z]{3}']);
-    Route::patch('addons/{addon}', [PlanCatalogController::class, 'updateAddon'])->where('addon', '[A-Za-z]{3}');
+    // docs/05 §1: planes, cuentas, cobros y catálogos globales los cambia el Dueño; Soporte solo consulta (sus.subscriptions.view).
+    Route::middleware('platform.owner')->group(function () {
+        Route::patch('plans/{plan}', [PlanCatalogController::class, 'updatePlan'])->where('plan', '[A-Za-z]');
+        Route::put('plans/{plan}/modules/{module}', [PlanModulesController::class, 'update'])
+            ->where(['plan' => '[A-Za-z]', 'module' => '[A-Za-z]{3}']);
+        Route::patch('addons/{addon}', [PlanCatalogController::class, 'updateAddon'])->where('addon', '[A-Za-z]{3}');
+    });
 
     // SCR-SUS-02 / SCR-SUS-03 · Cuentas y suscripciones
     Route::get('accounts', [AccountsController::class, 'index']);
-    Route::post('accounts', [AccountsController::class, 'store']);
+    Route::post('accounts', [AccountsController::class, 'store'])->middleware('platform.owner');
     Route::get('accounts/{account}', [AccountsController::class, 'show']);
-    Route::post('accounts/{account}/companies/{company}/admins/{user}/resend', [AccountsController::class, 'resendInvitation']);
+    Route::post('accounts/{account}/companies/{company}/admins/{user}/resend', [AccountsController::class, 'resendInvitation'])->middleware('platform.owner');
     Route::get('billing', [BillingController::class, 'index']);
     Route::get('metrics', [MetricsController::class, 'index']);
     // M-SUS §11: cuentas por plan; altas y bajas · comprobantes por periodo (Excel).
-    Route::get('reports/accounts.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'accounts'])->middleware('throttle:20,1');
-    Route::get('reports/invoices.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'invoices'])->middleware('throttle:20,1');
+    Route::get('reports/accounts.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'accounts'])->middleware(['platform.owner', 'throttle:20,1']);
+    Route::get('reports/invoices.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'invoices'])->middleware(['platform.owner', 'throttle:20,1']);
 
     // SCR-SUS-08 · Catálogos globales
     Route::prefix('catalogs')->group(function () {
@@ -73,30 +76,34 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
             Route::post('scat/{id}/confirm', [SpecialistCatalogsController::class, 'confirmScat'])->whereUuid('id');
         });
         Route::get('hazards', [CatalogsController::class, 'hazards']);
-        Route::post('hazards', [CatalogsController::class, 'saveHazard']);
-        Route::patch('hazards/{id}', [CatalogsController::class, 'saveHazard'])->whereUuid('id');
         Route::get('sector-packs', [CatalogsController::class, 'sectorPacks']);
-        Route::patch('sector-packs/{id}', [CatalogsController::class, 'packStatus'])->whereUuid('id');
-        Route::post('sector-packs/{id}/items', [CatalogsController::class, 'savePackItem'])->whereUuid('id');
-        Route::patch('sector-pack-items/{item}', [CatalogsController::class, 'updatePackItem'])->whereUuid('item');
-        Route::delete('sector-pack-items/{item}', [CatalogsController::class, 'deletePackItem'])->whereUuid('item');
         Route::get('holidays', [CatalogsController::class, 'holidays']);
-        Route::post('holidays', [CatalogsController::class, 'createHoliday']);
-        Route::patch('holidays/{id}', [CatalogsController::class, 'updateHoliday'])->whereUuid('id');
-        Route::delete('holidays/{id}', [CatalogsController::class, 'deleteHoliday'])->whereUuid('id');
+        Route::middleware('platform.owner')->group(function () {
+            Route::post('hazards', [CatalogsController::class, 'saveHazard']);
+            Route::patch('hazards/{id}', [CatalogsController::class, 'saveHazard'])->whereUuid('id');
+            Route::patch('sector-packs/{id}', [CatalogsController::class, 'packStatus'])->whereUuid('id');
+            Route::post('sector-packs/{id}/items', [CatalogsController::class, 'savePackItem'])->whereUuid('id');
+            Route::patch('sector-pack-items/{item}', [CatalogsController::class, 'updatePackItem'])->whereUuid('item');
+            Route::delete('sector-pack-items/{item}', [CatalogsController::class, 'deletePackItem'])->whereUuid('item');
+            Route::post('holidays', [CatalogsController::class, 'createHoliday']);
+            Route::patch('holidays/{id}', [CatalogsController::class, 'updateHoliday'])->whereUuid('id');
+            Route::delete('holidays/{id}', [CatalogsController::class, 'deleteHoliday'])->whereUuid('id');
+        });
     });
     Route::get('health', [HealthController::class, 'index']);
     Route::post('health/run-daily', [HealthController::class, 'runDaily']);
     Route::get('backups', [BackupsController::class, 'index']);
     Route::post('backups', [BackupsController::class, 'store'])->middleware(['platform.owner', 'throttle:sus-backups']);
     Route::post('backups/restore-test', [BackupsController::class, 'restoreTest'])->middleware(['platform.owner', 'throttle:sus-backups']);
-    Route::post('subscriptions/{subscription}/change-plan', [SubscriptionsController::class, 'changePlan']);
-    Route::post('subscriptions/{subscription}/suspend', [SubscriptionsController::class, 'suspend']);
-    Route::post('subscriptions/{subscription}/reactivate', [SubscriptionsController::class, 'reactivate']);
-    Route::post('subscriptions/{subscription}/addons', [SubscriptionsController::class, 'addAddon']);
-    Route::post('subscriptions/{subscription}/payments', [SubscriptionsController::class, 'registerPayment']);
-    Route::delete('subscriptions/{subscription}/addons/{addon}', [SubscriptionsController::class, 'removeAddon'])
-        ->where('addon', '[A-Za-z]{3}');
+    Route::middleware('platform.owner')->group(function () {
+        Route::post('subscriptions/{subscription}/change-plan', [SubscriptionsController::class, 'changePlan']);
+        Route::post('subscriptions/{subscription}/suspend', [SubscriptionsController::class, 'suspend']);
+        Route::post('subscriptions/{subscription}/reactivate', [SubscriptionsController::class, 'reactivate']);
+        Route::post('subscriptions/{subscription}/addons', [SubscriptionsController::class, 'addAddon']);
+        Route::post('subscriptions/{subscription}/payments', [SubscriptionsController::class, 'registerPayment']);
+        Route::delete('subscriptions/{subscription}/addons/{addon}', [SubscriptionsController::class, 'removeAddon'])
+            ->where('addon', '[A-Za-z]{3}');
+    });
 });
 
 // Lado del cliente (con empresa activa): estado de su suscripción y avisos en el sistema.

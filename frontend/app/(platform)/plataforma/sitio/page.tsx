@@ -26,6 +26,8 @@ type Settings = {
   whatsapp_number: string | null;
   whatsapp_default_message: string | null;
   blog_url: string | null;
+  show_latest_blog_posts: boolean;
+  latest_blog_posts_count: number;
   interactive_demo_url: string | null;
   complaints_officer_name: string | null;
   complaints_officer_email: string | null;
@@ -275,6 +277,27 @@ export default function SitioPage() {
                 hint="Enlace a un video o recorrido guiado del sistema con datos de ejemplo, que el visitante ve sin registrarse. Si lo llenas, aparece «Ver la demo ahora» en la página Agenda una demo."
                 error={err("interactive_demo_url")}
               >{input("interactive_demo_url", { type: "url", placeholder: "https://" })}</FormField>
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <SwitchRow
+                  label="Mostrar los últimos artículos del blog en la portada"
+                  hint={form.blog_url ? "Lee los artículos del blog (WordPress) y los muestra en la página de inicio." : "Primero escribe el enlace del blog."}
+                  checked={!!form.show_latest_blog_posts}
+                  onChange={(v) => set("show_latest_blog_posts", v)}
+                />
+              </div>
+              <FormField label="Cuántos artículos" hint="Entre 1 y 12." error={err("latest_blog_posts_count")}>
+                <input
+                  className="input tabular-nums"
+                  type="number"
+                  min={1}
+                  max={12}
+                  disabled={!form.show_latest_blog_posts}
+                  value={form.latest_blog_posts_count ?? 3}
+                  onChange={(e) => set("latest_blog_posts_count", Math.min(12, Math.max(1, Number(e.target.value) || 1)))}
+                />
+              </FormField>
             </div>
           </Card>
 

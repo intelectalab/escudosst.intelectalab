@@ -1257,9 +1257,10 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   sst_events: {
-    help: "El evento se cierra cuando su investigación está cerrada, tiene afectados y no quedan notificaciones pendientes.",
+    help: "SST lo clasifica (tipo y, si es accidente, gravedad) y desde ahí registra acciones. El evento se cierra cuando su investigación está cerrada, tiene afectados y no quedan notificaciones pendientes.",
     steps: [
-      { from: ["reported", "registered", "notified", "under_investigation"], label: "Cerrar evento", body: { status: "closed" }, primary: true },
+      { from: ["reported"], label: "Clasificar", body: { status: "registered" }, primary: true },
+      { from: ["reported", "registered", "notified", "under_investigation"], label: "Cerrar evento", body: { status: "closed" } },
       { from: ["reported", "registered", "under_investigation"], label: "Descartar", body: { status: "discarded" }, ask: "discarded_reason" },
     ],
   },
@@ -1344,9 +1345,11 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   budgets: {
-    help: "Aprobado, se registran los gastos en «Ejecuciones»; los totales se calculan solos.",
+    help: "Envíalo a revisión para que gerencia lo apruebe. Aprobado, se registran los gastos en «Ejecuciones»; los totales se calculan solos.",
     steps: [
-      { from: ["draft", "in_review"], label: "Aprobar", body: { status: "approved" }, primary: true },
+      { from: ["draft"], label: "Enviar a revisión", body: { status: "in_review" }, primary: true },
+      { from: ["in_review"], label: "Aprobar", body: { status: "approved" }, primary: true },
+      { from: ["in_review"], label: "Devolver a borrador", body: { status: "draft" } },
       { from: ["approved", "in_execution"], label: "Cerrar", body: { status: "closed" } },
     ],
   },

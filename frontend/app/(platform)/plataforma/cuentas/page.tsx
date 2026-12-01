@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreateAccountModal } from "@/components/sus/CreateAccountModal";
+import { usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, Code, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
 import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar";
@@ -31,6 +32,7 @@ function matchesStatus(c: AccountCompany, status: string): boolean {
 
 export default function CuentasPage() {
   const router = useRouter();
+  const owner = usePlatformUser().platform_role === "owner";
   const [accounts, setAccounts] = useState<AccountSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [f, setF] = useState(EMPTY);
@@ -112,9 +114,11 @@ export default function CuentasPage() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted">Los precios se muestran «Por definir» hasta que se configuren en Planes y módulos.</p>
-        <Button icon="plus" onClick={() => setCreating(true)} className="w-full sm:w-auto">
-          Nueva cuenta
-        </Button>
+        {owner && (
+          <Button icon="plus" onClick={() => setCreating(true)} className="w-full sm:w-auto">
+            Nueva cuenta
+          </Button>
+        )}
       </div>
 
       <FilterBar

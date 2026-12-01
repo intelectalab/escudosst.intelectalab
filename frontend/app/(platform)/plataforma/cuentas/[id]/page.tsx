@@ -6,6 +6,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AddAddonModal, ChangePlanModal, ReactivateModal, RegisterPaymentModal, RemoveAddonModal, SuspendModal } from "@/components/sus/SubscriptionActions";
+import { usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, Code, EmptyState, PageHeader } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -143,6 +144,8 @@ function CompanyCard({
   onResend: (c: CompanyDetail, userId: string, email: string) => void;
 }) {
   const s = c.subscription;
+  // Soporte solo consulta: cobros, planes y complementos los cambia el Dueño (docs/05 §1).
+  const owner = usePlatformUser().platform_role === "owner";
   const [showModules, setShowModules] = useState(false);
   const canChange = s && ["trialing", "active", "past_due", "pending_cancellation"].includes(s.status) && s.plan_code !== "K";
   const trialDays = s?.status === "trialing" ? daysUntil(s.trial_ends_at) : null;
@@ -198,7 +201,7 @@ function CompanyCard({
         {s && <DueNotice sub={s} />}
 
         {/* Acciones */}
-        {s && (
+        {s && owner && (
           <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
             <Button
               variant="primary"
@@ -279,9 +282,11 @@ function CompanyCard({
                     <p className="truncate text-sm font-medium">{a.name}</p>
                     <p className="text-xs text-muted">Desde {formatDate(a.started_at)}</p>
                   </div>
-                  <Button variant="danger-ghost" size="sm" icon="close" onClick={() => onAction({ kind: "remove", company: c, addon: a })} aria-label={`Quitar ${a.name}`}>
-                    <span className="hidden sm:inline">Quitar</span>
-                  </Button>
+                  {owner && (
+                    <Button variant="danger-ghost" size="sm" icon="close" onClick={() => onAction({ kind: "remove", company: c, addon: a })} aria-label={`Quitar ${a.name}`}>
+                      <span className="hidden sm:inline">Quitar</span>
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -366,9 +371,11 @@ function CompanyCard({
                   {u.status === "invited" ? (
                     <>
                       <Chip tone="amber">Invitación pendiente</Chip>
-                      <Button variant="ghost" size="sm" icon="mail" onClick={() => onResend(c, u.user_id, u.email)}>
-                        Reenviar
-                      </Button>
+                      {owner && (
+                        <Button variant="ghost" size="sm" icon="mail" onClick={() => onResend(c, u.user_id, u.email)}>
+                          Reenviar
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <span className="flex flex-wrap items-center gap-2">

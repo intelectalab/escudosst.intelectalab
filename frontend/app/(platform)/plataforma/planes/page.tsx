@@ -6,6 +6,7 @@
 // - «Complementos»: lista con filtros y «Editar».
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePlatformUser } from "@/components/PlatformContext";
 import { AnnualDiscountCard } from "@/components/sus/AnnualDiscountCard";
 import { EditAddonModal } from "@/components/sus/EditAddonModal";
 import { EditPlanModal } from "@/components/sus/EditPlanModal";
@@ -26,6 +27,8 @@ type ToastState = { message: string; tone: "ok" | "bad" } | null;
 const EMPTY_FILTERS = { q: "", group: "", kind: "plan", plan: "", inclusion: "" };
 
 export default function PlanesPage() {
+  // Soporte ve los planes; solo el Dueño los cambia (docs/05 §1).
+  const owner = usePlatformUser().platform_role === "owner";
   const [matrix, setMatrix] = useState<PlanMatrix | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
@@ -214,7 +217,7 @@ export default function PlanesPage() {
         <SectionTitle id="planes-empresa" title="Planes para empresas" hint="Acumulativos: Corporativo incluye todo Profesional, y Profesional incluye todo Esencial." />
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {matrixPlans.map((p, i) => (
-            <PlanCard key={p.code} plan={p} level={i + 1} onEdit={() => setEditPlan(p)} />
+            <PlanCard key={p.code} plan={p} level={i + 1} onEdit={owner ? () => setEditPlan(p) : undefined} />
           ))}
         </div>
       </section>
@@ -246,16 +249,18 @@ export default function PlanesPage() {
               <MiniStat label="Consultoras" value={String(consultora.companies_count)} />
               <MiniStat label="Máx. empresas" value={formatLimit(consultora.limits.max_companies)} />
             </dl>
-            <Button variant="soft" icon="pen" onClick={() => setEditPlan(consultora)}>
-              Editar plan
-            </Button>
+            {owner && (
+              <Button variant="soft" icon="pen" onClick={() => setEditPlan(consultora)}>
+                Editar plan
+              </Button>
+            )}
           </div>
         </section>
       )}
 
       {/* Pestañas */}
       {/* Descuentos: anual (global) y especiales (en cada cotización) */}
-      <AnnualDiscountCard onSaved={(message) => setToast({ message, tone: "ok" })} />
+      {owner && <AnnualDiscountCard onSaved={(message) => setToast({ message, tone: "ok" })} />}
 
       <section id="contenido" className="scroll-mt-24 space-y-4">
         <div role="tablist" aria-label="Contenido de los planes" className="flex w-full overflow-x-auto rounded-xl border border-line bg-surface p-1 shadow-sm sm:inline-flex sm:w-auto">
@@ -338,7 +343,7 @@ export default function PlanesPage() {
                                   </span>
                                   <Switch
                                     checked={state !== null}
-                                    disabled={(m.core && state !== null) || (busyKey !== null && busyKey !== key)}
+                                    disabled={!owner || (m.core && state !== null) || (busyKey !== null && busyKey !== key)}
                                     busy={busyKey === key}
                                     label={`${m.name} en ${p.name}`}
                                     onChange={(v) => setPending({ module: m, plan: p, included: v })}
@@ -405,7 +410,7 @@ export default function PlanesPage() {
                                     <div className="flex flex-col items-center gap-1">
                                       <Switch
                                         checked={state !== null}
-                                        disabled={(m.core && state !== null) || (busyKey !== null && busyKey !== key)}
+                                        disabled={!owner || (m.core && state !== null) || (busyKey !== null && busyKey !== key)}
                                         busy={busyKey === key}
                                         label={`${m.name} en ${p.name}`}
                                         onChange={(v) => setPending({ module: m, plan: p, included: v })}
@@ -482,9 +487,11 @@ export default function PlanesPage() {
                     <MiniStat label="Versión" value={a.available_in_v1 ? "1" : "Después"} />
                     <MiniStat label="Suscripciones" value={String(a.subscriptions_count)} />
                   </dl>
-                  <Button variant="soft" icon="pen" full onClick={() => setEditAddon(a)}>
-                    Editar complemento
-                  </Button>
+                  {owner && (
+                    <Button variant="soft" icon="pen" full onClick={() => setEditAddon(a)}>
+                      Editar complemento
+                    </Button>
+                  )}
                 </article>
               ))}
             </div>
@@ -516,7 +523,7 @@ export default function PlanesPage() {
 
 // ---------------------------------------------------------------- Componentes de la página
 
-function PlanCard({ plan: p, level, onEdit }: { plan: PlanSummary; level: number; onEdit: () => void }) {
+function PlanCard({ plan: p, level, onEdit }: { plan: PlanSummary; level: number; onEdit?: () => void }) {
   const accent = PLAN_ACCENT[p.code];
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg">
@@ -553,11 +560,13 @@ function PlanCard({ plan: p, level, onEdit }: { plan: PlanSummary; level: number
         <MiniStat label="Trabajadores" value={formatLimit(p.limits.max_workers)} icon="people" />
         <MiniStat label="Cobro" value={periodsText(p)} icon="clock" />
       </dl>
-      <div className="mt-auto p-6 pt-5">
-        <Button variant="soft" icon="pen" full onClick={onEdit}>
-          Editar plan
-        </Button>
-      </div>
+      {onEdit && (
+        <div className="mt-auto p-6 pt-5">
+          <Button variant="soft" icon="pen" full onClick={onEdit}>
+            Editar plan
+          </Button>
+        </div>
+      )}
     </article>
   );
 }
