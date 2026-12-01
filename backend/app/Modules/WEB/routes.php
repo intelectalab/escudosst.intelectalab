@@ -52,7 +52,7 @@ Route::middleware('throttle:web-chat')->prefix('public/chatbot')->group(function
     Route::get('/', [ChatbotController::class, 'config']);
     Route::post('start', [ChatbotController::class, 'start'])->middleware('throttle:web-chat-start');
     Route::post('message', [ChatbotController::class, 'message']);
-    Route::post('lead', [ChatbotController::class, 'lead'])->middleware('throttle:web-chat-lead');
+    Route::post('lead', [ChatbotController::class, 'lead'])->middleware(['throttle:web-chat-lead', 'form.shield']);
     Route::post('rate', [ChatbotController::class, 'rate']);
     Route::post('handoff', [ChatbotController::class, 'handoff']);
     Route::post('learn', [ChatbotController::class, 'learn']);
@@ -102,10 +102,12 @@ Route::middleware('throttle:web-read')->prefix('public')->group(function () {
     Route::get('success-stories', [SuccessStoriesController::class, 'publicIndex']);
     Route::get('success-stories/{slug}', [SuccessStoriesController::class, 'publicShow'])->where('slug', '[a-z0-9-]+');
     Route::post('cookie-consent', [CookieConsentController::class, 'store']);
+    // Clave pública del captcha (vacía si no se configuró): el sitio la usa para mostrarlo.
+    Route::get('form-shield', [PublicFormsController::class, 'shieldConfig']);
 });
 
-// Formularios públicos: límite más estricto por IP (captcha por definir, DA-13).
-Route::middleware('throttle:web-forms')->prefix('public')->group(function () {
+// Formularios públicos: límite más estricto por IP, tiempo mínimo de llenado y captcha opcional (FormShield, DA-13).
+Route::middleware(['throttle:web-forms', 'form.shield'])->prefix('public')->group(function () {
     Route::post('resources/{slug}/download', [ResourcesController::class, 'download'])->where('slug', '[a-z0-9-]+');
     Route::post('tools/fine-calculator', [FineCalculatorController::class, 'calculate']);
     Route::post('tools/self-assessment', [SelfAssessmentController::class, 'submit']);

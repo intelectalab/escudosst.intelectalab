@@ -231,6 +231,26 @@ Schedule::command('escudo:backup')
     ->runInBackground()   // la copia puede tardar más de un minuto: no detiene al programador
     ->name('escudo:backup');
 
+// Copia de recuperación: si a las 02:30 el servidor estaba apagado o reiniciándose (despliegue), esa noche no hubo copia.
+// Cada hora se revisa: si la última copia buena tiene más de 24 horas y no hay otra corriendo, se saca en ese momento.
+Schedule::command('escudo:backup')
+    ->hourlyAt(40)
+    ->timezone('America/Lima')
+    ->when(function () {
+        try {
+            $db = \Illuminate\Support\Facades\DB::connection('platform');
+            $running = $db->selectOne("select 1 as ok from backup_runs where status = 'running' and started_at > now() - interval '3 hours' limit 1");
+            $last = $db->selectOne("select max(started_at) as at from backup_runs where status = 'ok' and target = 'main'")?->at;
+
+            return ! $running && (! $last || strtotime((string) $last) < time() - 24 * 3600);
+        } catch (\Throwable) {
+            return false;
+        }
+    })
+    ->withoutOverlapping(180)
+    ->runInBackground()
+    ->name('escudo:backup-catchup');
+
 
 Artisan::command('escudo:newsletter:send', function (\App\Modules\WEB\Services\NewsletterService $newsletter) {
     $this->info('Correos del boletín enviados: '.$newsletter->sendDue());

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Honeypot } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -24,7 +25,7 @@ export function StatusSubscribe() {
       const res = await fetch(`${API}/api/v1/public/status/subscribe`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ email, privacy_consent: privacy, website_hp: hp }),
+        body: JSON.stringify({ ...(await shieldFields()), email, privacy_consent: privacy, website_hp: hp }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) return setState("sent");

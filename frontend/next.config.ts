@@ -20,13 +20,13 @@ const ga = "https://www.googletagmanager.com https://www.google-analytics.com ht
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://www.googletagmanager.com`,
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://www.googletagmanager.com https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https:${api ? ` ${api}` : ""}`,
   "font-src 'self' data:",
   `connect-src 'self'${api ? ` ${api}` : ""} ${ga}${dev ? " ws: wss:" : ""}`,
   `media-src 'self' blob:${api ? ` ${api}` : ""} https:`,
-  "frame-src 'self' blob: https://www.openstreetmap.org https://player.vimeo.com https://www.youtube-nocookie.com https://www.youtube.com",
+  "frame-src 'self' blob: https://challenges.cloudflare.com https://www.openstreetmap.org https://player.vimeo.com https://www.youtube-nocookie.com https://www.youtube.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "object-src 'none'",

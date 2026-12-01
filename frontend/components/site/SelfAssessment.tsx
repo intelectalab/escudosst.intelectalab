@@ -8,6 +8,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -72,7 +73,7 @@ export function SelfAssessment() {
       const r = await fetch(`${API}/api/v1/public/tools/self-assessment`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ questionnaire_id: q.id, answers, ...f, privacy_consent: privacy, marketing_consent: marketing }),
+        body: JSON.stringify({ ...(await shieldFields()), questionnaire_id: q.id, answers, ...f, privacy_consent: privacy, marketing_consent: marketing }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok) {

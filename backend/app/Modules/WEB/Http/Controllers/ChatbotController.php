@@ -203,6 +203,9 @@ class ChatbotController extends Controller
 
     private function notifyTeam(array $d, string $conversationId): void
     {
+        if (! \App\Modules\WEB\Services\FormShield::teamAlert('chat-lead', $d['email'] ?? null)) {
+            return;
+        }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
         $to = ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null);
         if (! $to) {

@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -63,7 +64,7 @@ export function FineCalculator() {
       const r = await fetch(`${API}/api/v1/public/tools/fine-calculator`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, affected_workers: Number(f.affected_workers) }),
+        body: JSON.stringify({ ...(await shieldFields()), ...f, affected_workers: Number(f.affected_workers) }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok) {
@@ -168,7 +169,7 @@ function ResultCard({ r, p, input }: { r: Result; p: Params; input: { company_si
     const res = await fetch(`${API}/api/v1/public/tools/fine-calculator`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ ...input, affected_workers: Number(input.affected_workers), ...f, privacy_consent: privacy, marketing_consent: marketing }),
+      body: JSON.stringify({ ...(await shieldFields()), ...input, affected_workers: Number(input.affected_workers), ...f, privacy_consent: privacy, marketing_consent: marketing }),
     }).catch(() => null);
     const j = res ? await res.json().catch(() => ({})) : {};
     if (res?.ok) {

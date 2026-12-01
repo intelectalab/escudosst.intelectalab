@@ -10,6 +10,7 @@ import { Alert, Check, Field, Honeypot } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { SECTORS } from "@/lib/accounts";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 export const DEMO_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export type Slot = { starts_at: string; ends_at: string };
@@ -131,6 +132,7 @@ export function DemoBooking() {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
         body: JSON.stringify({
+          ...(await shieldFields()),
           ...f, starts_at: slot, phone: f.phone || null, ruc: f.ruc || null, headcount: f.headcount ? Number(f.headcount) : null, economic_sector: f.economic_sector || null,
           message: f.message || null, is_consultancy: consultancy, privacy_consent: privacy, marketing_consent: marketing, recording_consent: recording,
         }),

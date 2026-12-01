@@ -99,7 +99,7 @@ function Commitment({ enrollmentId, title, text, onAccepted }: { enrollmentId: s
       <p className="text-sm text-muted">Antes de empezar, acepta el compromiso de culminación del curso.</p>
       <blockquote className="whitespace-pre-line rounded-xl bg-bg p-3 text-sm">{text || "Me comprometo a culminar este curso."}</blockquote>
       <label className="block text-sm">Fecha en la que me comprometo a terminar (opcional)
-        <input type="date" value={target} onChange={(e) => setTarget(e.target.value)} className="mt-1 block rounded-lg border border-line bg-bg px-3 py-2" />
+        <input type="date" value={target} onChange={(e) => setTarget(e.target.value)} className="input mt-1 block !w-auto" />
       </label>
       {target && (
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} /> Quiero un recordatorio (en la app y por correo) antes de esa fecha</label>

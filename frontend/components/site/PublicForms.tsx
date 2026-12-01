@@ -9,6 +9,7 @@ import { storedRef } from "@/components/site/RefCapture";
 import { Icon } from "@/components/ui/Icon";
 import { isValidRuc, SECTORS } from "@/lib/accounts";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -19,7 +20,7 @@ async function post(path: string, body: unknown): Promise<{ ok: true; data: Reco
     const res = await fetch(`${API_URL}/api/v1/public/${path}`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...(body as object), ...(await shieldFields()) }),
     });
     const json = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, data: json.data ?? {} };

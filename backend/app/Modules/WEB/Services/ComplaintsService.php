@@ -254,7 +254,8 @@ class ComplaintsService
                 'Ver el estado de mi hoja', "{$site}/libro-de-reclamaciones/seguimiento?codigo={$code}"
             ));
             $officer = $this->db()->selectOne('select complaints_officer_email from site_settings where singleton and deleted_at is null')?->complaints_officer_email;
-            if ($officer) {
+            // Tope por hora contra robots (la hoja igual queda registrada y con su plazo en el panel).
+            if ($officer && \App\Modules\WEB\Services\FormShield::teamAlert('complaint', null)) {
                 Mail::to($officer)->send(new SiteRequestMail(
                     'equipo', "Nueva hoja del Libro de Reclamaciones: {$code}",
                     "Llegó un {$type} desde el sitio web. El plazo para responder vence el {$due}.",

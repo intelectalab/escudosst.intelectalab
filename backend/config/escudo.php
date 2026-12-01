@@ -53,6 +53,15 @@ return [
     // («base64:...» de 32 bytes). Los archivos médicos van a su propio disco (bucket médico separado en producción).
     // M-NOT RN-NOT-07: secreto compartido con el proveedor de correo para informar rebotes (vacío = no se aceptan).
     'mail_webhook_secret' => env('MAIL_WEBHOOK_SECRET', ''),
+    // Formularios públicos contra robots (WEB/Services/FormShield): tiempo mínimo de llenado, captcha opcional de
+    // Cloudflare Turnstile (gratis; vacío = sin captcha) y tope de avisos al equipo por formulario y hora.
+    'form_shield' => [
+        'require_timing' => (bool) env('FORM_SHIELD_REQUIRE_TIMING', env('APP_ENV') !== 'testing'),
+        'min_ms' => (int) env('FORM_SHIELD_MIN_MS', 2500),
+        'turnstile_site_key' => env('TURNSTILE_SITE_KEY', ''),
+        'turnstile_secret' => env('TURNSTILE_SECRET_KEY', ''),
+        'team_alerts_per_hour' => (int) env('FORM_SHIELD_TEAM_ALERTS_PER_HOUR', 20),
+    ],
     // M-API: vigencia del token OAuth2 «client credentials» (minutos).
     'api_token_minutes' => (int) env('API_TOKEN_MINUTES', 60),
     // M-FIR: minutos que vale el código de firma (OTP) enviado por correo.

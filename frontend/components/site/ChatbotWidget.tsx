@@ -11,6 +11,7 @@ import { type Card, ChatCard, type CardItem } from "@/components/site/ChatbotCar
 import { Icon } from "@/components/ui/Icon";
 import { assetUrl } from "@/lib/site";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const STORE = "escudo.chat";
@@ -169,7 +170,7 @@ export function ChatbotWidget({ hasWhatsApp }: { hasWhatsApp: boolean }) {
     e.preventDefault();
     const c = await ensureConv();
     if (!c) return;
-    const r = await post<{ errors?: Record<string, string[]> }>("lead", { conversation_id: c.id, session: c.session, ...lead, phone: lead.phone || null, company_name: lead.company_name || null, privacy_consent: privacy, marketing_consent: marketing });
+    const r = await post<{ errors?: Record<string, string[]> }>("lead", { ...(await shieldFields()), conversation_id: c.id, session: c.session, ...lead, phone: lead.phone || null, company_name: lead.company_name || null, privacy_consent: privacy, marketing_consent: marketing });
     if (r.ok) {
       setLeadState("sent");
       setAskLead(false);

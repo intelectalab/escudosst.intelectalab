@@ -32,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => RequirePermission::class,
             'platform' => RequirePlatformStaff::class,
             'platform.owner' => RequirePlatformOwner::class,
+            'form.shield' => \App\Core\Http\Middleware\PublicFormShield::class,
         ]);
 
         // La API no redirige a una pantalla de inicio de sesión (no existe): responde 401 en problem+json aunque el

@@ -7,13 +7,14 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Check, Done, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { rememberUtm, track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 type Errors = Record<string, string[]>;
 
 async function post(path: string, body: unknown) {
   try {
-    const res = await fetch(`${API}/api/v1/public/${path}`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch(`${API}/api/v1/public/${path}`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ ...(body as object), ...(await shieldFields()) }) });
     const j = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true as const };
     if (res.status === 429) return { ok: false as const, errors: {} as Errors, message: "Hiciste varios intentos seguidos. Espera unos minutos." };

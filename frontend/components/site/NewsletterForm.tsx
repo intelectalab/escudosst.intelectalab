@@ -9,6 +9,7 @@ import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicF
 import { Icon } from "@/components/ui/Icon";
 import { NL_TOPICS } from "@/lib/newsletter";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -35,7 +36,7 @@ export function NewsletterForm() {
       const res = await fetch(`${API}/api/v1/public/newsletter`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ email, full_name: name || null, topics, privacy_consent: privacy, marketing_consent: marketing, website_hp: hp }),
+        body: JSON.stringify({ ...(await shieldFields()), email, full_name: name || null, topics, privacy_consent: privacy, marketing_consent: marketing, website_hp: hp }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {

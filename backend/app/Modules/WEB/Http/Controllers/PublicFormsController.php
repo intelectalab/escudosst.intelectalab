@@ -29,6 +29,12 @@ class PublicFormsController extends Controller
 
     public function __construct(private readonly AccountsService $accounts) {}
 
+    /** Clave pública del captcha de Cloudflare (null si no se configuró): el sitio la usa para mostrarlo. */
+    public function shieldConfig(): JsonResponse
+    {
+        return response()->json(['data' => ['turnstile_site_key' => ((string) config('escudo.form_shield.turnstile_site_key')) ?: null]]);
+    }
+
     public function trial(Request $request): JsonResponse
     {
         if ($this->isBot($request)) {
@@ -196,6 +202,9 @@ class PublicFormsController extends Controller
     /** Aviso al equipo comercial (correo de ventas o, si no hay, el de contacto). Si falla el correo, la solicitud igual queda guardada. */
     private function notifyTeam(array $d): void
     {
+        if (! \App\Modules\WEB\Services\FormShield::teamAlert('demo-request-'.$d['request_type'], $d['email'] ?? null)) {
+            return;
+        }
         $s = json_decode(DB::selectOne('select public_site_settings() as s')->s, true);
         $to = ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null);
         if (! $to) {

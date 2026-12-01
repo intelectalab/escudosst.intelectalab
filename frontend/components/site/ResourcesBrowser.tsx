@@ -9,6 +9,7 @@ import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicF
 import { Icon } from "@/components/ui/Icon";
 import { assetUrl, STORY_SECTORS } from "@/lib/site";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 export type PublicResource = { slug: string; title: string; description: string | null; resource_type: string; sector: string | null; is_gated: boolean; cover_file_id: string | null };
 
@@ -37,7 +38,7 @@ export function ResourcesBrowser({ items }: { items: PublicResource[] }) {
     setBusy(r.slug);
     setError(null);
     try {
-      const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, { method: "POST", headers: { Accept: "application/json" } });
+      const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(await shieldFields()) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.detail ?? "No se pudo descargar.");
       track("resource_download", r.slug);
@@ -140,7 +141,7 @@ function GateForm({ r, onClose }: { r: PublicResource; onClose: () => void }) {
       const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, sector: r.sector, privacy_consent: privacy, marketing_consent: marketing }),
+        body: JSON.stringify({ ...(await shieldFields()), ...f, sector: r.sector, privacy_consent: privacy, marketing_consent: marketing }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {

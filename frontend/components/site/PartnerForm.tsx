@@ -9,6 +9,7 @@ import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicF
 import { Icon } from "@/components/ui/Icon";
 import { isValidRuc } from "@/lib/accounts";
 import { track } from "@/lib/track";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -41,6 +42,7 @@ export function PartnerForm() {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(await shieldFields()),
           partner_type: f.partner_type, full_name: f.full_name, email: f.email, phone: f.phone || null, company_name: f.company_name,
           ruc: f.ruc || null, website: f.website.trim() || null, message: f.message.trim() || null,
           privacy_consent: privacy, marketing_consent: marketing, website_hp: f.hp, key,

@@ -116,6 +116,9 @@ class DemoService
 
     public function mailTeam(object $m, string $title): void
     {
+        if (! \App\Modules\WEB\Services\FormShield::teamAlert('demo-team', null)) {
+            return;
+        }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
         $to = array_filter(array_unique([$m->host_email ?? null, ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null)]));
         foreach ($to as $email) {
