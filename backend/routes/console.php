@@ -154,6 +154,21 @@ Schedule::command('escudo:subscriptions-daily')
 // Latido del programador de tareas: «Salud del sistema» avisa si deja de correr.
 Schedule::call(fn () => SystemPulse::schedulerBeat())->everyMinute()->name('escudo:heartbeat');
 
+// Latido del programador para el vigilante del servidor (deploy/escudo.sh watchdog) y el control de salud del contenedor:
+// sale con 1 si el programador lleva más de N minutos sin latir (está detenido o trabado aunque el contenedor siga «Up»).
+Artisan::command('escudo:scheduler:check {--minutes=5}', function () {
+    $beat = SystemPulse::schedulerLastBeat();
+    $age = $beat ? (int) floor((time() - strtotime($beat)) / 60) : null;
+    if ($age === null || $age > (int) $this->option('minutes')) {
+        $this->error('Programador sin latido'.($beat ? " desde hace {$age} min ({$beat})" : ''));
+
+        return 1;
+    }
+    $this->info("Programador activo (último latido hace {$age} min)");
+
+    return 0;
+})->purpose('Revisa que el programador de tareas siga funcionando');
+
 // Accesos de soporte vencidos: se cierran solos (docs/05 §4.6).
 Schedule::call(fn () => app(SupportAccessService::class)->expire())->everyFifteenMinutes()->name('escudo:support-access-expire');
 

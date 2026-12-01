@@ -6,6 +6,7 @@
 #   ./deploy/escudo.sh artisan <cmd>    cualquier comando de Laravel (como www-data)
 #   ./deploy/escudo.sh logs [servicio]  registros (Ctrl+C para salir)
 #   ./deploy/escudo.sh ps               estado de los contenedores
+#   ./deploy/escudo.sh watchdog         reinicia el programador si se trabó (lo corre el cron cada 5 min)
 #   ./deploy/escudo.sh update           copia previa + git pull + build + up + migrate (una versión nueva; sin copia buena no sigue)
 #   ./deploy/escudo.sh restore-test     prueba de restauración de la última copia en una base temporal (queda registrada)
 #   ./deploy/escudo.sh domain <dominio> publica el dominio propio (ya verificado) de una consultora, con su certificado
@@ -13,6 +14,7 @@
 # Nunca usar «down -v»: borra las bases de datos.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
 
 ENV_FILE=deploy/backend.env
 if [ ! -f "$ENV_FILE" ]; then
@@ -66,7 +68,18 @@ case "${1:-}" in
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
     # Tras reiniciar los contenedores, ninguna tarea programada (p. ej. la copia diaria) queda trabada por un bloqueo viejo.
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
+    # Vigilante del programador en el cron del servidor (una sola vez; si ya está, no se duplica).
+    CRON_LINE="*/5 * * * * $ROOT/deploy/escudo.sh watchdog >/dev/null 2>&1"
+    ( crontab -l 2>/dev/null | grep -v 'escudo.sh watchdog'; echo "$CRON_LINE" ) | crontab -
     "${DC[@]}" ps
+    ;;
+  watchdog)
+    # Vigilante del programador (cada 5 minutos en el cron del servidor, lo instala «update»): si lleva más de 10 minutos
+    # sin latir, aunque el contenedor siga en pie, lo reinicia y lo deja anotado en deploy/watchdog.log.
+    if ! "${DC[@]}" exec -T -u www-data scheduler php artisan escudo:scheduler:check --minutes=10 >/dev/null 2>&1; then
+      echo "$(date '+%F %T') programador sin latido: se reinicia" >> "$ROOT/deploy/watchdog.log"
+      "${DC[@]}" restart scheduler >> "$ROOT/deploy/watchdog.log" 2>&1
+    fi
     ;;
   restore-test)
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.
@@ -83,5 +96,5 @@ case "${1:-}" in
       publish_domain "$D" || echo "Aún no se pudo publicar $D (¿el CNAME ya apunta a este servidor?). Se reintenta en la próxima vuelta."
     done
     ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

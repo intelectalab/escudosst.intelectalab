@@ -120,6 +120,14 @@ services:
     command: ["php", "artisan", "schedule:work"]
     mem_limit: ${MEM_SCHEDULER:-768m}   # aquí corren la copia diaria y la prueba de restauración semanal (pg_dump / pg_restore)
     restart: unless-stopped   # si el programador se cae, Docker lo vuelve a levantar (copias y avisos no se detienen)
+    # Si el programador se traba sin caerse (pasó del 21 al 30/11/2026: sin copias ni avisos), el contenedor queda «unhealthy»
+    # y el vigilante del servidor (./deploy/escudo.sh watchdog, en el cron) lo reinicia.
+    healthcheck:
+      test: ["CMD", "php", "artisan", "escudo:scheduler:check", "--minutes=5"]
+      interval: 2m
+      timeout: 30s
+      retries: 3
+      start_period: 3m
 
   web:
     build:
