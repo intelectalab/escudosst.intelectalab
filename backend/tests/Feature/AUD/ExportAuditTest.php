@@ -46,6 +46,16 @@ it('anota un imprimible (legajo) como «print» con el registro', function () {
     expect($rows)->toHaveCount(1)->and($rows[0]->action)->toBe('print')->and($rows[0]->module_code)->toBe('TRB')->and($rows[0]->entity_type)->toBe('workers/legajo');
 });
 
+it('no anota los datos del informe que la ficha pide para dibujar en pantalla («preview=1»)', function () {
+    $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
+    $id = $this->postJson('/api/v1/records/LBA/baseline_assessments', ['title' => 'Diagnóstico para la vista previa'], $h)->assertCreated()->json('data.id');
+    $before = count(exportAuditRows('reports/baseline_assessments/{id}'));
+    $this->getJson("/api/v1/reports/baseline_assessments/{$id}?preview=1", $h)->assertOk();
+    expect(exportAuditRows('reports/baseline_assessments/{id}'))->toHaveCount($before);
+    $this->getJson("/api/v1/reports/baseline_assessments/{$id}", $h)->assertOk();
+    expect(exportAuditRows('reports/baseline_assessments/{id}'))->toHaveCount($before + 1);
+});
+
 it('no anota una descarga que falla ni una consulta que no es exportación', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->getJson('/api/v1/trb/workers/'.\Illuminate\Support\Str::uuid().'/legajo', $h)->assertNotFound();

@@ -38,6 +38,10 @@ class AuditExports
         $response = $next($request);
         $uri = (string) ($request->route()?->uri() ?? '');
         $kind = $request->isMethod('GET') ? self::kind($uri) : null;
+        // «preview=1»: la ficha usa los datos del informe para dibujar un gráfico en pantalla; no es una impresión.
+        if ($request->boolean('preview')) {
+            return $response;
+        }
         if ($kind === null || self::$logged || $response->getStatusCode() >= 300 || ! app()->bound(CompanyContext::class)) {
             return $response;
         }

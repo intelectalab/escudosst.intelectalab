@@ -10,7 +10,7 @@ type Lin = { lineament_code: string; lineament_name: string; total: number; comp
 /** Radar SVG del % de cumplimiento por lineamiento (cumple = 1, parcial = 0,5). */
 export function BaselineRadar({ id }: { id: string }) {
   const [lin, setLin] = useState<Lin[] | null>(null);
-  useEffect(() => { api<{ data: { lineaments: Lin[] } }>(`/reports/baseline_assessments/${id}`, { withCompany: true }).then((r) => setLin(r.data.lineaments)).catch(() => setLin(null)); }, [id]);
+  useEffect(() => { api<{ data: { lineaments: Lin[] } }>(`/reports/baseline_assessments/${id}?preview=1`, { withCompany: true }).then((r) => setLin(r.data.lineaments)).catch(() => setLin(null)); }, [id]);
   if (!lin || lin.length < 3) return null;
   const pct = (l: Lin) => { const n = Number(l.total); return n ? Math.round(((Number(l.compliant) + Number(l.partial) * 0.5) / n) * 100) : 0; };
   const size = 260, c = size / 2, r = 95;

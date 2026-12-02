@@ -1151,7 +1151,7 @@ async function exportCsv(code: string, res: RecordResource, q: string, filters: 
 }
 
 type HistoryItem = { occurred_at: string; action: string; actor: string; actor_role: string | null; support: boolean; changes: { field: string; from: unknown; to: unknown }[] };
-const ACTION_LABEL: Record<string, string> = { create: "Creó el registro", update: "Cambió", delete: "Archivó el registro", restore: "Restauró el registro", sign: "Firmó", approve: "Aprobó" };
+const ACTION_LABEL: Record<string, string> = { create: "Creó el registro", update: "Cambió", delete: "Archivó el registro", restore: "Restauró el registro", sign: "Firmó", approve: "Aprobó", print: "Imprimió", export: "Exportó", read: "Consultó", download: "Descargó" };
 
 /** Pestaña «Historial»: línea de tiempo de la bitácora del registro (quién cambió qué y cuándo). */
 function RecordHistory({ code, table, id, version }: { code: string; table: string; id: string; version: number }) {
