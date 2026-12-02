@@ -121,3 +121,22 @@ it('RISST: obligatorio con comité y recomendado con supervisor; reclamaciones e
     $x = $this->get('/api/v1/internal/site/complaints/export?format=xlsx', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk();
     expect($x->headers->get('Content-Type'))->toContain('spreadsheetml');
 });
+
+it('RN-MRL-06: el % de cumplimiento legal del tablero solo cuenta los requisitos evaluados', function () {
+    $kpi = function () {
+        app('auth')->forgetGuards();
+        $d = $this->getJson('/api/v1/dsh/overview', $this->h)->assertOk()->json('data');
+        $k = collect($d['kpis'])->first(fn ($x) => in_array($x['code'], ['legal_compliance', 'legal_compliance_pct'], true));
+        expect($k)->not->toBeNull();
+
+        return [(int) $k['numerator'], (int) $k['denominator']];
+    };
+    [$num, $den] = $kpi();
+    $norm = collect($this->getJson('/api/v1/records/MRL/legal_requirements/options/legal_norm_id', $this->h)->json('data'))->first()['id'];
+    $owner = collect($this->getJson('/api/v1/records/MRL/legal_requirements/options/responsible_user_id', $this->h)->json('data'))->first()['id'];
+    $req = $this->postJson('/api/v1/records/MRL/legal_requirements', ['legal_norm_id' => $norm, 'article' => 'Art. KPI', 'requirement' => 'Requisito para el KPI',
+        'applies' => true, 'status' => 'active', 'responsible_user_id' => $owner], $this->h)->assertCreated()->json('data.id');
+    expect($kpi())->toBe([$num, $den]);   // sin evaluar no entra en el cálculo
+    $this->postJson('/api/v1/records/MRL/requirement_evaluations', ['legal_requirement_id' => $req, 'result' => 'compliant', 'evidence_notes' => 'Cumple'], $this->h)->assertCreated();
+    expect($kpi())->toBe([$num + 1, $den + 1]);
+});
