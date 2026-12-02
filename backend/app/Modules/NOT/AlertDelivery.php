@@ -36,9 +36,11 @@ final class AlertDelivery
         'acc.notification_overdue', 'acr.overdue', 'aui.upcoming', 'aui.external_due', 'cap.certificate_valid', 'cap.certificate_voided', 'cap.session_call', 'cap.expired_required',
         'cap.pending_validation', 'com.term_ending', 'com.meeting_upcoming', 'doc.review_pending', 'doc.review_due', 'dsh.kpi_red', 'emo.appointment', 'est.month_missing',
         'inv.team_assigned', 'ipc.submitted', 'ipc.review_required', 'ipc.review', 'mag.exceeds_limit', 'mag.upcoming', 'pas.activity_overdue', 'pla.submitted', 'pla.plan_missing',
-        'pol.in_review', 'pol.review_due', 'pre.submitted', 'ris.grace_exceeded', 'sct.policy_expiring', 'sim.upcoming', 'sun.share_link_pending', 'sun.critical_gap',
+        'pol.in_review', 'pol.review_due', 'pre.submitted', 'ris.grace_exceeded', 'sct.policy_expiring', 'sim.upcoming', 'sun.share_link_pending', 'sun.very_serious_gap',
         'trb.import_finished', 'trb.doc_expiring', 'ten.committee_threshold', 'ten.site_closing', 'lba.review_requested', 'lba.reassessment_due', 'eqe.due', 'fir.signature_requested',
-        'sus.plan_changed', 'aud.mass_export', 'aud.medical_denied', 'dsh.monthly_summary', 'con.weekly_due', 'pas.monthly_progress'];
+        'sus.plan_changed', 'aud.mass_export', 'aud.medical_denied', 'dsh.monthly_summary', 'con.weekly_due', 'pas.monthly_progress',
+        // M-CTR §10 (documento por vencer, observado; acreditación aprobada o suspendida), M-CON §10 (vinculación revocada) y M-API §10 (webhook con fallos).
+        'ctr.document_expiring', 'ctr.document_observed', 'ctr.accreditation_accredited', 'ctr.accreditation_suspended', 'con.link_revoked', 'api.delivery_abandoned'];
 
     /** Avisos que van por WhatsApp uno a uno (además de los críticos). */
     private const WHATSAPP_EVENTS = ['com.election_called', 'com.election_voting_open', 'com.vote_link', 'act.report_closed', 'aul.enrolled',

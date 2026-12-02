@@ -109,7 +109,7 @@ class DossierBuilder extends Controller
         $scope = json_decode($d->scope ?? '{}', true) ?: [];
         $ids = array_values(array_filter((array) ($scope['worker_ids'] ?? array_filter([$scope['worker_id'] ?? null])), fn ($x) => is_string($x) && Str::isUuid($x)));
         $found = [];
-        foreach ($ids ? DB::select('select id, full_name, current_position_id, current_area_id from workers where deleted_at is null and id = any(?::uuid[])', ['{'.implode(',', $ids).'}']) : [] as $r) {
+        foreach ($ids ? DB::select('select id, full_name, current_position_id, current_area_id, current_site_id from workers where deleted_at is null and id = any(?::uuid[])', ['{'.implode(',', $ids).'}']) : [] as $r) {
             $found[$r->id] = $r;
         }
         // En el orden elegido (un trabajador archivado después de pedir el armado se omite).
@@ -369,6 +369,15 @@ class DossierBuilder extends Controller
                                   and (coalesce(d.executed_at, d.scheduled_at) at time zone 'America/Lima')::date between ? and ?", [$w, $from, $to])->n;
             $add('W10', "{$n}: simulacros en que participó ({$dp})", 'SIM', 'drill_participants', null, $dp > 0 ? 'included' : 'not_applicable',
                 $dp > 0 ? null : 'No registra participación en simulacros en el periodo.', $w);
+            // M-SUN §9 (paso 2) y M-SCT: SCTR del periodo, solo si su puesto o su sede exigen SCTR (actividad de riesgo, Anexo 5).
+            $needsSctr = (bool) $one("select (coalesce((select requires_sctr from positions where id = ?), false) or coalesce((select requires_sctr from sites where id = ?), false)) as r",
+                [$worker->current_position_id, $worker->current_site_id])->r;
+            if ($needsSctr) {
+                $cov = $one("select c.id, c.covered_until from sctr_coverages c where c.worker_id = ? and c.deleted_at is null and c.status = 'covered'
+                               and c.covered_from <= ? and c.covered_until >= ? order by c.covered_until desc limit 1", [$w, $to, $from]);
+                $add('W11', "{$n}: SCTR del periodo", 'SCT', 'sctr_coverages', $cov?->id, $cov ? 'included' : 'missing',
+                    $cov ? null : 'No tiene constancia de SCTR que cubra el periodo.', $w);
+            }
         }
 
         // SCR-SUN-04: las exclusiones con motivo y el orden manual se conservan al volver a armar el expediente.

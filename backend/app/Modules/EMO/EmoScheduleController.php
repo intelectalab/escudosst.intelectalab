@@ -35,6 +35,11 @@ class EmoScheduleController extends Controller
                 $bind[] = $v;
             }
         }
+        // Alcance por sede y área del usuario (docs/05 §4.4): solo los trabajadores que le corresponden.
+        if ($c = \App\Core\Auth\Scope::condition('workers', 'w')) {
+            $where .= ' and '.$c[0];
+            array_push($bind, ...$c[1]);
+        }
         $rows = DB::select(
             "select w.id, w.full_name, s.name as site, p.name as position, f.valid_until,
                     case when f.id is null then 'none' when f.valid_until is not null and f.valid_until < current_date then 'expired' else 'expiring' end as state,

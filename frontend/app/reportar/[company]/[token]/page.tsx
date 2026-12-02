@@ -6,6 +6,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { API_URL, api, ApiError } from "@/lib/api";
+import { shieldFields } from "@/lib/formShield";
 
 type Point = { company: string | null; point: string; site: string | null; location: string | null; allow_anonymous: boolean; whatsapp_url?: string | null };
 
@@ -51,6 +52,8 @@ export default function ReportarPage() {
       fd.append("is_anonymous", anonymous ? "1" : "0");
       if (!anonymous) { fd.append("reporter_name", name); if (phone) fd.append("reporter_phone", phone); }
       if (photo) fd.append("photo", photo);
+      // Defensa anti-robots (tiempo de llenado y captcha si está configurado).
+      for (const [k, v] of Object.entries(await shieldFields())) fd.append(k, String(v));
       const res = await fetch(`${API_URL}/api/v1/public/report/${company}/${token}`, { method: "POST", body: fd, headers: { Accept: "application/json" } });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new ApiError(res.status, j.type ?? "error", j.title ?? "Error", j.detail, j.errors);

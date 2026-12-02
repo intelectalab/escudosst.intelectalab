@@ -57,14 +57,16 @@ class VulController extends Controller
     public function adjustments(Request $request): JsonResponse
     {
         MedicalAccess::can('vul.work_adjustments.read', 'Tu rol no ve las adecuaciones de puesto.');
+        // Alcance por sede y área del usuario (docs/05 §4.4): adecuaciones de los trabajadores que le corresponden.
+        $scope = \App\Core\Auth\Scope::condition('workers', 'w');
         $rows = DB::select(
             "select a.id, a.worker_id, w.full_name as worker, w.document_last4, w.current_position_id, p.name as position, a.adjustment_category, a.description,
                     a.new_position_id, np.name as new_position, a.starts_on, a.ends_on, a.status, a.vulnerability_ref, a.restricted_hazard_families,
                     a.compatibility_justification, a.created_at
                from work_adjustments a join workers w on w.id = a.worker_id
                left join positions p on p.id = w.current_position_id left join positions np on np.id = a.new_position_id
-              where a.deleted_at is null
-              order by (a.status in ('active', 'proposed')) desc, a.starts_on desc limit 300");
+              where a.deleted_at is null".($scope ? ' and '.$scope[0] : '')."
+              order by (a.status in ('active', 'proposed')) desc, a.starts_on desc limit 300", $scope[1] ?? []);
 
         // Condición real: solo el médico con la clave médica vigente; si no, «Reservado».
         $conditions = [];

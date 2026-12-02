@@ -643,11 +643,11 @@ final class SstAlerts
                       group by i.category
                      having 100.0 * count(*) filter (where i.result = 'safe') / count(*) < ".self::days('bbs_alert_pct', 80),
                 'obs.category_low', 'normal', 'Categoría de conducta bajo el umbral', fn ($r) => "En el mes pasado la categoría «{$r->ref}» tuvo solo {$r->name} % de conductas seguras: plantea una acción.", '/m/obs?t=behavior_observation_items&ref=', ['sst_manager'], false],
-            // M-REG §10: pasados register_due_notice_days del cierre del mes, ningún registro generado que cubra ese mes.
+            // M-REG §10: pasados register_due_notice_days del cierre del mes, ningún registro generado (versión formal, no la descarga rápida) que cubra ese mes.
             ['REG', "select c.id, to_char(current_date - interval '1 month', 'MM/YYYY') as ref, to_char(current_date - interval '1 month', 'YYYY-MM') as dk, '' as name, null as owner, current_date as due, 'reg' as kind from companies c
                       where c.id = nullif(current_setting('app.company_id', true), '')::uuid
                         and extract(day from current_date) >= ".self::days('register_due_notice_days', 10)."
-                        and not exists (select 1 from register_exports e where e.deleted_at is null and e.status = 'ready'
+                        and not exists (select 1 from register_exports e where e.deleted_at is null and e.status in ('generated', 'pending_signature', 'signed')
                                           and e.period_to >= (date_trunc('month', current_date) - interval '1 day')::date)",
                 'reg.period_missing', 'normal', 'Registro del periodo sin generar', fn ($r) => "Aún no se genera ningún registro obligatorio que cubra {$r->ref}.", '/m/reg?t=register_exports&ref=', ['sst_manager'], false],
             // M-MRL §10: evaluación de un requisito legal por vencer (legal_eval_notice_days antes) → al responsable.

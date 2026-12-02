@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'company', 'module:ACT'])->get('act/report-points/{id}/link', [ReportPointController::class, 'link'])->whereUuid('id');
 Route::middleware('throttle:10,1')->prefix('public/report/{company}/{token}')->group(function () {
     Route::get('/', [ReportPointController::class, 'show']);
-    Route::post('/', [ReportPointController::class, 'store']);
+    // RN-ACT-01: además del límite por QR e IP, la misma defensa anti-robots de los formularios públicos (FormShield).
+    Route::post('/', [ReportPointController::class, 'store'])->middleware('form.shield');
 });
 
 // Conversación de reportes por WhatsApp (SCR-ACT-03): Meta llama a esta dirección.
