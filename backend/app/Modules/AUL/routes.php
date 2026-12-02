@@ -31,6 +31,12 @@ Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->gro
     Route::get('portal', [VtaPortalController::class, 'show']);
     Route::put('portal/consents', [VtaPortalController::class, 'consents'])->middleware('throttle:20,1');
     Route::post('portal/recommendations/{id}', [VtaPortalController::class, 'recommendation'])->whereUuid('id')->middleware('throttle:60,1');
+    // M-VTA §11 cupos por empresa compradora; SCR-VTA-09 datos del participante para ARCO; RN-VTA-19 ARCO desde el portal.
+    Route::get('seats.xlsx', [\App\Modules\AUL\VtaReportsController::class, 'seats']);
+    Route::get('learners/{id}/export.xlsx', [\App\Modules\AUL\VtaReportsController::class, 'learnerExport'])->whereUuid('id');
+    Route::get('portal/arco', [\App\Modules\AUL\VtaReportsController::class, 'arcoIndex']);
+    Route::post('portal/arco', [\App\Modules\AUL\VtaReportsController::class, 'arcoStore'])->middleware('throttle:10,1');
+    Route::get('portal/my-data.xlsx', [\App\Modules\AUL\VtaReportsController::class, 'myData']);
     Route::get('catalog', [VtaCatalogController::class, 'link']);
     Route::put('catalog', [VtaCatalogController::class, 'setSlug']);
 });

@@ -140,8 +140,62 @@ class PrintController extends Controller
         $data = json_decode($r->r, true);
         // Los motivos de bloqueo (p. ej. «aptitud médica») no se muestran a cualquiera que escanee el QR.
         unset($data['blocking_reasons']);
+        // RN-FOT-05 / SCR-FOT-06: también el tipo de fotocheck y la foto (solo si el tipo la muestra). La función pública no los
+        // devuelve; se leen aquí dentro de la empresa del fotocheck.
+        if (($data['result'] ?? 'invalid') !== 'invalid' && ($extra = self::credentialExtras($token, $data))) {
+            $data['credential_type'] = $extra['type'];
+            if ($extra['photo']) {
+                $data['photo_url'] = \Illuminate\Support\Facades\URL::temporarySignedRoute('public.credential.photo', now()->addMinutes(10), ['token' => strtoupper($token)]);
+            }
+        }
 
         return response()->json(['data' => $data]);
+    }
+
+    /** Foto del titular del fotocheck para la verificación pública (enlace firmado de 10 minutos; solo si el tipo muestra foto). */
+    public function credentialPhoto(string $token): \Symfony\Component\HttpFoundation\Response
+    {
+        $extra = self::credentialExtras($token, null);
+        if (! $extra || ! $extra['photo']) {
+            throw ApiProblem::notFound('No hay foto.');
+        }
+        $f = $extra['photo'];
+
+        return \Illuminate\Support\Facades\Storage::disk($f->bucket)->response($f->object_key, 'foto', [
+            'Content-Type' => $f->mime_type, 'Content-Disposition' => 'inline; filename="foto"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, max-age=600',
+        ]);
+    }
+
+    /**
+     * Tipo y foto del fotocheck a partir del token del QR. El token es la huella de empresa + número (PeopleRules::credentialToken),
+     * así que se confirma la empresa comparando la huella antes de usar nada de ella.
+     * @return array{type: ?string, photo: ?object}|null
+     */
+    private static function credentialExtras(string $token, ?array $verified): ?array
+    {
+        $token = strtoupper($token);
+        $find = DB::connection('platform')->select('select id from companies where deleted_at is null'.($verified ? ' and coalesce(trade_name, legal_name) = ?' : ''),
+            $verified ? [$verified['company'] ?? ''] : []);
+        foreach ($find as $c) {
+            $out = DB::transaction(function () use ($c, $token) {
+                \App\Core\Tenancy\DbContext::setCompany($c->id);
+                $cr = DB::selectOne("select c.credential_number, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
+                                       left join workers w on w.id = c.worker_id
+                                      where c.deleted_at is null and c.token_hash = sha256(convert_to(?, 'UTF8'))", [$token]);
+                if (! $cr || \App\Modules\REC\Rules\PeopleRules::credentialToken($c->id, $cr->credential_number) !== $token) {
+                    return null;
+                }
+                $photo = $cr->shows_photo && $cr->photo_file_id
+                    ? DB::selectOne('select bucket, object_key, mime_type from files where id = ? and deleted_at is null and not is_medical', [$cr->photo_file_id]) : null;
+
+                return ['type' => $cr->type, 'photo' => $photo];
+            });
+            if ($out) {
+                return $out;
+            }
+        }
+
+        return null;
     }
 
     /** Rol trabajador: solo imprime su propio certificado o fotocheck (docs/05 §4.3). */

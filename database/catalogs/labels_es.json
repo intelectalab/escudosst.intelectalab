@@ -1323,7 +1323,8 @@
   "anpd_reference": "N.º o referencia de la comunicación",
   "holders_notification_required": "Hay que avisar a los titulares",
   "holders_notified_at": "Titulares avisados el",
-  "corrective_measures": "Medidas correctivas"
+  "corrective_measures": "Medidas correctivas",
+  "use_position_matrix": "Usa la matriz de capacitación del cargo"
  },
  "values": {
   "A": "Tipo A",

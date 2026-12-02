@@ -531,6 +531,43 @@ class PeopleRules extends RecordRules
         return $until && $until < $base ? $until : $base;
     }
 
+    /**
+     * Vuelve a evaluar un fotocheck con sus requisitos de hoy (revisión diaria y RN-FOT-03 «reevaluación por eventos»).
+     * Si cambia el estado, se marca la hora (el aviso «fotocheck no habilitado» la usa) y se avisa por webhook.
+     */
+    public static function refreshCredential(\Illuminate\Database\ConnectionInterface $db, object $c): void
+    {
+        $expires = self::credentialExpiry($c->credential_type_id, $c->valid_from, $c->worker_id, $c->contractor_worker_id);
+        $reasons = self::credentialReasons($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
+        $status = $reasons ? 'blocked' : 'active';
+        $db->update('update credentials set status = ?, expires_on = ?, blocking_reasons = ?::jsonb, last_evaluated_at = '.($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
+            [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $c->id]);
+        if ($status !== $c->status) {
+            \App\Modules\API\Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
+        }
+    }
+
+    /**
+     * RN-FOT-03, RN-FOT-10 y RN-CAP-10: reevalúa en el momento los fotochecks vigentes de un trabajador (o de varios, o de un
+     * tipo) cuando cambia algo que exigen: un certificado (también anulado), la aptitud, el SCTR, el EPP, un documento, su
+     * puesto, la matriz del cargo o los requisitos del tipo.
+     */
+    public static function refreshCredentialsFor(array $workerIds = [], array $contractorWorkerIds = [], ?string $typeId = null): void
+    {
+        $workerIds = array_values(array_filter($workerIds));
+        $contractorWorkerIds = array_values(array_filter($contractorWorkerIds));
+        if (! $workerIds && ! $contractorWorkerIds && ! $typeId) {
+            return;
+        }
+        $rows = DB::select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials
+                             where deleted_at is null and status in ('active', 'blocked')
+                               and (worker_id = any(?::uuid[]) or contractor_worker_id = any(?::uuid[]) or credential_type_id = ?)",
+            ['{'.implode(',', $workerIds).'}', '{'.implode(',', $contractorWorkerIds).'}', $typeId]);
+        foreach ($rows as $c) {
+            self::refreshCredential(DB::connection(), $c);
+        }
+    }
+
     /** Token del QR: depende de la empresa y del número (dos empresas pueden tener el mismo número). */
     public static function credentialToken(string $companyId, string $number): string
     {
@@ -571,6 +608,19 @@ class PeopleRules extends RecordRules
         $today = date('Y-m-d');
         $reqs = DB::select('select * from credential_requirements where credential_type_id = ? and deleted_at is null and is_blocking
                               and (position_id is null or position_id = ?)', [$type, $w?->current_position_id]);
+        // RN-FOT-10: con «use_position_matrix», cada tema obligatorio y vigente de la matriz de capacitación del cargo del
+        // trabajador es un requisito bloqueante más (si no está ya listado uno a uno).
+        if ($w?->current_position_id && DB::selectOne('select use_position_matrix from credential_types where id = ?', [$type])?->use_position_matrix) {
+            $listed = array_filter(array_column($reqs, 'training_id'));
+            foreach (DB::select("select q.training_id, t.title as name from position_training_requirements q join trainings t on t.id = q.training_id
+                                  where q.position_id = ? and q.requirement_level = 'mandatory' and q.is_active and q.deleted_at is null and q.training_id is not null
+                                    and (q.effective_from is null or q.effective_from <= current_date) and (q.effective_to is null or q.effective_to >= current_date)", [$w->current_position_id]) as $q) {
+                if (! in_array($q->training_id, $listed, true)) {
+                    $reqs[] = (object) ['requirement_type' => 'training', 'training_id' => $q->training_id, 'grace_days' => 0, 'description' => 'Capacitación del cargo: '.$q->name,
+                        'worker_document_kind' => null];
+                }
+            }
+        }
         foreach ($reqs as $r) {
             $until = null;
             $ok = match ($r->requirement_type) {

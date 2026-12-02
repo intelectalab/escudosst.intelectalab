@@ -50,10 +50,15 @@ export function VerifyResult({ kind, code, company }: { kind: "certificate" | "c
       ? [["Titular", r.holder_name], ["Documento", r.holder_document_masked], ["Curso o tema", r.course_title], ["Horas", r.hours], ["Emitido", d(r.issued_on)], ["Vence", r.expires_on ? d(r.expires_on) : "Sin vencimiento"], ["Código", r.certificate_code], ["Empresa emisora", r.company]]
       : kind === "policy"
         ? [["Empresa", r.company], ["RUC", r.ruc], ["Política", r.title], ["Versión", r.version_number], ["Vigente desde", d(r.effective_on)], ["Aprobada", d(r.approved_at)]]
-        : [["Titular", r.name], ["Puesto", r.position], ["Fotocheck", r.credential_number], ["Vence", d(r.expires_on)], ["Empresa", r.company]];
+        : [["Titular", r.name], ["Puesto", r.position], ["Tipo de fotocheck", r.credential_type], ["Fotocheck", r.credential_number], ["Vence", d(r.expires_on)], ["Empresa", r.company]];
   return (
     <div className="site-card space-y-4 p-6">
       <p className={`rounded-xl px-4 py-3 text-lg font-bold ${tone}`}>{label}</p>
+      {kind === "credential" && typeof r.photo_url === "string" && r.result !== "invalid" && (
+        // RN-FOT-05: foto del titular solo si el tipo de fotocheck la muestra (enlace que vence a los 10 minutos).
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={r.photo_url} alt={`Foto de ${String(r.name ?? "el titular")}`} className="h-32 w-28 rounded-xl border border-[var(--site-border,#d5dde7)] object-cover" />
+      )}
       {r.result !== "invalid" && r.result !== "not_public" && (
         <dl className="grid gap-2 sm:grid-cols-2">
           {rows.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => (

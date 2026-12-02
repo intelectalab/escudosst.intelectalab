@@ -117,14 +117,7 @@ final class SstAlerts
         \App\Modules\REC\Rules\PeopleRules::syncLeave($db);
         foreach ($db->select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials where deleted_at is null and status in ('active','blocked')") as $c) {
             // RN-FOT-02: el fin de vigencia sigue al requisito que vence primero (si se renovó, se extiende hasta la vigencia del tipo).
-            $expires = \App\Modules\REC\Rules\PeopleRules::credentialExpiry($c->credential_type_id, $c->valid_from, $c->worker_id, $c->contractor_worker_id);
-            $reasons = \App\Modules\REC\Rules\PeopleRules::credentialReasons($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
-            $status = $reasons ? 'blocked' : 'active';
-            $db->update('update credentials set status = ?, expires_on = ?, blocking_reasons = ?::jsonb, last_evaluated_at = '.($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
-                [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $c->id]);
-            if ($status !== $c->status) {
-                \App\Modules\API\Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
-            }
+            \App\Modules\REC\Rules\PeopleRules::refreshCredential($db, $c);
         }
     }
 

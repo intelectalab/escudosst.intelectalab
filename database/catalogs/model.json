@@ -4923,6 +4923,17 @@
     "comment": null
    },
    {
+    "name": "external_learner_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "external_learners.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -38781,6 +38792,17 @@
     "encrypted": false,
     "generated": null,
     "comment": null
+   },
+   {
+    "name": "use_position_matrix",
+    "type": "boolean",
+    "not_null": true,
+    "default": "false",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "RN-FOT-10: los temas obligatorios de la matriz de capacitación del cargo también son requisitos del fotocheck"
    },
    {
     "name": "created_at",

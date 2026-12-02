@@ -17608,6 +17608,15 @@ INSERT INTO platform_roles (code, name, description, permissions, is_system) VAL
     '{"site": "edit", "accounts": "view", "plans": "view", "metrics": "view", "tickets": "view"}', false)
 ON CONFLICT (code) DO NOTHING;
 
+-- FOT · credential_types.use_position_matrix (added): RN-FOT-10, requisitos de capacitación desde la matriz del cargo
+ALTER TABLE credential_types ADD COLUMN IF NOT EXISTS use_position_matrix boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN credential_types.use_position_matrix IS '[FOT] RN-FOT-10: los temas obligatorios de la matriz de capacitación del cargo también son requisitos del fotocheck';
+
+-- TRB · arco_requests.external_learner_id (added): M-VTA RN-VTA-19, ARCO del participante externo desde su portal
+ALTER TABLE arco_requests ADD COLUMN IF NOT EXISTS external_learner_id uuid REFERENCES external_learners (id);
+CREATE INDEX IF NOT EXISTS idx_arco_requests_external_learner ON arco_requests (external_learner_id);
+COMMENT ON COLUMN arco_requests.external_learner_id IS '[TRB] Participante externo que pide (M-VTA RN-VTA-19); el trabajador va en worker_id';
+
 -- ---------- Propiedad de lo agregado después del bloque de propiedad (sin tocar permisos de escudo_definer)
 DO $$
 DECLARE r record;

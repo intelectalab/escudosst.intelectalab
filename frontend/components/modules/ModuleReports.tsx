@@ -2,7 +2,8 @@
 
 // Reportes de listas por módulo (§11 de las fichas): padrón de trabajadores (TRB), usuarios × roles × alcances (USR),
 // lista maestra de documentos (DOC), acciones con % de cierre en plazo y antigüedad de abiertas (ACR), causas por
-// categoría en Pareto (INV) y firmas pendientes por módulo y responsable (FIR).
+// categoría en Pareto (INV), firmas pendientes por módulo y responsable (FIR), riesgos significativos y estado de controles
+// (IPC), registro de cambios (MOC), lista maestra de PETS (PET) y evaluación de cumplimiento legal del periodo (MRL).
 
 import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
@@ -16,9 +17,12 @@ const EXCEL: Record<string, [string, string, string]> = {
   DOC: ["/reports/documents.xlsx", "lista-maestra-documentos.xlsx", "Lista maestra de documentos (Excel)"],
   ACR: ["/reports/corrective_actions.xlsx", "acciones-correctivas.xlsx", "Acciones (Excel)"],
   FIR: ["/reports/signature_requests.xlsx", "firmas-pendientes.xlsx", "Firmas pendientes (Excel)"],
+  IPC: ["/reports/iperc_significant.xlsx", "iperc-riesgos-significativos.xlsx", "Riesgos significativos y estado de controles (Excel)"],
+  MOC: ["/reports/change_requests.xlsx", "registro-de-cambios.xlsx", "Registro de cambios con su evaluación (Excel)"],
+  PET: ["/reports/procedures.xlsx", "lista-maestra-pets.xlsx", "Lista maestra de PETS (Excel)"],
 };
 
-export const hasModuleReports = (code: string) => code in EXCEL || code === "INV";
+export const hasModuleReports = (code: string) => code in EXCEL || code === "INV" || code === "MRL";
 
 export function ModuleReports({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
@@ -47,6 +51,7 @@ export function ModuleReports({ code }: { code: string }) {
         )}
         {code === "ACR" && <ActionsReport />}
         {code === "INV" && <CausesPareto />}
+        {code === "MRL" && <LegalPeriodReport />}
       </div>
     </details>
   );
@@ -136,6 +141,34 @@ function CausesPareto() {
         </tbody>
       </table>
       <p className="mt-1 text-xs text-muted">En negrita, las categorías que suman hasta el 80 % de las causas.</p>
+    </div>
+  );
+}
+
+/** M-MRL §11: informe de evaluación de cumplimiento legal del periodo elegido. */
+function LegalPeriodReport() {
+  const year = new Date().getFullYear();
+  const [from, setFrom] = useState(`${year}-01-01`);
+  const [to, setTo] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await downloadFile(`/reports/legal_evaluations.xlsx?from=${from}&to=${to}`, `evaluacion-cumplimiento-legal-${from}-${to}.xlsx`);
+    } catch (e) {
+      setMsg((e as ApiError).detail ?? (e as ApiError).title);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="text-xs font-semibold text-muted">Desde<input type="date" className="input mt-1 block !w-auto" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="text-xs font-semibold text-muted">Hasta<input type="date" className="input mt-1 block !w-auto" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+      <Button icon="download" loading={busy} onClick={download}>Evaluación de cumplimiento legal del periodo (Excel)</Button>
+      {msg && <span role="alert" className="text-sm text-bad">{msg}</span>}
     </div>
   );
 }

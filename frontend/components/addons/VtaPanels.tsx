@@ -312,6 +312,7 @@ export function VtaDashboard() {
           <label>Desde<input type="date" className="input mt-1 !w-36" value={p.from} onChange={(e) => setP({ ...p, from: e.target.value })} /></label>
           <label>Hasta<input type="date" className="input mt-1 !w-36" value={p.to} onChange={(e) => setP({ ...p, to: e.target.value })} /></label>
           <Button size="sm" onClick={download}>Reporte en Excel</Button>
+          <Button size="sm" onClick={() => downloadFile("/vta/seats.xlsx", "cupos-por-empresa.xlsx").catch((e) => setErr(errText(e)))}>Cupos por empresa compradora (Excel)</Button>
         </div>
       </div>
       {d && (
@@ -540,10 +541,79 @@ export function VtaPortal() {
           <p className="font-semibold">Mis datos</p>
           <p>{d.learner.first_name} {d.learner.last_name} · {d.learner.email} · documento {d.learner.document}</p>
           <label className="flex items-center gap-2"><input type="checkbox" checked={d.learner.marketing_consent} onChange={(e) => consent(e.target.checked)} /> Acepto recibir información de otros cursos por correo (puedes quitarlo cuando quieras)</label>
-          <p className="text-xs text-muted">Para ver, corregir o eliminar tus datos (derechos ARCO), escribe a la empresa que te vendió el curso.</p>
         </section>
       )}
+      {d.learner && <LearnerArco />}
       {msg && <p className="text-sm text-bad">{msg}</p>}
+    </div>
+  );
+}
+
+type Arco = { id: string; request_type: string; received_at: string; due_on: string; status: string; resolution: string | null };
+const ARCO_TYPES: [string, string][] = [["access", "Acceso: saber qué datos tienen de mí"], ["rectification", "Rectificación: corregir un dato"], ["cancellation", "Cancelación: eliminar mis datos"], ["opposition", "Oposición: que dejen de usar mis datos para algo"], ["portability", "Portabilidad: recibir mis datos"]];
+const ARCO_ST: Record<string, string> = { received: "Recibida", in_review: "En revisión", extension_requested: "Plazo ampliado", resolved: "Atendida", rejected: "Denegada", withdrawn: "Retirada" };
+
+/** M-VTA RN-VTA-19: el participante descarga sus datos y ejerce sus derechos ARCO desde su portal. */
+function LearnerArco() {
+  const [rows, setRows] = useState<Arco[]>([]);
+  const [f, setF] = useState({ request_type: "access", description: "" });
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api<{ data: Arco[] }>("/vta/portal/arco", { withCompany: true }).then((r) => setRows(r.data)).catch(() => undefined);
+  useEffect(() => { load(); }, []);
+  const send = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ data: { due_on: string } }>("/vta/portal/arco", { method: "POST", withCompany: true, body: f });
+      setMsg({ text: `Solicitud enviada. La empresa debe responderte hasta el ${new Date(r.data.due_on + "T12:00:00").toLocaleDateString("es-PE")}.`, ok: true });
+      setF({ ...f, description: "" });
+      load();
+    } catch (e) {
+      setMsg({ text: errText(e), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+      <p className="font-semibold">Mis derechos sobre mis datos (ARCO)</p>
+      <p className="text-xs text-muted">Puedes descargar los datos que la empresa tiene de ti o pedirle que los corrija, los elimine o deje de usarlos. La empresa te responde dentro del plazo legal.</p>
+      <Button size="sm" icon="download" onClick={() => downloadFile("/vta/portal/my-data.xlsx", "mis-datos.xlsx").catch((e) => setMsg({ text: errText(e), ok: false }))}>Descargar mis datos (Excel)</Button>
+      <div className="grid gap-2 sm:grid-cols-[16rem_1fr]">
+        <label className="text-xs font-semibold text-muted">Qué quieres hacer
+          <select className="input mt-1" value={f.request_type} onChange={(e) => setF({ ...f, request_type: e.target.value })}>
+            {ARCO_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-muted">Detalle
+          <textarea className="input mt-1" rows={2} maxLength={2000} value={f.description} placeholder="Ej.: mi apellido está mal escrito, es Quispe" onChange={(e) => setF({ ...f, description: e.target.value })} />
+        </label>
+      </div>
+      <Button size="sm" loading={busy} onClick={send}>Enviar solicitud</Button>
+      {msg && <p role="status" className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+      {rows.length > 0 && (
+        <ul className="divide-y divide-line">
+          {rows.map((r) => (
+            <li key={r.id} className="py-1.5">
+              {ARCO_TYPES.find(([v]) => v === r.request_type)?.[1].split(":")[0] ?? r.request_type} · {new Date(r.received_at).toLocaleDateString("es-PE")} · {ARCO_ST[r.status] ?? r.status}
+              {r.status === "received" || r.status === "in_review" ? ` · respuesta hasta el ${new Date(r.due_on + "T12:00:00").toLocaleDateString("es-PE")}` : ""}
+              {r.resolution && <span className="block text-xs text-muted">Respuesta: {r.resolution}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** SCR-VTA-09: exportar los datos de un participante externo para atender su solicitud ARCO. */
+export function LearnerExport({ row }: { row: RecordRow }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" icon="download" onClick={() => downloadFile(`/vta/learners/${row.id}/export.xlsx`, "datos-participante.xlsx").catch((e) => setMsg(errText(e)))}>Exportar sus datos (solicitud ARCO)</Button>
+      {msg && <span className="text-xs text-bad">{msg}</span>}
     </div>
   );
 }

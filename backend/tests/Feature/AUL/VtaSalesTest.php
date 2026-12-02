@@ -260,3 +260,35 @@ it('no matricula de nuevo a quien ya tiene una matrícula vigente del curso: res
         'email' => 'dup.vs@example.com'], $this->h)->assertStatus(409)->assertJsonPath('title', 'Matrícula vigente');
     expect($this->getJson("/api/v1/vta/licenses/{$lic}/assignments", $this->h)->assertOk()->json('data.license.used'))->toBe(0);
 });
+
+it('reporte de cupos por empresa compradora, datos del participante para ARCO y ARCO desde su portal (M-VTA §11, SCR-VTA-09, RN-VTA-19)', function () {
+    $n = random_int(100000, 999999);
+    $o = $this->postJson('/api/v1/vta/sell', vtaPerson(['course_offer_id' => $this->offer, 'document_number' => '76767676', 'email' => "ana.arco{$n}@example.com"]), $this->h)->json('data');
+    $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'yape', 'reference' => 'ARCO-01', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertOk();
+    $c = $this->postJson('/api/v1/vta/sell', ['course_offer_id' => $this->offer, 'buyer_type' => 'company', 'document_type' => 'RUC', 'document_number' => '20577777771',
+        'legal_name' => 'Cupos Arco SAC', 'ruc' => '20577777771', 'email' => "rep.arco{$n}@example.com", 'seats' => 3], $this->h)->json('data');
+    $this->postJson("/api/v1/vta/orders/{$c['id']}/pay", ['method' => 'transfer', 'reference' => 'ARCO-02', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertOk();
+
+    // Cupos por empresa compradora (Excel).
+    $x = $this->get('/api/v1/vta/seats.xlsx', $this->h)->assertOk();
+    expect($x->headers->get('Content-Type'))->toContain('spreadsheetml');
+
+    // Datos del participante para atender su ARCO (equipo de la empresa).
+    $learner = vtaQuery('select id from external_learners where email = ?', ["ana.arco{$n}@example.com"])[0]->id;
+    $this->get("/api/v1/vta/learners/{$learner}/export.xlsx", $this->h)->assertOk();
+
+    // El participante pide una rectificación desde su portal y descarga sus datos.
+    $user = DB::connection('platform')->selectOne('select id from users where email = ?', ["ana.arco{$n}@example.com"])->id;
+    app('auth')->forgetGuards();
+    Permissions::flush();
+    $hl = authHeaders(vtaToken($user), HUAYLAS_ID);
+    $this->postJson('/api/v1/vta/portal/arco', ['request_type' => 'rectification'], $hl)->assertStatus(422)->assertJsonValidationErrors('description');
+    $r = $this->postJson('/api/v1/vta/portal/arco', ['request_type' => 'rectification', 'description' => 'Mi apellido está mal escrito'], $hl)->assertCreated()->json('data');
+    expect($r['due_on'])->not->toBeNull();
+    expect($this->getJson('/api/v1/vta/portal/arco', $hl)->assertOk()->json('data.0.status'))->toBe('received');
+    $this->get('/api/v1/vta/portal/my-data.xlsx', $hl)->assertOk();
+    $row = vtaQuery('select external_learner_id, worker_id, channel, request_type from arco_requests where id = ?', [$r['id']])[0];
+    expect($row->external_learner_id)->toBe($learner)->and($row->worker_id)->toBeNull()->and($row->channel)->toBe('app');
+    // El aviso va a los administradores de la cuenta (en la base de pruebas, Huaylas no tiene uno).
+    DB::delete("delete from personal_access_tokens where name = 'e2e-vp'");
+});

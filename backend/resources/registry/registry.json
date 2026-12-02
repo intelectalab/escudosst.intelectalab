@@ -1475,6 +1475,12 @@
      "name": "response_file_id",
      "label": "Archivo de respuesta",
      "type": "file"
+    },
+    {
+     "name": "external_learner_id",
+     "label": "Participante externo",
+     "type": "ref",
+     "ref": "external_learners"
     }
    ]
   },
@@ -17040,6 +17046,12 @@
      "label": "Activo",
      "type": "bool",
      "default": true
+    },
+    {
+     "name": "use_position_matrix",
+     "label": "Usa la matriz de capacitación del cargo",
+     "type": "bool",
+     "default": false
     }
    ]
   },

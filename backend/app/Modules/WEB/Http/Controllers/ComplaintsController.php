@@ -87,10 +87,17 @@ class ComplaintsController extends Controller
     }
 
     /** Reporte en CSV (se abre con Excel): una fila por hoja, sin datos personales. */
-    public function export(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
     {
-        $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from']]);
+        $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from'], 'format' => ['nullable', 'in:csv,xlsx']]);
         $rows = $this->service->report($data['from'] ?? null, $data['to'] ?? null);
+        // M-WEB §11: el reporte para Indecopi también en Excel (formato a confirmar con abogado).
+        if (($data['format'] ?? 'csv') === 'xlsx') {
+            return response(\App\Core\Support\Xlsx::build('Libro de Reclamaciones', $rows, 1), 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="libro-de-reclamaciones-'.now('America/Lima')->format('Y-m-d').'.xlsx"',
+            ]);
+        }
         $name = 'libro-de-reclamaciones-'.now('America/Lima')->format('Y-m-d').'.csv';
 
         return response()->streamDownload(function () use ($rows) {

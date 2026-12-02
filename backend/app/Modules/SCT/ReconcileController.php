@@ -80,12 +80,13 @@ class ReconcileController extends Controller
             }
         }
         $required = DB::select(
-            "select w.id, w.full_name, '****' || w.document_last4 as document, ps.name as position, s.name as site
+            "select w.id, w.full_name, '****' || w.document_last4 as document, ps.name as position, s.name as site,
+                    (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = w.current_area_id) as manager_user_id
                from workers w left join positions ps on ps.id = w.current_position_id left join sites s on s.id = w.current_site_id
               where w.deleted_at is null and w.status = 'active' and (coalesce(ps.requires_sctr, false) or coalesce(s.requires_sctr, false))
               order by w.full_name");
-        $uncovered = array_values(array_map(fn ($w) => ['full_name' => $w->full_name, 'document' => $w->document, 'position' => $w->position, 'site' => $w->site],
-            array_filter($required, fn ($w) => ! isset($ids[$w->id]) && ! $this->covered($w->id, $p->coverage_kind, $from, $to))));
+        $missing = array_filter($required, fn ($w) => ! isset($ids[$w->id]) && ! $this->covered($w->id, $p->coverage_kind, $from, $to));
+        $uncovered = array_values(array_map(fn ($w) => ['full_name' => $w->full_name, 'document' => $w->document, 'position' => $w->position, 'site' => $w->site], $missing));
 
         $created = 0;
         if ($apply) {
@@ -101,6 +102,15 @@ class ReconcileController extends Controller
                     $created++;
                 }
             });
+        }
+
+        // M-SCT §10: «Trabajador sin cobertura» → jefe de área y Jefe SST al conciliar (al guardar la conciliación del periodo).
+        if ($apply) {
+            foreach ($missing as $w) {
+                \App\Modules\NOT\Notify::users(array_filter([$w->manager_user_id, ...\App\Modules\NOT\Notify::roles(['sst_manager'])]), 'sct.worker_uncovered', 'SCT', $w->id,
+                    'Trabajador sin SCTR', "{$w->full_name} requiere SCTR y no figura como asegurado en la constancia del periodo ".date('d/m/Y', strtotime($from)).' al '.date('d/m/Y', strtotime($to)).'.',
+                    '/m/sct?t=sctr_coverages&worker='.$w->id, 'high', 'sct.worker_uncovered:'.$w->id.':'.$from);
+            }
         }
 
         return response()->json(['data' => [

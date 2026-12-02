@@ -41,6 +41,50 @@ class PsiController extends Controller
         ]]);
     }
 
+    /** M-PSI §11: resultados psicosociales agregados (general y por área con el mínimo de respuestas) en Excel. Sin datos de personas. */
+    public function resultsXlsx(string $id): \Illuminate\Http\Response
+    {
+        if (! in_array('psi.psychosocial_surveys.read', \App\Core\Auth\Permissions::effective(), true)) {
+            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no ve las encuestas psicosociales.');
+        }
+        $s = DB::selectOne('select id, title, starts_on, ends_on, status, results from psychosocial_surveys where id = ? and deleted_at is null', [$id])
+            ?? throw \App\Core\Http\ApiProblem::notFound('La encuesta no existe.');
+        $res = json_decode((string) $s->results, true);
+        if (! $res) {
+            throw new \App\Core\Http\ApiProblem(409, 'conflict', 'Sin resultados', 'Los resultados se calculan al cerrar la encuesta.');
+        }
+        $levels = ['low' => 'Bajo', 'medium' => 'Medio', 'high' => 'Alto', 'very_high' => 'Muy alto'];
+        $lv = fn ($l) => $levels[$l] ?? (string) $l;
+        $out = [['RESULTADOS PSICOSOCIALES AGREGADOS'], [$s->title.' · del '.date('d/m/Y', strtotime($s->starts_on)).' al '.date('d/m/Y', strtotime($s->ends_on))],
+            ['Respuestas: '.(int) $res['responses'].' · Mínimo por grupo para mostrar resultados: '.(int) $res['min_group'].' · Encuesta anónima: no contiene datos de personas.'], []];
+        if (! ($res['shown'] ?? false)) {
+            $out[] = ['Hubo menos respuestas que el mínimo: para proteger el anonimato no se muestran resultados.'];
+        } else {
+            $head = ['Dimensión', 'General (%)', 'Nivel'];
+            foreach ($res['areas'] as $a) {
+                array_push($head, $a['area'].' (%)', 'Nivel');
+            }
+            $out[] = $head;
+            foreach ($res['dimensions'] as $i => $dim) {
+                $row = [$dim['name'], $dim['score'], $lv($dim['level'])];
+                foreach ($res['areas'] as $a) {
+                    $ad = $a['dimensions'][$i] ?? null;
+                    array_push($row, $ad['score'] ?? null, $lv($ad['level'] ?? ''));
+                }
+                $out[] = $row;
+            }
+            if (($res['hidden_responses'] ?? 0) > 0) {
+                $out[] = [];
+                $out[] = [$res['hidden_responses'].' respuesta(s) de áreas con menos del mínimo cuentan en el general pero no se muestran por área.'];
+            }
+        }
+
+        return response(\App\Core\Support\Xlsx::build('Resultados', $out, 5), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="resultados-psicosociales.xlsx"',
+        ]);
+    }
+
     public function show(string $company, string $survey, string $sig): JsonResponse
     {
         return $this->inCompany($company, $survey, $sig, function (object $s) {

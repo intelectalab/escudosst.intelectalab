@@ -15,7 +15,7 @@ type Ver = { id: string; version_number: number; title: string; status: string; 
 type W = { id: string; name: string; document_number: string; hire_on: string | null; site: string | null; status: string | null; method: string | null; delivered_on: string | null;
   state: "delivered" | "in_grace" | "late" };
 type Data = { current: Ver | null; stats: { active: number; delivered: number; late: number; pct: number | null } | null; workers: W[];
-  contractors: { legal_name: string; workers: number; delivered: number }[]; grace_days: number; drafts: Ver[]; sections: string[]; can_deliver: boolean };
+  contractors: { legal_name: string; workers: number; delivered: number }[]; grace_days: number; drafts: Ver[]; sections: string[]; can_deliver: boolean; required?: boolean };
 const STATUS: Record<string, string> = { draft: "Borrador", in_review: "Enviada a aprobación", approved: "Aprobada", current: "Vigente", obsolete: "Obsoleta" };
 const STATE: Record<W["state"], [string, string]> = { delivered: ["Entregado", "text-ok"], in_grace: ["Pendiente (en plazo)", "text-amber-ink"], late: ["Pendiente (fuera de plazo)", "text-bad"] };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
@@ -47,6 +47,12 @@ export function RisOverview({ readOnly }: { readOnly: boolean }) {
 
   return (
     <div className="space-y-4">
+      {d.required !== undefined && (
+        // RN-RIS-01: obligatorio para empresas con comité SST; recomendado para las que tienen supervisor.
+        <p className={`rounded-lg px-3 py-2 text-sm ${d.required ? "bg-amber-soft text-amber-ink" : "bg-brand-soft/60 text-brand-strong"}`}>
+          {d.required ? "Obligatorio para tu empresa: tiene Comité de SST (Ley 29783, art. 34)." : "Recomendado para tu empresa: con Supervisor de SST el reglamento no es obligatorio, pero ayuda a ordenar las reglas internas."}
+        </p>
+      )}
       <Card title="RISST vigente" action={<Button size="sm" icon="download" onClick={() => downloadFile("/ris/deliveries.xlsx", "cargos-risst.xlsx")}>Relación de cargos (Excel)</Button>}>
         {msg && <p role={msg.ok ? "status" : "alert"} className={`mb-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
         {!c ? <p className="text-sm text-muted">Aún no hay un RISST vigente.</p> : (

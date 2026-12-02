@@ -64,7 +64,11 @@ class RisstToolsController extends Controller
                   where c.deleted_at is null group by c.id, c.legal_name order by c.legal_name", [$cur->id]);
         }
 
+        // RN-RIS-01: obligatorio con comité SST (sst_model = committee); en empresas menores, recomendado.
+        $required = DB::selectOne('select sst_model from companies where id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId])?->sst_model === 'committee';
+
         return response()->json(['data' => [
+            'required' => $required,
             'current' => $cur,
             'stats' => $stats,
             'workers' => $workers,

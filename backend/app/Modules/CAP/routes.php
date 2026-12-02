@@ -27,6 +27,9 @@ Route::middleware('throttle:30,1')->prefix('public/verify')->group(function () {
         ->withoutMiddleware('throttle:30,1')->middleware('throttle:cert-verify');
     Route::get('credential/{token}', [\App\Modules\CAP\PrintController::class, 'verifyCredential'])->where('token', '[A-Za-z0-9]{8,64}')
         ->withoutMiddleware('throttle:30,1')->middleware('throttle:cred-verify');
+    // RN-FOT-05: foto del titular (si el tipo la muestra) con enlace firmado que vence a los 10 minutos.
+    Route::get('credential/{token}/photo', [\App\Modules\CAP\PrintController::class, 'credentialPhoto'])->where('token', '[A-Za-z0-9]{8,64}')
+        ->middleware('signed')->name('public.credential.photo');
     // SCR-CAP-12/13: página pública de verificación de una empresa (nombre, texto propio y si está activa).
     Route::get('company/{company}', [\App\Modules\CAP\PrintController::class, 'verifyPage'])->whereUuid('company')
         ->withoutMiddleware('throttle:30,1')->middleware('throttle:cert-verify');

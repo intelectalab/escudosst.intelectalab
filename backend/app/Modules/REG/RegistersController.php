@@ -492,9 +492,29 @@ class RegistersController extends Controller
                        left join exposure_limits l on l.id = m.exposure_limit_id
                       where m.deleted_at is null and m.status <> 'voided' and (m.measured_at at time zone 'America/Lima')::date between ? and ?".$sf('pt.site_id').' order by m.measured_at', $range);
 
-                return [['Fecha', 'Agente', 'Punto', 'Valor', 'Unidad', 'Límite', 'Unidad del límite', 'Resultado', 'Equipo', 'Calibración'],
-                    array_map(fn ($r) => [$dt($r->measured_at), $r->agent, $r->point, $r->value === null ? null : (float) $r->value, $r->unit,
-                        $r->limit_value === null ? null : (float) $r->limit_value, $r->limit_unit, $this->label('measurements', 'result', $r->result), $r->equipment, $d($r->equipment_calibration_on)], $rows)];
+                $out = array_map(fn ($r) => [$dt($r->measured_at), $r->agent, $r->point, $r->value === null ? null : (float) $r->value, $r->unit,
+                    $r->limit_value === null ? null : (float) $r->limit_value, $r->limit_unit, $this->label('measurements', 'result', $r->result), $r->equipment, $d($r->equipment_calibration_on)], $rows);
+                // R.M. 050-2013-TR y M-PSI §11: el mismo registro lleva los factores de riesgo disergonómicos (evaluaciones aprobadas)
+                // y psicosociales (resultados agregados de las encuestas cerradas, sin datos de personas).
+                foreach (DB::select(
+                    "select e.assessed_on, e.method, coalesce(po.name, ar.name, 'Puesto') as point, e.score, e.risk_level
+                       from ergonomic_assessments e left join positions po on po.id = e.position_id left join areas ar on ar.id = e.area_id
+                      where e.deleted_at is null and e.status <> 'draft' and e.assessed_on between ? and ?".$sf('ar.site_id').' order by e.assessed_on', $range) as $e) {
+                    $out[] = [$d($e->assessed_on), 'Factor disergonómico ('.$this->label('ergonomic_assessments', 'method', $e->method).')', $e->point,
+                        $e->score === null ? null : (float) $e->score, 'puntaje', null, null, $this->label('ergonomic_assessments', 'risk_level', $e->risk_level), null, null];
+                }
+                if (! $site) {
+                    foreach (DB::select("select title, ends_on, results from psychosocial_surveys where deleted_at is null and status in ('closed', 'reported') and results is not null
+                                          and ends_on between ? and ? order by ends_on", $range) as $sv) {
+                        $res = json_decode((string) $sv->results, true) ?: [];
+                        foreach ($res['shown'] ?? false ? ($res['dimensions'] ?? []) : [] as $dim) {
+                            $out[] = [$d($sv->ends_on), 'Factor psicosocial: '.$dim['name'], 'Toda la empresa · '.$sv->title.' ('.(int) ($res['responses'] ?? 0).' respuestas)',
+                                $dim['score'] === null ? null : (float) $dim['score'], '% de riesgo', null, null, ['low' => 'Bajo', 'medium' => 'Medio', 'high' => 'Alto'][$dim['level'] ?? ''] ?? '', 'Encuesta anónima', null];
+                        }
+                    }
+                }
+
+                return [['Fecha', 'Agente o factor', 'Punto, puesto o área', 'Valor', 'Unidad', 'Límite', 'Unidad del límite', 'Resultado', 'Equipo o instrumento', 'Calibración'], $out];
             case 'inspections':
                 $rows = DB::select(
                     "select i.code, i.title, i.inspection_type, s.name as site, i.scheduled_on, i.completed_at, i.score_pct, i.status,

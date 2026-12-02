@@ -377,16 +377,16 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
   );
 }
 
-/** Reporte del Libro para Indecopi: CSV (se abre con Excel), sin datos personales, filtrable por fechas. */
+/** Reporte del Libro para Indecopi: Excel o CSV, sin datos personales, filtrable por fechas. */
 function ExportBar({ onError }: { onError: (msg: string) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function download() {
+  async function download(format: "csv" | "xlsx") {
     setBusy(true);
     try {
-      const q = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) });
+      const q = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), format });
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/internal/site/complaints/export?${q}`, {
         headers: { Authorization: `Bearer ${session.getToken()}` },
       });
@@ -394,7 +394,7 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `libro-de-reclamaciones${from ? `-desde-${from}` : ""}${to ? `-hasta-${to}` : ""}.csv`;
+      a.download = `libro-de-reclamaciones${from ? `-desde-${from}` : ""}${to ? `-hasta-${to}` : ""}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -408,7 +408,7 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
     <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm">
       <div className="min-w-[12rem] flex-1">
         <p className="text-sm font-semibold">Reporte para Indecopi</p>
-        <p className="text-xs text-muted">Una fila por hoja: código, fechas, tipo, estado y si se respondió a tiempo. Sin datos personales. Se abre con Excel.</p>
+        <p className="text-xs text-muted">Una fila por hoja: código, fechas, tipo, estado y si se respondió a tiempo. Sin datos personales. En Excel o CSV (formato a confirmar con abogado).</p>
       </div>
       <label className="text-xs font-semibold text-muted">
         Desde
@@ -418,8 +418,11 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
         Hasta
         <input className="input mt-1 !py-2" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
       </label>
-      <Button icon="file" loading={busy} onClick={download}>
-        Descargar reporte
+      <Button icon="file" loading={busy} onClick={() => download("xlsx")}>
+        Descargar en Excel
+      </Button>
+      <Button variant="secondary" loading={busy} onClick={() => download("csv")}>
+        CSV
       </Button>
     </section>
   );

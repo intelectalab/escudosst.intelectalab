@@ -60,6 +60,10 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('reports')->controller(\A
     Route::get('corrective_actions.xlsx', 'actions')->middleware('module:ACR');
     Route::get('investigation_causes', 'causes')->middleware('module:INV');
     Route::get('signature_requests.xlsx', 'pendingSignatures')->middleware('module:FIR');
+    Route::get('iperc_significant.xlsx', 'ipercSignificant')->middleware('module:IPC');
+    Route::get('change_requests.xlsx', 'changes')->middleware('module:MOC');
+    Route::get('procedures.xlsx', 'procedures')->middleware('module:PET');
+    Route::get('legal_evaluations.xlsx', 'legalEvaluations')->middleware('module:MRL');
 });
 
 // Charlas de 5 minutos (M-CH5 SCR-CH5-01/02): trabajadores del área, registro rápido y cobertura del día por área.

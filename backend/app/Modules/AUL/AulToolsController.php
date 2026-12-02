@@ -436,6 +436,8 @@ class AulToolsController extends Controller
             DB::update("update training_certificates set status = 'voided', voided_by = ?, voided_at = now(), void_reason = ?, updated_at = now()
                          where course_enrollment_id = ? and deleted_at is null and status <> 'voided'",
                 [(string) auth()->id(), mb_substr('Nota modificada: '.$reason, 0, 1000), $e->id]);
+            // RN-CAP-10: el certificado anulado deja de cumplir el requisito del fotocheck en el mismo momento.
+            \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$e->worker_id ?? null], [$e->contractor_worker_id ?? null]);
         }
 
         return $state;

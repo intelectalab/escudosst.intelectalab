@@ -190,6 +190,7 @@ class CertificatesController extends Controller
         \App\Modules\NOT\FichaEvents::certificate($old->id, 'voided', 'validated');
         \App\Modules\NOT\FichaEvents::certificate($new, 'validated', null);
         \App\Modules\API\Webhooks::queue('training_certificates', 'create', $new, ['status' => 'validated']);
+        \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$old->worker_id], [$old->contractor_worker_id]);   // RN-CAP-10
 
         return response()->json(['data' => ['id' => $new, 'certificate_code' => $code, 'replaces_certificate_id' => $old->id]], 201);
     }

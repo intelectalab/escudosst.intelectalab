@@ -52,6 +52,33 @@ final class FichaEvents
         } catch (\Throwable) {
             // El aviso nunca impide guardar el registro.
         }
+        try {
+            self::credentialEvents($op, $table, $id, $values, $current);
+        } catch (\Throwable) {
+            // La revisión diaria vuelve a evaluar los fotochecks si esto falla.
+        }
+    }
+
+    /** RN-FOT-03 / RN-FOT-10 / RN-CAP-10: lo que cambia un requisito del fotocheck lo reevalúa en el momento. */
+    private static function credentialEvents(string $op, string $table, string $id, array $values, ?object $current): void
+    {
+        $row = fn (string $sql) => DB::selectOne($sql, [$id]);
+        match ($table) {
+            'training_certificates' => ($r = $row('select worker_id, contractor_worker_id from training_certificates where id = ?'))
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
+            'fitness_status', 'ppe_deliveries', 'worker_documents' => ($r = $row("select worker_id from {$table} where id = ?"))
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id]),
+            'sctr_coverages' => ($r = $row('select worker_id, contractor_worker_id from sctr_coverages where id = ?'))
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
+            'workers' => array_key_exists('current_position_id', $values) && ($values['current_position_id'] ?? null) !== ($current?->current_position_id ?? null)
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$id]),
+            'position_training_requirements' => ($r = $row('select position_id from position_training_requirements where id = ?'))
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor(array_column(DB::select("select id from workers where current_position_id = ? and deleted_at is null and status = 'active'", [$r->position_id]), 'id')),
+            'credential_requirements' => ($r = $row('select credential_type_id from credential_requirements where id = ?'))
+                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([], [], $r->credential_type_id),
+            'credential_types' => $op !== 'create' && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([], [], $id),
+            default => null,
+        };
     }
 
     private static function entered(array $values, ?object $current, string $status): bool

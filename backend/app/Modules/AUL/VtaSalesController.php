@@ -63,6 +63,9 @@ class VtaSalesController extends Controller
                         $out['certificates_voided'] += DB::update("update training_certificates set status = 'voided', voided_by = ?, voided_at = now(), void_reason = ?, updated_at = now()
                                                                     where course_enrollment_id = any(?::uuid[]) and status <> 'voided' and deleted_at is null", [$me, $why, $ids]);
                         $out['enrollments_cancelled'] += DB::update("update course_enrollments set status = 'cancelled', updated_at = now(), updated_by = ? where id = any(?::uuid[]) and status <> 'cancelled'", [$me, $ids]);
+                        // RN-CAP-10: reevalúa en el momento los fotochecks de quienes perdieron el certificado.
+                        $who = DB::select('select worker_id, contractor_worker_id from course_enrollments where id = any(?::uuid[])', [$ids]);
+                        \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor(array_column($who, 'worker_id'), array_column($who, 'contractor_worker_id'));
                     }
                     if ($it->course_license_id) {
                         DB::update("update license_assignments set status = 'revoked', revoked_at = now(), revoke_reason = ?, updated_at = now() where course_license_id = ? and status <> 'revoked'", [$why, $it->course_license_id]);

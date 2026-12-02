@@ -18,6 +18,10 @@ use Illuminate\Support\Str;
  *  GET /reports/corrective_actions[.xlsx]                    M-ACR: acciones por origen, estado, sede y responsable; % de cierre en plazo; antigüedad de abiertas
  *  GET /reports/investigation_causes                         M-INV: causas por categoría (Pareto)
  *  GET /reports/signature_requests.xlsx                      M-FIR: firmas pendientes por módulo y responsable
+ *  GET /reports/iperc_significant.xlsx                       M-IPC §11: riesgos significativos por sede y puesto y estado de implementación de sus controles
+ *  GET /reports/change_requests.xlsx                         M-MOC §11: registro de cambios con su evaluación (revisiones) y estado
+ *  GET /reports/procedures.xlsx                              M-PET §11: lista maestra de PETS
+ *  GET /reports/legal_evaluations.xlsx?from=&to=             M-MRL §11: informe de evaluación de cumplimiento legal del periodo
  */
 class ListReportsController extends FieldReportsController
 {
@@ -168,6 +172,102 @@ class ListReportsController extends FieldReportsController
             ['Módulo', 'Registro', 'Firmante', 'En calidad de', 'Pedida el', 'Vence', 'Pedida por', 'Recordatorios'],
             array_map(fn ($r) => [$r->subject_module, $res[$r->subject_type]['title'] ?? $r->subject_type, $r->signer, $this->label('signature_requests', 'role_in_document', $r->role_in_document),
                 $this->dt($r->created_at), $this->d($r->expires_at), $r->requested_by, (int) $r->reminder_count], $rows));
+    }
+
+    /** M-IPC §11: filas significativas de las matrices vigentes, con el avance de sus controles. */
+    public function ipercSignificant(): Response
+    {
+        $this->can('ipc.iperc_matrices.export');
+        $rows = DB::select(
+            "select s.name as site, coalesce(p.name, mp.name) as position, m.code, m.title, r.row_number, r.activity, r.hazard, r.risk, r.risk_score, r.risk_level,
+                    r.residual_score, r.residual_level,
+                    (select count(*) from iperc_controls c where c.iperc_row_id = r.id and c.deleted_at is null) as controls,
+                    (select count(*) from iperc_controls c where c.iperc_row_id = r.id and c.deleted_at is null and (c.is_existing or c.status in ('existing', 'implemented', 'verified'))) as done,
+                    (select count(*) from iperc_controls c where c.iperc_row_id = r.id and c.deleted_at is null and not c.is_existing and c.status = 'proposed'
+                        and c.due_on < current_date) as late,
+                    (select string_agg(c.description || ' (' || case when c.is_existing or c.status = 'existing' then 'existente' when c.status = 'implemented' then 'implementado' when c.status = 'verified' then 'verificado' when c.status = 'cancelled' then 'anulado' else 'propuesto' end || ')', '; ' order by c.hierarchy)
+                       from iperc_controls c where c.iperc_row_id = r.id and c.deleted_at is null) as detail
+               from iperc_matrices m join iperc_rows r on r.iperc_version_id = m.current_version_id and r.deleted_at is null and r.is_significant
+               left join sites s on s.id = m.site_id left join positions p on p.id = r.position_id left join positions mp on mp.id = m.position_id
+              where m.deleted_at is null and m.current_version_id is not null".Scope::andSql('m.site_id', 'm.area_id').'
+              order by s.name nulls last, coalesce(p.name, mp.name) nulls last, r.risk_score desc nulls last');
+
+        return $this->xlsx('iperc-riesgos-significativos', 'Riesgos significativos y estado de controles',
+            ['Sede', 'Puesto', 'Matriz', 'Fila', 'Actividad', 'Peligro', 'Riesgo', 'Nivel inicial', 'Puntaje', 'Nivel residual', 'Controles', 'Implementados', 'Vencidos', '% implementado', 'Detalle de controles'],
+            array_map(fn ($r) => [$r->site ?? 'Toda la empresa', $r->position ?? 'Todos los puestos', $r->code.' · '.$r->title, (int) $r->row_number, $r->activity, $r->hazard, $r->risk,
+                $this->label('iperc_rows', 'risk_level', $r->risk_level), $r->risk_score === null ? null : (int) $r->risk_score, $this->label('iperc_rows', 'residual_level', $r->residual_level),
+                (int) $r->controls, (int) $r->done, (int) $r->late, (int) $r->controls ? (int) round(100 * $r->done / $r->controls) : null, (string) $r->detail], $rows));
+    }
+
+    /** M-MOC §11: cada cambio con sus revisiones por disciplina (evaluación), decisión de gerencia y verificación. */
+    public function changes(): Response
+    {
+        $this->can('moc.change_requests.read');
+        $rows = DB::select(
+            "select cr.code, cr.title, cr.change_type, cr.is_temporary, cr.temporary_until, cr.impact_level, cr.introduces_new_hazards, s.name as site, u.full_name as requester,
+                    cr.requested_on, cr.planned_implementation_on, cr.status, cr.management_approved_at, cr.implemented_at, cr.verified_at,
+                    (select count(*) from change_reviews v where v.change_request_id = cr.id and v.deleted_at is null) as reviews,
+                    (select count(*) from change_reviews v where v.change_request_id = cr.id and v.deleted_at is null and v.decision is not null) as reviewed,
+                    (select string_agg(coalesce(v.review_area, 'Revisión') || ': ' || case v.decision when 'approve' then 'aprobado' when 'approve_with_conditions' then 'aprobado con condiciones' when 'reject' then 'rechazado' when 'request_info' then 'pide información' else 'pendiente' end || coalesce(' — ' || nullif(v.conditions, ''), ''), '; ' order by v.created_at)
+                       from change_reviews v where v.change_request_id = cr.id and v.deleted_at is null) as detail
+               from change_requests cr left join sites s on s.id = cr.site_id left join users u on u.id = cr.requested_by
+              where cr.deleted_at is null".Scope::andSql('cr.site_id', 'cr.area_id').' order by cr.requested_on desc nulls last, cr.code');
+
+        return $this->xlsx('registro-de-cambios', 'Registro de cambios (gestión del cambio)',
+            ['Código', 'Cambio', 'Tipo', 'Temporal hasta', 'Impacto', 'Peligros nuevos', 'Sede', 'Solicitante', 'Solicitado', 'Implementación prevista', 'Revisiones', 'Evaluación por disciplina',
+                'Aprobado por gerencia', 'Implementado', 'Verificado', 'Estado'],
+            array_map(fn ($r) => [$r->code, $r->title, $this->label('change_requests', 'change_type', $r->change_type), $r->is_temporary ? $this->d($r->temporary_until) : 'Permanente',
+                $this->label('change_requests', 'impact_level', $r->impact_level), $r->introduces_new_hazards ? 'Sí' : 'No', $r->site, $r->requester, $this->d($r->requested_on),
+                $this->d($r->planned_implementation_on), "{$r->reviewed} de {$r->reviews}", (string) $r->detail, $this->d($r->management_approved_at), $this->d($r->implemented_at),
+                $this->d($r->verified_at), $this->label('change_requests', 'status', $r->status)], $rows));
+    }
+
+    /** M-PET §11: lista maestra de procedimientos con su versión vigente. */
+    public function procedures(): Response
+    {
+        $this->can('pet.procedures.read');
+        $rows = DB::select(
+            "select pr.code, pr.title, pr.procedure_type, pr.is_critical_task, s.name as site, a.name as area, po.name as position, v.version_number, v.approved_at, v.effective_on,
+                    pr.next_review_on, au.full_name as approver, pr.status
+               from procedures pr left join procedure_versions v on v.id = pr.current_version_id left join sites s on s.id = pr.site_id
+               left join areas a on a.id = pr.area_id left join positions po on po.id = pr.position_id left join users au on au.id = v.approved_by
+              where pr.deleted_at is null".Scope::andSql('pr.site_id', 'pr.area_id').' order by pr.code');
+
+        return $this->xlsx('lista-maestra-pets', 'Lista maestra de PETS',
+            ['Código', 'Procedimiento', 'Tipo', 'Tarea crítica', 'Sede', 'Área', 'Puesto', 'Versión vigente', 'Aprobado', 'Aprobado por', 'Vigente desde', 'Próxima revisión', 'Estado'],
+            array_map(fn ($r) => [$r->code, $r->title, $this->label('procedures', 'procedure_type', $r->procedure_type), $r->is_critical_task ? 'Sí' : 'No', $r->site, $r->area, $r->position,
+                $r->version_number ? 'v'.$r->version_number : '', $this->d($r->approved_at), $r->approver, $this->d($r->effective_on), $this->d($r->next_review_on),
+                $this->label('procedures', 'status', $r->status)], $rows));
+    }
+
+    /** M-MRL §11: evaluaciones de cumplimiento legal del periodo con su resultado, evidencia y acción (resumen por resultado arriba). */
+    public function legalEvaluations(Request $request): Response
+    {
+        $this->can('mrl.requirement_evaluations.read');
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('from')) ? (string) $request->query('from') : date('Y').'-01-01';
+        $to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('to')) ? (string) $request->query('to') : date('Y-m-d');
+        $rows = DB::select(
+            "select n.norm_type, n.number, n.title as norm, lr.article, lr.requirement, s.name as site, e.evaluated_on, u.full_name as evaluator, e.result, e.evidence_notes,
+                    ca.code as action, ca.status as action_status, e.next_evaluation_on
+               from requirement_evaluations e join legal_requirements lr on lr.id = e.legal_requirement_id and lr.deleted_at is null
+               left join legal_norms n on n.id = lr.legal_norm_id left join sites s on s.id = lr.site_id left join users u on u.id = e.evaluator_user_id
+               left join corrective_actions ca on ca.id = e.corrective_action_id
+              where e.deleted_at is null and e.evaluated_on between ?::date and ?::date".Scope::andSql('lr.site_id', 'lr.area_id').'
+              order by e.evaluated_on, n.number, lr.article', [$from, $to]);
+        $count = [];
+        foreach ($rows as $r) {
+            $count[$r->result] = ($count[$r->result] ?? 0) + 1;
+        }
+        $total = count($rows);
+        $ok = $count['compliant'] ?? 0;
+        $summary = 'Periodo '.$this->d($from).' al '.$this->d($to).' · '.$total.' evaluación(es) · cumplen: '.$ok.($total ? ' ('.round(100 * $ok / $total).' %)' : '')
+            .' · '.implode(' · ', array_map(fn ($k, $n) => $this->label('requirement_evaluations', 'result', $k).": {$n}", array_keys($count), $count));
+
+        return $this->xlsx('evaluacion-cumplimiento-legal', 'Evaluación de cumplimiento legal del periodo',
+            ['Norma', 'Artículo', 'Requisito', 'Sede', 'Evaluado', 'Evaluador', 'Resultado', 'Evidencia', 'Acción', 'Estado de la acción', 'Próxima evaluación', $summary],
+            array_map(fn ($r) => [trim(($r->norm_type ? $this->label('legal_norms', 'norm_type', $r->norm_type).' ' : '').(string) $r->number.' — '.(string) $r->norm), $r->article, $r->requirement,
+                $r->site ?? 'Toda la empresa', $this->d($r->evaluated_on), $r->evaluator, $this->label('requirement_evaluations', 'result', $r->result), (string) $r->evidence_notes,
+                $r->action, $this->label('corrective_actions', 'status', $r->action_status), $this->d($r->next_evaluation_on), ''], $rows));
     }
 
     private function xlsx(string $file, string $title, array $header, array $rows): Response

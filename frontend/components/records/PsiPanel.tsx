@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { recordsHref, type RecordRow } from "@/lib/records";
+import { downloadFile, recordsHref, type RecordRow } from "@/lib/records";
 import { QrCode } from "@/components/mfa/QrCode";
 
 type Link_ = { url: string; status: string; responses: number; workers: number; min_group: number };
@@ -68,6 +68,12 @@ export function PsiPanel({ row }: { row: RecordRow }) {
             Resultados · {results.responses} respuestas
             <span className="font-normal text-muted"> · 0 = sin riesgo, 100 = riesgo máximo</span>
           </p>
+          {results.shown && (
+            <button type="button" className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold hover:border-brand"
+              onClick={() => downloadFile(`/psi/surveys/${row.id}/results.xlsx`, "resultados-psicosociales.xlsx").catch(() => undefined)}>
+              Resultados agregados (Excel)
+            </button>
+          )}
           {!results.shown ? (
             <p className="rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">
               Hubo menos de {results.min_group} respuestas: para proteger el anonimato no se muestran resultados.

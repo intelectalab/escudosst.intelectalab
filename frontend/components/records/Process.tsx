@@ -24,7 +24,7 @@ import { PsiPanel } from "./PsiPanel";
 import { CriteriaEditor, ScoreForm } from "@/components/addons/HomPanels";
 import { IsoAssess, PseApply } from "@/components/addons/IsoPsePanels";
 import { LinkedRecordsList, asLinked } from "./LinkedRecordsPicker";
-import { LicenseSeats, PayOrder, RefundOrder, SellOffer } from "@/components/addons/VtaPanels";
+import { LearnerExport, LicenseSeats, PayOrder, RefundOrder, SellOffer } from "@/components/addons/VtaPanels";
 import { QuestionOptions } from "@/components/addons/AulLearner";
 import { RiskMapEditor } from "./RiskMapEditor";
 import { InvTreeWithGuide } from "@/components/addons/IaaGuided";
@@ -250,6 +250,7 @@ function RecordActionsInner({
   if (res.table === "orders" && row.status === "pending") return <PayOrder id={row.id} label={`Pedido ${String(row.order_number ?? "")}`} onChanged={onChanged} />;
   if (res.table === "orders" && ["paid", "partially_refunded"].includes(String(row.status))) return <RefundOrder row={row} onChanged={onChanged} />;
   if (res.table === "course_licenses") return <LicenseSeats row={row} />;
+  if (res.table === "external_learners") return <LearnerExport row={row} />;
   if (res.table === "dossier_share_links") return <ShareLinkRevoke row={row} onChanged={onChanged} />;
   if (res.table === "training_certificates")
     return (

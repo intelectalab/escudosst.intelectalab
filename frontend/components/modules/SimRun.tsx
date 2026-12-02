@@ -32,6 +32,8 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [crit, setCrit] = useState<Crit[]>([]);
   const [obs, setObs] = useState("");
+  // M-ING §11: personas de terceros dentro de la planta según portería (para el conteo en el punto de reunión).
+  const [inside, setInside] = useState<{ name: string; company: string | null; access_point: string | null }[] | null>(null);
 
   useEffect(() => {
     api<{ data: DrillOpt[] }>("/records/SIM/drills?per_page=100", { withCompany: true })
@@ -51,6 +53,9 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
       setCrit(r.data.criteria.map((name) => saved.find((c) => c.name === name) ?? { name, met: null, note: null }));
       setObs(r.data.evaluation?.observations ?? "");
     }).catch((e: ApiError) => setMsg({ ok: false, text: e.detail ?? e.title }));
+    // Sin el módulo de portería (o sin permiso) simplemente no se muestra.
+    api<{ data: { people: { name: string; company: string | null; access_point: string | null }[] } }>("/ing/inside", { withCompany: true })
+      .then((r) => setInside(r.data.people)).catch(() => setInside(null));
   }, [id]);
   useEffect(() => {
     if (!alarm || done) return;
@@ -110,6 +115,17 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
               color={run.target_seconds != null && elapsed != null && done ? (elapsed <= run.target_seconds ? "text-ok" : "text-bad") : undefined} />
             <Kpi label="Presentes" value={`${Object.keys(roles).length} de ${run.workers.length}`} />
           </div>
+          {inside && (
+            <details className="rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Terceros dentro según portería: {inside.length}</summary>
+              {inside.length === 0 ? <p className="mt-2 text-muted">Portería no registra visitantes ni contratistas dentro.</p> : (
+                <ul className="mt-2 divide-y divide-line">
+                  {inside.map((p, i) => <li key={i} className="py-1">{p.name}{p.company ? ` · ${p.company}` : ""}{p.access_point ? ` · ingresó por ${p.access_point}` : ""}</li>)}
+                </ul>
+              )}
+              <p className="mt-2 text-xs text-muted">Úsalo para contar a todos en el punto de reunión: son las personas que entraron por portería y aún no registran su salida.</p>
+            </details>
+          )}
           {!readOnly && (
             <div className="flex flex-wrap items-end gap-3">
               <Button variant="primary" icon="bell" disabled={!!alarm && !done} onClick={() => { setAlarm(local(new Date().toISOString())); setDone(""); }}>Iniciar alarma</Button>
