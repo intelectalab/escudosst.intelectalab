@@ -4,6 +4,7 @@
 // (AUL) y de la venta de cursos (VTA) de la empresa activa. Vive en «Mi suscripción» para que se pueda volver a activar el aula aunque esté
 // desactivada (con el aula apagada, /m/aul no está disponible). La venta necesita el aula activa; el aula no se apaga mientras la venta esté activa.
 // Solo lo ve quien administra la empresa (ten.companies.update): para el resto la consulta falla y no se muestra nada.
+// RN-SUS-11: el cambio lo hace solo el administrador de cuenta y pide un motivo, que queda en la bitácora.
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -22,14 +23,19 @@ export function CompanyModuleSwitches({ title, withCases = false }: { title?: st
   const [st, setSt] = useState<State | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
   useEffect(() => {
     api<{ data: State }>("/aul/settings", { withCompany: true }).then((r) => setSt(r.data)).catch(() => setSt(null));
   }, []);
   if (!st || (!st.aul.in_plan && !st.vta.in_plan && !withCases)) return null;
   const send = (body: { aul?: boolean; vta?: boolean }) => {
     setMsg(null);
+    if (reason.trim().length < 5) {
+      setMsg({ ok: false, text: "Escribe primero el motivo del cambio (al menos 5 letras)." });
+      return Promise.resolve();
+    }
     setBusy(true);
-    return api<{ data: State }>("/aul/settings", { method: "PUT", withCompany: true, body })
+    return api<{ data: State }>("/aul/settings", { method: "PUT", withCompany: true, body: { ...body, reason: reason.trim() } })
       .then((r) => { setSt(r.data); setMsg({ ok: true, text: "Cambio guardado. El menú se actualiza al volver a cargar la página." }); })
       .catch((e) => setMsg({ ok: false, text: errorText(e) }))
       .finally(() => setBusy(false));
@@ -62,6 +68,10 @@ export function CompanyModuleSwitches({ title, withCases = false }: { title?: st
           })}
         </div>
       )}
+      <label className="block py-2">
+        <span className="block text-xs font-semibold text-fg">Motivo del cambio (obligatorio, queda en la bitácora)</span>
+        <input className="input mt-1" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: empezamos a capacitar en línea" />
+      </label>
       <div className="divide-y divide-line">
         {row("Aula virtual activa", st.aul, "aul", "Si la desactivas, los cursos quedan en solo lectura y los certificados emitidos siguen verificables.")}
         {row("Venta de cursos activa", st.vta, "vta", "Necesita el aula virtual activa.")}

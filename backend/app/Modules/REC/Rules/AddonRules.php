@@ -28,13 +28,32 @@ class AddonRules extends RecordRules
             'vendor_evaluations' => $this->vendor($values, $current, $extra),
             'vendor_evaluation_templates' => $this->vendorTemplate($values, $current, $extra),
             // Pregunta nueva: alternativas vacías; se completan con «Alternativas» (editor del aula virtual).
-            'questions' => $current === null ? $extra[($values['question_type'] ?? '') === 'short_answer' ? 'accepted_answers' : 'options'] = ["'[]'::jsonb", []] : null,
+            'questions' => $current === null ? $extra[($values['question_type'] ?? '') === 'short_answer' ? 'accepted_answers' : 'options'] = ["'[]'::jsonb", []] : $this->questionLock($values, $current),
             'environmental_aspects' => $this->aspect($values, $current, $extra),
             'waste_records' => $this->waste($values, $current),
-            'work_adjustments' => ($values['status'] ?? null) === 'active' ? $extra['approved_by'] = ['?', [(string) auth()->id()]] : null,
+            // RN-VUL-02/03: la justificación de compatibilidad, el bloqueo de menores y el aviso de incompatibilidad solo se aplican en
+            // /vul/adjustments (pantalla de Grupos vulnerables); por la vía genérica no se crea ni se cambia una adecuación.
+            'work_adjustments' => in_array($op, ['create', 'update'], true) && $values !== []
+                ? $this->invalidTransition('Registra o cambia la adecuación desde la pantalla de Grupos vulnerables (valida compatibilidad y menores).')
+                : null,
             'signature_requests' => $this->signature($op, $values, $current, $extra),
             default => null,
         };
+    }
+
+    /**
+     * RN-AUL-17: una pregunta calificada de un banco que usa la evaluación de un curso publicado con matriculados no cambia
+     * (enunciado, tipo, alternativas, respuestas ni puntaje): se crea una nueva versión del curso o una pregunta nueva.
+     */
+    private function questionLock(array $values, object $current): void
+    {
+        $graded = ['statement', 'question_type', 'options', 'accepted_answers', 'points'];
+        if (array_intersect(array_keys($values), $graded) === [] && ! (($values['status'] ?? null) && $values['status'] !== $current->status)) {
+            return;
+        }
+        if (\App\Modules\AUL\ExamLock::bankLocked((string) $current->question_bank_id)) {
+            $this->invalidTransition('Esta pregunta se usa en la evaluación de un curso publicado con matriculados: no cambia. Agrega una pregunta nueva o crea una nueva versión del curso.');
+        }
     }
 
     private function policy(array &$values, ?object $current): void
@@ -52,7 +71,16 @@ class AddonRules extends RecordRules
 
     private function coverage(array &$values, ?object $current): void
     {
-        $policy = DB::selectOne('select ends_on, status from sctr_policies where id = ?', [$this->value($values, $current, 'sctr_policy_id')]);
+        // RN-SCT-07: las constancias cargadas no se editan; se reemplazan con una nueva carga (solo se puede anular el registro).
+        if ($current && array_diff(array_keys($values), ['status']) !== []) {
+            $this->invalidTransition('La constancia cargada no se edita: carga una nueva constancia para reemplazarla.');
+        }
+        $policy = DB::selectOne('select starts_on, ends_on, status from sctr_policies where id = ?', [$this->value($values, $current, 'sctr_policy_id')]);
+        // RN-SCT-03 / criterio 3: la cobertura no puede exceder la vigencia de su póliza, ni al inicio ni al fin.
+        $from = $this->value($values, $current, 'covered_from');
+        if ($policy && $from && $policy->starts_on && $from < $policy->starts_on) {
+            $this->fail('covered_from', 'La cobertura no puede empezar antes que la póliza.');
+        }
         if (! $this->value($values, $current, 'worker_id') && ! $this->value($values, $current, 'contractor_worker_id')) {
             $this->fail('worker_id', 'Elige al trabajador cubierto.');
         }

@@ -46,9 +46,11 @@ class DiagnosticRules extends RecordRules
         if ($res['table'] === 'baseline_assessments' && in_array($values['status'] ?? null, ['in_review', 'draft'], true) && ($current?->status ?? null) !== ($values['status'] ?? null)) {
             $a = DB::selectOne('select id, title, evaluator_user_id, created_by from baseline_assessments where id = ?', [$id]);
             $review = $values['status'] === 'in_review';
-            \App\Modules\NOT\Notify::users($review ? \App\Modules\NOT\Notify::roles(['committee_member'], 'baseline_assessments', $a->id) : array_filter([$a->evaluator_user_id, $a->created_by]),
+            // «Comité o Supervisor SST» según la organización de la empresa: con comité se avisa a sus miembros; con supervisor, al supervisor.
+            $reviewers = DB::selectOne("select sst_model from companies where id = nullif(current_setting('app.company_id', true), '')::uuid")?->sst_model === 'supervisor' ? ['sst_supervisor'] : ['committee_member'];
+            \App\Modules\NOT\Notify::users($review ? \App\Modules\NOT\Notify::roles($reviewers, 'baseline_assessments', $a->id) : array_filter([$a->evaluator_user_id, $a->created_by]),
                 $review ? 'lba.review_requested' : 'lba.review_returned', 'LBA', $id, $review ? 'Diagnóstico de línea base para revisar' : 'Diagnóstico de línea base devuelto',
-                $review ? "Revisa el diagnóstico «{$a->title}» y apruébalo o devuélvelo con observaciones." : "El comité devolvió «{$a->title}» con observaciones.",
+                $review ? "Revisa el diagnóstico «{$a->title}» y apruébalo o devuélvelo con observaciones." : "«{$a->title}» volvió de la revisión con observaciones.",
                 '/m/lba?t=baseline_assessments&open='.$id, 'normal', 'lba.review:'.$id.':'.$values['status'].':'.date('YmdHi'));
         }
         if ($res['table'] === 'requirement_evaluations') {

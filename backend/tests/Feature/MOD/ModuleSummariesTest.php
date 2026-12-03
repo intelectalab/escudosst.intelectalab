@@ -34,9 +34,13 @@ it('calcula el autodiagnóstico SUNAFIL por áreas con semáforo y enlace al mó
             expect($a['pct'])->toBeGreaterThanOrEqual(0)->toBeLessThanOrEqual(100);
         }
     }
-    // Generar un registro obligatorio sube (o mantiene) el área «Registros obligatorios».
+    // Generar la versión formal de un registro obligatorio sube (o mantiene) el área «Registros obligatorios»;
+    // la descarga rápida en Excel no cuenta como registro.
     $before = collect($d['areas'])->firstWhere('name', 'Registros obligatorios')['pct'];
-    $this->get('/api/v1/reg/audits.xlsx?from=2026-01-01&to=2026-12-31', mods())->assertOk();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    DB::insert("insert into register_exports (company_id, register_type, period_from, period_to, format, status, generated_at, requested_by)
+                values (?, 'audits', date_trunc('year', current_date)::date, current_date, 'pdf', 'generated', now(), (select id from users where email = ?))", [HUAYLAS_ID, CORPORATIVO_EMAIL]);
+    DB::select("select set_config('app.company_id', '', false)");
     $after = collect($this->getJson('/api/v1/sun/diagnosis', mods())->json('data.areas'))->firstWhere('name', 'Registros obligatorios')['pct'];
     expect($after)->toBeGreaterThanOrEqual($before)->toBeGreaterThan(0);
 });

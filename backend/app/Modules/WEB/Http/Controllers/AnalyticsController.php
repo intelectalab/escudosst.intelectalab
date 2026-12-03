@@ -51,8 +51,9 @@ class AnalyticsController extends Controller
             'utm_source' => ['nullable', 'string', 'max:100'],
             'utm_medium' => ['nullable', 'string', 'max:100'],
             'utm_campaign' => ['nullable', 'string', 'max:100'],
+            'visitor_id' => ['nullable', 'uuid'],
         ]);
-        if ($this->isBot((string) $request->userAgent())) {
+        if ($this->isBot((string) $request->userAgent()) || ! $this->analyticsConsent($d['visitor_id'] ?? null)) {
             return response()->noContent();
         }
         $path = isset($d['path']) ? (strtok($d['path'], '?#') ?: '/') : null;
@@ -64,19 +65,32 @@ class AnalyticsController extends Controller
             [
                 $d['type'], $path, isset($d['key']) ? Str::limit(preg_replace('/[^\w\-.:\/]/u', '', $d['key']), 80, '') : null,
                 $d['utm_source'] ?? null, $d['utm_medium'] ?? null, $d['utm_campaign'] ?? null,
-                $this->source($d, (string) $request->getHost()), $this->device((string) $request->userAgent()), $this->session($request),
+                $this->source($d, (string) $request->getHost()), $this->device((string) $request->userAgent()), $this->session($d['visitor_id']),
             ]
         );
 
         return response()->noContent();
     }
 
-    private function session(Request $request): string
+    /** RN-WEB-65: el servidor también revisa que el visitante aceptó las cookies analíticas (su último consentimiento guardado). */
+    private function analyticsConsent(?string $visitor): bool
+    {
+        if (! $visitor) {
+            return false;
+        }
+        $c = $this->db()->selectOne("select coalesce((categories ->> 'analytics')::boolean, false) as ok from cookie_consents where visitor_id = ?
+                                       order by consented_at desc, created_at desc limit 1", [$visitor]);
+
+        return (bool) ($c->ok ?? false);
+    }
+
+    /** RN-WEB-65: sin IP, user agent ni huella: el visitante anónimo con una sal diaria que se descarta. */
+    private function session(string $visitor): string
     {
         $day = now('America/Lima')->toDateString();
         $salt = Cache::remember("analytics-salt:{$day}", now()->addHours(26), fn () => bin2hex(random_bytes(32)));
 
-        return hash('sha256', $salt.'|'.$request->ip().'|'.$request->userAgent());
+        return hash('sha256', $salt.'|'.$visitor);
     }
 
     private function source(array $d, string $ownHost): string

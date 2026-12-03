@@ -14,6 +14,7 @@ use RuntimeException;
  *
  * - Volcado con pg_dump (formato personalizado, comprimido) usando el rol escudo_backup: solo lectura, lee todas las
  *   filas aunque tengan RLS. Base principal y médica por separado.
+ * - Los archivos subidos y los archivos médicos se empaquetan con tar (cada uno aparte) y se cifran con la llave de su base.
  * - Se cifra antes de salir del servidor con libsodium (XChaCha20-Poly1305 por bloques). Llaves distintas para la
  *   base principal (BACKUP_KEY) y la médica (BACKUP_MEDICAL_KEY), distintas también de APP_KEY. Sin la llave no se
  *   puede leer: hay que guardarla fuera del servidor (docs/10: copia offline custodiada por dos personas).
@@ -35,6 +36,15 @@ class BackupService
 
     public const TARGETS = ['main' => 'Base principal', 'medical' => 'Base médica'];
 
+    /** Archivos subidos (documentos, fotos, PDF) y archivos médicos: se empaquetan con tar y se cifran igual que las bases. */
+    public const FILE_TARGETS = ['files' => 'Archivos subidos', 'medical_files' => 'Archivos médicos'];
+
+    /** @return array<string, string> todo lo que se respalda */
+    public static function all(): array
+    {
+        return self::TARGETS + self::FILE_TARGETS;
+    }
+
     public function __construct(private RemoteBackupStore $remote) {}
 
     private function db(): ConnectionInterface
@@ -52,10 +62,10 @@ class BackupService
         $dump = tempnam(sys_get_temp_dir(), 'bk');
         $enc = $dump.'.enc';
         try {
-            $this->dump($target, $dump);
+            isset(self::FILE_TARGETS[$target]) ? $this->archive($target, $dump) : $this->dump($target, $dump);
             $this->encrypt($dump, $enc, $this->key($target));
             $disk = (string) config('escudo.backups.disk');
-            $path = sprintf('%s/%s/escudo-%s-%s.dump.enc', $target, now()->format('Y/m'), $target, now()->format('Ymd-His'));
+            $path = sprintf('%s/%s/escudo-%s-%s.%s.enc', $target, now()->format('Y/m'), $target, now()->format('Ymd-His'), isset(self::FILE_TARGETS[$target]) ? 'tar.gz' : 'dump');
             $stream = fopen($enc, 'rb');
             Storage::disk($disk)->writeStream($path, $stream);
             is_resource($stream) && fclose($stream);
@@ -81,7 +91,7 @@ class BackupService
     /** Copia de todas las bases y limpieza por retención. */
     public function runAll(string $trigger = 'schedule', ?string $actor = null): void
     {
-        foreach (array_keys(self::TARGETS) as $t) {
+        foreach (array_keys(self::all()) as $t) {
             $this->run($t, $trigger, $actor);
         }
         $this->prune();
@@ -147,7 +157,7 @@ class BackupService
         }
         $limit = time() - $this->remote->retentionDays() * 86400;
         $deleted = 0;
-        foreach (array_keys(self::TARGETS) as $t) {
+        foreach (array_keys(self::all()) as $t) {
             try {
                 $objects = $this->remote->list($t.'/');
             } catch (\Throwable $e) {
@@ -177,7 +187,7 @@ class BackupService
     {
         $maxAge = (int) config('escudo.backups.max_age_hours');
         $targets = [];
-        foreach (self::TARGETS as $t => $label) {
+        foreach (self::all() as $t => $label) {
             $last = $this->db()->selectOne("select started_at, finished_at, size_bytes from backup_runs where target = ? and status = 'ok' order by started_at desc limit 1", [$t]);
             $lastRun = $this->db()->selectOne('select status, started_at, error from backup_runs where target = ? order by started_at desc limit 1', [$t]);
             $targets[] = [
@@ -286,6 +296,27 @@ class BackupService
         }
     }
 
+    /** Empaqueta los archivos subidos (sin las copias ni los médicos, que van aparte) o los archivos médicos. */
+    private function archive(string $target, string $file): void
+    {
+        $root = $target === 'medical_files' ? storage_path('app/private/medical') : storage_path('app/private');
+        if (! is_dir($root)) {
+            throw new RuntimeException('No existe la carpeta de archivos que se debe respaldar.');
+        }
+        $cmd = ['tar', '--create', '--gzip', '--file='.$file, '--directory='.$root];
+        if ($target === 'files') {
+            array_push($cmd, '--exclude=./backups', '--exclude=./medical', '--exclude=./restore-tests');
+        }
+        $cmd[] = '.';
+        $result = Process::timeout((int) config('escudo.backups.timeout_seconds'))->run($cmd);
+        if (! $result->successful()) {
+            throw new RuntimeException('tar falló: '.trim($result->errorOutput() ?: $result->output()));
+        }
+        if (! is_file($file) || filesize($file) === 0) {
+            throw new RuntimeException('tar no generó el archivo.');
+        }
+    }
+
     private function encrypt(string $in, string $out, string $key): void
     {
         $src = fopen($in, 'rb');
@@ -308,10 +339,11 @@ class BackupService
 
     private function key(string $target): string
     {
-        $raw = (string) config($target === 'medical' ? 'escudo.backups.medical_key' : 'escudo.backups.key');
+        $medical = in_array($target, ['medical', 'medical_files'], true);
+        $raw = (string) config($medical ? 'escudo.backups.medical_key' : 'escudo.backups.key');
         $key = str_starts_with($raw, 'base64:') ? base64_decode(substr($raw, 7), true) : false;
         if ($key === false || strlen($key) !== SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_KEYBYTES) {
-            throw new RuntimeException('Falta la llave de cifrado de copias ('.($target === 'medical' ? 'BACKUP_MEDICAL_KEY' : 'BACKUP_KEY').') o no es válida.');
+            throw new RuntimeException('Falta la llave de cifrado de copias ('.($medical ? 'BACKUP_MEDICAL_KEY' : 'BACKUP_KEY').') o no es válida.');
         }
 
         return $key;

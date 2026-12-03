@@ -150,6 +150,10 @@ final class MedicalAccess
             try {
                 DB::insert("insert into sensitive_access_logs (company_id, user_id, role_code, resource, action, purpose, result, ip, user_agent, created_by)
                             values (?, ?, ?, 'worker_sensitive_data', 'read', ?, 'denied', ?::inet, ?, ?)", $row);
+                // M-USR criterio 1: el intento rechazado también queda en la bitácora de auditoría.
+                DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, changes, ip, user_agent)
+                            values (?, ?, ?, 'user', 'access_denied', 'EMO', 'worker_sensitive_data', ?::jsonb, ?::inet, ?)",
+                    [$row[0], $row[1], $row[2], json_encode(['reason' => $row[3]], JSON_UNESCAPED_UNICODE), $row[4], $row[5]]);
                 $n = (int) DB::selectOne("select count(*) as n from sensitive_access_logs where user_id = ? and result = 'denied' and created_at > (now() at time zone 'America/Lima')::date at time zone 'America/Lima'", [$uid])->n;
                 $max = max(1, (int) \App\Core\Support\LegalParams::number('denied_access_threshold', 3));
                 if ($n === $max) {

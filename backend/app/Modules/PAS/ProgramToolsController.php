@@ -81,19 +81,10 @@ class ProgramToolsController extends Controller
         if (! $p) {
             return response()->json(['data' => null]);
         }
-        $w = (float) LegalParams::number('partial_execution_weight', 0.5);
-        $now = now('America/Lima');
-        $cut = $p->year < (int) $now->format('Y') ? 12 : ($p->year > (int) $now->format('Y') ? 0 : (int) $now->format('n'));
+        $w = ProgramProgress::weight();
+        $cut = ProgramProgress::cutMonth((int) $p->year);
         // Una celda = actividad × mes programado; vale 1 si tiene una ejecución validada ese mes (el peso de parcial si solo es parcial).
-        $cells = DB::select(
-            "select a.id, m.month, coalesce(u.full_name, 'Sin responsable') as responsible,
-                    coalesce(max(case when x.status = 'partial' then ?::numeric else 1 end) filter (where x.id is not null), 0) as value
-               from program_activities a cross join lateral unnest(a.planned_months) as m(month)
-               left join users u on u.id = a.responsible_user_id
-               left join activity_executions x on x.activity_id = a.id and x.deleted_at is null and x.verified_at is not null
-                    and coalesce(x.planned_month, extract(month from x.executed_on)::int) = m.month
-              where a.program_id = ? and a.deleted_at is null and a.status <> 'cancelled'
-              group by a.id, m.month, u.full_name", [$w, $p->id]);
+        $cells = ProgramProgress::cells($p->id);
         $byMonth = [];
         for ($i = 1; $i <= 12; $i++) {
             $c = array_filter($cells, fn ($x) => (int) $x->month === $i);
@@ -111,12 +102,10 @@ class ProgramToolsController extends Controller
             $byResp[$c->responsible]['executed'] += (float) $c->value;
         }
         $byResp = array_map(fn ($r) => $r + ['pct' => $r['planned'] ? (int) round($r['executed'] * 100 / $r['planned']) : null], array_values($byResp));
-        $due = array_filter($cells, fn ($x) => (int) $x->month <= $cut);
-        $plannedDue = count($due);
-        $doneDue = array_sum(array_map(fn ($x) => (float) $x->value, $due));
+        $total = ProgramProgress::total($p->id, (int) $p->year);
 
         return response()->json(['data' => ['program' => $p, 'cut_month' => $cut, 'partial_weight' => $w,
-            'total' => ['planned' => $plannedDue, 'executed' => round($doneDue, 2), 'pct' => $plannedDue ? (int) round($doneDue * 100 / $plannedDue) : null],
+            'total' => ['planned' => $total['planned'], 'executed' => $total['executed'], 'pct' => $total['pct'] === null ? null : (int) round($total['pct'])],
             'by_month' => $byMonth, 'by_responsible' => $byResp]]);
     }
 

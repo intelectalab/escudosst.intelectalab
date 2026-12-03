@@ -707,15 +707,19 @@ class DocsFieldRules extends RecordRules
     {
         $amber = (float) \App\Core\Support\LegalParams::number('objective_amber_pct', 70);
         $n = 0;
-        foreach (DB::select("select t.id, t.target_value, t.target_on, o.indicator_kpi_id from objective_targets t join sst_objectives o on o.id = t.objective_id
+        foreach (DB::select("select t.id, t.status, t.target_value, t.target_on, o.indicator_kpi_id from objective_targets t join sst_objectives o on o.id = t.objective_id
                               where t.deleted_at is null and o.deleted_at is null and o.indicator_kpi_id is not null and t.status <> 'achieved'") as $t) {
             $v = self::kpiValue($t->indicator_kpi_id, $t->target_on);
             if ($v === null || ! (float) $t->target_value) {
                 continue;
             }
             $pct = round($v * 100 / (float) $t->target_value, 2);
+            $status = $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk');
             $n += DB::update('update objective_targets set actual_value = ?, achievement_pct = ?, status = ?, measured_at = now(), updated_at = now() where id = ?',
-                [$v, $pct, $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk'), $t->id]);
+                [$v, $pct, $status, $t->id]);
+            if ($status !== $t->status) {
+                \App\Modules\NOT\FichaEvents::targetRed($t->id, $t);   // M-POL §10: la medición del indicador también avisa la meta en rojo
+            }
         }
 
         return $n;
@@ -753,7 +757,8 @@ class DocsFieldRules extends RecordRules
         }
         $values['delivered_on'] = $this->value($values, $current, 'delivered_on') ?? date('Y-m-d');
         $values['status'] = $this->value($values, $current, 'status') ?? 'delivered';
-        if ($this->value($values, $current, 'method') === 'physical_signed' && $values['status'] === 'delivered') {
+        // RN-RIS-05: solo cuenta como entregada con la firma del trabajador o el cargo firmado adjunto; sin eso queda «entregada, falta firma».
+        if ($values['status'] === 'delivered' && ($this->value($values, $current, 'acknowledgement_file_id') || $this->value($values, $current, 'signature_id'))) {
             $values['status'] = 'signed';
         }
     }

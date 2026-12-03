@@ -58,7 +58,7 @@ class RisstToolsController extends Controller
             $stats = ['active' => count($workers), 'delivered' => $done, 'late' => count(array_filter($workers, fn ($w) => $w->state === 'late')),
                 'pct' => $workers ? (int) round($done * 100 / count($workers)) : null];
             $contractors = DB::select(
-                "select c.legal_name, count(cw.id) as workers, count(d.id) filter (where d.status in ('delivered', 'signed')) as delivered
+                "select c.legal_name, count(cw.id) as workers, count(d.id) filter (where d.status = 'signed') as delivered
                    from contractors c join contractor_workers cw on cw.contractor_id = c.id and cw.deleted_at is null and cw.status = 'active'
                    left join risst_deliveries d on d.contractor_worker_id = cw.id and d.risst_version_id = ? and d.deleted_at is null
                   where c.deleted_at is null group by c.id, c.legal_name order by c.legal_name", [$cur->id]);
@@ -100,7 +100,7 @@ class RisstToolsController extends Controller
                from risst_deliveries d join risst_versions v on v.id = d.risst_version_id
                left join workers w on w.id = d.worker_id left join contractor_workers cw on cw.id = d.contractor_worker_id left join contractors ct on ct.id = cw.contractor_id
               where d.deleted_at is null order by v.version_number desc, name");
-        $st = ['pending' => 'Pendiente', 'delivered' => 'Entregado', 'signed' => 'Firmado', 'voided' => 'Anulado'];
+        $st = ['pending' => 'Pendiente', 'delivered' => 'Entregado, falta firma', 'signed' => 'Firmado', 'voided' => 'Anulado'];
         $out = [['RELACIÓN DE CARGOS DE ENTREGA DEL RISST'], ["{$c->legal_name} · RUC ".trim((string) $c->ruc)], ['Generado: '.now('America/Lima')->format('d/m/Y H:i').' · '.count($rows).' fila(s)'], [],
             ['Versión', 'Título', 'Trabajador', 'Documento', 'Contratista', 'Estado', 'Medio', 'Fecha de entrega', 'Evidencia', 'Motivo de anulación']];
         foreach ($rows as $r) {
@@ -169,11 +169,11 @@ class RisstToolsController extends Controller
             "select w.id, w.full_name as name, '••••'||w.document_last4 as document_number, w.hire_on, s.name as site, d.id as delivery_id, d.status, d.method, d.delivered_on
                from workers w left join sites s on s.id = w.current_site_id
                left join lateral (select id, status, method, delivered_on from risst_deliveries x where x.risst_version_id = ? and x.worker_id = w.id and x.deleted_at is null and x.status <> 'voided'
-                                   order by (x.status in ('delivered', 'signed')) desc, x.created_at desc limit 1) d on true
+                                   order by (x.status = 'signed') desc, x.created_at desc limit 1) d on true
               where w.deleted_at is null and w.status = 'active' order by w.full_name", [$version]);
         $today = now('America/Lima')->format('Y-m-d');
         foreach ($rows as $r) {
-            $r->state = in_array($r->status, ['delivered', 'signed'], true) ? 'delivered'
+            $r->state = $r->status === 'signed' ? 'delivered'
                 : ($r->hire_on && date('Y-m-d', strtotime($r->hire_on." +{$grace} days")) >= $today ? 'in_grace' : 'late');
         }
 

@@ -161,7 +161,7 @@ class TalksController extends Controller
                     (select count(distinct t.worker_id) from talk_attendances t join safety_talks k on k.id = t.safety_talk_id
                        join workers w on w.id = t.worker_id and w.current_area_id = a.id and w.status = 'active' and w.deleted_at is null
                       where k.talk_on = ?::date and k.status <> 'cancelled' and k.deleted_at is null and t.deleted_at is null
-                        and (t.signature_id is not null or t.method <> 'signature')) as attended,
+                        and (t.signature_id is not null or t.method = 'qr_scan')) as attended,
                     (select count(*) from safety_talks k where k.area_id = a.id and k.talk_on = ?::date and k.status <> 'cancelled' and k.deleted_at is null) as talks
                from areas a left join sites s on s.id = a.site_id
               where a.deleted_at is null and coalesce(a.status, 'active') = 'active'".\App\Core\Auth\Scope::andTable('areas', 'a').'
@@ -186,7 +186,7 @@ class TalksController extends Controller
             "select k.talk_on, k.topic, k.status, k.duration_minutes, a.name as area, s.name as site,
                     coalesce(u.full_name, w.full_name) as speaker,
                     (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null) as attendees,
-                    (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null and (t.signature_id is not null or t.method <> 'signature')) as signed
+                    (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan')) as signed
                from safety_talks k left join areas a on a.id = k.area_id left join sites s on s.id = k.site_id
                left join users u on u.id = k.speaker_user_id left join workers w on w.id = k.speaker_worker_id
               where k.deleted_at is null and k.talk_on between ?::date and ?::date".\App\Core\Auth\Scope::andTable('safety_talks', 'k').'

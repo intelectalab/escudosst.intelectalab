@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Activación por empresa del aula y de la venta de cursos (M-AUL RN-AUL-20/21, M-VTA):
  *  GET /aul/settings   si la empresa tiene el aula y la venta incluidas en su plan y si las tiene activadas
- *  PUT /aul/settings   {aul?: bool, vta?: bool}: la venta exige el aula activa; el aula no se desactiva mientras la venta esté activa.
+ *  PUT /aul/settings   {aul?: bool, vta?: bool, reason}: solo el administrador de cuenta y con motivo (RN-SUS-11); la venta exige el aula activa; el aula no se desactiva mientras la venta esté activa.
  *                      Desactivada, el aula queda en solo lectura y los certificados emitidos siguen verificables.
  */
 class ModuleSettingsController extends Controller
@@ -28,7 +28,12 @@ class ModuleSettingsController extends Controller
     public function update(Request $request): JsonResponse
     {
         $this->can();
-        $d = $request->validate(['aul' => ['sometimes', 'boolean'], 'vta' => ['sometimes', 'boolean']]);
+        // RN-SUS-11: activar o desactivar el aula o la venta lo hace solo el administrador de cuenta, con motivo en la bitácora.
+        if (app(CompanyContext::class)->roleCode !== 'account_admin') {
+            throw ApiProblem::forbidden('Solo el administrador de la cuenta activa o desactiva el aula virtual y la venta de cursos.');
+        }
+        $d = $request->validate(['aul' => ['sometimes', 'boolean'], 'vta' => ['sometimes', 'boolean'], 'reason' => ['required', 'string', 'min:5', 'max:500']],
+            ['reason.required' => 'Escribe el motivo del cambio.', 'reason.min' => 'Escribe el motivo del cambio (al menos 5 letras).']);
         $st = $this->state();
         $aul = array_key_exists('aul', $d) ? (bool) $d['aul'] : $st['aul']['company_enabled'];
         $vta = array_key_exists('vta', $d) ? (bool) $d['vta'] : $st['vta']['company_enabled'];
@@ -49,8 +54,9 @@ class ModuleSettingsController extends Controller
         }
         $company = app(CompanyContext::class)->companyId;
         DB::connection('platform')->select('select refresh_feature_flags(?)', [$company]);
-        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, changes) values (?, ?, ?, 'user', 'update', 'AUL', 'feature_flags', ?::jsonb)",
-            [$company, (string) auth()->id(), app(CompanyContext::class)->roleCode, json_encode(['aul' => $aul, 'vta' => $vta])]);
+        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, changes, reason) values (?, ?, ?, 'user', 'update', 'AUL', 'feature_flags', ?::jsonb, ?)",
+            [$company, (string) auth()->id(), app(CompanyContext::class)->roleCode,
+                json_encode(['aul' => ['from' => $st['aul']['company_enabled'], 'to' => $aul], 'vta' => ['from' => $st['vta']['company_enabled'], 'to' => $vta]]), trim($d['reason'])]);
 
         return response()->json(['data' => $this->state()]);
     }

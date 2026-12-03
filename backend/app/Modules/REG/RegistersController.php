@@ -479,12 +479,15 @@ class RegistersController extends Controller
                         $this->label('sst_events', 'status', $r->status)], $rows)];
             case 'emo':
                 $rows = DB::select(
-                    "select w.full_name, w.document_last4, p.name as position, f.status, f.valid_from, f.valid_until, f.issued_at
+                    "select w.full_name, w.document_last4, p.name as position, o.exam_type, (coalesce(o.attended_at, o.scheduled_at) at time zone 'America/Lima')::date as exam_on, f.status, f.valid_from, f.valid_until, f.issued_at
                        from fitness_status f join workers w on w.id = f.worker_id left join positions p on p.id = w.current_position_id
+                       left join medical_exam_orders o on o.id = f.medical_exam_order_id
                       where f.deleted_at is null and coalesce(f.valid_from, f.issued_at::date) between ? and ?".$sf('w.current_site_id').' order by w.full_name', $range);
 
-                return [['Trabajador', 'Documento (últimos 4)', 'Puesto', 'Aptitud', 'Vigente desde', 'Vigente hasta', 'Emitido'],
-                    array_map(fn ($r) => [$r->full_name, $r->document_last4, $r->position, $this->label('fitness_status', 'status', $r->status), $d($r->valid_from), $d($r->valid_until), $dt($r->issued_at)], $rows)];
+                // RN-REG-04: sin diagnósticos; solo tipo y fecha del examen, aptitud y vigencia.
+                return [['Trabajador', 'Documento (últimos 4)', 'Puesto', 'Tipo de examen', 'Fecha del examen', 'Aptitud', 'Vigente desde', 'Vigente hasta', 'Emitido'],
+                    array_map(fn ($r) => [$r->full_name, $r->document_last4, $r->position, $r->exam_type ? $this->label('medical_exam_orders', 'exam_type', $r->exam_type) : null,
+                        $d($r->exam_on), $this->label('fitness_status', 'status', $r->status), $d($r->valid_from), $d($r->valid_until), $dt($r->issued_at)], $rows)];
             case 'monitoring':
                 $rows = DB::select(
                     "select m.measured_at, t.name as agent, pt.name as point, m.value, m.unit, l.limit_value, l.unit as limit_unit, m.result, m.equipment, m.equipment_calibration_on
@@ -564,7 +567,7 @@ class RegistersController extends Controller
                             round(coalesce(k.duration_minutes, 0) / 60.0, 2), true
                        from talk_attendances t join safety_talks k on k.id = t.safety_talk_id and k.status = 'held' and k.deleted_at is null
                        left join workers w on w.id = t.worker_id left join users su on su.id = k.speaker_user_id left join workers sw on sw.id = k.speaker_worker_id
-                      where t.deleted_at is null and (t.signature_id is not null or t.method <> 'signature') and k.talk_on between ? and ?".$sf('k.site_id') : '')."
+                      where t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan') and k.talk_on between ? and ?".$sf('k.site_id') : '')."
                      order by 4", \App\Core\Support\LegalParams::flag('talks_count_as_training', false) ? [...$range, ...$range, ...$range] : [...$range, ...$range]);
 
                 return [['Código', 'Tema', 'Tipo', 'Fecha', 'Capacitador / entidad', 'Participante', 'Documento (últimos 4)', 'Horas', 'Asistió'],

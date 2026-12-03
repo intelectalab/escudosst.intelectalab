@@ -16,12 +16,11 @@ const CERT: Record<string, [string, string]> = {
   not_public: ["No verificable públicamente", "bg-[#EEF1F5] text-[#4a5563]"],
   invalid: ["No encontrado o no verificable públicamente", "bg-[#EEF1F5] text-[#4a5563]"],
 };
+// SCR-FOT-06 / RN-FOT-06: solo «HABILITADO / NO HABILITADO»; un QR revocado o inexistente se ve igual que cualquier no habilitado.
 const CRED: Record<string, [string, string]> = {
-  enabled: ["Habilitado para ingresar", "bg-[#E8F7EE] text-[#17703e]"],
-  not_enabled: ["No habilitado", "bg-[#FDECEB] text-[#a3261f]"],
-  expired: ["Fotocheck vencido", "bg-[#FFF6DB] text-[#7a5300]"],
-  revoked: ["Fotocheck revocado", "bg-[#FDECEB] text-[#a3261f]"],
-  invalid: ["Fotocheck no reconocido", "bg-[#FDECEB] text-[#a3261f]"],
+  enabled: ["HABILITADO", "bg-[#E8F7EE] text-[#17703e]"],
+  not_enabled: ["NO HABILITADO", "bg-[#FDECEB] text-[#a3261f]"],
+  invalid: ["NO HABILITADO", "bg-[#FDECEB] text-[#a3261f]"],
 };
 
 const POL: Record<string, [string, string]> = {
@@ -50,7 +49,7 @@ export function VerifyResult({ kind, code, company }: { kind: "certificate" | "c
       ? [["Titular", r.holder_name], ["Documento", r.holder_document_masked], ["Curso o tema", r.course_title], ["Horas", r.hours], ["Emitido", d(r.issued_on)], ["Vence", r.expires_on ? d(r.expires_on) : "Sin vencimiento"], ["Código", r.certificate_code], ["Empresa emisora", r.company]]
       : kind === "policy"
         ? [["Empresa", r.company], ["RUC", r.ruc], ["Política", r.title], ["Versión", r.version_number], ["Vigente desde", d(r.effective_on)], ["Aprobada", d(r.approved_at)]]
-        : [["Titular", r.name], ["Puesto", r.position], ["Tipo de fotocheck", r.credential_type], ["Fotocheck", r.credential_number], ["Vence", d(r.expires_on)], ["Empresa", r.company]];
+        : !r.name ? [] : [["Titular", r.name], ["Puesto", r.position], ["Tipo de fotocheck", r.credential_type], ["Fotocheck", r.credential_number], ["Vence", d(r.expires_on)], ["Empresa", r.company]];
   return (
     <div className="site-card space-y-4 p-6">
       <p className={`rounded-xl px-4 py-3 text-lg font-bold ${tone}`}>{label}</p>

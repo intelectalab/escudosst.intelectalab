@@ -277,12 +277,15 @@ class AulController extends Controller
                 throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Lee el contenido un poco más: faltan '.($min - (int) $seen->active).' segundos de permanencia.');
             }
         }
+        // El % reproducido exige a la vez tiempo de reproducción y avance continuo: repetir el inicio o saltar al final no basta.
         if ($l->lesson_type === 'video' && (int) $l->duration_minutes > 0) {
             $pct = (int) ($l->min_view_pct ?: \App\Core\Support\LegalParams::number('aul_min_video_pct', 90));
-            $watched = max((int) $seen->pos, (int) $seen->video) * 100 / ((int) $l->duration_minutes * 60);
+            $watched = min((int) $seen->pos, (int) $seen->video) * 100 / ((int) $l->duration_minutes * 60);
             if ($watched + 0.01 < $pct) {
                 throw new ApiProblem(409, 'not_seen', 'Aún no se completa', "Mira el video hasta el final: llevas ".((int) round($watched))." % y se pide {$pct} %.");
             }
+        } elseif ($l->lesson_type === 'video' && ((int) $seen->video === 0 || (int) $seen->pos === 0)) {
+            throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Reproduce el video antes de marcar la lección como vista.');
         }
 
         return response()->json(['data' => Progress::mark($e, $l->id, ['done' => true, 'at' => now()->toIso8601String()])]);
@@ -336,6 +339,7 @@ class AulController extends Controller
         $d = $request->validate([
             'client_session_id' => ['required', 'string', 'max:70', 'regex:/^[A-Za-z0-9_\-:.]+$/'], 'lesson_id' => ['nullable', 'uuid'], 'seq' => ['required', 'integer', 'min:1'],
             'interactions' => ['nullable', 'integer', 'min:0', 'max:10000'], 'video_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
+            'video_position' => ['nullable', 'integer', 'min:0', 'max:86400'],
             'visible' => ['boolean'], 'ended' => ['boolean'], 'device_type' => ['nullable', 'in:desktop,mobile,tablet,other'],
         ]);
         if (! empty($d['lesson_id'])) {

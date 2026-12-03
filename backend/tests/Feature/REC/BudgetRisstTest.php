@@ -103,7 +103,12 @@ it('no envía el RISST sin las secciones del art. 74 y muestra entregados, en pl
     // La entrega física sin cargo escaneado se rechaza; con firma en la app queda entregada.
     $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $workers[0]->id, 'method' => 'physical_signed'], $this->h)
         ->assertStatus(422)->assertJsonValidationErrors('acknowledgement_file_id');
-    $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $workers[0]->id, 'method' => 'in_person'], $this->h)->assertCreated();
+    // RN-RIS-05: entregada en persona sin firma ni cargo, sigue pendiente; con la firma del trabajador queda entregada.
+    $d = $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $workers[0]->id, 'method' => 'in_person'], $this->h)
+        ->assertCreated()->assertJsonPath('data.status', 'delivered')->json('data.id');
+    $o = $this->getJson('/api/v1/ris/overview', $this->h)->json('data');
+    expect(collect($o['workers'])->firstWhere('id', $workers[0]->id)['state'])->toBe('late');
+    brAs(fn () => DB::update("update risst_deliveries set status = 'signed' where id = ?", [$d]));
     $o = $this->getJson('/api/v1/ris/overview', $this->h)->json('data');
     expect(collect($o['workers'])->firstWhere('id', $workers[0]->id)['state'])->toBe('delivered');
     $this->get('/api/v1/ris/deliveries.xlsx', $this->h)->assertOk();

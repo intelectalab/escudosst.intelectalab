@@ -25,7 +25,7 @@ final class Heartbeats
         return self::param('aul_idle_minutes', 5, 1, 120) * 60;
     }
 
-    /** @param array{client_session_id: string, seq: int, lesson_id?: ?string, interactions?: ?int, video_seconds?: ?int, visible?: bool, ended?: bool, device_type?: ?string} $d */
+    /** @param array{client_session_id: string, seq: int, lesson_id?: ?string, interactions?: ?int, video_seconds?: ?int, video_position?: ?int, visible?: bool, ended?: bool, device_type?: ?string} $d */
     public static function beat(object $e, array $d): array
     {
         $beat = self::beatSeconds();
@@ -57,8 +57,9 @@ final class Heartbeats
                 $credited = $active ? max(0, min($now - strtotime($current->last_heartbeat_at), $beat)) : 0;
                 $video = min((int) ($d['video_seconds'] ?? 0), $beat);
                 DB::update('update learning_activity_sessions set last_heartbeat_at = now(), last_heartbeat_seq = ?, active_seconds = active_seconds + ?, video_seconds = video_seconds + ?,
+                              video_max_position_seconds = case when ?::int is null then video_max_position_seconds else greatest(coalesce(video_max_position_seconds, 0), ?::int) end,
                               interactions_count = interactions_count + ?, heartbeats_count = heartbeats_count + 1, updated_at = now() where id = ?',
-                    [(int) $d['seq'], $credited, $video, (int) ($d['interactions'] ?? 0), $current->id]);
+                    [(int) $d['seq'], $credited, $video, $d['video_position'] ?? null, $d['video_position'] ?? null, (int) ($d['interactions'] ?? 0), $current->id]);
             }
         } else {
             // Una sesión nueva por actividad o tras inactividad: el identificador del cliente se numera (#2, #3…).

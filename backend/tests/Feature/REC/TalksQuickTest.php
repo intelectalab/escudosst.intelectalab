@@ -39,6 +39,12 @@ it('registra la charla con los trabajadores del área y calcula la cobertura del
     expect(DB::selectOne('select status from safety_talks where id = ?', [$r['id']])->status)->toBe('scheduled');
     DB::select("select set_config('app.company_id', '', false)");
 
+    // §12: la lista sola no cuenta como asistencia; cuenta con la firma del trabajador o su marca por QR.
+    $cov = collect($this->getJson('/api/v1/ch5/coverage?date=2031-05-05', $this->h)->assertOk()->json('data.areas'))->firstWhere('id', $area);
+    expect($cov['attended'])->toBe(0);
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    DB::update("update talk_attendances set method = 'qr_scan' where safety_talk_id = ?", [$r['id']]);
+    DB::select("select set_config('app.company_id', '', false)");
     $cov = collect($this->getJson('/api/v1/ch5/coverage?date=2031-05-05', $this->h)->assertOk()->json('data.areas'))->firstWhere('id', $area);
     expect($cov['workers'])->toBe(3)->and($cov['attended'])->toBe(2)->and($cov['pct'])->toBe(67)->and($cov['talks'])->toBe(1);
 
@@ -77,6 +83,7 @@ it('sugiere temas del banco según los peligros significativos del IPERC del ár
     // El trabajador firmó desde su app: la charla quedó realizada.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update safety_talks set status = 'held' where id = ?", [$q]);
+    DB::update("update talk_attendances set method = 'qr_scan' where safety_talk_id = ?", [$q]);
     DB::select("select set_config('app.company_id', '', false)");
     $reg = fn () => collect($this->getJson('/api/v1/reg/training/preview?from=2031-06-01&to=2031-06-30&limit=500', $this->h)->assertOk()->json('data.rows'))->flatten()->implode(' ');
     expect($reg())->not->toContain('charla de 5 minutos');

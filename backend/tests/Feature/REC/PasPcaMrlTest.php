@@ -55,6 +55,9 @@ it('solo cuentan las ejecuciones validadas, la parcial pesa la mitad y hay avanc
 
     $p = $this->getJson("/api/v1/pas/progress?program_id={$prog}", $this->h)->assertOk()->json('data');
     expect(collect($p['by_month'])->firstWhere('month', $m)['planned'])->toBe(1)->and($p['by_responsible'])->toHaveCount(1);
+    // RN-PAS-01: una sola fórmula; el avance guardado del programa es el mismo de la pantalla (la celda del mes vale 1: hay una validada).
+    expect($p['total']['pct'])->toBe(100);
+    $this->getJson("/api/v1/records/PAS/annual_programs/{$prog}", $this->h)->assertJsonPath('data.progress_pct', 100);
     $mine = $this->getJson('/api/v1/pas/mine', $this->h)->assertOk()->json('data.activities');
     expect(collect($mine)->pluck('id'))->toContain($a);
 });

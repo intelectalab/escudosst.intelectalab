@@ -379,6 +379,7 @@ class EmoClinicalController extends Controller
     private function can(string $p): void
     {
         if (! $this->has($p)) {
+            \App\Modules\VUL\MedicalAccess::denied("Sin permiso {$p}");
             throw ApiProblem::forbidden('Solo el médico ocupacional ve y registra resultados clínicos; tu rol ve solo la aptitud.');
         }
     }
@@ -386,6 +387,7 @@ class EmoClinicalController extends Controller
     private function canAny(array $perms): void
     {
         if (! array_intersect($perms, Permissions::effective())) {
+            \App\Modules\VUL\MedicalAccess::denied('Sin permiso '.implode(' / ', $perms));
             throw ApiProblem::forbidden('Solo el médico ocupacional ve y registra resultados clínicos; tu rol ve solo la aptitud.');
         }
     }

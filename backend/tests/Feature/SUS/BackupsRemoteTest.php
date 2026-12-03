@@ -98,12 +98,15 @@ it('borra del almacenamiento externo solo las copias mÃ¡s viejas que la retenciÃ
         "insert into backup_runs (target, trigger, status, remote_status, remote_key) values ('main', 'schedule', 'ok', 'ok', 'main/2026/09/escudo-main-vieja.dump.enc')"
     );
 
-    expect(app(BackupService::class)->pruneRemote())->toBe(2);
+    // Una vieja por destino: las dos bases y los dos paquetes de archivos.
+    expect(app(BackupService::class)->pruneRemote())->toBe(4);
 
     $deletes = Http::recorded(fn (Request $r) => $r->method() === 'DELETE')->map(fn ($p) => $p[0]->url())->values()->all();
     expect($deletes)->toBe([
         'https://s3.us-west-004.backblazeb2.com/escudosst-test-backups/main/2026/09/escudo-main-vieja.dump.enc',
         'https://s3.us-west-004.backblazeb2.com/escudosst-test-backups/medical/2026/09/escudo-medical-vieja.dump.enc',
+        'https://s3.us-west-004.backblazeb2.com/escudosst-test-backups/files/2026/09/escudo-files-vieja.dump.enc',
+        'https://s3.us-west-004.backblazeb2.com/escudosst-test-backups/medical_files/2026/09/escudo-medical_files-vieja.dump.enc',
     ]);
     Http::assertSent(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), 'list-type=2&prefix=main%2F'));
     $marked = DB::connection('platform')->selectOne("select remote_deleted_at from backup_runs where remote_key = 'main/2026/09/escudo-main-vieja.dump.enc'");

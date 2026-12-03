@@ -21,6 +21,18 @@ class SetTenantContext
     /** @var list<callable>|null acciones pendientes de la petición en curso (null: no hay petición con contexto) */
     private static ?array $after = null;
 
+    /** Autorización de soporte de la petición en curso (RN-AUD-03), o null si no es una sesión de soporte. */
+    private static ?string $grant = null;
+
+    /** RN-AUD-03: en una sesión de soporte, la bitácora marca cada acción con la autorización (app.support_grant_id). */
+    private static function supportGrant(string $membershipId): void
+    {
+        self::$grant = DB::selectOne('select support_access_grant_id as g from memberships where id = ? and is_support_session', [$membershipId])?->g;
+        if (self::$grant) {
+            DB::select("select set_config('app.support_grant_id', ?, true)", [self::$grant]);
+        }
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
         $context = app(CompanyContext::class);
@@ -31,6 +43,7 @@ class SetTenantContext
         try {
             DbContext::setCompany($context->companyId, local: true);
             DbContext::setUser($request->user()->getAuthIdentifier(), local: true);
+            self::supportGrant($context->membershipId);
             // Alcance por sede/área de los registros que llegan por id en la ruta (docs/05 §2).
             \App\Core\Auth\ScopeRoutes::check($request);
 
@@ -76,6 +89,9 @@ class SetTenantContext
             DB::transaction(function () use ($fns, $companyId, $userId) {
                 DbContext::setCompany($companyId, local: true);
                 DbContext::setUser($userId, local: true);
+                if (self::$grant) {
+                    DB::select("select set_config('app.support_grant_id', ?, true)", [self::$grant]);
+                }
                 foreach ($fns as $fn) {
                     $fn();
                 }

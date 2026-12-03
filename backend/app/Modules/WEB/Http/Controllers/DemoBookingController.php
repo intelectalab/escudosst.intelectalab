@@ -140,8 +140,20 @@ class DemoBookingController extends Controller
         ]], 201);
     }
 
+    /**
+     * RN-WEB-71: el enlace de gestión deja de servir al cancelar la cita o al pasar su hora de inicio; entonces responde
+     * igual que un enlace inexistente. Devuelve el id de la cita vigente.
+     */
+    private function liveMeeting(string $token): string
+    {
+        return $this->db()->selectOne("select id from demo_meetings where manage_token_hash = web_token_hash(?) and deleted_at is null
+                                         and status in ('proposed', 'confirmed', 'rescheduled') and starts_at > now()", [$token])?->id
+            ?? throw ApiProblem::notFound('El enlace no es válido o ya venció.');
+    }
+
     public function manage(string $token): JsonResponse
     {
+        $this->liveMeeting($token);
         $r = json_decode($this->db()->selectOne('select public_demo_manage(?) as r', [$token])->r, true);
         if (($r['result'] ?? '') !== 'ok') {
             throw ApiProblem::notFound('El enlace no es válido o ya venció.');
@@ -154,7 +166,7 @@ class DemoBookingController extends Controller
     public function cancel(Request $request, string $token): JsonResponse
     {
         $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
-        $id = $this->db()->selectOne('select id from demo_meetings where manage_token_hash = web_token_hash(?) and deleted_at is null', [$token])?->id;
+        $id = $this->liveMeeting($token);
         $r = json_decode($this->db()->selectOne('select public_demo_cancel(?, ?) as r', [$token, $reason])->r, true);
         if (($r['result'] ?? '') === 'invalid') {
             throw ApiProblem::notFound('El enlace no es válido o ya venció.');
@@ -174,8 +186,8 @@ class DemoBookingController extends Controller
     public function reschedule(Request $request, string $token): JsonResponse
     {
         $d = $request->validate(['starts_at' => ['required', 'date']], self::MESSAGES);
-        $id = $this->db()->selectOne('select id from demo_meetings where manage_token_hash = web_token_hash(?) and deleted_at is null', [$token])?->id;
-        if ($id && $this->freeHostsAt(Carbon::parse($d['starts_at']), $id) === []) {
+        $id = $this->liveMeeting($token);
+        if ($this->freeHostsAt(Carbon::parse($d['starts_at']), $id) === []) {
             $this->fail('starts_at', 'Ese horario acaba de ocuparse. Elige otro, por favor.', 409);
         }
         $r = json_decode($this->db()->selectOne('select public_demo_reschedule(?, ?::timestamptz) as r', [$token, Carbon::parse($d['starts_at'])->toIso8601String()])->r, true);
@@ -197,9 +209,7 @@ class DemoBookingController extends Controller
 
     public function ics(string $token): Response
     {
-        $id = $this->db()->selectOne(
-            "select id from demo_meetings where manage_token_hash = web_token_hash(?) and deleted_at is null and status in ('proposed', 'confirmed', 'rescheduled')", [$token]
-        )?->id ?? throw ApiProblem::notFound('El enlace no es válido o ya venció.');
+        $id = $this->liveMeeting($token);
 
         return response($this->svc->ics($this->svc->meeting($id)), 200, [
             'Content-Type' => 'text/calendar; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="demo-escudosst.ics"', 'Cache-Control' => 'no-store',

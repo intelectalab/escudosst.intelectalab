@@ -81,7 +81,7 @@ class ApiCredentialsController extends Controller
                               from api_usage u join api_clients c on c.id = u.api_client_id where u.day between ? and ?
                              group by 1, 2, 3 order by 1, 3', [$from, $to]);
         $failed = DB::select("select w.name, count(*) as n from webhook_deliveries d join webhooks w on w.id = d.webhook_id
-                               where d.status = 'failed' and (d.created_at at time zone 'America/Lima')::date between ? and ? group by 1 order by 2 desc", [$from, $to]);
+                               where d.status in ('failed', 'abandoned') and (d.created_at at time zone 'America/Lima')::date between ? and ? group by 1 order by 2 desc", [$from, $to]);
         $out = [['Uso de la API por cliente'], ["Del {$from} al {$to}."], [], ['Cliente', 'Clave', 'Recurso', 'Consultas', 'Rechazadas por permiso', 'Última consulta']];
         foreach ($rows as $r) {
             $out[] = [$r->name, $r->client_key, $r->resource, (int) $r->calls, (int) $r->denied, date('d/m/Y H:i', strtotime($r->last_at))];

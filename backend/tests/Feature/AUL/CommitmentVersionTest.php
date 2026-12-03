@@ -67,8 +67,22 @@ it('la venta de cursos exige el aula activa y el aula no se apaga con la venta a
     DB::connection('platform')->update("update feature_flags set mode = 'disabled_by_company', company_enabled = false where company_id = ? and module_code = 'VTA'", [HUAYLAS_ID]);
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->getJson('/api/v1/aul/settings', $h)->assertOk()->assertJsonPath('data.vta.in_plan', true);
-    $this->putJson('/api/v1/aul/settings', ['aul' => true, 'vta' => true], $h)->assertOk()->assertJsonPath('data.vta.company_enabled', true);
-    $this->putJson('/api/v1/aul/settings', ['aul' => false], $h)->assertStatus(409);
-    $this->putJson('/api/v1/aul/settings', ['vta' => false], $h)->assertOk();
-    $this->putJson('/api/v1/aul/settings', ['aul' => false], $h)->assertOk()->assertJsonPath('data.aul.company_enabled', false);
+    // RN-SUS-11: el Jefe SST ve el estado, pero activar o desactivar lo hace solo el administrador de cuenta y con motivo.
+    $this->putJson('/api/v1/aul/settings', ['aul' => true, 'vta' => true, 'reason' => 'Prueba de activación'], $h)->assertForbidden();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $member = DB::selectOne('select m.id, m.role_id from memberships m join users u on u.id = m.user_id where m.company_id = ? and u.email = ? and m.deleted_at is null', [HUAYLAS_ID, CORPORATIVO_EMAIL]);
+    DB::update("update memberships set role_id = (select id from roles where account_id is null and code = 'account_admin') where id = ?", [$member->id]);
+    DB::select("select set_config('app.company_id', '', false)");
+    $this->beforeApplicationDestroyed(function () use ($member) {
+        DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+        DB::update('update memberships set role_id = ? where id = ?', [$member->role_id, $member->id]);
+        DB::select("select set_config('app.company_id', '', false)");
+    });
+    app('auth')->forgetGuards();
+    Permissions::flush();
+    $this->putJson('/api/v1/aul/settings', ['aul' => true, 'vta' => true], $h)->assertStatus(422)->assertJsonValidationErrors('reason');
+    $this->putJson('/api/v1/aul/settings', ['aul' => true, 'vta' => true, 'reason' => 'Prueba de activación'], $h)->assertOk()->assertJsonPath('data.vta.company_enabled', true);
+    $this->putJson('/api/v1/aul/settings', ['aul' => false, 'reason' => 'Prueba de activación'], $h)->assertStatus(409);
+    $this->putJson('/api/v1/aul/settings', ['vta' => false, 'reason' => 'Prueba de activación'], $h)->assertOk();
+    $this->putJson('/api/v1/aul/settings', ['aul' => false, 'reason' => 'Prueba de activación'], $h)->assertOk()->assertJsonPath('data.aul.company_enabled', false);
 });

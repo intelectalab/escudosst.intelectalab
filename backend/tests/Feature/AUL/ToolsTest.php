@@ -49,12 +49,16 @@ function aultQuestions(int $n, string $prefix = 'Q'): array
 }
 
 /** Curso publicado con una evaluación de $draw preguntas al azar de un banco con $bankSize; un trabajador matriculado. */
-function aultCourse($t, array $h, int $bankSize, int $draw, array $examExtra = [], array $courseExtra = []): array
+/** $beforePublish(examId, bankId): configura la evaluación antes de publicar (RN-AUL-17: luego, con matriculados, ya no cambia). */
+function aultCourse($t, array $h, int $bankSize, int $draw, array $examExtra = [], array $courseExtra = [], ?callable $beforePublish = null): array
 {
     $c = $t->postJson('/api/v1/aul/admin/courses', ['title' => 'Curso de prueba '.uniqid(), 'hours' => 1, 'passing_score' => 70, 'max_attempts' => 2] + $courseExtra, $h)->assertCreated()->json('data.id');
     $exam = $t->postJson("/api/v1/aul/admin/courses/{$c}/lessons", ['lesson_type' => 'exam', 'title' => 'Evaluación', 'num_questions' => $draw] + $examExtra, $h)->assertCreated()->json('data');
     if ($bankSize) {
         $t->post("/api/v1/aul/admin/banks/{$exam['question_bank_id']}/import", ['file' => aultSheet(aultQuestions($bankSize))], $h)->assertOk()->assertJsonPath('data.created', $bankSize);
+    }
+    if ($beforePublish) {
+        $beforePublish($exam['id'], $exam['question_bank_id']);
     }
     $t->postJson("/api/v1/aul/admin/courses/{$c}/publish", ['publish' => true], $h)->assertOk();
     $doc = (string) random_int(40000000, 79999999);
@@ -106,10 +110,13 @@ it('sortea las preguntas de cada intento, guarda el sorteo y califica solo esas'
 
 it('respeta la mezcla por dificultad y mezcla las alternativas', function () {
     $h = aultH();
-    $x = aultCourse($this, $h, 12, 6);
-    $cfg = ['question_bank_id' => $x['bank'], 'num_questions' => 6, 'shuffle_questions' => true, 'shuffle_options' => true, 'difficulty_mix' => ['hard' => 4, 'easy' => 2], 'weight' => 1];
-    $this->putJson("/api/v1/aul/admin/lessons/{$x['exam']}/exam", ['difficulty_mix' => ['hard' => 7]] + $cfg, $h)->assertStatus(422);
-    $this->putJson("/api/v1/aul/admin/lessons/{$x['exam']}/exam", $cfg, $h)->assertOk()->assertJsonPath('data.available_questions', 12);
+    $x = aultCourse($this, $h, 12, 6, [], [], function (string $exam, string $bank) use ($h) {
+        $cfg = ['question_bank_id' => $bank, 'num_questions' => 6, 'shuffle_questions' => true, 'shuffle_options' => true, 'difficulty_mix' => ['hard' => 4, 'easy' => 2], 'weight' => 1];
+        $this->putJson("/api/v1/aul/admin/lessons/{$exam}/exam", ['difficulty_mix' => ['hard' => 7]] + $cfg, $h)->assertStatus(422);
+        $this->putJson("/api/v1/aul/admin/lessons/{$exam}/exam", $cfg, $h)->assertOk()->assertJsonPath('data.available_questions', 12);
+    });
+    // RN-AUL-17: publicado y con matriculados, la configuración de la evaluación ya no cambia.
+    $this->putJson("/api/v1/aul/admin/lessons/{$x['exam']}/exam", ['question_bank_id' => $x['bank'], 'num_questions' => 5], $h)->assertStatus(409);
     $a = $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->assertCreated()->json('data');
     $diff = collect(DB::select('select difficulty from questions where id in ('.implode(',', array_fill(0, 6, '?')).')', array_column($a['questions'], 'id')))->countBy('difficulty');
     expect($diff['hard'] ?? 0)->toBe(4)->and($diff['easy'] ?? 0)->toBe(2);
@@ -283,9 +290,10 @@ it('extiende el acceso y reinicia intentos con motivo en la bitácora', function
 
 it('deja por calificar las preguntas abiertas y las evaluaciones prácticas', function () {
     $h = aultH();
-    $x = aultCourse($this, $h, 2, 2, ['max_attempts' => 2]);
-    $this->post("/api/v1/aul/admin/banks/{$x['bank']}/import", ['file' => aultSheet([['O-1', 'Respuesta corta', 'Describe cómo llenas el PETAR', '', '', '', '', '', '', '', 'Media', 2, '', '']])], $h)->assertOk();
-    $this->putJson("/api/v1/aul/admin/lessons/{$x['exam']}/exam", ['question_bank_id' => $x['bank'], 'num_questions' => 3, 'max_attempts' => 2], $h)->assertOk();
+    $x = aultCourse($this, $h, 2, 2, ['max_attempts' => 2], [], function (string $exam, string $bank) use ($h) {
+        $this->post("/api/v1/aul/admin/banks/{$bank}/import", ['file' => aultSheet([['O-1', 'Respuesta corta', 'Describe cómo llenas el PETAR', '', '', '', '', '', '', '', 'Media', 2, '', '']])], $h)->assertOk();
+        $this->putJson("/api/v1/aul/admin/lessons/{$exam}/exam", ['question_bank_id' => $bank, 'num_questions' => 3, 'max_attempts' => 2], $h)->assertOk();
+    });
     $a = $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->json('data');
     $open = collect($a['questions'])->firstWhere('type', 'short_answer')['id'];
     $answers = collect($a['questions'])->mapWithKeys(fn ($q) => [$q['id'] => $q['type'] === 'short_answer' ? 'Reviso el área y firmo' : '0'])->all();
@@ -305,8 +313,8 @@ it('deja por calificar las preguntas abiertas y las evaluaciones prácticas', fu
     expect(DB::selectOne('select status from course_enrollments where id = ?', [$x['enrollment']])->status)->toBe('completed');
 
     // Evaluación práctica: la nota la pone el capacitador.
-    $y = aultCourse($this, $h, 2, 2, ['max_attempts' => 2]);
-    $this->putJson("/api/v1/aul/admin/lessons/{$y['exam']}/exam", ['question_bank_id' => $y['bank'], 'num_questions' => 2, 'manual_grading' => true, 'max_attempts' => 2], $h)->assertOk();
+    $y = aultCourse($this, $h, 2, 2, ['max_attempts' => 2], [], fn (string $exam, string $bank) => $this->putJson("/api/v1/aul/admin/lessons/{$exam}/exam",
+        ['question_bank_id' => $bank, 'num_questions' => 2, 'manual_grading' => true, 'max_attempts' => 2], $h)->assertOk());
     $b = $this->postJson("/api/v1/aul/enrollments/{$y['enrollment']}/lessons/{$y['exam']}/attempts", [], $h)->json('data');
     $this->postJson("/api/v1/aul/enrollments/{$y['enrollment']}/lessons/{$y['exam']}/exam", ['attempt_id' => $b['id'], 'answers' => []], $h)->assertOk()->assertJsonPath('data.pending', true);
     $this->postJson("/api/v1/aul/admin/attempts/{$b['id']}/grade", ['score_pct' => 50], $h)->assertOk()->assertJsonPath('data.passed', false);

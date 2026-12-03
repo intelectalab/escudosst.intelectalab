@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 class PeopleRules extends RecordRules
 {
     private const PTR_FLOW = ['draft' => ['pending_approval'], 'pending_approval' => ['approved', 'rejected', 'draft'], 'approved' => ['active', 'rejected'],
-        'active' => ['suspended', 'closed'], 'suspended' => ['active', 'closed'], 'rejected' => [], 'closed' => [], 'expired' => []];
+        'active' => ['suspended', 'closed'], 'suspended' => ['active', 'closed'], 'rejected' => [], 'closed' => [], 'expired' => ['closed']];
 
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
     {
@@ -758,7 +758,10 @@ class PeopleRules extends RecordRules
 
             return;
         }
-        if (in_array($current->status, ['closed', 'rejected', 'expired'], true) && $values !== []) {
+        // RN-PTR-05: el permiso que estaba en ejecución y venció por horario solo admite su cierre (dejar el área segura).
+        $closingExpired = $current->status === 'expired' && ! empty($current->activated_at) && ($values['status'] ?? null) === 'closed'
+            && array_diff(array_keys($values), ['status', 'closed_at', 'closed_by', 'area_left_safe', 'closure_notes']) === [];
+        if (in_array($current->status, ['closed', 'rejected', 'expired'], true) && $values !== [] && ! $closingExpired) {
             $this->invalidTransition('El permiso está cerrado: no se modifica.');
         }
         if (array_intersect(array_keys($values), ['executor_leader_worker_id', 'crew', 'valid_from', 'valid_until']) !== []) {

@@ -94,15 +94,17 @@ final class FichaEvents
         return true;
     }
 
-    /** M-POL §10: meta en rojo (no lograda) al medir → responsable del objetivo y Jefe SST. */
-    private static function targetRed(string $id, ?object $current): bool
+    /** M-POL §10: meta en rojo al medir (bajo el umbral ámbar o no lograda) → responsable del objetivo y Jefe SST. */
+    public static function targetRed(string $id, ?object $current): bool
     {
-        $t = DB::selectOne('select t.id, t.status, t.period_label, o.id as objective, o.title, o.responsible_user_id from objective_targets t join sst_objectives o on o.id = t.objective_id where t.id = ?', [$id]);
-        if (! $t || $t->status !== 'missed' || $current?->status === 'missed') {
+        $t = DB::selectOne('select t.id, t.company_id, t.status, t.period_label, t.achievement_pct, o.id as objective, o.title, o.responsible_user_id from objective_targets t join sst_objectives o on o.id = t.objective_id where t.id = ?', [$id]);
+        if (! $t || ! in_array($t->status, ['at_risk', 'missed'], true) || $current?->status === $t->status) {
             return false;
         }
+        $what = $t->status === 'missed' ? 'no se logró' : 'va en rojo ('.rtrim(rtrim(number_format((float) $t->achievement_pct, 2, ',', ''), '0'), ',').' % de avance)';
         Notify::users([$t->responsible_user_id, ...Notify::roles(['sst_manager'])], 'pol.target_red', 'POL', $id, 'Meta en rojo',
-            "La meta del objetivo «{$t->title}»".($t->period_label ? " ({$t->period_label})" : '').' no se logró.', '/m/pol?t=objective_targets&open='.$id, 'normal', 'pol.target_red:'.$id);
+            "La meta del objetivo «{$t->title}»".($t->period_label ? " ({$t->period_label})" : '')." {$what}.", '/m/pol?t=objective_targets&open='.$id, 'normal',
+            'pol.target_red:'.$id.':'.$t->status, (string) $t->company_id);
 
         return true;
     }

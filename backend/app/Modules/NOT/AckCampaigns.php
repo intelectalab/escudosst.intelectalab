@@ -159,7 +159,7 @@ final class AckCampaigns
                 "select v.id, count(w.id) as n from risst_versions v
                    join workers w on w.status = 'active' and w.deleted_at is null and coalesce(w.hire_on, w.created_at::date) <= current_date - ?::int
                   where v.status = 'current' and v.deleted_at is null
-                    and not exists (select 1 from risst_deliveries d where d.worker_id = w.id and d.risst_version_id = v.id and d.status in ('delivered', 'signed') and d.deleted_at is null)
+                    and not exists (select 1 from risst_deliveries d where d.worker_id = w.id and d.risst_version_id = v.id and d.status = 'signed' and d.deleted_at is null)
                   group by v.id",
                 [$grace]
             );

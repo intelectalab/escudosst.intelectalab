@@ -5,7 +5,7 @@
 // También el editor de alternativas de una pregunta del banco.
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
 import type { RecordRow } from "@/lib/records";
@@ -56,7 +56,38 @@ const hm = (s: number) => { const m = Math.floor(s / 60); return m < 60 ? `${m} 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 
 /** Latidos de permanencia (RN-AUL-07): cada `seconds` mientras la pestaña está visible; cuenta la interacción real. */
-function useHeartbeat(enrollmentId: string | null, lessonId: string | null, seconds: number, onTotal: (t: number) => void) {
+type VideoWatch = { seconds: number; position: number; last: number };
+
+/**
+ * RN-AUL-04: mide el video de Vimeo con su API de mensajes. Suma solo la reproducción continua (un salto adelante no
+ * cuenta) y guarda la posición máxima alcanzada viéndolo; el latido envía ambos y el servidor decide si se vio.
+ */
+function VimeoPlayer({ videoId, title, watch }: { videoId: string; title: string; watch: MutableRefObject<VideoWatch> }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const send = (msg: object) => frame.current?.contentWindow?.postMessage(JSON.stringify(msg), "https://player.vimeo.com");
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== "https://player.vimeo.com" || ev.source !== frame.current?.contentWindow) return;
+      let d: { event?: string; data?: { seconds?: number } };
+      try { d = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch { return; }
+      if (d.event === "ready") { send({ method: "addEventListener", value: "timeupdate" }); return; }
+      if (d.event !== "timeupdate" || typeof d.data?.seconds !== "number") return;
+      const w = watch.current;
+      const now = d.data.seconds;
+      const step = now - w.last;
+      if (w.last >= 0 && step > 0 && step <= 2) {
+        w.seconds += step;
+        if (now <= w.position + 2) w.position = Math.max(w.position, now);
+      }
+      w.last = now;
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [watch]);
+  return <iframe ref={frame} className="h-full w-full" src={`https://player.vimeo.com/video/${videoId}?dnt=1&api=1`} title={title} allow="fullscreen" />;
+}
+
+function useHeartbeat(enrollmentId: string | null, lessonId: string | null, seconds: number, onTotal: (t: number) => void, video: MutableRefObject<VideoWatch>) {
   const interactions = useRef(0);
   const seq = useRef(0);
   const session = useRef(`s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
@@ -74,15 +105,19 @@ function useHeartbeat(enrollmentId: string | null, lessonId: string | null, seco
       seq.current += 1;
       const n = interactions.current;
       interactions.current = 0;
+      const v = video.current;
+      const watched = Math.min(3600, Math.round(v.seconds));
+      v.seconds -= watched;
       const device = window.matchMedia("(max-width: 640px)").matches ? "mobile" : window.matchMedia("(max-width: 1024px)").matches ? "tablet" : "desktop";
       api<{ data: { active_seconds_total: number } }>(`/aul/enrollments/${enrollmentId}/heartbeat`, {
-        method: "POST", withCompany: true, body: { client_session_id: session.current, seq: seq.current, lesson_id: lesson.current, interactions: n, visible: true, device_type: device },
+        method: "POST", withCompany: true, body: { client_session_id: session.current, seq: seq.current, lesson_id: lesson.current, interactions: n, visible: true, device_type: device,
+          ...(watched > 0 || v.position > 0 ? { video_seconds: watched, video_position: Math.floor(v.position) } : {}) },
       }).then((r) => total.current(r.data.active_seconds_total)).catch(() => undefined);
     };
     beat();
     const t = window.setInterval(beat, Math.max(10, seconds) * 1000);
     return () => { window.clearInterval(t); events.forEach((ev) => window.removeEventListener(ev, bump)); };
-  }, [enrollmentId, seconds]);
+  }, [enrollmentId, seconds, video]);
 }
 
 /** RN-AUL-16: compromiso de culminación obligatorio; el contenido se abre al aceptarlo. */
@@ -120,6 +155,8 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
   const [active, setActive] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [activeSeconds, setActiveSeconds] = useState(0);
+  const video = useRef<VideoWatch>({ seconds: 0, position: 0, last: -1 });
+  useEffect(() => { video.current = { seconds: 0, position: 0, last: -1 }; }, [active]);
   const load = useCallback(() => {
     api<{ data: Player }>(preview ? `/aul/admin/courses/${id}/preview` : `/aul/enrollments/${id}`, { withCompany: true }).then((r) => {
       setData(r.data);
@@ -128,7 +165,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
     }).catch((e) => setMsg({ text: errText(e), ok: false }));
   }, [id, preview]);
   useEffect(load, [load]);
-  useHeartbeat(!preview && data?.enrollment && !data.commitment?.required ? data.enrollment.id : null, active, data?.heartbeat_seconds ?? 30, setActiveSeconds);
+  useHeartbeat(!preview && data?.enrollment && !data.commitment?.required ? data.enrollment.id : null, active, data?.heartbeat_seconds ?? 30, setActiveSeconds, video);
   if (!data) return <p className="p-6 text-sm text-muted">{msg?.text ?? "Cargando el curso…"}</p>;
   if (data.commitment?.required) return <Commitment enrollmentId={id} title={data.course.title} text={data.commitment.text} onAccepted={load} />;
   const l = data.lessons.find((x) => x.id === active);
@@ -182,7 +219,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
             {l.locked && !preview && <p role="status" className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">🔒 Lección bloqueada. {l.locked_reason}</p>}
             {l.lesson_type === "text" && <div className="prose max-w-none text-sm" dangerouslySetInnerHTML={{ __html: l.content_html ?? "" }} />}
             {l.lesson_type === "video" && l.video_external_id && (
-              <div className="aspect-video overflow-hidden rounded-xl bg-black"><iframe className="h-full w-full" src={`https://player.vimeo.com/video/${l.video_external_id}?dnt=1`} title={l.title} allow="fullscreen" /></div>
+              <div className="aspect-video overflow-hidden rounded-xl bg-black"><VimeoPlayer key={l.id} videoId={l.video_external_id} title={l.title} watch={video} /></div>
             )}
             {l.lesson_type === "link" && l.external_url && <a href={l.external_url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">Abrir el material ↗</a>}
             {l.lesson_type === "document" && <p className="text-sm text-muted">Revisa el documento adjunto de esta lección.</p>}

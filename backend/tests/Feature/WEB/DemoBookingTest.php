@@ -51,8 +51,11 @@ it('el visitante gestiona su cita con el enlace; uno falso responde igual que un
     $this->postJson("/api/v1/public/demo/manage/{$token}/reschedule", ['starts_at' => $slots[2]['starts_at']])->assertOk();
     expect(substr($this->getJson("/api/v1/public/demo/manage/{$token}")->json('data.starts_at'), 0, 16))->toBe(substr(\Illuminate\Support\Carbon::parse($slots[2]['starts_at'])->toIso8601String(), 0, 16));
     $this->postJson("/api/v1/public/demo/manage/{$token}/cancel", ['reason' => 'Cambio de planes'])->assertOk();
-    $this->getJson("/api/v1/public/demo/manage/{$token}")->assertJsonPath('data.can_change', false);
-    $this->postJson("/api/v1/public/demo/manage/{$token}/reschedule", ['starts_at' => $slots[1]['starts_at']])->assertStatus(409);
+    // RN-WEB-71: cancelada, el enlace deja de servir y responde igual que uno inexistente.
+    $this->getJson("/api/v1/public/demo/manage/{$token}")->assertNotFound();
+    $this->get("/api/v1/public/demo/manage/{$token}/ics")->assertNotFound();
+    $this->postJson("/api/v1/public/demo/manage/{$token}/reschedule", ['starts_at' => $slots[1]['starts_at']])->assertNotFound();
+    $this->postJson("/api/v1/public/demo/manage/{$token}/cancel", [])->assertNotFound();
 });
 
 it('el equipo confirma con enlace, los recordatorios salen una vez y Soporte solo ve lo suyo', function () {

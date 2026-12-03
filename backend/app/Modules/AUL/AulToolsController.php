@@ -48,6 +48,10 @@ class AulToolsController extends Controller
         }
         $this->course($l->course_id);
         TrainerAccess::require($l->course_id, 'can_edit_assessments', 'No tienes permiso para configurar las evaluaciones de este curso.');
+        // RN-AUL-17: igual que en la ficha del curso, la evaluación de un curso publicado con matriculados no cambia.
+        if (ExamLock::courseLocked($l->course_id)) {
+            throw ApiProblem::invalidTransition('El curso está publicado y tiene matriculados: esta evaluación no cambia. Crea una nueva versión del curso.');
+        }
         $d = $request->validate([
             'question_bank_id' => ['required', 'uuid'], 'bank_ids' => ['nullable', 'array', 'max:10'], 'bank_ids.*' => ['uuid'],
             'num_questions' => ['required', 'integer', 'min:1', 'max:200'], 'shuffle_questions' => ['boolean'], 'shuffle_options' => ['boolean'],

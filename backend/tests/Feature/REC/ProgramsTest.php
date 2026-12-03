@@ -55,7 +55,8 @@ it('aprueba el PASST, congela su estructura y calcula el avance con las ejecucio
         'evidence_file_id' => $file], $h)->assertCreated();
 
     $this->getJson("/api/v1/records/PAS/program_activities/{$a1}", $h)->assertJsonPath('data.progress_pct', 50)->assertJsonPath('data.status', 'in_progress');
-    $this->getJson("/api/v1/records/PAS/annual_programs/{$prog}", $h)->assertJsonPath('data.status', 'in_execution')->assertJsonPath('data.progress_pct', 25);
+    $this->getJson("/api/v1/records/PAS/annual_programs/{$prog}", $h)->assertJsonPath('data.status', 'in_execution')
+        ->assertJsonPath('data.progress_pct', 0);   // RN-PAS-01: el programa es del año siguiente, a la fecha de corte aún no hay actividades-mes programadas
 });
 
 it('exige el mínimo legal de capacitaciones y marca el tema ejecutado con la sesión realizada; emite certificados', function () {

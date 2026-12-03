@@ -17,11 +17,26 @@ afterEach(function () {
 
 const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
 
+/** Visitante que aceptó (o no) las cookies analíticas: el servidor revisa su último consentimiento (RN-WEB-65). */
+function analyticsVisitor(bool $accepts = true): string
+{
+    // Se guarda por la conexión de la plataforma (en las pruebas, lo escrito por la conexión de la app queda en su transacción).
+    $v = (string) Illuminate\Support\Str::uuid();
+    DB::connection('platform')->insert('insert into cookie_consents (visitor_id, categories, action, policy_version_label) values (?, ?::jsonb, ?, ?)',
+        [$v, json_encode(['necessary' => true, 'preferences' => $accepts, 'analytics' => $accepts, 'marketing' => $accepts]), $accepts ? 'accept_all' : 'reject_all', 'prueba']);
+
+    return $v;
+}
+
 it('guarda el evento sin IP ni navegador y calcula fuente y dispositivo', function () {
-    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/planes?x=1', 'referrer' => 'https://www.google.com/'])->assertNoContent();
-    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/', 'utm_source' => 'fb', 'utm_campaign' => 'lanzamiento'])->assertNoContent();
-    $this->withHeader('User-Agent', 'Googlebot/2.1')->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/'])->assertNoContent();
-    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/plataforma/sitio'])->assertNoContent();
+    $v = analyticsVisitor();
+    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/planes?x=1', 'referrer' => 'https://www.google.com/', 'visitor_id' => $v])->assertNoContent();
+    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/', 'utm_source' => 'fb', 'utm_campaign' => 'lanzamiento', 'visitor_id' => $v])->assertNoContent();
+    $this->withHeader('User-Agent', 'Googlebot/2.1')->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/', 'visitor_id' => $v])->assertNoContent();
+    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/plataforma/sitio', 'visitor_id' => $v])->assertNoContent();
+    // Sin consentimiento analítico (o sin visitante) el servidor no guarda nada, aunque el navegador lo envíe.
+    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/', 'visitor_id' => analyticsVisitor(false)])->assertNoContent();
+    $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', ['type' => 'page_view', 'path' => '/'])->assertNoContent();
     $this->postJson('/api/v1/public/events', ['type' => 'hackeo', 'path' => '/'])->assertStatus(422);
 
     $rows = DB::connection('platform')->select('select path, source, device, utm_campaign, session_hash from site_events order by occurred_at');
@@ -34,7 +49,8 @@ it('guarda el evento sin IP ni navegador y calcula fuente y dispositivo', functi
 });
 
 it('el resumen agrega visitas, fuentes, conversiones y embudo; exportar es solo del Dueño', function () {
-    $ev = fn (array $b) => $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', $b)->assertNoContent();
+    $v = analyticsVisitor();
+    $ev = fn (array $b) => $this->withHeader('User-Agent', PHONE_UA)->postJson('/api/v1/public/events', $b + ['visitor_id' => $v])->assertNoContent();
     $ev(['type' => 'page_view', 'path' => '/']);
     $ev(['type' => 'page_view', 'path' => '/planes']);
     $ev(['type' => 'cta_click', 'path' => '/planes', 'key' => 'hero-demo']);

@@ -476,11 +476,9 @@ class ProgramRules extends RecordRules
               where a.id = ?",
             [(float) LegalParams::number('partial_execution_weight', 0.5), $activityId, $activityId]
         );
-        DB::update(
-            "update annual_programs p set progress_pct = coalesce((select round(avg(progress_pct), 2) from program_activities
-                    where program_id = p.id and deleted_at is null and status <> 'cancelled'), 0)
-              where p.id = (select program_id from program_activities where id = ?)",
-            [$activityId]
-        );
+        // RN-PAS-01: el avance del programa es el de actividades-mes, el mismo de la pantalla de avance y del tablero.
+        if ($program = DB::selectOne('select program_id from program_activities where id = ?', [$activityId])?->program_id) {
+            \App\Modules\PAS\ProgramProgress::store($program);
+        }
     }
 }

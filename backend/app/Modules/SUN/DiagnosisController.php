@@ -288,11 +288,12 @@ class DiagnosisController extends Controller
                 : "Todas las sedes tienen {$min} o más simulacros ejecutados en {$year}.");
     }
 
-    /** Registros obligatorios (R.M. 050-2013-TR) generados en el año. */
+    /** Registros obligatorios (R.M. 050-2013-TR) con versión formal generada en el año (igual que el aviso reg.period_missing; una
+     *  descarga rápida en Excel no cuenta como registro). */
     private function registers(int $year): array
     {
         $total = count(RegistersController::TYPES);
-        $done = (int) DB::selectOne("select count(distinct register_type) as n from register_exports where deleted_at is null and status = 'ready'
+        $done = (int) DB::selectOne("select count(distinct register_type) as n from register_exports where deleted_at is null and status in ('generated', 'pending_signature', 'signed')
                                        and extract(year from coalesce(generated_at, created_at) at time zone 'America/Lima') = ?", [$year])->n;
         $missing = $total - $done;
 
@@ -359,7 +360,7 @@ class DiagnosisController extends Controller
         $d = $r ? DB::selectOne(
             "select count(*) filter (where x.done) as done, count(*) filter (where not x.done and (w.hire_on is null or w.hire_on + ?::int < current_date)) as late
                from workers w
-               left join lateral (select bool_or(d.status in ('delivered', 'signed')) as done from risst_deliveries d
+               left join lateral (select bool_or(d.status = 'signed') as done from risst_deliveries d
                                    where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null) x0 on true
                cross join lateral (select coalesce(x0.done, false) as done) x
               where w.deleted_at is null and w.status = 'active'", [$grace, $r->id]) : null;
@@ -369,7 +370,7 @@ class DiagnosisController extends Controller
         $lateNames = $r && $late ? array_column(DB::select(
             "select w.full_name from workers w
               where w.deleted_at is null and w.status = 'active' and (w.hire_on is null or w.hire_on + ?::int < current_date)
-                and not exists (select 1 from risst_deliveries d where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null and d.status in ('delivered', 'signed'))
+                and not exists (select 1 from risst_deliveries d where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null and d.status = 'signed')
               order by w.full_name", [$grace, $r->id]), 'full_name') : [];
         $due = $deliv + $late;
         $pct = ($p ? 50 : 0) + ($r ? 50 * ($due ? $deliv / $due : 1) : 0);

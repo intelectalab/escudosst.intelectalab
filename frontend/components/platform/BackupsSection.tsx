@@ -162,7 +162,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
               s.runs.map((r) => (
                 <tr key={r.id} className={r.deleted_at ? "opacity-50" : ""}>
                   <td className="px-5 py-2 tabular-nums">{when(r.started_at)}</td>
-                  <td className="px-3 py-2">{r.target === "medical" ? "Médica" : "Principal"}</td>
+                  <td className="px-3 py-2">{({ main: "Principal", medical: "Médica", files: "Archivos", medical_files: "Archivos médicos" } as Record<string, string>)[r.target] ?? r.target}</td>
                   <td className="px-3 py-2 text-muted">{r.trigger === "manual" ? `A mano${r.requested_by ? ` · ${r.requested_by}` : ""}` : "Automática"}</td>
                   <td className="px-3 py-2">
                     {r.status === "ok" ? <Chip tone="ok">{r.deleted_at ? "Borrada por antigüedad" : "Lista"}</Chip> : r.status === "running" ? <Chip tone="amber">En curso</Chip> : <Chip tone="bad">Falló</Chip>}

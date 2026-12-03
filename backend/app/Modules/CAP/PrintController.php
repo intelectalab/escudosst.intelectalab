@@ -138,11 +138,25 @@ class PrintController extends Controller
         $r = DB::selectOne("select public_verify_credential(?, ?, decode(?, 'hex'), ?) as r",
             [strtoupper($token), 'public_qr', hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), mb_substr((string) $request->userAgent(), 0, 300)]);
         $data = json_decode($r->r, true);
+        // RN-FOT-06 / criterio 4: un token inexistente y uno revocado dan la MISMA respuesta (no se puede enumerar ni saber si existió),
+        // y el intento con token inexistente queda registrado (la tabla de verificaciones exige un fotocheck, así que va a la bitácora técnica).
+        if (in_array($data['result'] ?? 'invalid', ['invalid', 'revoked'], true)) {
+            if (($data['result'] ?? 'invalid') === 'invalid') {
+                \Illuminate\Support\Facades\Log::notice('fot.verify_unknown_token', ['ip_hash' => hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')),
+                    'token_prefix' => mb_substr(strtoupper($token), 0, 4)]);
+            }
+
+            return response()->json(['data' => ['result' => 'not_enabled', 'checked_at' => now()->toIso8601String()]]);
+        }
+        // SCR-FOT-06: el estado público es solo «HABILITADO / NO HABILITADO» (vencido también es no habilitado).
+        if (($data['result'] ?? '') === 'expired') {
+            $data['result'] = 'not_enabled';
+        }
         // Los motivos de bloqueo (p. ej. «aptitud médica») no se muestran a cualquiera que escanee el QR.
         unset($data['blocking_reasons']);
         // RN-FOT-05 / SCR-FOT-06: también el tipo de fotocheck y la foto (solo si el tipo la muestra). La función pública no los
         // devuelve; se leen aquí dentro de la empresa del fotocheck.
-        if (($data['result'] ?? 'invalid') !== 'invalid' && ($extra = self::credentialExtras($token, $data))) {
+        if (($data['result'] ?? 'invalid') !== 'invalid' && ! empty($data['name']) && ($extra = self::credentialExtras($token, $data))) {
             $data['credential_type'] = $extra['type'];
             if ($extra['photo']) {
                 $data['photo_url'] = \Illuminate\Support\Facades\URL::temporarySignedRoute('public.credential.photo', now()->addMinutes(10), ['token' => strtoupper($token)]);

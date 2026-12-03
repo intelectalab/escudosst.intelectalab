@@ -159,10 +159,7 @@ final class KpiService
         }
 
         return match ($key) {
-            'passt_progress_pct' => $this->ratio(
-                "select count(*) filter (where a.status = 'done') as num, count(*) as den from program_activities a join annual_programs p on p.id = a.program_id
-                  where a.deleted_at is null and p.deleted_at is null and a.status <> 'cancelled' and p.year = ?", [(int) substr($this->from, 0, 4)],
-                'actividades del programa anual ejecutadas'),
+            'passt_progress_pct' => $this->programProgress((int) substr($this->from, 0, 4)),
             'training_compliance_pct' => $this->ratio(
                 "select count(*) filter (where i.status = 'done') as num, count(*) as den from training_program_items i join training_programs p on p.id = i.training_program_id
                   where i.deleted_at is null and p.deleted_at is null and i.status <> 'cancelled' and p.year = ?", [(int) substr($this->from, 0, 4)],
@@ -195,7 +192,7 @@ final class KpiService
             'talk_coverage_pct' => $this->ratio(
                 "select count(*) filter (where exists (select 1 from talk_attendances t join safety_talks k on k.id = t.safety_talk_id
                                                         where t.worker_id = w.id and t.deleted_at is null and k.deleted_at is null and k.status <> 'cancelled'
-                                                          and k.talk_on = ?::date and (t.signature_id is not null or t.method <> 'signature'))) as num, count(*) as den
+                                                          and k.talk_on = ?::date and (t.signature_id is not null or t.method = 'qr_scan'))) as num, count(*) as den
                    from workers w where w.deleted_at is null and w.status = 'active'".$this->siteSql('w.current_site_id').$this->areaSql('w.current_area_id'), [$this->today],
                 'trabajadores activos con charla firmada hoy'),
             // M-ATS RN-ATS-02 / §11: ATS firmados del periodo en que ningún participante firmó tarde (después de iniciar o de firmado el ATS).
@@ -268,6 +265,20 @@ final class KpiService
         };
 
         return ['value' => round($value, 2), 'numerator' => $num, 'denominator' => round($hours), 'label' => $this->fmt(round($value, 2)), 'basis' => $basis];
+    }
+
+    /** RN-PAS-01: actividades-mes ejecutadas (validadas, «parcial» con su peso) de las programadas hasta el mes de corte. */
+    private function programProgress(int $year): array
+    {
+        $p = \App\Modules\PAS\ProgramProgress::programFor($year);
+        $t = $p ? \App\Modules\PAS\ProgramProgress::total($p->id, $year) : ['planned' => 0, 'executed' => 0.0, 'pct' => null];
+        if (! $t['planned']) {
+            return ['value' => null, 'numerator' => 0, 'denominator' => 0, 'label' => 'No aplica', 'basis' => 'Aún no hay registros para medir: actividades-mes del programa anual programadas a la fecha.'];
+        }
+        $pct = round((float) $t['pct'], 1);
+
+        return ['value' => $pct, 'numerator' => $t['executed'], 'denominator' => $t['planned'], 'label' => $this->fmt($pct).' %',
+            'basis' => $this->fmt($t['executed'])." de {$t['planned']} actividades-mes del programa anual ejecutadas a la fecha."];
     }
 
     private function ratio(string $sql, array $bind, string $basis): array

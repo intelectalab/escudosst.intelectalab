@@ -63,8 +63,11 @@ final class ExpiryAlerts
                       where status in ('accredited', 'expiring', 'suspended') and coalesce(expires_on, ends_on) < current_date and deleted_at is null");
         $db->update(
             "update sctr_policies set status = case when ends_on < current_date then 'expired' else 'expiring' end, updated_at = now()
-              where deleted_at is null and status in ('active', 'expiring') and contractor_id is not null
+              where deleted_at is null and status in ('active', 'expiring')
                 and (ends_on < current_date or (status = 'active' and ends_on <= current_date + ?::int))", [$sctrDays]);
+        // M-SCT §9: las pólizas propias y de contratistas pasan solas a «por vencer» y «vencida»; la cobertura vence con su periodo.
+        $db->update("update sctr_coverages set status = 'expired', updated_at = now()
+                      where deleted_at is null and status = 'covered' and covered_until < current_date");
 
         $docs = $db->select(
             "select d.id, d.contractor_id, d.expires_on, d.status, coalesce(r.name, d.document_kind, 'Documento') as name, c.legal_name,

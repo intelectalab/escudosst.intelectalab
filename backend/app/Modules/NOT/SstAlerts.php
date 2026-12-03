@@ -42,6 +42,15 @@ final class SstAlerts
      */
     public function refreshStatuses(ConnectionInterface $db): void
     {
+        // M-DOC §9: la versión aprobada con vigencia futura pasa sola a vigente ese día; la anterior queda obsoleta (RN-DOC-02).
+        foreach ($db->select("select id, document_id from document_versions where status = 'approved' and effective_on <= (now() at time zone 'America/Lima')::date and deleted_at is null order by effective_on, approved_at") as $v) {
+            $db->update("update document_versions set status = 'obsolete', obsoleted_at = now(), effective_until = coalesce(effective_until, (now() at time zone 'America/Lima')::date), updated_at = now()
+                          where document_id = ? and id <> ? and status = 'current'", [$v->document_id, $v->id]);
+            $db->update("update document_versions set status = 'current', updated_at = now() where id = ?", [$v->id]);
+            $db->update("update documents set current_version_id = ?, status = case when status = 'draft' then 'active' else status end, updated_at = now() where id = ?", [$v->id, $v->document_id]);
+            $db->update("update documents d set next_review_on = ((now() at time zone 'America/Lima')::date + make_interval(months => coalesce(c.default_validity_months, c.review_period_months)))::date
+                          from document_categories c where d.id = ? and c.id = d.category_id and coalesce(c.default_validity_months, c.review_period_months) is not null", [$v->document_id]);
+        }
         // M-ACC §9: una notificación obligatoria pendiente pasa a «vencida» al pasar su plazo (queda marcada fuera de plazo).
         $db->update("update event_notifications set status = 'overdue', notification_overdue = true, updated_at = now()
                       where status = 'pending' and deadline_at < now() and deleted_at is null");
@@ -65,6 +74,9 @@ final class SstAlerts
         // M-PTR RN-PTR-05: un permiso aprobado (o esperando aprobación) cuyo horario terminó sin iniciarse queda «vencido».
         $db->update("update work_permits set status = 'expired', updated_at = now()
                       where status in ('pending_approval', 'approved') and valid_until < now() and deleted_at is null");
+        // RN-PTR-05 / criterio 5 (docs/06 §12: active → expired): el permiso activo que llegó a su hora de fin sin cerrarse también vence.
+        $db->update("update work_permits set status = 'expired', updated_at = now()
+                      where status = 'active' and valid_until < now() and deleted_at is null");
         // M-EQE RN-EQE-04: un botiquín con ítems vencidos pasa a «con vencidos».
         $db->update("update first_aid_kits k set status = 'expired_items' where k.status in ('complete', 'incomplete') and k.deleted_at is null
                       and exists (select 1 from first_aid_kit_items i where i.kit_id = k.id and i.deleted_at is null and i.expires_on < current_date)");
@@ -72,7 +84,17 @@ final class SstAlerts
         // M-ING RN-ING-05: los eventos de garita se conservan access_retention_days (0 = sin purga hasta que la empresa lo defina).
         $retention = (int) \App\Core\Support\LegalParams::number('access_retention_days', 0);
         if ($retention > 0) {
-            $db->delete('delete from access_events where occurred_at < now() - make_interval(days => ?::int)', [$retention]);
+            // Son inalterables: borra solo la tarea de conservación con el rol dueño y la empresa fijada (migración 2026_12_02_001240).
+            $company = (string) $db->selectOne("select current_setting('app.company_id', true) as c")->c;
+            if ($company !== '') {
+                $owner = DB::connection('pgsql_owner');
+                $owner->transaction(function () use ($owner, $company, $retention) {
+                    $owner->select("select set_config('app.company_id', ?, true), set_config('app.retention_purge', 'access', true)", [$company]);
+                    $owner->delete('delete from access_visits v using access_events e where e.company_id = v.company_id and e.id = v.access_event_id
+                                     and e.occurred_at < now() - make_interval(days => ?::int)', [$retention]);
+                    $owner->delete('delete from access_events where occurred_at < now() - make_interval(days => ?::int)', [$retention]);
+                });
+            }
         }
         // M-INS §9: la inspección programada que pasó su fecha sin ejecutarse queda «vencida» (overdue); se puede ejecutar igual.
         $db->update("update inspections set status = 'overdue', updated_at = now()
@@ -349,7 +371,7 @@ final class SstAlerts
             // ── Avisos §10 de las fichas (revisión diaria). Los plazos salen de los parámetros legales (a confirmar por la empresa). ──
             // M-PTR: permiso en ejecución que pasó su horario sin cerrarse.
             ['PTR', "select id, code as ref, work_description as name, requested_by as owner, valid_until as due, 'ptr' as kind from work_permits
-                      where deleted_at is null and status in ('active', 'suspended') and valid_until < now()",
+                      where deleted_at is null and (status in ('active', 'suspended') or (status = 'expired' and activated_at is not null and closed_at is null)) and valid_until < now()",
                 'ptr.not_closed', 'high', 'Permiso de trabajo sin cerrar', fn ($r) => "El permiso {$r->ref} terminó su horario el ".date('d/m/Y H:i', strtotime($r->due)).' y sigue abierto: ciérralo o amplíalo.', '/m/ptr?t=work_permits&open=', ['sst_supervisor'], false],
             // M-PTR §10: permiso próximo a vencer → solicitante.
             ['PTR', "select id, code as ref, work_description as name, requested_by as owner, valid_until as due, 'soon' as kind from work_permits
@@ -599,8 +621,10 @@ final class SstAlerts
             ['SCT', "select w.id, w.full_name as ref, '' as name, (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = w.current_area_id) as owner, current_date as due, 'uncovered' as kind from workers w
                        left join positions p on p.id = w.current_position_id left join sites s on s.id = w.current_site_id
                       where w.deleted_at is null and w.status = 'active' and (coalesce(p.requires_sctr, false) or coalesce(s.requires_sctr, false))
-                        and not exists (select 1 from sctr_coverages v where v.worker_id = w.id and v.deleted_at is null and v.status <> 'cancelled'
-                                          and v.covered_from <= current_date and v.covered_until >= current_date)",
+                        -- RN-SCT-02 / criterio 1: la cobertura vigente exige salud Y pensión; basta que falte una.
+                        and (select count(distinct p.coverage_kind) from sctr_coverages v join sctr_policies p on p.id = v.sctr_policy_id and p.deleted_at is null
+                              where v.worker_id = w.id and v.deleted_at is null and v.status = 'covered'
+                                and v.covered_from <= current_date and v.covered_until >= current_date) < 2",
                 'sct.worker_uncovered', 'high', 'Trabajador sin SCTR', fn ($r) => "{$r->ref} requiere SCTR y no tiene cobertura vigente.", '/m/sct?t=sctr_coverages&worker=', ['sst_manager'], true],
             // M-USR §10: acceso de auditor externo por vencer (auditor_expiry_notice_days) → Jefe SST.
             ['USR', "select m.id, u.full_name as ref, '' as name, null as owner, m.expires_at as due, 'auditor' as kind from memberships m
@@ -674,7 +698,7 @@ final class SstAlerts
             ['SCT', "select c.id, to_char(current_date, 'MM/YYYY') as ref, to_char(current_date, 'YYYY-MM') as dk, '' as name, null as owner, current_date as due, 'sct' as kind from companies c
                       where c.id = nullif(current_setting('app.company_id', true), '')::uuid
                         and extract(day from current_date) >= ".self::days('sctr_period_due_day', 5)."
-                        and exists (select 1 from sctr_policies p where p.deleted_at is null and p.contractor_id is null and p.status = 'active')
+                        and exists (select 1 from sctr_policies p where p.deleted_at is null and p.contractor_id is null and p.status in ('active', 'expiring'))
                         and not exists (select 1 from sctr_coverages v join sctr_policies p on p.id = v.sctr_policy_id and p.contractor_id is null
                                          where v.deleted_at is null and v.worker_id is not null and v.covered_until >= date_trunc('month', current_date)
                                            and v.covered_from < date_trunc('month', current_date) + interval '1 month')",

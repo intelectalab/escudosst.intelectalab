@@ -11414,7 +11414,10 @@ CREATE TRIGGER trg_contractor_accreditations_updated_at BEFORE UPDATE ON contrac
 CREATE TRIGGER trg_sctr_policies_updated_at BEFORE UPDATE ON sctr_policies FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
 CREATE TRIGGER trg_sctr_coverages_updated_at BEFORE UPDATE ON sctr_coverages FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
 CREATE TRIGGER trg_access_points_updated_at BEFORE UPDATE ON access_points FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
-CREATE TRIGGER trg_access_events_immutable BEFORE UPDATE OR DELETE ON access_events FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+CREATE TRIGGER trg_access_events_immutable BEFORE UPDATE ON access_events FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+-- RN-ING-05: solo la tarea de conservación (rol dueño con app.retention_purge = 'access') borra lo vencido.
+CREATE TRIGGER trg_access_events_no_delete BEFORE DELETE ON access_events FOR EACH STATEMENT
+  WHEN (current_setting('app.retention_purge', true) IS DISTINCT FROM 'access') EXECUTE FUNCTION trg_forbid_mutation();
 CREATE TRIGGER trg_access_events_no_truncate BEFORE TRUNCATE ON access_events FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
 CREATE TRIGGER trg_vendor_evaluation_templates_updated_at BEFORE UPDATE ON vendor_evaluation_templates FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
 CREATE TRIGGER trg_vendor_evaluations_updated_at BEFORE UPDATE ON vendor_evaluations FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
@@ -11661,6 +11664,20 @@ BEGIN
   END LOOP;
 END $$;
 
+-- RN-AUD-03: lo hecho en una sesión de soporte autorizada queda marcado, con el identificador de la autorización
+-- (app.support_grant_id lo fija la petición). Corre antes de la cadena (los disparadores van en orden de nombre).
+CREATE OR REPLACE FUNCTION public.trg_audit_logs_support() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF NEW.company_id IS NOT NULL AND nullif(current_setting('app.support_grant_id', true), '') IS NOT NULL THEN
+    NEW.is_support_session := true;
+    IF NEW.changes IS NULL OR jsonb_typeof(NEW.changes) = 'object' THEN
+      NEW.changes := coalesce(NEW.changes, '{}'::jsonb) || jsonb_build_object('support_access_grant_id', current_setting('app.support_grant_id', true));
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_audit_logs_a_support BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION trg_audit_logs_support();
 CREATE TRIGGER trg_audit_logs_chain BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION trg_audit_logs_chain();
 
 -- ------------------------------------------------------------------ Feature flags
@@ -15369,6 +15386,9 @@ ALTER TABLE access_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_events FORCE ROW LEVEL SECURITY;
 CREATE POLICY rls_access_events_company ON access_events FOR SELECT TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
 CREATE POLICY rls_access_events_company_insert ON access_events FOR INSERT TO escudo_app WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_access_events_owner_purge_read ON access_events FOR SELECT TO escudo_owner USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_access_events_owner_purge ON access_events FOR DELETE TO escudo_owner
+  USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid AND current_setting('app.retention_purge', true) = 'access');
 GRANT SELECT, INSERT ON access_events TO escudo_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON access_events FROM escudo_app, escudo_platform;
 
@@ -16320,7 +16340,7 @@ CREATE TABLE IF NOT EXISTS public.backup_runs (
     CONSTRAINT backup_runs_remote_status_check CHECK (((remote_status IS NULL) OR (remote_status = ANY (ARRAY['skipped'::text, 'ok'::text, 'failed'::text])))),
     CONSTRAINT backup_runs_size_bytes_check CHECK (((size_bytes IS NULL) OR (size_bytes >= 0))),
     CONSTRAINT backup_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text]))),
-    CONSTRAINT backup_runs_target_check CHECK ((target = ANY (ARRAY['main'::text, 'medical'::text]))),
+    CONSTRAINT backup_runs_target_check CHECK ((target = ANY (ARRAY['main'::text, 'medical'::text, 'files'::text, 'medical_files'::text]))),
     CONSTRAINT backup_runs_trigger_check CHECK ((trigger = ANY (ARRAY['schedule'::text, 'manual'::text])))
 );
 
@@ -17018,7 +17038,10 @@ CREATE UNIQUE INDEX uq_sync_operations_key ON public.sync_operations USING btree
 
 CREATE UNIQUE INDEX uq_unit_conversions_1 ON public.unit_conversions USING btree (COALESCE(company_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(agent_type_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(TRIM(BOTH FROM from_unit)), lower(TRIM(BOTH FROM to_unit))) WHERE (deleted_at IS NULL);
 
-CREATE TRIGGER trg_access_visits_immutable BEFORE DELETE OR UPDATE ON public.access_visits FOR EACH STATEMENT EXECUTE FUNCTION public.trg_forbid_mutation();
+CREATE TRIGGER trg_access_visits_immutable BEFORE UPDATE ON access_visits FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+-- RN-ING-05: solo la tarea de conservación (rol dueño con app.retention_purge = 'access') borra lo vencido.
+CREATE TRIGGER trg_access_visits_no_delete BEFORE DELETE ON access_visits FOR EACH STATEMENT
+  WHEN (current_setting('app.retention_purge', true) IS DISTINCT FROM 'access') EXECUTE FUNCTION trg_forbid_mutation();
 
 CREATE TRIGGER trg_activity_reschedules_immutable BEFORE DELETE OR UPDATE ON public.activity_reschedules FOR EACH STATEMENT EXECUTE FUNCTION public.trg_forbid_mutation();
 
@@ -17266,6 +17289,9 @@ ALTER TABLE public.ppe_replacement_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.psychosocial_instruments ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY rls_access_visits_company ON public.access_visits TO escudo_app USING ((company_id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid)) WITH CHECK ((company_id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid));
+CREATE POLICY rls_access_visits_owner_purge_read ON access_visits FOR SELECT TO escudo_owner USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_access_visits_owner_purge ON access_visits FOR DELETE TO escudo_owner
+  USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid AND current_setting('app.retention_purge', true) = 'access');
 
 CREATE POLICY rls_activity_reschedules_company ON public.activity_reschedules TO escudo_app USING ((company_id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid)) WITH CHECK ((company_id = (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid));
 

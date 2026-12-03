@@ -45,7 +45,7 @@ class CtrToolsController extends Controller
             "select c.id, c.ruc, c.legal_name, c.status,
                     (select count(*) from contractor_documents d where d.contractor_id = c.id and d.deleted_at is null) as docs,
                     (select count(*) from contractor_documents d where d.contractor_id = c.id and d.deleted_at is null and d.status = 'approved' and (d.expires_on is null or d.expires_on >= current_date)) as approved,
-                    (select count(*) from contractor_documents d where d.contractor_id = c.id and d.deleted_at is null and d.status = 'approved' and d.expires_on < current_date) as expired,
+                    (select count(*) from contractor_documents d where d.contractor_id = c.id and d.deleted_at is null and (d.status = 'expired' or (d.status = 'approved' and d.expires_on < current_date))) as expired,
                     (select count(*) from contractor_workers w where w.contractor_id = c.id and w.deleted_at is null and w.status = 'active') as workers
                from contractors c where c.deleted_at is null order by c.legal_name");
         $out = [];
@@ -128,7 +128,7 @@ class CtrToolsController extends Controller
                 ['Contratista', 'Trabajador', 'Documento', 'Puesto', 'Estado', 'Acreditado', 'Le falta', 'Documentos vencidos']];
             foreach (DB::select("select w.id, w.first_name, w.paternal_last_name, w.document_last4, w.position_text, w.status, c.legal_name,
                                         (select string_agg(coalesce(r.name, d.document_kind), ', ') from contractor_documents d left join contractor_requirements r on r.id = d.requirement_id
-                                          where d.contractor_worker_id = w.id and d.deleted_at is null and d.status = 'approved' and d.expires_on < current_date) as expired
+                                          where d.contractor_worker_id = w.id and d.deleted_at is null and (d.status = 'expired' or (d.status = 'approved' and d.expires_on < current_date))) as expired
                                    from contractor_workers w join contractors c on c.id = w.contractor_id where w.deleted_at is null order by c.legal_name, w.paternal_last_name") as $w) {
                 $missing = self::workerMissing($w->id);
                 $out[] = [$w->legal_name, trim($w->first_name.' '.$w->paternal_last_name), '***'.$w->document_last4, (string) $w->position_text, $w->status,

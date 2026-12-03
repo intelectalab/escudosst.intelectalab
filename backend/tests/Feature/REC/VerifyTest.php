@@ -49,5 +49,6 @@ it('verifica el fotocheck por su QR en la garita', function () {
     $url = $this->getJson("/api/v1/fot/credentials/{$cred}/print", $h)->assertOk()->json('data.verify_url');
     $token = basename($url);
     $this->getJson("/api/v1/public/verify/credential/{$token}")->assertOk()->assertJsonPath('data.result', 'enabled')->assertJsonPath('data.name', 'Luz Rey');
-    $this->getJson('/api/v1/public/verify/credential/ABCDEF0123456789')->assertOk()->assertJsonPath('data.result', 'invalid');
+    // RN-FOT-06: un token inexistente responde igual que uno revocado: «no habilitado», sin datos de la persona.
+    $this->getJson('/api/v1/public/verify/credential/ABCDEF0123456789')->assertOk()->assertJsonPath('data.result', 'not_enabled')->assertJsonMissingPath('data.name');
 });

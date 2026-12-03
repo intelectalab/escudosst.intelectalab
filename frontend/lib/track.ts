@@ -1,7 +1,7 @@
 // Métricas propias del sitio (RN-WEB-65): solo se envían si la persona aceptó las cookies analíticas.
-// No se guarda nada que identifique a la persona: la API arma un hash con una sal que cambia cada día.
+// No se guarda nada que identifique a la persona: la API revisa el consentimiento y arma un hash del visitante anónimo con una sal diaria.
 
-import { cookieConsent } from "@/components/site/CookieBanner";
+import { cookieConsent, visitorId } from "@/components/site/CookieBanner";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const UTM_KEY = "escudo.utm";
@@ -51,7 +51,7 @@ export function rememberUtm(): Utm {
 
 export function track(type: TrackType, key?: string, path?: string) {
   if (typeof window === "undefined" || !cookieConsent()?.categories.analytics) return;
-  const body = JSON.stringify({ type, key: key?.slice(0, 80), path: (path ?? window.location.pathname).slice(0, 300), ...rememberUtm() });
+  const body = JSON.stringify({ type, key: key?.slice(0, 80), path: (path ?? window.location.pathname).slice(0, 300), visitor_id: visitorId(), ...rememberUtm() });
   try {
     fetch(`${API}/api/v1/public/events`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body, keepalive: true }).catch(() => {});
   } catch {

@@ -329,7 +329,9 @@ class ChatbotController extends Controller
             'updated_by' => $request->user()->id,
         ];
         if ($id) {
-            $this->db()->table('chatbot_intents')->where('id', $id)->whereNull('deleted_at')->update($row + ['updated_at' => now()]) ?: throw ApiProblem::notFound('La respuesta no existe.');
+            // Una intención publicada que se edita vuelve a borrador: el cambio sale al chatbot solo cuando el Dueño la publica de nuevo.
+            $this->db()->table('chatbot_intents')->where('id', $id)->whereNull('deleted_at')
+                ->update($row + ['updated_at' => now(), 'status' => DB::raw("case when status = 'published' then 'draft' else status end")]) ?: throw ApiProblem::notFound('La respuesta no existe.');
         } else {
             $id = $this->db()->table('chatbot_intents')->insertGetId($row + ['status' => 'draft', 'created_by' => $request->user()->id]);
         }

@@ -24,6 +24,7 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [oldPoster, setOldPoster] = useState<string | null>(null);
 
   useEffect(() => {
     records.schema("MAP").then((s) => setCanUpdate(!!s.resources.find((r) => r.table === "risk_maps")?.can.update)).catch(() => undefined);
@@ -37,6 +38,15 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
         if (first) {
           setMapId(first.id);
           setSite(String(first.site_id ?? ""));
+        }
+        // RN-MAP-06: el QR de un afiche obsoleto abre la versión vigente de esa sede y avisa que el afiche ya no está vigente.
+        if (q && !rows.some((m) => m.id === q)) {
+          records.get("MAP", "risk_maps", q).then(({ data: old }) => {
+            if (old.status !== "obsolete") return;
+            setOldPoster(String(old.version_number ?? ""));
+            const now = rows.find((m) => String(m.site_id) === String(old.site_id) && m.status === "current");
+            if (now) { setMapId(now.id); setSite(String(now.site_id ?? "")); }
+          }).catch(() => undefined);
         }
       })
       .catch((e: ApiError) => setError(e.detail ?? e.title));
@@ -63,6 +73,11 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
 
   return (
     <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      {oldPoster && (
+        <p role="status" className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink xl:col-span-2">
+          El afiche que escaneaste es de la versión {oldPoster}, que ya no está vigente. Abajo se muestra la versión vigente del mapa: pide que se cambie el afiche.
+        </p>
+      )}
       <div className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

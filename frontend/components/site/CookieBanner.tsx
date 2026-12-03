@@ -34,7 +34,8 @@ export function cookieConsent(): Saved | null {
   }
 }
 
-function visitorId(): string {
+/** Identificador anónimo del navegador: con él se guarda el consentimiento y el servidor lo revisa antes de medir. */
+export function visitorId(): string {
   let id = localStorage.getItem(VISITOR);
   if (!id) {
     id = crypto.randomUUID();
