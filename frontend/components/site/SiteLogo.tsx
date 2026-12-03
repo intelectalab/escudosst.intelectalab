@@ -6,7 +6,7 @@ import { Brand } from "@/components/Brand";
 
 export function SiteLogo({ src, darkSrc = null, alt, light = false }: { src: string | null; darkSrc?: string | null; alt: string; light?: boolean }) {
   const file = light ? (darkSrc ?? src) : src;
-  if (!file) return <Brand light={light} name={alt} />;
+  if (!file) return <Brand light={light} name={alt} textClass="text-[var(--site-navy-title)]" />;
   const plate = light && !darkSrc;
   return (
     <span className="flex items-center gap-2.5">
