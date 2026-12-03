@@ -9,8 +9,8 @@ use RuntimeException;
  * LmsProvider de Moodle (docs/09 §11, RN-AUL-22): servicios web REST de Moodle con token de servicio.
  *  {base}/webservice/rest/server.php?wstoken=…&wsfunction=…&moodlewsrestformat=json
  * Funciones usadas: core_webservice_get_site_info (probar), core_user_get_users_by_field y core_user_create_users
- * (buscar o crear a la persona por su correo), enrol_manual_enrol_users (matricular) y gradereport_user_get_grade_items
- * (leer notas). Moodle responde 200 aun con error: se revisa «exception». El token nunca se registra.
+ * (buscar o crear a la persona por su correo), enrol_manual_enrol_users (matricular), gradereport_user_get_grade_items
+ * (leer notas) y core_completion_get_course_completion_status (finalizaciones). Moodle responde 200 aun con error: se revisa «exception». El token nunca se registra.
  */
 final class MoodleClient
 {
@@ -94,6 +94,33 @@ final class MoodleClient
         }
 
         return null;
+    }
+
+    /**
+     * Finalización del curso en Moodle (core_completion_get_course_completion_status, servicio web estándar):
+     * [completado, fecha de finalización o null]. Si el curso no tiene seguimiento de finalización, Moodle responde con
+     * una excepción «nocriteriaset»: se trata como no completado.
+     * @return array{0: bool, 1: ?int}
+     */
+    public function completion(int $courseId, int $userId): array
+    {
+        try {
+            $r = (array) $this->call('core_completion_get_course_completion_status', ['courseid' => $courseId, 'userid' => $userId]);
+        } catch (RuntimeException $e) {
+            if (str_contains($e->getMessage(), 'nocriteriaset') || str_contains(mb_strtolower($e->getMessage()), 'no completion criteria')) {
+                return [false, null];
+            }
+            throw $e;
+        }
+        $done = (bool) ($r['completionstatus']['completed'] ?? false);
+        $at = null;
+        foreach ((array) ($r['completionstatus']['completions'] ?? []) as $c) {
+            if (! empty($c['timecompleted'])) {
+                $at = max($at ?? 0, (int) $c['timecompleted']);
+            }
+        }
+
+        return [$done, $at];
     }
 
     private function redact(string $msg): string

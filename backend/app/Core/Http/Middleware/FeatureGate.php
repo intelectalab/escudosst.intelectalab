@@ -19,6 +19,12 @@ class FeatureGate
 {
     private const PLAN_NAMES = ['E' => 'Esencial', 'P' => 'Profesional', 'C' => 'Corporativo', 'K' => 'Consultora'];
 
+    /**
+     * Módulos que, desactivados por la empresa, quedan en solo lectura en lugar de cerrarse (M-VTA RN-VTA-21: pedidos,
+     * comprobantes y participantes se siguen consultando; el catálogo público deja de mostrarse).
+     */
+    public const READ_ONLY_WHEN_DISABLED = ['VTA'];
+
     public function handle(Request $request, Closure $next, string $module): Response
     {
         // M-AUI RN-AUI-08 / docs/05 §4.5: la membresía puede estar limitada a algunos módulos (allowed_modules).
@@ -35,6 +41,15 @@ class FeatureGate
 
         if ($mode === 'enabled') {
             return $next($request);
+        }
+
+        if ($mode === 'disabled_by_company' && in_array($module, self::READ_ONLY_WHEN_DISABLED, true)) {
+            if ($request->isMethodSafe()) {
+                return $next($request);
+            }
+
+            throw new ApiProblem(403, 'module_read_only', 'Módulo en solo lectura',
+                "{$flag->name} está desactivado por la empresa: lo registrado se puede consultar, pero no cambiar.", ['module' => $module]);
         }
 
         if ($mode === 'read_only') {

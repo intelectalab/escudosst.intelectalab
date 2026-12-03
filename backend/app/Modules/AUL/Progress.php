@@ -49,6 +49,9 @@ final class Progress
             [json_encode($progress), $pct, $status, $complete ? 'true' : 'false', $final, $label, $complete ? 'true' : 'false', $e->id]);
 
         $certificate = $complete ? self::certificate($e, $final) : null;
+        if ($complete) {
+            CapCredit::attendance($e->id);   // RN-AUL-18: asistencia acreditada en CAP, una sola por matrícula
+        }
         if ($complete && $e->status !== 'completed') {
             AulAlerts::completed($e->id);   // M-AUL §10 «Curso completado» (nunca interrumpe el avance)
         }

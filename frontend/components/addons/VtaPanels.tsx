@@ -33,7 +33,7 @@ export function SellOffer({ row, onChanged }: { row: RecordRow; onChanged: () =>
   );
   return (
     <section className="space-y-3 rounded-xl border border-line px-4 py-3 text-sm">
-      <CatalogLink offerSlug={String(row.slug ?? "")} isPublic={!!row.is_public} />
+      <CatalogLink offerSlug={String(row.slug ?? "")} isPublic={!!row.is_public} offerId={row.id} />
       <p className="font-semibold">Vender esta oferta</p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs">Comprador
@@ -96,7 +96,7 @@ export function PayOrder({ id, label, onChanged }: { id: string; label?: string;
 }
 
 /** Dirección del catálogo público de la empresa y de esta oferta (SCR-VTA-12/15); se puede cambiar el nombre de la dirección. */
-export function CatalogLink({ offerSlug, isPublic }: { offerSlug: string; isPublic: boolean }) {
+export function CatalogLink({ offerSlug, isPublic, offerId }: { offerSlug: string; isPublic: boolean; offerId?: string }) {
   const [link, setLink] = useState<{ slug: string | null; url: string } | null>(null);
   const [slug, setSlug] = useState("");
   const [editing, setEditing] = useState(false);
@@ -121,6 +121,14 @@ export function CatalogLink({ offerSlug, isPublic }: { offerSlug: string; isPubl
           Esta oferta: <a className="underline" href={offerUrl} target="_blank" rel="noreferrer">{offerUrl}</a>
           {isPublic ? "" : " · no aparece en el catálogo (solo con este enlace)"}
         </p>
+      )}
+      {offerId && (
+        // SCR-VTA-03: vista previa pública (aunque esté en borrador o no visible), con un enlace que vence a las 2 horas.
+        <button type="button" className="text-brand underline" onClick={() => {
+          api<{ data: { url: string } }>(`/vta/offers/${offerId}/preview-link`, { withCompany: true })
+            .then((r) => window.open(r.data.url, "_blank", "noopener"))
+            .catch((e) => setMsg(errText(e)));
+        }}>Vista previa pública</button>
       )}
       {editing && (
         <div className="flex flex-wrap items-end gap-2 pt-1">
@@ -160,6 +168,26 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
         <Button size="sm" onClick={go}>Registrar reembolso</Button>
       </div>
       {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
+      {row.status === "paid" && <RetryDelivery id={row.id} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+/** RN-VTA-13: si el pago quedó confirmado pero falta la matrícula o los cupos, se reintenta sin duplicar lo ya entregado. */
+function RetryDelivery({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const go = () =>
+    api<{ data: { created: number } }>(`/vta/orders/${id}/retry-delivery`, { method: "POST", withCompany: true })
+      .then((r) => {
+        setMsg({ text: r.data.created > 0 ? `Listo: se creó lo que faltaba (${r.data.created}).` : "Este pedido ya tiene su matrícula o sus cupos: no faltaba nada.", ok: true });
+        if (r.data.created > 0) onChanged();
+      })
+      .catch((e) => setMsg({ text: errText(e), ok: false }));
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs">
+      <span className="text-muted">¿Pagado y sin matrícula o cupos?</span>
+      <Button size="sm" onClick={go}>Crear lo que falta</Button>
+      {msg && <span className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</span>}
     </div>
   );
 }
@@ -400,13 +428,16 @@ function VtaConversion({ from, to }: { from: string; to: string }) {
   );
 }
 
-type Reach = { base: number; without_consent: number; already_have: number; reach: number; sent?: number };
+type Reach = { base: number; without_consent: number; already_have: number; without_contact?: number; over_limit?: number; reach: number; whatsapp_ready?: boolean; created?: number; sent?: number };
 
-/** SCR-VTA-14: campaña de recomendación por correo a quienes aprobaron un curso o recibieron cupos; vista previa del alcance. */
+/**
+ * SCR-VTA-14 / RN-VTA-22: campaña de recomendación por correo o WhatsApp a quienes aprobaron un curso, recibieron cupos o tienen
+ * un perfil similar; vista previa del alcance sin quienes no aceptaron publicidad, ya tienen el curso o llegaron al límite de envíos.
+ */
 export function VtaCampaign() {
   const [offers, setOffers] = useState<{ id: string; title: string }[]>([]);
   const [courses, setCourses] = useState<{ id: string; title: string }[]>([]);
-  const [f, setF] = useState({ course_offer_id: "", audience: "passed_course", base_course_id: "", message: "" });
+  const [f, setF] = useState({ course_offer_id: "", audience: "passed_course", base_course_id: "", message: "", channel: "email", max_sends_per_person: "1", send_period_days: "30" });
   const [prev, setPrev] = useState<Reach | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
@@ -415,7 +446,8 @@ export function VtaCampaign() {
   }, []);
   const run = (send: boolean) => {
     setMsg(null);
-    api<{ data: Reach }>("/vta/campaigns", { method: "POST", withCompany: true, body: { ...f, send } }).then((r) => setPrev(r.data)).catch((e) => setMsg(errText(e)));
+    const body = { ...f, base_course_id: f.audience === "similar_profile" ? null : f.base_course_id, max_sends_per_person: Number(f.max_sends_per_person) || 1, send_period_days: Number(f.send_period_days) || 30, send };
+    api<{ data: Reach }>("/vta/campaigns", { method: "POST", withCompany: true, body }).then((r) => setPrev(r.data)).catch((e) => setMsg(errText(e)));
   };
   if (offers.length === 0) return null;
   return (
@@ -431,25 +463,45 @@ export function VtaCampaign() {
           <label className="text-xs">A quiénes
             <select className="input mt-1 !w-64" value={f.audience} onChange={(e) => { setF({ ...f, audience: e.target.value }); setPrev(null); }}>
               <option value="passed_course">Aprobaron el curso base</option><option value="license_buyers">Recibieron cupos de empresas para el curso base</option>
+              <option value="similar_profile">Perfil similar (comparten cursos con quienes ya lo tomaron)</option>
             </select>
           </label>
-          <label className="text-xs">Curso base
+          {f.audience !== "similar_profile" && <label className="text-xs">Curso base
             <select className="input mt-1 !w-56" value={f.base_course_id} onChange={(e) => { setF({ ...f, base_course_id: e.target.value }); setPrev(null); }}>
               <option value="">Elige…</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
+          </label>}
+          <label className="text-xs">Canal
+            <select className="input mt-1 !w-36" value={f.channel} onChange={(e) => { setF({ ...f, channel: e.target.value }); setPrev(null); }}>
+              <option value="email">Correo</option><option value="whatsapp">WhatsApp</option>
+            </select>
+          </label>
+          <label className="text-xs">Máximo de envíos por persona
+            <input className="input mt-1 !w-20" inputMode="numeric" value={f.max_sends_per_person} onChange={(e) => { setF({ ...f, max_sends_per_person: e.target.value.replace(/\D/g, "") }); setPrev(null); }} />
+          </label>
+          <label className="text-xs">cada (días)
+            <input className="input mt-1 !w-20" inputMode="numeric" value={f.send_period_days} onChange={(e) => { setF({ ...f, send_period_days: e.target.value.replace(/\D/g, "") }); setPrev(null); }} />
           </label>
         </div>
         <label className="block text-xs">Mensaje (opcional)<input className="input mt-1" value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></label>
         <div className="flex gap-2">
           <Button size="sm" onClick={() => run(false)}>Ver alcance</Button>
-          {prev && prev.reach > 0 && prev.sent === undefined && <Button size="sm" variant="primary" onClick={() => run(true)}>Enviar por correo</Button>}
+          {prev && prev.reach + (prev.over_limit ?? 0) > 0 && prev.sent === undefined && (f.channel === "email" || prev.whatsapp_ready) && (
+            <Button size="sm" variant="primary" onClick={() => run(true)}>{f.channel === "email" ? "Enviar por correo" : "Enviar por WhatsApp"}</Button>
+          )}
         </div>
         {prev && (
           <p className="text-muted">
-            Base {prev.base} · sin consentimiento de publicidad {prev.without_consent} · ya tienen el curso {prev.already_have} · <b className="text-fg">llega a {prev.reach}</b>
+            Base {prev.base} · sin consentimiento de publicidad {prev.without_consent} · ya tienen el curso {prev.already_have}
+            {prev.without_contact ? ` · sin ${f.channel === "email" ? "correo" : "celular"} ${prev.without_contact}` : ""}
+            {prev.over_limit ? ` · llegaron al límite de envíos ${prev.over_limit} (lo verán solo en su portal)` : ""} · <b className="text-fg">llega a {prev.reach}</b>
             {prev.sent !== undefined ? ` · enviados ${prev.sent}` : ""}
           </p>
         )}
+        {f.channel === "whatsapp" && prev && prev.whatsapp_ready === false && (
+          <p className="text-xs text-muted">WhatsApp no está configurado en Proveedores y claves: por ahora la campaña solo puede salir por correo.</p>
+        )}
+        <p className="text-xs text-muted">Cada mensaje lleva el enlace para darse de baja.</p>
         {msg && <p className="text-bad">{msg}</p>}
       </div>
     </details>
@@ -540,7 +592,7 @@ export function VtaPortal() {
         <section className={box}>
           <p className="font-semibold">Mis datos</p>
           <p>{d.learner.first_name} {d.learner.last_name} · {d.learner.email} · documento {d.learner.document}</p>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={d.learner.marketing_consent} onChange={(e) => consent(e.target.checked)} /> Acepto recibir información de otros cursos por correo (puedes quitarlo cuando quieras)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={d.learner.marketing_consent} onChange={(e) => consent(e.target.checked)} /> Acepto recibir información de otros cursos por correo o WhatsApp (puedes quitarlo cuando quieras)</label>
         </section>
       )}
       {d.learner && <LearnerArco />}

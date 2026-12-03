@@ -133,9 +133,9 @@ it('avisa por correo el pedido por vencer, el pedido pagado, los cupos y el pago
                 values (?, ?, 'auxilios-av', 'Primeros auxilios AV', 100, true, 'published', true, 30)", [HUAYLAS_ID, $course]);
     $url = '/api/v1/public/courses/'.HUAYLAS_ID.'/auxilios-av/order';
     $person = $this->postJson($url, ['buyer_type' => 'person', 'document_type' => 'DNI', 'document_number' => '72727272', 'first_name' => 'Luz', 'last_name' => 'Quispe',
-        'email' => 'luz.av@example.com', 'privacy_consent' => true])->assertCreated()->json('data.order_number');
+        'email' => 'luz.av@example.com', 'privacy_consent' => true, 'terms_accepted' => true])->assertCreated()->json('data.order_number');
     $company = $this->postJson($url, ['buyer_type' => 'company', 'legal_name' => 'Cliente AV SAC', 'ruc' => '20512345671', 'email' => 'compras.av@example.com', 'seats' => 3,
-        'privacy_consent' => true])->assertCreated()->json('data.order_number');
+        'privacy_consent' => true, 'terms_accepted' => true])->assertCreated()->json('data.order_number');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $pid = DB::selectOne('select id from orders where order_number = ?', [$person])->id;
     $cid = DB::selectOne('select id from orders where order_number = ?', [$company])->id;

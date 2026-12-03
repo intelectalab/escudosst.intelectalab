@@ -8,13 +8,14 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Permisos del capacitador (RN-AUL-02): permiso del curso → permiso del capacitador → valores por defecto de la
- * empresa → por defecto del producto (sube y edita contenidos, gestiona preguntas y califica; no matricula).
+ * empresa → por defecto del producto (sube y edita contenidos, gestiona preguntas y califica; no matricula). La ficha no
+ * fija el valor por defecto de «enviar mensajes a los participantes» (SCR-AUL-13): queda apagado hasta que el administrador lo dé.
  * Para los demás roles no aplica: manda su permiso del rol.
  */
 final class TrainerAccess
 {
     private const DEFAULTS = ['can_upload_materials' => true, 'can_edit_content' => true, 'can_edit_assessments' => false, 'can_manage_question_banks' => true,
-        'can_grade' => true, 'can_enroll' => false, 'can_view_reports' => true];
+        'can_grade' => true, 'can_enroll' => false, 'can_view_reports' => true, 'can_message_participants' => false];
 
     public static function isTrainer(): bool
     {

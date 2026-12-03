@@ -50,8 +50,13 @@ class VtaController extends Controller
         if ($company && $o->min_company_seats && $qty < (int) $o->min_company_seats) {
             $this->fail('seats', "La compra para empresas es desde {$o->min_company_seats} cupos.");
         }
-        if ($o->seats_total && (int) $o->seats_sold + $qty > (int) $o->seats_total) {
-            $this->fail('seats', 'No quedan cupos suficientes en esta oferta.');
+        // RN-VTA-12: el aforo cuenta lo vendido y lo reservado por pedidos pendientes que aún no vencen (también los del catálogo).
+        $reserved = (int) DB::selectOne("select coalesce(sum(i.quantity), 0) as n from order_items i join orders p on p.id = i.order_id
+                                          where i.course_offer_id = ? and i.deleted_at is null and p.status = 'pending' and p.deleted_at is null
+                                            and (p.expires_at is null or p.expires_at > now())", [$o->id])->n;
+        if ($o->seats_total && (int) $o->seats_sold + $reserved + $qty > (int) $o->seats_total) {
+            $left = max(0, (int) $o->seats_total - (int) $o->seats_sold - $reserved);
+            $this->fail('seats', $left > 0 ? "Solo quedan {$left} cupos (contando los reservados por pedidos pendientes de pago)." : 'No quedan cupos: los que faltan están vendidos o reservados por pedidos pendientes de pago.');
         }
         $unit = (float) ($o->sale_price ?? $o->list_price);
         $gross = round($unit * $qty, 2);
@@ -120,67 +125,25 @@ class VtaController extends Controller
         foreach (DB::select("select course_id from order_items where order_id = ? and item_type <> 'license' and deleted_at is null", [$order->id]) as $it) {
             VtaSales::assertNoActiveEnrollment($order->external_learner_id, $it->course_id, 'El comprador');
         }
-        $ctx = app(CompanyContext::class)->companyId;
-        $result = DB::transaction(function () use ($order, $ctx, $note, $p) {
+        $result = DB::transaction(function () use ($order, $note, $p) {
             DB::update("update orders set status = 'paid', paid_at = ?::date + (now()::time), notes = concat_ws(' ', notes, ?::text), manual_payment_method = ?, manual_payment_reference = ?,
                                manual_payment_evidence_file_id = ?, updated_by = ? where id = ?",
                 [$p['paid_on'] ?? date('Y-m-d'), $note, $p['method'], $p['reference'] ?? null, $p['evidence_file_id'], (string) auth()->id(), $order->id]);
-            // RN-VTA-11: el uso del cupón se cuenta al pagarse el pedido.
-            if ($order->coupon_id) {
-                DB::update('update coupons set redemptions_count = redemptions_count + 1, updated_at = now() where id = ?', [$order->coupon_id]);
-            }
-            $out = [];
-            foreach (DB::select('select i.*, o.access_days from order_items i join course_offers o on o.id = i.course_offer_id where i.order_id = ? and i.deleted_at is null', [$order->id]) as $it) {
-                DB::update('update course_offers set seats_sold = seats_sold + ? where id = ?', [$it->quantity, $it->course_offer_id]);
-                if ($it->item_type === 'license') {
-                    $code = 'LIC-'.strtoupper(Str::random(8));
-                    $lic = DB::selectOne(
-                        "insert into course_licenses (company_id, order_item_id, course_id, course_offer_id, buyer_ruc, buyer_legal_name, buyer_contact_email, license_code, seats_purchased,
-                            access_days, expires_at, status, created_by, updated_by)
-                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, case when ?::int is null then null else now() + make_interval(days => ?::int) end, 'active', ?, ?) returning id",
-                        [$ctx, $it->id, $it->course_id, $it->course_offer_id, $order->buyer_ruc, $order->buyer_legal_name, $order->buyer_email, $code, $it->quantity,
-                            $it->access_days, $it->access_days, $it->access_days, (string) auth()->id(), (string) auth()->id()]
-                    )->id;
-                    DB::update('update order_items set course_license_id = ? where id = ?', [$lic, $it->id]);
-                    $out[] = ['type' => 'license', 'code' => $code, 'seats' => (int) $it->quantity];
-                } else {
-                    $learner = $order->external_learner_id;
-                    DB::insert(
-                        "insert into course_enrollments (company_id, course_id, external_learner_id, source, order_item_id, enrolled_by, access_until, status, created_by, updated_by)
-                         values (?, ?, ?, 'purchase', ?, ?, case when ?::int is null then null else now() + make_interval(days => ?::int) end, 'enrolled', ?, ?)",
-                        [$ctx, $it->course_id, $learner, $it->id, (string) auth()->id(), $it->access_days, $it->access_days, (string) auth()->id(), (string) auth()->id()]
-                    );
-                    $out[] = ['type' => 'enrollment', 'learner' => $order->buyer_name];
-                }
-            }
 
-            return $out;
+            // RN-VTA-11 y 13: uso del cupón, matrícula o cupos.
+            return VtaSales::deliver($order, (string) auth()->id());
         });
         // RN-VTA-14: la matrícula por pago manual queda en la bitácora con su canal (manual), medio, referencia y evidencia.
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
             [$order->company_id, (string) auth()->id(), app(CompanyContext::class)->roleCode, $order->id, json_encode(['status' => ['from' => 'pending', 'to' => 'paid'],
                 'channel' => 'manual', 'method' => $p['method'], 'reference' => $p['reference'] ?? null, 'paid_on' => $p['paid_on'] ?? date('Y-m-d'),
                 'evidence_file_id' => $p['evidence_file_id'], 'total' => (float) $order->total])]);
-        // M-AUL §10 «Matrícula en un curso» y M-VTA §10 «Pedido pagado» / «Cupos comprados disponibles» (nunca interrumpen el pago).
-        try {
-            AulAlerts::enrolled(array_column(DB::select('select e.id from course_enrollments e join order_items i on i.id = e.order_item_id where i.order_id = ? and e.deleted_at is null', [$order->id]), 'id'));
-        } catch (\Throwable $e) {
-            report($e);
-        }
-        AulAlerts::orderPaid($order->id);
-        // SCR-VTA-18: portal del comprador (persona) o del representante de la empresa compradora (cupos).
-        try {
-            if ($order->external_learner_id) {
-                VtaSales::ensureAccount($order->external_learner_id);
-            }
-            foreach (DB::select('select course_license_id from order_items where order_id = ? and course_license_id is not null', [$order->id]) as $it) {
-                VtaSales::ensureManager($it->course_license_id);
-            }
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        // M-AUL §10 y M-VTA §10 (avisos), SCR-VTA-18 (portal) y RN-VTA-17 (comprobante de la empresa vendedora): nunca interrumpen el pago.
+        $doc = VtaSales::afterPaid($order);
 
-        return response()->json(['data' => ['status' => 'paid', 'manual' => true, 'delivered' => $result]]);
+        return response()->json(['data' => ['status' => 'paid', 'manual' => true, 'delivered' => $result,
+            'document' => $doc['document'] ? ['id' => $doc['document']->id, 'number' => $doc['document']->series.'-'.$doc['document']->number, 'status' => $doc['document']->sunat_status] : null,
+            'document_note' => $doc['note']]]);
     }
 
     private function can(string $p): void

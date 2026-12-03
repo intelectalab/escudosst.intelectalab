@@ -53,6 +53,9 @@ class AulAdminController extends Controller
                     (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status <> 'cancelled'{$scope}) as enrolled,
                     (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status = 'completed'{$scope}) as passed,
                     (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status in ('enrolled', 'in_progress'){$scope}) as active,
+                    (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status = 'failed'{$scope}) as failed,
+                    (select round(coalesce(avg(e.progress_pct), 0)) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status <> 'cancelled'{$scope}) as avg_progress,
+                    (select round(coalesce(avg(e.active_seconds_total), 0)) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status <> 'cancelled'{$scope}) as avg_active_seconds,
                     (select string_agg(distinct u.full_name, ', ') from trainer_permissions t join users u on u.id = t.trainer_user_id
                       where t.course_id = c.id and t.deleted_at is null) as trainers
                from courses c left join grading_scales g on g.id = c.grading_scale_id
@@ -67,6 +70,31 @@ class AulAdminController extends Controller
             $c->passing_score = $c->passing_score === null ? null : (float) $c->passing_score;
         }
         $pub = array_filter($courses, fn ($c) => $c->status === 'published');
+        $in = $ids ? ' and e.course_id in ('.implode(',', array_fill(0, count($ids), '?')).')' : ' and false';
+        $tot = DB::selectOne("select round(coalesce(avg(e.progress_pct), 0)) as avg_progress, round(coalesce(avg(e.active_seconds_total), 0)) as avg_active
+                                from course_enrollments e where e.deleted_at is null and e.status <> 'cancelled'{$scope}{$in}", $ids);
+        // SCR-AUL-01: permanencia promedio por área y por cargo (área y cargo actuales del trabajador).
+        $timeBy = [];
+        foreach (['area' => ['w.current_area_id', 'a.name', 'left join areas a on a.id = w.current_area_id', 'Sin área'], 'position' => ['w.current_position_id', 'p.name', 'left join positions p on p.id = w.current_position_id', 'Sin cargo']] as $k => [$key, $label, $join, $none]) {
+            $timeBy[$k] = array_map(fn ($r) => ['group' => $r->label ?? $none, 'enrolled' => (int) $r->n, 'avg_active_seconds' => (int) $r->avg_active, 'avg_progress' => (int) $r->avg_progress],
+                DB::select("select {$key} as k, max({$label}) as label, count(*) as n, round(avg(e.active_seconds_total)) as avg_active, round(avg(e.progress_pct)) as avg_progress
+                              from course_enrollments e join workers w on w.id = e.worker_id {$join}
+                             where e.deleted_at is null and e.status <> 'cancelled'{$scope}{$in} group by 1 order by 4 desc limit 30", $ids));
+        }
+        // SCR-AUL-01: cursos por vencer sin completar (fecha límite o fin del acceso dentro de course_due_notice_days, como el aviso).
+        $days = max(0, (int) \App\Core\Support\LegalParams::number('course_due_notice_days', 7));
+        $due = "least(e.due_on, (e.access_until at time zone 'America/Lima')::date)";
+        $dueSoon = DB::select(
+            "select c.id, c.code, c.title, count(*) as pending, min({$due}) as first_due
+               from course_enrollments e join courses c on c.id = e.course_id
+              where e.deleted_at is null and e.status in ('enrolled', 'in_progress'){$scope}{$in}
+                and {$due} between (now() at time zone 'America/Lima')::date and (now() at time zone 'America/Lima')::date + ?::int
+              group by c.id, c.code, c.title order by min({$due}), c.code", [...$ids, $days]);
+        foreach ($courses as $c) {
+            $c->failed = (int) $c->failed;
+            $c->avg_progress = (int) $c->avg_progress;
+            $c->avg_active_seconds = (int) $c->avg_active_seconds;
+        }
 
         return response()->json(['data' => [
             'kpis' => [
@@ -74,7 +102,12 @@ class AulAdminController extends Controller
                 'active_enrollments' => array_sum(array_map(fn ($c) => (int) $c->active, $courses)),
                 'passed' => array_sum(array_map(fn ($c) => (int) $c->passed, $courses)),
                 'hours_month' => $hours,
+                'failed' => array_sum(array_map(fn ($c) => $c->failed, $courses)),
+                'avg_progress' => (int) $tot->avg_progress, 'avg_active_seconds' => (int) $tot->avg_active,
+                'due_soon' => array_sum(array_map(fn ($r) => (int) $r->pending, $dueSoon)), 'due_notice_days' => $days,
             ],
+            'time_by' => $timeBy,
+            'due_soon' => array_map(fn ($r) => ['id' => $r->id, 'code' => $r->code, 'title' => $r->title, 'pending' => (int) $r->pending, 'first_due' => $r->first_due], $dueSoon),
             'courses' => $courses,
             'can' => $this->can(),
         ]]);
@@ -127,7 +160,7 @@ class AulAdminController extends Controller
             'banks' => $this->bankRows($id),
             'trainers' => DB::select(
                 'select t.id, t.trainer_user_id, u.full_name as name, t.can_upload_materials, t.can_edit_content, t.can_edit_assessments, t.can_manage_question_banks,
-                        t.can_grade, t.can_enroll, t.can_view_reports from trainer_permissions t join users u on u.id = t.trainer_user_id
+                        t.can_grade, t.can_enroll, t.can_view_reports, t.can_message_participants from trainer_permissions t join users u on u.id = t.trainer_user_id
                   where t.course_id = ? and t.deleted_at is null order by u.full_name', [$id]),
             'can' => $this->can(),
         ]]);
@@ -447,7 +480,7 @@ class AulAdminController extends Controller
               where m.company_id = ? and m.status = 'active' and coalesce(r.base_role_code, r.code) = 'trainer' order by 2", [$ctx->companyId]);
         $perms = DB::select(
             'select t.id, t.trainer_user_id, t.course_id, c.code as course_code, c.title as course_title, t.can_upload_materials, t.can_edit_content, t.can_edit_assessments,
-                    t.can_manage_question_banks, t.can_grade, t.can_enroll, t.can_view_reports, t.valid_from, t.valid_until
+                    t.can_manage_question_banks, t.can_grade, t.can_enroll, t.can_view_reports, t.can_message_participants, t.valid_from, t.valid_until
                from trainer_permissions t left join courses c on c.id = t.course_id where t.deleted_at is null order by c.code nulls first');
         $slots = DB::select(
             "select a.id, a.trainer_user_id, a.kind, a.weekday, to_char(a.start_time, 'HH24:MI') as start_time, to_char(a.end_time, 'HH24:MI') as end_time,

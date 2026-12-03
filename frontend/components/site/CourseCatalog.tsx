@@ -8,7 +8,7 @@ import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
 import { Alert, Check, Done, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
-import { type CatalogOffer, MODALITY, soles } from "@/lib/courseCatalog";
+import { type CatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 type Errors = Record<string, string[]>;
@@ -30,13 +30,19 @@ export function CatalogUnavailable({ reason }: { reason: "unavailable" | "error"
   );
 }
 
-export function OfferCard({ catalog, o }: { catalog: string; o: CatalogOffer }) {
+export function OfferCard({ catalog, o, onOpen }: { catalog: string; o: CatalogOffer; onOpen?: () => void }) {
   const soldOut = o.seats_left !== null && o.seats_left <= 0;
   return (
-    <Link href={`/cursos/${catalog}/${o.slug}`} className="site-card group flex flex-col gap-3 p-6 transition-shadow hover:shadow-lg">
-      <span className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--site-surface)] text-[var(--site-action)]">
-        <Icon name="graduation" size={22} />
-      </span>
+    <Link href={`/cursos/${catalog}/${o.slug}`} onClick={onOpen} className="site-card group flex flex-col gap-3 p-6 transition-shadow hover:shadow-lg">
+      {o.has_image ? (
+        // SCR-VTA-03: imagen de la oferta.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={offerImageUrl(catalog, o.slug)} alt="" loading="lazy" className="-mx-6 -mt-6 mb-1 aspect-[16/9] w-[calc(100%+3rem)] max-w-none rounded-t-2xl object-cover" />
+      ) : (
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--site-surface)] text-[var(--site-action)]">
+          <Icon name="graduation" size={22} />
+        </span>
+      )}
       {o.category && <span className="text-xs font-semibold uppercase tracking-wide text-[var(--site-text-2)]">{o.category}</span>}
       <b className="font-display text-lg leading-snug text-[var(--site-navy-title)] group-hover:underline">{o.title}</b>
       {o.short_description && <p className="line-clamp-3 text-sm text-[var(--site-text-2)]">{o.short_description}</p>}
@@ -106,7 +112,7 @@ export function CatalogGrid({ catalog, offers }: { catalog: string; offers: Cata
 }
 
 type Offer = { slug: string; price: number; allows_company_purchase: boolean; min_company_seats: number | null; seats_left: number | null };
-type Placed = { order_number: string; total: number; discount?: number; expires_at: string | null; payment_instructions: string | null };
+type Placed = { order_number: string; total: number; discount?: number; expires_at: string | null; payment_instructions: string | null; online_payment?: { available: boolean; label?: string } };
 
 const onlyDigits = (v: string, max: number) => v.replace(/\D/g, "").slice(0, max);
 
@@ -115,6 +121,7 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
   const [buyer, setBuyer] = useState<"person" | "company">("person");
   const [f, setF] = useState({ document_type: "DNI", document_number: "", first_name: "", last_name: "", legal_name: "", ruc: "", email: "", phone: "", seats: String(minSeats), coupon_code: "", website: "" });
   const [privacy, setPrivacy] = useState(false);
+  const [terms, setTerms] = useState(false);
   const [marketing, setMarketing] = useState(false);
   const [key] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : undefined));
   const [errors, setErrors] = useState<Errors>({});
@@ -137,7 +144,7 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
       const res = await fetch(`${API}/api/v1/public/courses/${encodeURIComponent(catalog)}/${encodeURIComponent(offer.slug)}/order`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined }),
+        body: JSON.stringify({ ...body, coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, terms_accepted: terms, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -162,6 +169,13 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
           Pedido <b className="font-mono text-[var(--site-navy-title)]">{placed.order_number}</b> por <b className="text-[var(--site-navy-title)]">{soles(placed.total)}</b>, pendiente de pago.
         </p>
         {!!placed.discount && placed.discount > 0 && <p>Cupón aplicado: descuento de {soles(placed.discount)}.</p>}
+        {placed.online_payment?.available && key && (
+          <p>
+            <a className="site-btn site-btn-primary" href={`/cursos/${encodeURIComponent(catalog)}/pedido/${encodeURIComponent(placed.order_number)}?clave=${encodeURIComponent(key)}`}>
+              Pagar en línea{placed.online_payment.label ? ` · ${placed.online_payment.label}` : ""}
+            </a>
+          </p>
+        )}
         {placed.payment_instructions ? (
           <div className="rounded-xl bg-[var(--site-surface)] p-4 text-left">
             <b className="mb-1 block text-[var(--site-navy-title)]">Cómo pagar</b>
@@ -256,6 +270,10 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
         <span className="text-[var(--site-text-2)]">{isCompany ? `${qty} cupos × ${soles(offer.price)}` : "Total"}{f.coupon_code.trim() ? " (antes del cupón)" : ""}</span>
         <b className="font-display text-lg text-[var(--site-navy-title)]">{soles(offer.price * qty)}</b>
       </div>
+      {/* SCR-VTA-16 / RN-VTA-19: aceptación de los términos de la compra (condiciones y política de reembolso de esta ficha). */}
+      <Check checked={terms} onChange={setTerms} error={err("terms_accepted")}>
+        Acepto las condiciones de compra y la política de reembolso de este curso.
+      </Check>
       <Check checked={privacy} onChange={setPrivacy} error={err("privacy_consent")}>
         Acepto que {company} use mis datos para atender mi compra, matricularme y emitir el comprobante.
       </Check>

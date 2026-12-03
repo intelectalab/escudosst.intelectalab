@@ -1,8 +1,8 @@
 "use client";
 
 // El curso por dentro (M-AUL SCR-AUL-04..08; prototipo m-aula.js cursoPage): cabecera con indicadores y pestañas
-// Contenido (secciones y lecciones: texto, video, documento, enlace y evaluación; orden), Participantes (matrícula por
-// persona, puesto o área), Calificaciones (libro de notas e intentos), Evaluaciones (bancos, preguntas, intentos, nota)
+// Contenido (secciones y lecciones: texto, video, documento, enlace y evaluación; orden arrastrando o con botones),
+// Participantes (matrícula por persona, puesto, área o importando un Excel), Calificaciones (libro de notas e intentos, en Excel), Evaluaciones (bancos, preguntas, intentos, nota)
 // y Configuración (escala, nota mínima, secuencial, compromiso, certificado, capacitadores del curso). Desde la cabecera:
 // «Ver como participante» (/m/aul/<id>/vista) y «Tiempo de permanencia» (/m/aul/<id>/permanencia).
 
@@ -20,6 +20,8 @@ import { RefSelect } from "./RefSelect";
 import { errorText } from "./Wizard";
 import { AulCrumbs, CATEGORIES, COURSE_STATUS, ENROLL_STATUS, PermEditor, bandOf, hm, type AulCan, type TrainerPerm } from "./AulAdmin";
 import { EnrollmentAction, QuestionStats, useExamStats } from "./AulTools";
+import { AulParticipantImport } from "./AulImport";
+import { ReportButton } from "./CtrExtras";
 
 type Course = {
   id: string; code: string; title: string; summary: string | null; category: string | null; hours: string | number | null; status: string; sequential: boolean;
@@ -162,6 +164,8 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
   const [removing, setRemoving] = useState<{ table: "course_lessons" | "course_sections"; id: string; title: string } | null>(null);
   const [newSection, setNewSection] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ kind: "lesson" | "section"; id: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const c = d.course;
   const groups: { section: Section | null; lessons: Lesson[] }[] = [
     ...d.sections.map((s) => ({ section: s, lessons: d.lessons.filter((l) => l.section_id === s.id) })),
@@ -190,6 +194,28 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
     } else return;
     saveOrder(d.sections, gs.flatMap((x) => x.lessons.map((y) => ({ id: y.id, section_id: x.section?.id ?? null }))));
   };
+  // SCR-AUL-04: secciones y lecciones arrastrables (los botones quedan para teclado y pantallas táctiles).
+  const dropLesson = (targetGroup: number, beforeId: string | null) => {
+    if (!drag || drag.kind !== "lesson") return;
+    const gs = groups.map((g) => ({ ...g, lessons: g.lessons.filter((l) => l.id !== drag.id) }));
+    const moved = d.lessons.find((l) => l.id === drag.id);
+    if (!moved || !gs[targetGroup]) return;
+    const list = gs[targetGroup].lessons;
+    const at = beforeId ? list.findIndex((l) => l.id === beforeId) : -1;
+    list.splice(at < 0 ? list.length : at, 0, moved);
+    saveOrder(d.sections, gs.flatMap((x) => x.lessons.map((y) => ({ id: y.id, section_id: x.section?.id ?? null }))));
+  };
+  const dropSection = (beforeId: string) => {
+    if (!drag || drag.kind !== "section" || drag.id === beforeId) return;
+    const s = d.sections.filter((x) => x.id !== drag.id);
+    const moved = d.sections.find((x) => x.id === drag.id);
+    if (!moved) return;
+    s.splice(s.findIndex((x) => x.id === beforeId), 0, moved);
+    const order: { id: string; section_id: string | null }[] = s.map((x) => groups.find((g) => g.section?.id === x.id)).flatMap((g) => (g?.lessons ?? []).map((l) => ({ id: l.id, section_id: g!.section!.id })));
+    groups.filter((g) => !g.section).forEach((g) => g.lessons.forEach((l) => order.push({ id: l.id, section_id: null })));
+    saveOrder(s, order);
+  };
+  const endDrag = () => { setDrag(null); setOver(null); };
   const moveSection = (si: number, dir: -1 | 1) => {
     const s = [...d.sections];
     if (!s[si + dir]) return;
@@ -220,9 +246,17 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
       </div>
       {error && <p className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
       {groups.length === 0 && <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted"><b className="block text-fg">Este curso aún no tiene contenido</b>{can.edit_content ? "Activa el modo edición para agregar la primera sección." : ""}</div>}
+      {edit && groups.length > 0 && <p className="text-xs text-muted">Arrastra las lecciones (o las secciones desde el ícono a la izquierda de su nombre) para cambiar el orden; también puedes usar las flechas.</p>}
       {groups.map((g, gi) => (
-        <section key={g.section?.id ?? "none"} className="rounded-xl border border-line bg-surface">
+        <section key={g.section?.id ?? "none"} className={`rounded-xl border bg-surface ${edit && over === `g:${gi}` ? "border-brand" : "border-line"}`}
+          onDragOver={(e) => { if (edit && drag && (drag.kind === "lesson" || g.section)) { e.preventDefault(); setOver(`g:${gi}`); } }}
+          onDragLeave={() => setOver((o) => (o === `g:${gi}` ? null : o))}
+          onDrop={(e) => { e.preventDefault(); if (drag?.kind === "section" && g.section) dropSection(g.section.id); else dropLesson(gi, null); endDrag(); }}>
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+            {edit && g.section && (
+              <span draggable aria-label={`Arrastrar la sección ${g.section.title}`} title="Arrastrar sección" className="cursor-grab select-none text-muted"
+                onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDrag({ kind: "section", id: g.section!.id }); }} onDragEnd={endDrag}><Icon name="grid" size={15} /></span>
+            )}
             <span className="text-[11px] font-bold uppercase tracking-wide text-muted">{g.section ? `Sección ${gi + 1}` : "Sin sección"}</span>
             <h3 className="font-display font-semibold">{g.section?.title ?? "Lecciones sueltas"}</h3>
             <span className="ml-auto flex flex-wrap items-center gap-1">
@@ -245,7 +279,10 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                 const meta = l.lesson_type === "video" ? `Vimeo ${l.video_external_id ?? ""}` : l.lesson_type === "link" ? (l.external_url ?? "") : l.lesson_type === "exam"
                   ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "sin límite de"} intentos · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto" : "Lectura";
                 return (
-                  <li key={l.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                  <li key={l.id} draggable={edit} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${edit ? "cursor-grab" : ""} ${drag?.id === l.id ? "opacity-50" : ""} ${edit && over === l.id ? "border-t-2 border-brand" : ""}`}
+                    onDragStart={(e) => { if (!edit) return; e.dataTransfer.effectAllowed = "move"; setDrag({ kind: "lesson", id: l.id }); }} onDragEnd={endDrag}
+                    onDragOver={(e) => { if (edit && drag?.kind === "lesson") { e.preventDefault(); e.stopPropagation(); setOver(l.id); } }}
+                    onDrop={(e) => { if (drag?.kind !== "lesson") return; e.preventDefault(); e.stopPropagation(); dropLesson(gi, l.id); endDrag(); }}>
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong"><Icon name={ic} size={17} /></span>
                     <span className="min-w-0 flex-1">
                       <b className="block truncate text-sm">{l.title}</b>
@@ -419,6 +456,7 @@ function ParticipantsTab({ course, can, exams, onChanged }: { course: Course; ca
   const [action, setAction] = useState<{ kind: "extend" | "reset"; p: Participant } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"people" | "group" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [q, setQ] = useState("");
   const load = useCallback(() => {
     api<{ data: Participant[] }>(`/aul/admin/courses/${course.id}/participants`, { withCompany: true }).then((r) => setList(r.data)).catch((e) => setError(errorText(e)));
@@ -438,6 +476,7 @@ function ParticipantsTab({ course, can, exams, onChanged }: { course: Course; ca
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" icon="plus" onClick={() => setMode("people")}>Matricular participantes</Button>
             <Button icon="people" onClick={() => setMode("group")}>Matricular por puesto o área</Button>
+            <Button icon="file" onClick={() => setImporting(true)}>Importar Excel</Button>
           </div>
         )}
       </div>
@@ -478,6 +517,7 @@ function ParticipantsTab({ course, can, exams, onChanged }: { course: Course; ca
         </div>
       )}
       {mode && <EnrollModal course={course} mode={mode} onClose={() => setMode(null)} onDone={done} />}
+      {importing && <AulParticipantImport course={course} onClose={() => setImporting(false)} onDone={() => { load(); onChanged(); }} />}
       {action && <EnrollmentAction kind={action.kind} enrollment={action.p} exams={exams} onClose={() => setAction(null)} onDone={() => { setAction(null); load(); onChanged(); }} />}
     </div>
   );
@@ -573,7 +613,10 @@ function GradesTab({ course }: { course: Course }) {
   const min = g.passing_score ?? 70;
   return (
     <div className="space-y-3">
-      <Note>Escala del curso: <b className="text-fg">{course.scale_name ?? "Porcentaje (0 a 100)"}</b> · nota mínima para aprobar: <b className="text-fg">{min}%</b>. Se cambia en «Configuración».</Note>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="flex-1 basis-80"><Note>Escala del curso: <b className="text-fg">{course.scale_name ?? "Porcentaje (0 a 100)"}</b> · nota mínima para aprobar: <b className="text-fg">{min}%</b>. Se cambia en «Configuración».</Note></div>
+        <ReportButton path={`/aul/admin/courses/${course.id}/grades.xlsx`} file={`libro-calificaciones-${course.code}.xlsx`} label="Libro de calificaciones (Excel)" />
+      </div>
       {g.rows.length === 0 ? <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">Aún no hay matriculados.</div> : (
         <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full min-w-[640px] text-sm">

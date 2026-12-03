@@ -20,7 +20,10 @@ use Throwable;
  *  POST /aul/admin/moodle/test                  probar conexión (core_webservice_get_site_info)
  *  PUT  /aul/admin/moodle/courses/{id}          {external_course_id|null} enlazar o desenlazar un curso con su id en Moodle
  *  POST /aul/admin/moodle/courses/{id}/push     enviar matrículas a Moodle (busca o crea a la persona por su correo)
- *  POST /aul/admin/moodle/courses/{id}/pull     traer notas finales de Moodle a las matrículas
+ *  POST /aul/admin/moodle/courses/{id}/pull     traer notas finales y finalizaciones (completada → certificado y asistencia en CAP, sin duplicar)
+ *  GET  /aul/admin/moodle/history               historial de sincronización (bitácora)
+ * Inicio de sesión único (RN-AUL-22 «si la instalación lo permite»): los servicios web estándar de Moodle no emiten un
+ * acceso para otra persona sin un complemento instalado en Moodle (p. ej. auth_userkey); queda abierto (sso_enabled = false).
  * A Moodle solo van nombre y correo del participante (RN-AUL-36). Tras «lms_sync_failure_threshold» fallas seguidas la
  * conexión queda en «error» y se avisa al administrador de la cuenta y al Jefe SST (correo y app).
  */
@@ -81,7 +84,7 @@ class MoodleController extends Controller
         $c = $this->conn() ?? throw ApiProblem::notFound('Primero guarda la dirección y el token de Moodle.');
         try {
             $info = $this->client($c)->siteInfo();
-            $needed = ['core_user_get_users_by_field', 'core_user_create_users', 'enrol_manual_enrol_users', 'gradereport_user_get_grade_items'];
+            $needed = ['core_user_get_users_by_field', 'core_user_create_users', 'enrol_manual_enrol_users', 'gradereport_user_get_grade_items', 'core_completion_get_course_completion_status'];
             $missing = $info['functions'] ? array_values(array_diff($needed, $info['functions'])) : [];
             $settings = json_decode($c->settings ?: '{}', true) ?: [];
             $settings['site_name'] = $info['sitename'];
@@ -146,7 +149,7 @@ class MoodleController extends Controller
                 }
             }
         }
-        $this->finish($c, $errors, $done);
+        $this->finish($c, $errors, $done, ['direction' => 'push', 'course_id' => $course->id, 'course' => "{$course->code} · {$course->title}", 'sent' => $done, 'skipped_without_email' => $skipped]);
 
         return response()->json(['data' => ['sent' => $done, 'skipped_without_email' => $skipped, 'errors' => $errors]]);
     }
@@ -155,8 +158,8 @@ class MoodleController extends Controller
     {
         [$c, $course] = $this->ready($id, 'sync_grades', 'La lectura de notas está desactivada en la conexión.');
         $client = $this->client($c);
-        $rows = DB::select("select id, external_enrollment_id from course_enrollments where course_id = ? and deleted_at is null and external_enrollment_id is not null", [$course->id]);
-        $updated = $pending = 0;
+        $rows = DB::select("select * from course_enrollments where course_id = ? and deleted_at is null and external_enrollment_id is not null and status <> 'cancelled'", [$course->id]);
+        $updated = $pending = $completed = 0;
         $errors = [];
         foreach ($rows as $r) {
             [$uid] = explode(':', (string) $r->external_enrollment_id) + [null];
@@ -167,11 +170,15 @@ class MoodleController extends Controller
                 $g = $client->courseGrade((int) $course->external_course_id, (int) $uid);
                 if (! $g) {
                     $pending++;
-
-                    continue;
+                } else {
+                    DB::update('update course_enrollments set final_score = ?, final_score_label = ?, last_synced_at = now(), updated_at = now() where id = ?', [$g[0], mb_substr($g[1], 0, 60), $r->id]);
+                    $updated++;
                 }
-                DB::update('update course_enrollments set final_score = ?, final_score_label = ?, last_synced_at = now(), updated_at = now() where id = ?', [$g[0], mb_substr($g[1], 0, 60), $r->id]);
-                $updated++;
+                // RN-AUL-22/23: finalización en Moodle → matrícula completada, certificado y asistencia en CAP, una sola vez por matrícula.
+                [$done, $at] = $client->completion((int) $course->external_course_id, (int) $uid);
+                if ($done && $this->complete($r, $at, $g[0] ?? null)) {
+                    $completed++;
+                }
             } catch (Throwable $e) {
                 $errors[] = mb_substr($e->getMessage(), 0, 200);
                 if (count($errors) >= 3) {
@@ -179,9 +186,55 @@ class MoodleController extends Controller
                 }
             }
         }
-        $this->finish($c, $errors, $updated);
+        $this->finish($c, $errors, $updated + $completed, ['direction' => 'pull', 'course_id' => $course->id, 'course' => "{$course->code} · {$course->title}",
+            'updated' => $updated, 'completed' => $completed, 'without_grade' => $pending]);
 
-        return response()->json(['data' => ['updated' => $updated, 'without_grade' => $pending, 'errors' => $errors]]);
+        return response()->json(['data' => ['updated' => $updated, 'without_grade' => $pending, 'completed' => $completed, 'errors' => $errors]]);
+    }
+
+    /**
+     * GET /aul/admin/moodle/history — historial de sincronización (SCR-AUL-19): cada envío de matrículas y cada lectura de
+     * notas y finalizaciones con su resultado, desde la bitácora (inalterable).
+     */
+    public function history(): JsonResponse
+    {
+        $c = $this->conn();
+        if (! $c) {
+            return response()->json(['data' => []]);
+        }
+        $rows = DB::select(
+            "select a.occurred_at, a.changes, u.full_name as actor from audit_logs a left join users u on u.id = a.actor_user_id
+              where a.entity_type = 'lms_connections' and a.entity_id = ? and a.action = 'lms_sync' order by a.occurred_at desc limit 100", [$c->id]);
+
+        return response()->json(['data' => array_map(function ($r) {
+            $x = json_decode($r->changes ?? '{}', true) ?: [];
+
+            return ['at' => $r->occurred_at, 'actor' => $r->actor, 'direction' => $x['direction'] ?? null, 'course' => $x['course'] ?? null, 'status' => $x['status'] ?? null,
+                'sent' => $x['sent'] ?? null, 'skipped_without_email' => $x['skipped_without_email'] ?? null, 'updated' => $x['updated'] ?? null, 'completed' => $x['completed'] ?? null,
+                'without_grade' => $x['without_grade'] ?? null, 'error' => $x['error'] ?? null];
+        }, $rows)]);
+    }
+
+    /** Marca completada la matrícula que Moodle da por finalizada y emite certificado y asistencia (idempotente). @return bool si recién se completó */
+    private function complete(object $e, ?int $at, ?float $score): bool
+    {
+        $new = $e->status !== 'completed';
+        if ($new) {
+            DB::update("update course_enrollments set status = 'completed', completed_at = coalesce(completed_at, to_timestamp(?::bigint), now()), progress_pct = 100, passed = true,
+                               started_at = coalesce(started_at, enrolled_at), last_synced_at = now(), updated_at = now() where id = ?", [$at, $e->id]);
+        }
+        $fresh = DB::selectOne('select * from course_enrollments where id = ?', [$e->id]);
+        Progress::certificate($fresh, $score ?? ($fresh->final_score === null ? null : (float) $fresh->final_score));
+        CapCredit::attendance($e->id);
+        if ($new) {
+            try {
+                AulAlerts::completed($e->id);   // M-AUL §10 «Curso completado» (nunca interrumpe la sincronización)
+            } catch (Throwable $x) {
+                report($x);
+            }
+        }
+
+        return $new;
     }
 
     // ---------------------------------------------------------------- apoyo
@@ -227,7 +280,7 @@ class MoodleController extends Controller
     }
 
     /** Resultado de la sincronización; tras varias fallas seguidas la conexión pasa a «error» y se avisa. */
-    private function finish(object $c, array $errors, int $ok): void
+    private function finish(object $c, array $errors, int $ok, array $summary = []): void
     {
         $settings = json_decode($c->settings ?: '{}', true) ?: [];
         $fails = $errors && ! $ok ? (int) ($settings['fail_count'] ?? 0) + 1 : 0;
@@ -236,6 +289,8 @@ class MoodleController extends Controller
         $status = $fails >= $threshold ? 'error' : ($c->status === 'error' && ! $errors ? 'active' : $c->status);
         DB::update('update lms_connections set last_sync_at = now(), last_sync_status = ?, last_error = ?, settings = ?::jsonb, status = ?, updated_at = now() where id = ?',
             [$errors ? ($ok ? 'partial' : 'failed') : 'ok', $errors[0] ?? null, json_encode($settings, JSON_UNESCAPED_UNICODE), $status, $c->id]);
+        // SCR-AUL-19: historial de sincronización en la bitácora (sin token ni datos de las personas).
+        $this->audit('lms_sync', $c->id, $summary + ['status' => $errors ? ($ok ? 'partial' : 'failed') : 'ok', 'error' => $errors[0] ?? null]);
         if ($fails >= $threshold) {
             foreach (DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id
                                    where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) in ('account_admin', 'sst_manager')", [$this->company()]) as $u) {

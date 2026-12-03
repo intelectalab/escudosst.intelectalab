@@ -44,7 +44,7 @@ afterEach(function () {
 function buyer(array $extra = []): array
 {
     return array_merge(['buyer_type' => 'person', 'document_type' => 'DNI', 'document_number' => '71717171', 'first_name' => 'Luz', 'last_name' => 'Quispe',
-        'email' => 'luz.pc@example.com', 'phone' => '987654321', 'privacy_consent' => true], $extra);
+        'email' => 'luz.pc@example.com', 'phone' => '987654321', 'privacy_consent' => true, 'terms_accepted' => true], $extra);
 }
 
 it('lista solo las ofertas públicas y vigentes; la ficha trae el temario y la oferta privada se abre por su enlace', function () {
@@ -104,7 +104,7 @@ it('la solicitud de compra deja un pedido pendiente que la empresa paga con «Re
 
 it('cupos para empresa: mínimo de la oferta y aforo que cuenta los pedidos pendientes', function () {
     $url = '/api/v1/public/courses/'.HUAYLAS_ID.'/altura-pc/order';
-    $company = ['buyer_type' => 'company', 'legal_name' => 'Cliente PC SAC', 'ruc' => '20512345671', 'email' => 'compras.pc@example.com', 'privacy_consent' => true];
+    $company = ['buyer_type' => 'company', 'legal_name' => 'Cliente PC SAC', 'ruc' => '20512345671', 'email' => 'compras.pc@example.com', 'privacy_consent' => true, 'terms_accepted' => true];
     $this->postJson($url, $company + ['seats' => 1])->assertStatus(422)->assertJsonValidationErrors('seats');
     $this->postJson($url, $company + ['seats' => 2])->assertCreated()->assertJsonPath('data.total', 236);
     // Quedan 1 de 3 (2 reservados por el pedido pendiente).

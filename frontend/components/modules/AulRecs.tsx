@@ -1,8 +1,9 @@
 "use client";
 
 // Recomendaciones del aula (M-AUL SCR-AUL-15..18): embudo sugerida → enviada → vista → clic → convertida, bandeja de
-// recomendaciones por aprobar (aprobar o descartar), «Recomendar curso» a una persona, puesto o área (una por persona
-// alcanzada; nunca a quien ya está matriculado o aprobó) y las reglas automáticas con su estado, cursos y parámetros;
+// recomendaciones por aprobar (aprobar, editar el mensaje o descartar, una por una o en lote), «Recomendar curso» u oferta a
+// una persona, puesto, área, participante externo o empresa compradora (una por destinatario; nunca a quien ya está
+// matriculado, lo compró o lo aprobó; con aviso de quién no tiene consentimiento de publicidad) y las reglas automáticas con su estado, cursos y parámetros;
 // cada regla tiene «Vista previa» (a quiénes alcanzaría) y «Ejecutar ahora» (el job diario también la corre).
 
 import { useCallback, useEffect, useState } from "react";
@@ -27,7 +28,7 @@ type Item = {
 type Rule = {
   id: string; code: string; name: string; rule_type: string; audience: string; channels: string[]; is_active: boolean; max_sends_per_person: number; send_period_days: number;
   last_run_at: string | null; last_run_status: string | null; last_run_count: number | null; sent_total: number; course_ids: string[]; requires_consent: boolean;
-  parameters: { lead_days?: number; lookback_days?: number; requires_approval?: boolean; position_ids?: string[]; after_course_ids?: string[] };
+  parameters: { lead_days?: number; lookback_days?: number; requires_approval?: boolean; position_ids?: string[]; after_course_ids?: string[]; match_by?: string[] };
 };
 type RunResult = { supported: boolean; reached: number; created: number; skipped: number; sent_external: number; portal_only: number; preview: { name: string; course: string; reason: string; channel: string }[] };
 const SUPPORTED = ["certificate_expiring", "matrix_gap", "complementary", "learning_path_next", "inspection_finding", "incident_related", "similar_buyers"];
@@ -56,6 +57,9 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
   const [newRule, setNewRule] = useState<Rule | "new" | null>(null);
   const [run, setRun] = useState<{ rule: Rule; dry: boolean; res: RunResult } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<Item | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const load = useCallback(() => {
     api<{ data: Data }>("/aul/admin/recommendations", { withCompany: true }).then((r) => setD(r.data)).catch((e) => setError(errorText(e)));
   }, []);
@@ -68,6 +72,22 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
   const toggleRule = (r: Rule, on: boolean) => records.update("AUL", "recommendation_rules", r.id, { is_active: on }).then(load).catch((e) => setError(errorText(e)));
   const f = d?.funnel;
   const pending = (d?.items ?? []).filter((i) => i.status === "suggested");
+  const chosen = pending.filter((i) => sel[i.id]).map((i) => i.id);
+  // SCR-AUL-17: aprobar en lote (cada una igual que «Aprobar»).
+  const approveMany = async () => {
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ data: { approved: number; skipped: { id: string; reason: string }[] } }>("/aul/admin/recommendations/approve", { method: "POST", withCompany: true, body: { ids: chosen } });
+      setMsg(`${r.data.approved} recomendación(es) aprobada(s)${r.data.skipped.length ? `; ${r.data.skipped.length} no se aprobaron: ${r.data.skipped[0].reason}` : ""}.`);
+      setSel({});
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -103,26 +123,37 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
                 className={`border-b-2 px-3 py-2 text-sm font-semibold ${tab === v ? "border-brand text-brand-strong" : "border-transparent text-muted hover:text-fg"}`}>{l}</button>
             ))}
           </div>
+          {tab === "items" && !readOnly && pending.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={chosen.length === pending.length} onChange={(e) => setSel(e.target.checked ? Object.fromEntries(pending.map((i) => [i.id, true])) : {})} />
+                Elegir las {pending.length} por aprobar
+              </label>
+              <Button size="sm" variant="primary" className="ml-auto" loading={bulkBusy} disabled={chosen.length === 0} onClick={approveMany}>Aprobar elegidas ({chosen.length})</Button>
+            </div>
+          )}
           {tab === "items" ? (
             d.items.length === 0 ? <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">Aún no hay recomendaciones. Usa «Recomendar curso» o activa una regla.</div> : (
               <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                 <table className="w-full min-w-[720px] text-sm">
                   <thead className="bg-bg text-left text-xs text-muted">
-                    <tr>{["Curso", "Para", "Origen", "Mensaje", "Estado", "Fecha", ""].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
+                    <tr>{["", "Curso", "Para", "Origen", "Mensaje", "Estado", "Fecha", ""].map((h, i) => <th key={i} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {d.items.map((i) => {
                       const [st, tone] = STATUS[i.status] ?? [i.status, "na" as ChipTone];
                       return (
                         <tr key={i.id}>
+                          <td className="px-3 py-2">{!readOnly && i.status === "suggested" && <input type="checkbox" aria-label="Elegir para aprobar" checked={!!sel[i.id]} onChange={(e) => setSel({ ...sel, [i.id]: e.target.checked })} />}</td>
                           <td className="px-3 py-2"><span className="font-mono text-[11px] text-muted">{i.course_code}</span><b className="block">{i.course_title}</b></td>
-                          <td className="px-3 py-2">{i.recipient ?? "—"}<span className="block text-xs text-muted">{i.target_scope === "position" ? `Por puesto: ${i.position}` : i.target_scope === "area" ? `Por área: ${i.area}` : ""}</span></td>
+                          <td className="px-3 py-2">{i.recipient ?? "—"}<span className="block text-xs text-muted">{i.target_scope === "position" ? `Por puesto: ${i.position}` : i.target_scope === "area" ? `Por área: ${i.area}` : i.target_scope === "buyer_company" ? "Empresa compradora" : ""}</span></td>
                           <td className="px-3 py-2 text-xs">{SOURCE[i.source] ?? i.source}{i.rule_name ? ` · ${i.rule_name}` : ""}{i.recommended_by ? ` · ${i.recommended_by}` : ""}</td>
                           <td className="max-w-56 px-3 py-2 text-xs">{i.message ?? "—"}{i.dismiss_reason ? <span className="block text-muted">Motivo: {i.dismiss_reason}</span> : null}</td>
                           <td className="px-3 py-2"><Chip tone={tone}>{st}</Chip>{i.channel && <span className="block pt-0.5 text-[11px] text-muted">{CHANNEL[i.channel] ?? i.channel}</span>}</td>
                           <td className="px-3 py-2 text-xs">{fmtDate(i.sent_at ?? i.created_at)}</td>
                           <td className="px-3 py-2 text-right">
                             {!readOnly && i.status === "suggested" && <Button size="sm" variant="primary" onClick={() => act(i.id, "approve")}>Aprobar</Button>}
+                            {!readOnly && i.status === "suggested" && <Button size="sm" variant="ghost" onClick={() => setEditing(i)}>Editar mensaje</Button>}
                             {!readOnly && !["converted", "dismissed", "expired"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => act(i.id, "dismiss")}>Descartar</Button>}
                           </td>
                         </tr>
@@ -160,6 +191,7 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
           )}
         </>
       )}
+      {editing && <EditMessage item={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {recommend && <RecommendModal onClose={() => setRecommend(false)} onDone={(t) => { setRecommend(false); setMsg(t); load(); }} />}
       {newRule && <RuleModal rule={newRule === "new" ? null : newRule} onClose={() => setNewRule(null)} onDone={() => { setNewRule(null); setTab("rules"); load(); }} />}
       {run && (
@@ -182,22 +214,53 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
   );
 }
 
+type Plan = { reached: number; to_create: number; created?: number; approved: string[]; enrolled: string[]; duplicated: string[]; no_consent: string[] };
+type Targets = { offers: { id: string; course_id: string; title: string; course_code: string }[]; buyers: { ruc: string; name: string | null }[] };
+const SCOPES = [["person", "Una persona"], ["position", "Un puesto"], ["area", "Un área"], ["learner", "Participante externo"], ["buyer_company", "Empresa compradora"]] as const;
+
 function RecommendModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const [courses, setCourses] = useState<CourseCard[] | null>(null);
-  const [f, setF] = useState({ course_id: "", target_scope: "person", worker_id: "", position_id: "", area_id: "", message: "", channel: "in_app" });
+  const [targets, setTargets] = useState<Targets>({ offers: [], buyers: [] });
+  const [f, setF] = useState({ what: "course", course_id: "", course_offer_id: "", target_scope: "person", worker_id: "", position_id: "", area_id: "", external_learner_id: "", buyer_company_ruc: "", message: "", channel: "in_app" });
+  const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ data: { courses: CourseCard[] } }>("/aul/admin/overview", { withCompany: true }).then((r) => setCourses(r.data.courses.filter((c) => c.status === "published"))).catch(() => setCourses([]));
+    api<{ data: Targets }>("/aul/admin/recommendations/targets", { withCompany: true }).then((r) => setTargets(r.data)).catch(() => undefined);
   }, []);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const external = f.target_scope === "learner" || f.target_scope === "buyer_company";
+  const body = () => ({
+    course_id: f.what === "course" ? f.course_id || null : null, course_offer_id: f.what === "offer" ? f.course_offer_id || null : null, target_scope: f.target_scope,
+    worker_id: f.worker_id || null, position_id: f.position_id || null, area_id: f.area_id || null, external_learner_id: f.external_learner_id || null,
+    buyer_company_ruc: f.buyer_company_ruc || null, message: f.message || null, channel: f.channel,
+  });
+  const target = { person: f.worker_id, position: f.position_id, area: f.area_id, learner: f.external_learner_id, buyer_company: f.buyer_company_ruc }[f.target_scope] ?? "";
+  const ready = (f.what === "course" ? !!f.course_id : !!f.course_offer_id) && !!target;
+  // SCR-AUL-16: antes de enviar, a quiénes alcanzaría y quiénes no la recibirían o solo la verían en su portal.
+  useEffect(() => {
+    if (!ready) { setPlan(null); return; }
+    const t = setTimeout(() => {
+      api<{ data: Plan }>("/aul/admin/recommendations/preview", { method: "POST", withCompany: true, body: body() }).then((r) => { setPlan(r.data); setError(null); }).catch((e) => { setPlan(null); setError(errorText(e)); });
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, f.what, f.course_id, f.course_offer_id, f.target_scope, target, f.channel]);
   const go = async () => {
     setBusy(true);
     setError(null);
     try {
+      if (external) {
+        const r = await api<{ data: Plan }>("/aul/admin/recommendations/external", { method: "POST", withCompany: true, body: body() });
+        const x = r.data;
+        onDone(`Recomendación enviada a ${x.created ?? 0} destinatario(s)${x.no_consent.length ? `; ${x.no_consent.length} sin consentimiento de publicidad: solo la verán en su portal` : ""}${x.enrolled.length + x.duplicated.length ? `; no se envió a ${x.enrolled.length + x.duplicated.length} (ya la compró, está matriculado o ya la tenía)` : ""}.`);
+        return;
+      }
       const r = await api<{ data: { created: number; enrolled: number; approved: number; duplicated: number; reached: number } }>("/aul/admin/recommendations", {
         method: "POST", withCompany: true,
-        body: { course_id: f.course_id, target_scope: f.target_scope, worker_id: f.worker_id || null, position_id: f.position_id || null, area_id: f.area_id || null, message: f.message || null, channel: f.channel },
+        body: { course_id: f.what === "offer" ? targets.offers.find((o) => o.id === f.course_offer_id)?.course_id : f.course_id, target_scope: f.target_scope, worker_id: f.worker_id || null,
+          position_id: f.position_id || null, area_id: f.area_id || null, message: f.message || null, channel: f.channel },
       });
       const x = r.data;
       const skipped = [x.enrolled && `${x.enrolled} ya matriculado(s)`, x.approved && `${x.approved} ya aprobado(s)`, x.duplicated && `${x.duplicated} ya la tenía(n)`].filter(Boolean).join(", ");
@@ -207,19 +270,37 @@ function RecommendModal({ onClose, onDone }: { onClose: () => void; onDone: (msg
       setBusy(false);
     }
   };
+  const names = (l: string[]) => l.join(", ");
   return (
-    <Modal title="Recomendar curso" subtitle="Se crea una recomendación por persona alcanzada, con su propio seguimiento." icon="star" size="md" onClose={onClose}
-      footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} disabled={!f.course_id} onClick={go}>Recomendar</Button></div>}>
+    <Modal title="Recomendar curso" subtitle="Se crea una recomendación por destinatario, con su propio seguimiento." icon="star" size="md" onClose={onClose}
+      footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} disabled={!ready || plan?.to_create === 0} onClick={go}>Recomendar{plan ? ` (${plan.to_create})` : ""}</Button></div>}>
       <div className="space-y-3">
-        <FormField label="Curso *">
-          <select className="input" value={f.course_id} onChange={(e) => set({ course_id: e.target.value })}>
-            <option value="">{courses === null ? "Cargando…" : courses.length ? "Elige un curso publicado" : "No hay cursos publicados"}</option>
-            {(courses ?? []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.title}</option>)}
-          </select>
+        <FormField label="Recomendar">
+          <div role="radiogroup" className="flex flex-wrap gap-1.5">
+            {([["course", "Un curso"], ["offer", "Una oferta de venta"]] as const).map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={f.what === v} onClick={() => set({ what: v })}
+                className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${f.what === v ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}>{l}</button>
+            ))}
+          </div>
         </FormField>
+        {f.what === "course" ? (
+          <FormField label="Curso *">
+            <select className="input" value={f.course_id} onChange={(e) => set({ course_id: e.target.value })}>
+              <option value="">{courses === null ? "Cargando…" : courses.length ? "Elige un curso publicado" : "No hay cursos publicados"}</option>
+              {(courses ?? []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.title}</option>)}
+            </select>
+          </FormField>
+        ) : (
+          <FormField label="Oferta *" hint="Ofertas publicadas de la venta de cursos: el participante externo la ve con «Ver curso y comprar».">
+            <select className="input" value={f.course_offer_id} onChange={(e) => set({ course_offer_id: e.target.value })}>
+              <option value="">{targets.offers.length ? "Elige una oferta publicada" : "No hay ofertas publicadas"}</option>
+              {targets.offers.map((o) => <option key={o.id} value={o.id}>{o.course_code} · {o.title}</option>)}
+            </select>
+          </FormField>
+        )}
         <FormField label="Para">
           <div role="radiogroup" className="flex flex-wrap gap-1.5">
-            {([["person", "Una persona"], ["position", "Un puesto"], ["area", "Un área"]] as const).map(([v, l]) => (
+            {SCOPES.map(([v, l]) => (
               <button key={v} type="button" role="radio" aria-checked={f.target_scope === v} onClick={() => set({ target_scope: v })}
                 className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${f.target_scope === v ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}>{l}</button>
             ))}
@@ -228,12 +309,56 @@ function RecommendModal({ onClose, onDone }: { onClose: () => void; onDone: (msg
         {f.target_scope === "person" && <FormField label="Trabajador *"><RefSelect module="AUL" table="course_recommendations" field="worker_id" label="Trabajador" value={f.worker_id} onChange={(v) => set({ worker_id: v })} /></FormField>}
         {f.target_scope === "position" && <FormField label="Puesto *"><RefSelect module="AUL" table="course_recommendations" field="target_position_id" label="Puesto" value={f.position_id} onChange={(v) => set({ position_id: v })} /></FormField>}
         {f.target_scope === "area" && <FormField label="Área *"><RefSelect module="AUL" table="course_recommendations" field="target_area_id" label="Área" value={f.area_id} onChange={(v) => set({ area_id: v })} /></FormField>}
+        {f.target_scope === "learner" && <FormField label="Participante externo *"><RefSelect module="AUL" table="course_recommendations" field="external_learner_id" label="Participante externo" value={f.external_learner_id} onChange={(v) => set({ external_learner_id: v })} /></FormField>}
+        {f.target_scope === "buyer_company" && (
+          <FormField label="Empresa compradora *" hint="Se crea una recomendación para la empresa; la ve quien gestiona sus cupos en su portal.">
+            <select className="input" value={f.buyer_company_ruc} onChange={(e) => set({ buyer_company_ruc: e.target.value })}>
+              <option value="">{targets.buyers.length ? "Elige la empresa" : "Aún no hay empresas compradoras"}</option>
+              {targets.buyers.map((b) => <option key={b.ruc} value={b.ruc}>{b.name ?? "Sin razón social"} · RUC {b.ruc}</option>)}
+            </select>
+          </FormField>
+        )}
         <FormField label="Mensaje (opcional)" hint="Se muestra junto al motivo de la recomendación."><textarea className="input min-h-16" maxLength={500} value={f.message} onChange={(e) => set({ message: e.target.value })} /></FormField>
         <FormField label="Canal">
           <select className="input" value={f.channel} onChange={(e) => set({ channel: e.target.value })}>{Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         </FormField>
+        {plan && (
+          <div className="space-y-1.5 rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+            <p><b>{plan.to_create}</b> de {plan.reached} destinatario(s) la recibirán.</p>
+            {plan.approved.length > 0 && <p className="text-muted">Ya lo aprobaron (certificado vigente): {names(plan.approved)}.</p>}
+            {plan.enrolled.length > 0 && <p className="text-muted">Ya matriculados o ya lo compraron: {names(plan.enrolled)}.</p>}
+            {plan.duplicated.length > 0 && <p className="text-muted">Ya tienen esta recomendación: {names(plan.duplicated)}.</p>}
+            {plan.no_consent.length > 0 && <p className="text-amber-ink">Sin consentimiento de publicidad (no se les envía por {CHANNEL[f.channel] ?? f.channel}; solo la verán en su portal): {names(plan.no_consent)}.</p>}
+          </div>
+        )}
         {error && <p className="text-sm text-bad">{error}</p>}
       </div>
+    </Modal>
+  );
+}
+
+/** SCR-AUL-17: editar el mensaje de una recomendación por aprobar antes de aprobarla. */
+function EditMessage({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
+  const [text, setText] = useState(item.message ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/aul/admin/recommendations/${item.id}/message`, { method: "PUT", withCompany: true, body: { message: text } });
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Editar mensaje" subtitle={`${item.course_title} · para ${item.recipient ?? "—"}`} icon="pen" size="sm" onClose={onClose}
+      footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} disabled={!text.trim()} onClick={save}>Guardar mensaje</Button></div>}>
+      <FormField label="Mensaje *" hint="Lo verá la persona junto al motivo de la recomendación." error={error ?? undefined}>
+        <textarea className="input min-h-24" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
+      </FormField>
     </Modal>
   );
 }
@@ -244,6 +369,7 @@ function RuleModal({ rule, onClose, onDone }: { rule: Rule | null; onClose: () =
     code: rule?.code ?? "", name: rule?.name ?? "", rule_type: rule?.rule_type ?? "certificate_expiring", audience: rule?.audience ?? "workers", channels: rule?.channels ?? ["in_app"],
     max_sends_per_person: String(rule?.max_sends_per_person ?? 1), send_period_days: String(rule?.send_period_days ?? 30), lead_days: String(rule?.parameters?.lead_days ?? 30), lookback_days: String(rule?.parameters?.lookback_days ?? 30),
     requires_approval: !!rule?.parameters?.requires_approval, requires_consent: rule?.requires_consent ?? true, course_ids: rule?.course_ids ?? [], after_course_ids: rule?.parameters?.after_course_ids ?? [],
+    match_by: rule?.parameters?.match_by ?? ["previous_course", "position"],
   });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
@@ -262,7 +388,7 @@ function RuleModal({ rule, onClose, onDone }: { rule: Rule | null; onClose: () =
         body: {
           code: f.code, name: f.name, rule_type: f.rule_type, audience: f.audience, channels: f.channels, max_sends_per_person: Number(f.max_sends_per_person) || 1,
           send_period_days: Number(f.send_period_days) || 30, requires_consent: f.requires_consent, is_active: rule?.is_active ?? false, course_ids: f.course_ids,
-          parameters: { requires_approval: f.requires_approval, ...(f.rule_type === "certificate_expiring" ? { lead_days: Number(f.lead_days) || 30 } : {}), ...(byArea ? { lookback_days: Number(f.lookback_days) || 30 } : {}), ...(chained ? { after_course_ids: f.after_course_ids } : {}) },
+          parameters: { requires_approval: f.requires_approval, ...(f.rule_type === "certificate_expiring" ? { lead_days: Number(f.lead_days) || 30 } : {}), ...(byArea ? { lookback_days: Number(f.lookback_days) || 30 } : {}), ...(chained ? { after_course_ids: f.after_course_ids } : {}), ...(f.rule_type === "similar_buyers" ? { match_by: f.match_by } : {}) },
         },
       });
       onDone();
@@ -289,6 +415,17 @@ function RuleModal({ rule, onClose, onDone }: { rule: Rule | null; onClose: () =
           <FormField label="Envíos por persona"><input className="input" inputMode="numeric" value={f.max_sends_per_person} onChange={(e) => set({ max_sends_per_person: e.target.value })} /></FormField>
           <FormField label="Cada (días)"><input className="input" inputMode="numeric" value={f.send_period_days} onChange={(e) => set({ send_period_days: e.target.value })} /></FormField>
         </div>
+        {f.rule_type === "similar_buyers" && (
+          <FormField label="Mismo perfil por" hint="Participantes externos con el mismo perfil que quienes ya tomaron o compraron el curso." error={errors["parameters.match_by"]?.[0]}>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {([["previous_course", "Curso previo en común"], ["position", "Cargo declarado"]] as const).map(([k, l]) => (
+                <label key={k} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={f.match_by.includes(k)} onChange={(e) => set({ match_by: e.target.checked ? [...f.match_by, k] : f.match_by.filter((x) => x !== k) })} /> {l}
+                </label>
+              ))}
+            </div>
+          </FormField>
+        )}
         {chained && <FormField label="Para quienes aprobaron *" hint="Curso o cursos ya aprobados."><CoursePick courses={courses} value={f.after_course_ids} onChange={(v) => set({ after_course_ids: v })} /></FormField>}
         <FormField label={chained || byArea || f.rule_type === "similar_buyers" ? "Cursos que se recomiendan *" : "Cursos de la regla (opcional)"} hint={chained ? undefined : f.rule_type === "matrix_gap" ? "Vacío: todos los cursos que exige cada puesto." : "Vacío: todos los cursos con certificado."} error={errors.course_ids?.[0]}>
           <CoursePick courses={courses} value={f.course_ids} onChange={(v) => set({ course_ids: v })} />

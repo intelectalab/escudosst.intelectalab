@@ -1,7 +1,8 @@
 "use client";
 
-// Aula virtual (M-AUL SCR-AUL-01, 02, 03 y 11; prototipo m-aula.js R.AUL): panel con indicadores, filtro
-// Todos / Publicados / Borradores y tarjetas de curso (banda de color, código, horas, matriculados, % de aprobados,
+// Aula virtual (M-AUL SCR-AUL-01, 02, 03 y 11; prototipo m-aula.js R.AUL): panel con indicadores (avance promedio,
+// aprobados vs desaprobados, permanencia promedio por curso, área y cargo, cursos por vencer sin completar), filtros
+// por estado, categoría y capacitador y tarjetas de curso (banda de color, código, horas, matriculados, % de aprobados,
 // chips Secuencial / Verificable). «Nuevo curso» abre el curso al guardar; «Banco de preguntas», «Recomendaciones» y
 // «Capacitadores» (permisos y disponibilidad), «Escalas» (SCR-AUL-10) y «Por calificar». Todo lo demás se trabaja
 // dentro del curso (/m/aul/<id>).
@@ -32,9 +33,13 @@ export type AulCan = {
 export type CourseCard = {
   id: string; code: string; title: string; category: string | null; hours: number | null; status: string; sequential: boolean; public_verification_enabled: boolean;
   certificate_enabled: boolean; passing_score: number | null; max_attempts: number | null; completion_commitment: string; scale_name: string | null;
-  enrolled: number; passed: number; active: number; trainers: string | null;
+  enrolled: number; passed: number; active: number; trainers: string | null; failed?: number; avg_progress?: number; avg_active_seconds?: number;
 };
-type Overview = { kpis: { published: number; drafts: number; active_enrollments: number; passed: number; hours_month: number }; courses: CourseCard[]; can: AulCan };
+type TimeRow = { group: string; enrolled: number; avg_active_seconds: number; avg_progress: number };
+type Overview = {
+  kpis: { published: number; drafts: number; active_enrollments: number; passed: number; hours_month: number; failed: number; avg_progress: number; avg_active_seconds: number; due_soon: number; due_notice_days: number };
+  courses: CourseCard[]; can: AulCan; time_by: { area: TimeRow[]; position: TimeRow[] }; due_soon: { id: string; code: string; title: string; pending: number; first_due: string }[];
+};
 
 export const COURSE_STATUS: Record<string, [string, ChipTone]> = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], archived: ["Archivado", "na"] };
 export const ENROLL_STATUS: Record<string, [string, ChipTone]> = {
@@ -113,6 +118,8 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seg, setSeg] = useState<"all" | "published" | "draft">("all");
+  const [category, setCategory] = useState("");
+  const [trainer, setTrainer] = useState("");
   const [creating, setCreating] = useState(false);
   const [trainers, setTrainers] = useState(false);
   const [moodle, setMoodle] = useState(false);
@@ -123,7 +130,11 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
 
   if (error) return <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted">{error}</p>;
   if (!data) return <div className="h-48 animate-pulse rounded-xl bg-surface" />;
-  const list = data.courses.filter((c) => seg === "all" || c.status === seg);
+  const trainerOf = (c: CourseCard) => (c.trainers ?? "").split(", ").filter(Boolean);
+  const list = data.courses.filter((c) => (seg === "all" || c.status === seg) && (!category || (c.category ?? "") === category)
+    && (!trainer || (trainer === "-" ? trainerOf(c).length === 0 : trainerOf(c).includes(trainer))));
+  const categories = [...new Set(data.courses.map((c) => c.category ?? "").filter(Boolean))].sort();
+  const trainerNames = [...new Set(data.courses.flatMap(trainerOf))].sort();
   const k = data.kpis;
 
   return (
@@ -143,6 +154,14 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
             <Icon name="checklist" size={17} /> Por calificar
           </Link>
         )}
+        <Link href="/m/aul/mis-cursos" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
+          <Icon name="book" size={17} /> Mis cursos
+        </Link>
+        {data.can.availability && (
+          <Link href="/m/aul/disponibilidad" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
+            <Icon name="clock" size={17} /> Mi disponibilidad
+          </Link>
+        )}
         <Button icon="people" onClick={() => setTrainers(true)}>Capacitadores</Button>
         {data.can.update_course && <Button icon="plug" onClick={() => setMoodle(true)}>Moodle (opcional)</Button>}
         {data.can.create_course && !readOnly && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>Nuevo curso</Button>}
@@ -150,15 +169,30 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Cursos publicados" value={String(k.published)} sub={`${k.drafts} en borrador`} />
         <Kpi label="Matrículas activas" value={String(k.active_enrollments)} color="text-[#0f766e]" sub="En curso o sin iniciar" />
-        <Kpi label="Aprobados" value={String(k.passed)} color="text-ok" sub="Generan constancia en Capacitaciones" />
+        <Kpi label="Aprobados vs desaprobados" value={`${k.passed} / ${k.failed}`} color="text-ok" sub="Los aprobados generan constancia en Capacitaciones" />
         <Kpi label="Horas acreditadas del mes" value={fmtNum(k.hours_month, k.hours_month % 1 ? 1 : 0)} color="text-[#b45309]" sub="Por cursos aprobados este mes" />
+        <Kpi label="Avance promedio" value={`${k.avg_progress}%`} color="text-[#0f766e]" sub="De las matrículas vigentes" />
+        <Kpi label="Permanencia promedio" value={hm(k.avg_active_seconds)} color="text-[#b45309]" sub="Tiempo activo real por matrícula" />
+        <Kpi label="Por vencer sin completar" value={String(k.due_soon)} color={k.due_soon ? "text-bad" : undefined} sub={`Vencen en los próximos ${k.due_notice_days} días`} />
       </div>
+      <PanelDetail data={data} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label="Filtrar cursos" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
-          {([["all", `Todos (${data.courses.length})`], ["published", "Publicados"], ["draft", "Borradores"]] as const).map(([v, l]) => (
-            <button key={v} type="button" role="tab" aria-selected={seg === v} onClick={() => setSeg(v)}
-              className={`rounded-md px-3 py-1.5 font-semibold ${seg === v ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{l}</button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" aria-label="Filtrar cursos" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
+            {([["all", `Todos (${data.courses.length})`], ["published", "Publicados"], ["draft", "Borradores"]] as const).map(([v, l]) => (
+              <button key={v} type="button" role="tab" aria-selected={seg === v} onClick={() => setSeg(v)}
+                className={`rounded-md px-3 py-1.5 font-semibold ${seg === v ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{l}</button>
+            ))}
+          </div>
+          <select className="input !w-44" aria-label="Categoría" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">Todas las categorías</option>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select className="input !w-52" aria-label="Capacitador" value={trainer} onChange={(e) => setTrainer(e.target.value)}>
+            <option value="">Todos los capacitadores</option>
+            {trainerNames.map((t) => <option key={t} value={t}>{t}</option>)}
+            <option value="-">Sin capacitador asignado</option>
+          </select>
         </div>
         <span className="text-xs text-muted">Toca un curso para abrirlo</span>
       </div>
@@ -179,6 +213,53 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
       {creating && <NewCourse onClose={() => setCreating(false)} />}
       {moodle && <MoodleModal readOnly={readOnly} onClose={() => setMoodle(false)} />}
       {trainers && <TrainersModal canEdit={data.can.trainers && !readOnly} onClose={() => setTrainers(false)} />}
+    </div>
+  );
+}
+
+// ─────────────── Permanencia promedio y cursos por vencer (SCR-AUL-01) ───────────────
+
+function PanelDetail({ data }: { data: Overview }) {
+  const [by, setBy] = useState<"course" | "area" | "position">("course");
+  const rows: TimeRow[] = by === "course"
+    ? data.courses.filter((c) => c.enrolled > 0).map((c) => ({ group: `${c.code} · ${c.title}`, enrolled: c.enrolled, avg_active_seconds: c.avg_active_seconds ?? 0, avg_progress: c.avg_progress ?? 0 }))
+    : data.time_by[by];
+  const fmtDue = (v: string) => new Date(`${v}T12:00:00`).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">Permanencia promedio por {by === "course" ? "curso" : by === "area" ? "área" : "cargo"}</p>
+          <select className="input !w-36" aria-label="Agrupar la permanencia por" value={by} onChange={(e) => setBy(e.target.value as "course" | "area" | "position")}>
+            <option value="course">Por curso</option><option value="area">Por área</option><option value="position">Por cargo</option>
+          </select>
+        </div>
+        {rows.length === 0 ? <p className="text-muted">Aún no hay matrículas.</p> : (
+          <div className="max-h-64 overflow-auto">
+            <table className="w-full text-left">
+              <thead className="text-xs text-muted"><tr>{["Grupo", "Matrículas", "Permanencia", "Avance"].map((h) => <th key={h} className="py-1 pr-3 font-semibold">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-line">
+                {rows.map((r) => (
+                  <tr key={r.group}><td className="py-1 pr-3">{r.group}</td><td className="pr-3 tabular-nums">{r.enrolled}</td><td className="pr-3 tabular-nums">{hm(r.avg_active_seconds)}</td><td className="pr-3 tabular-nums">{r.avg_progress}%</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
+        <p className="font-semibold">Cursos por vencer sin completar</p>
+        {data.due_soon.length === 0 ? <p className="text-muted">Ningún participante tiene un curso por vencer en los próximos {data.kpis.due_notice_days} días.</p> : (
+          <ul className="divide-y divide-line">
+            {data.due_soon.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-2 py-1.5">
+                <Link href={`/m/aul/${d.id}`} className="min-w-0 truncate hover:text-brand"><span className="font-mono text-xs text-muted">{d.code}</span> {d.title}</Link>
+                <span className="shrink-0 text-xs"><b className="text-bad">{d.pending}</b> sin completar · desde el {fmtDue(d.first_due)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -322,6 +403,7 @@ function NewCourse({ onClose }: { onClose: () => void }) {
 export type TrainerPerm = {
   id: string; trainer_user_id: string; course_id: string | null; course_code?: string | null; course_title?: string | null; name?: string;
   can_upload_materials: boolean; can_edit_content: boolean; can_edit_assessments: boolean; can_manage_question_banks: boolean; can_grade: boolean; can_enroll: boolean; can_view_reports: boolean;
+  can_message_participants?: boolean;
 };
 type Slot = { id: string; weekday: number | null; start_time: string | null; end_time: string | null; modality: string | null; site: string | null };
 type Trainer = { id: string; name: string; email: string | null; permissions: TrainerPerm[]; availability: Slot[] };
@@ -334,9 +416,10 @@ export const PERMS: [keyof TrainerPerm, string, string][] = [
   ["can_grade", "Calificar", "Notas de evaluaciones prácticas"],
   ["can_enroll", "Matricular", "Por defecto lo hace el administrador"],
   ["can_view_reports", "Ver reportes", "Avance, permanencia y aprobados"],
+  ["can_message_participants", "Enviar mensajes", "A los participantes de sus cursos"],
 ];
 /** Por defecto (RN-AUL-02): sube y edita contenidos, gestiona preguntas y califica; no matricula. */
-export const DEFAULT_PERMS = { can_upload_materials: true, can_edit_content: true, can_edit_assessments: false, can_manage_question_banks: true, can_grade: true, can_enroll: false, can_view_reports: true };
+export const DEFAULT_PERMS = { can_upload_materials: true, can_edit_content: true, can_edit_assessments: false, can_manage_question_banks: true, can_grade: true, can_enroll: false, can_view_reports: true, can_message_participants: false };
 
 /** Editor de los permisos de un capacitador (por defecto o para un curso). */
 export function PermEditor({ perm, trainerId, courseId, canEdit, onSaved }: { perm: TrainerPerm | null; trainerId: string; courseId: string | null; canEdit: boolean; onSaved: () => void }) {

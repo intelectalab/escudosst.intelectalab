@@ -38,10 +38,11 @@ class VtaPortalController extends Controller
         // SCR-VTA-13 / SCR-AUL-21: «Recomendados para ti» del participante, con la oferta para comprar (al verlos quedan vistos).
         $recs = $l ? DB::select(
             "select r.id, r.message, r.status, c.id as course_id, c.title, c.hours,
-                    (select o.slug from course_offers o where o.course_id = c.id and o.deleted_at is null and o.status = 'published' order by o.created_at desc limit 1) as offer_slug
+                    coalesce((select o.slug from course_offers o where o.id = r.course_offer_id and o.deleted_at is null and o.status = 'published'),
+                             (select o.slug from course_offers o where o.course_id = c.id and o.deleted_at is null and o.status = 'published' order by o.created_at desc limit 1)) as offer_slug
                from course_recommendations r join courses c on c.id = r.course_id and c.deleted_at is null and c.status = 'published'
-              where r.external_learner_id = ? and r.deleted_at is null and r.status in ('sent', 'viewed', 'clicked') and (r.expires_at is null or r.expires_at > now())
-              order by r.created_at desc limit 12", [$l->id]) : [];
+              where {$this->mine()} and r.deleted_at is null and r.status in ('sent', 'viewed', 'clicked') and (r.expires_at is null or r.expires_at > now())
+              order by r.created_at desc limit 12", [$l->id, $me]) : [];
         if ($recs) {
             DB::update("update course_recommendations set status = 'viewed', viewed_at = coalesce(viewed_at, now()) where id = any(?::uuid[]) and status = 'sent'",
                 ['{'.implode(',', array_column($recs, 'id')).'}']);
@@ -71,7 +72,8 @@ class VtaPortalController extends Controller
     {
         $d = $request->validate(['action' => ['required', 'in:click,dismiss'], 'reason' => ['nullable', 'string', 'max:300']]);
         $l = $this->learner() ?? throw ApiProblem::notFound('Tu cuenta no tiene datos de participante.');
-        $r = \Illuminate\Support\Str::isUuid($id) ? DB::selectOne("select id from course_recommendations where id = ? and external_learner_id = ? and deleted_at is null and status in ('sent', 'viewed', 'clicked')", [$id, $l->id]) : null;
+        $r = \Illuminate\Support\Str::isUuid($id) ? DB::selectOne("select id from course_recommendations r where r.id = ? and {$this->mine()} and r.deleted_at is null and r.status in ('sent', 'viewed', 'clicked')",
+            [$id, $l->id, (string) auth()->id()]) : null;
         if (! $r) {
             throw ApiProblem::notFound('La recomendación no existe.');
         }
@@ -80,6 +82,12 @@ class VtaPortalController extends Controller
             : DB::update("update course_recommendations set status = 'dismissed', dismissed_at = now(), dismiss_reason = ? where id = ?", [$d['reason'] ?: 'No me interesa', $r->id]);
 
         return response()->json(['data' => ['ok' => true]]);
+    }
+
+    /** Recomendaciones del participante y, si representa a una empresa compradora (gestiona sus cupos), las de esa empresa (SCR-AUL-16, RN-AUL-34). */
+    private function mine(): string
+    {
+        return '(r.external_learner_id = ? or (r.buyer_company_ruc is not null and r.buyer_company_ruc in (select cl.buyer_ruc from course_licenses cl where cl.manager_user_id = ? and cl.deleted_at is null)))';
     }
 
     private function learner(): ?object

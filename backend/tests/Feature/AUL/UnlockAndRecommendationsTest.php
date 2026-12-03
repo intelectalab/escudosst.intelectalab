@@ -18,6 +18,8 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    // Cierra antes la transacción de la prueba: escribir en feature_flags por «platform» con ella abierta puede quedar esperando sin fin.
+    DB::connection('pgsql')->rollBack(0);
     foreach ($this->flags as $f) {
         DB::connection('platform')->update('update feature_flags set mode = ? where id = ?', [$f->mode, $f->id]);
     }

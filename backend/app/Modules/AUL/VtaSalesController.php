@@ -22,10 +22,8 @@ use Symfony\Component\HttpFoundation\Response;
  *  POST /vta/license-assignments/{id}/release libera un cupo solo si el asignado no inició el curso {reason}
  *  GET  /vta/dashboard?from=&to=              SCR-VTA-01: ventas, pedidos, ticket promedio, cupos, cursos más vendidos y cupones
  *  GET  /vta/reports.xlsx?from=&to=           SCR-VTA-20: ventas por pedido con curso, canal, cupón, comprador, pago y reembolso
- *  POST /vta/campaigns {course_offer_id, audience, base_course_id?, send?}
- *                                             SCR-VTA-14: alcance (send=false) o envío por correo; solo participantes con consentimiento
- *                                             de publicidad y sin el curso comprado o aprobado (RN-VTA-22).
- * Los comprobantes y notas de crédito quedan pendientes del proveedor de comprobantes (por definir, RN-VTA-17).
+ *  (Las campañas de recomendación, SCR-VTA-14, están en VtaCampaignController.)
+ * El reembolso de un pedido cobrado en línea se ejecuta en la pasarela; al confirmarse se pide la nota de crédito (RN-VTA-17).
  */
 class VtaSalesController extends Controller
 {
@@ -49,6 +47,12 @@ class VtaSalesController extends Controller
         $full = abs($amount - $left) < 0.005;
         $me = (string) auth()->id();
         $why = "Reembolso del pedido {$o->order_number}: ".trim($d['reason']);
+        // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
+        // pasarela no está integrada), se registra el reembolso manual.
+        $gw = \App\Modules\AUL\Payments\Gateways::refund($o, $amount, trim($d['reason']));
+        if ($gw && in_array($gw->status, ['failed', 'cancelled'], true)) {
+            throw new ApiProblem(409, 'conflict', 'Reembolso rechazado', 'La pasarela rechazó el reembolso'.($gw->message ? ": {$gw->message}" : '.').' No se cambió el pedido.');
+        }
 
         $out = DB::transaction(function () use ($o, $amount, $full, $me, $why, $d) {
             $out = ['enrollments_cancelled' => 0, 'certificates_voided' => 0, 'seats_removed' => 0];
@@ -94,7 +98,14 @@ class VtaSalesController extends Controller
             return $out;
         });
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
-            [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode(['refund' => $amount, 'full' => $full, 'reason' => $d['reason']] + $out)]);
+            [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode(['refund' => $amount, 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out)]);
+        // RN-VTA-17: al confirmarse el reembolso se pide la nota de crédito ligada al comprobante original.
+        try {
+            $cn = DB::transaction(fn () => \App\Modules\AUL\Invoicing\Invoicing::creditNote($o->id, $amount, trim($d['reason'])));
+        } catch (\Throwable $e) {
+            report($e);
+            $cn = ['document' => null, 'note' => 'No se pudo pedir la nota de crédito: inténtalo desde Comprobantes.'];
+        }
         // M-VTA §10: «Reembolso confirmado» → comprador, por correo, al confirmarse.
         if ($o->buyer_email) {
             $seller = DB::selectOne('select coalesce(trade_name, legal_name) as name from companies where id = ?', [$o->company_id])?->name ?? 'la empresa';
@@ -105,7 +116,9 @@ class VtaSalesController extends Controller
                 [['Importe reembolsado', ($o->currency ?: 'PEN').' '.number_format($amount, 2)], ['Tipo', $full ? 'Total' : 'Parcial'], ['Motivo', trim($d['reason'])]]));
         }
 
-        return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => $amount, 'credit_note' => 'pendiente del proveedor de comprobantes']]);
+        return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => $amount, 'gateway' => $gw ? 'refunded' : 'manual',
+            'credit_note' => $cn['document'] ? ['id' => $cn['document']->id, 'number' => $cn['document']->series.'-'.$cn['document']->number, 'status' => $cn['document']->sunat_status] : null,
+            'credit_note_note' => $cn['note']]]);
     }
 
     public function assignments(string $id): JsonResponse
@@ -369,52 +382,6 @@ class VtaSalesController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="ventas-cursos-'.$from.'-'.$to.'.xlsx"',
         ]);
-    }
-
-    public function campaign(Request $request): JsonResponse
-    {
-        $this->can('aul.course_recommendations.create');
-        $d = $request->validate([
-            'course_offer_id' => ['required', 'uuid'],
-            'audience' => ['required', 'in:passed_course,license_buyers'],
-            'base_course_id' => ['required', 'uuid'],
-            'message' => ['nullable', 'string', 'max:500'],
-            'send' => ['boolean'],
-        ], ['audience.in' => 'Elige a quién enviar.', 'base_course_id.required' => 'Elige el curso base.']);
-        $offer = DB::selectOne("select id, course_id, title from course_offers where id = ? and status = 'published' and deleted_at is null", [$d['course_offer_id']]);
-        if (! $offer) {
-            $this->fail('course_offer_id', 'La oferta no existe o no está publicada.');
-        }
-        // Base: quienes aprobaron el curso base, o los asignados por empresas compradoras con cupos de ese curso.
-        $base = $d['audience'] === 'passed_course'
-            ? "select e.external_learner_id as id from course_enrollments e where e.course_id = ? and e.passed and e.deleted_at is null and e.external_learner_id is not null"
-            : "select a.external_learner_id as id from license_assignments a join course_licenses l on l.id = a.course_license_id where l.course_id = ? and a.deleted_at is null";
-        $all = DB::select(
-            "select l.id, l.first_name, l.email, l.marketing_consent,
-                    exists (select 1 from course_enrollments x where x.external_learner_id = l.id and x.course_id = ? and x.deleted_at is null and x.status <> 'cancelled') as has_course
-               from external_learners l where l.deleted_at is null and l.status = 'active' and l.id in ({$base})", [$offer->course_id, $d['base_course_id']]);
-        $target = array_values(array_filter($all, fn ($l) => $l->marketing_consent && ! $l->has_course && $l->email));
-        $preview = ['base' => count($all), 'without_consent' => count(array_filter($all, fn ($l) => ! $l->marketing_consent)),
-            'already_have' => count(array_filter($all, fn ($l) => $l->has_course)), 'reach' => count($target)];
-        if (empty($d['send'])) {
-            return response()->json(['data' => $preview]);
-        }
-        $me = (string) auth()->id();
-        $company = app(CompanyContext::class)->companyId;
-        $msg = trim((string) ($d['message'] ?? '')) ?: "Te puede interesar el curso «{$offer->title}».";
-        $sent = 0;
-        foreach ($target as $l) {
-            $key = "vta-campaign:{$offer->id}:{$l->id}";
-            $rec = DB::selectOne(
-                "insert into course_recommendations (company_id, course_id, course_offer_id, external_learner_id, source, recommended_by, target_scope, reason_code, message, channel, status, sent_at, expires_at, dedupe_key, created_by)
-                 values (?, ?, ?, ?, 'manual', ?, 'person', 'campaign', ?, 'email', 'sent', now(), now() + interval '60 days', ?, ?)
-                 on conflict do nothing returning id", [$company, $offer->course_id, $offer->id, $l->id, $me, $msg, $key, $me]);
-            if ($rec) {
-                $sent += AulAlerts::learnerMail($l->email, (string) $l->first_name, 'Un curso para ti', $msg, $key);
-            }
-        }
-
-        return response()->json(['data' => $preview + ['sent' => $sent]], 201);
     }
 
     private function period(Request $request): array

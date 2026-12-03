@@ -38,6 +38,7 @@ test.describe.serial("E2E-17 · Cupos corporativos", () => {
       await form.getByLabel("Correo").fill(mail("rep"));
       await expect(form.getByText(/2 cupos × S\/\s?100\.00/)).toBeVisible();
       await form.getByText(/Acepto que .* use mis datos/).click();
+      await form.getByText(/Acepto las condiciones de compra/).click();
       await form.getByRole("button", { name: "Solicitar compra" }).click();
       await expect(page.getByRole("heading", { name: "Recibimos tu pedido" })).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText("recibirás tus cupos para asignarlos")).toBeVisible();

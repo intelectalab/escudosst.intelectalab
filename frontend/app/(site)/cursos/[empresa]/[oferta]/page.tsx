@@ -6,26 +6,31 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CatalogUnavailable, CoursePurchaseForm, OfferCard } from "@/components/site/CourseCatalog";
 import { Icon } from "@/components/ui/Icon";
-import { getCatalogOffer, MODALITY, soles } from "@/lib/courseCatalog";
+import { getCatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
 
-type Props = { params: Promise<{ empresa: string; oferta: string }> };
+type Props = { params: Promise<{ empresa: string; oferta: string }>; searchParams: Promise<{ vista_previa?: string }> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { empresa, oferta } = await params;
-  const r = await getCatalogOffer(empresa, oferta);
+  const preview = (await searchParams).vista_previa;
+  const r = await getCatalogOffer(empresa, oferta, preview);
+  if (r.ok && r.data.preview) return { title: `Vista previa · ${r.data.offer.title}`, robots: { index: false } };
   return r.ok
     ? { title: `${r.data.offer.title} · ${r.data.company.name}`, description: (r.data.offer.short_description ?? r.data.offer.summary ?? "").slice(0, 160) || undefined }
     : { title: "Curso", robots: { index: false } };
 }
 
-export default async function CourseOfferPage({ params }: Props) {
+export default async function CourseOfferPage({ params, searchParams }: Props) {
   const { empresa, oferta } = await params;
-  const r = await getCatalogOffer(empresa, oferta);
+  const previewToken = (await searchParams).vista_previa;
+  const r = await getCatalogOffer(empresa, oferta, previewToken);
   if (!r.ok) {
     if (r.reason === "not_found") notFound();
     return <CatalogUnavailable reason={r.reason} />;
   }
   const { company, offer: o, others } = r.data;
+  // SCR-VTA-03: vista previa de quien edita la oferta (borrador o no visible): se ve igual, pero no se puede comprar.
+  const preview = !!r.data.preview;
   const soldOut = o.seats_left !== null && o.seats_left <= 0;
   const facts = [
     o.hours ? { label: "Duración", value: `${o.hours} horas` } : null,
@@ -37,6 +42,11 @@ export default async function CourseOfferPage({ params }: Props) {
   return (
     <section className="bg-gradient-to-b from-[var(--site-surface)] to-white px-4 py-12 lg:px-8">
       <div className="mx-auto max-w-[1200px] space-y-12">
+        {preview && (
+          <p className="rounded-xl border border-[var(--site-border)] bg-white px-4 py-3 text-sm font-semibold text-[var(--site-navy-title)]">
+            Vista previa: así se verá este curso en el catálogo público. Desde aquí no se puede comprar.
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="min-w-0 space-y-6">
             <Link href={`/cursos/${company.catalog}`} className="flex w-fit items-center gap-1 text-sm font-semibold text-[var(--site-action)]">
@@ -47,6 +57,10 @@ export default async function CourseOfferPage({ params }: Props) {
               <h1 className="font-display text-[30px] font-bold leading-tight text-[var(--site-navy-title)] sm:text-[40px]">{o.title}</h1>
               {(o.short_description || o.summary) && <p className="text-[17px] leading-relaxed text-[var(--site-text)]">{o.short_description || o.summary}</p>}
             </div>
+            {o.has_image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={offerImageUrl(company.catalog, o.slug, preview ? previewToken : undefined)} alt="" className="aspect-[16/9] w-full rounded-2xl object-cover" />
+            )}
             <div className="flex flex-wrap gap-3">
               {facts.map((f) => (
                 <div key={f.label} className="rounded-2xl border border-[var(--site-border)] bg-white px-5 py-3">
@@ -78,6 +92,13 @@ export default async function CourseOfferPage({ params }: Props) {
                 </ol>
               </div>
             )}
+            {/* SCR-VTA-15: condiciones y política de reembolso (las acepta el comprador en el carrito, SCR-VTA-16). */}
+            <div className="site-card p-6">
+              <h2 className="mb-2 font-display text-lg font-bold text-[var(--site-navy-title)]">Política de reembolso</h2>
+              <p className="whitespace-pre-line text-[var(--site-text)]">
+                {o.refund_policy || `${company.name} no publicó una política de reembolso para este curso: consúltala antes de comprar.`}
+              </p>
+            </div>
             {o.target_audience && (
               <div className="site-card p-6">
                 <h2 className="mb-2 font-display text-lg font-bold text-[var(--site-navy-title)]">Dirigido a</h2>
@@ -94,7 +115,9 @@ export default async function CourseOfferPage({ params }: Props) {
                 {o.seats_left !== null && !soldOut ? ` · quedan ${o.seats_left} cupos` : ""}
               </span>
             </div>
-            {soldOut ? (
+            {preview ? (
+              <p className="text-center text-sm text-[var(--site-text-2)]">En la vista previa no se muestra el formulario de compra.</p>
+            ) : soldOut ? (
               <div className="space-y-3 text-center">
                 <Icon name="people" size={28} className="mx-auto text-[var(--site-text-2)]" />
                 <p className="font-semibold text-[var(--site-navy-title)]">Ya no quedan cupos en este curso.</p>

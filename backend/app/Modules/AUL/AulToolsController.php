@@ -574,6 +574,7 @@ class AulToolsController extends Controller
             'send_period_days' => ['nullable', 'integer', 'min:1', 'max:365'], 'requires_consent' => ['boolean'], 'priority' => ['nullable', 'integer', 'min:1', 'max:999'], 'is_active' => ['boolean'],
             'parameters' => ['nullable', 'array'], 'parameters.lead_days' => ['nullable', 'integer', 'min:1', 'max:365'], 'parameters.lookback_days' => ['nullable', 'integer', 'min:1', 'max:365'], 'parameters.requires_approval' => ['nullable', 'boolean'],
             'parameters.position_ids' => ['nullable', 'array'], 'parameters.position_ids.*' => ['uuid'], 'parameters.after_course_ids' => ['nullable', 'array'], 'parameters.after_course_ids.*' => ['uuid'],
+            'parameters.match_by' => ['nullable', 'array'], 'parameters.match_by.*' => ['in:previous_course,position'],
         ], ['code.required' => 'Escribe el código.', 'name.required' => 'Escribe el nombre.', 'channels.required' => 'Elige al menos un canal.']);
         $code = strtoupper($d['code']);
         if (DB::selectOne('select 1 as ok from recommendation_rules where code = ? and deleted_at is null'.($current ? ' and id <> ?' : ''), array_filter([$code, $current?->id]))) {
@@ -596,7 +597,9 @@ class AulToolsController extends Controller
         $params = array_filter(['lookback_days' => in_array($d['rule_type'], ['inspection_finding', 'incident_related'], true) ? (int) ($p['lookback_days'] ?? 30) : null,
             'lead_days' => isset($p['lead_days']) ? (int) $p['lead_days'] : ($d['rule_type'] === 'certificate_expiring' ? 30 : null),
             'requires_approval' => (bool) ($p['requires_approval'] ?? false), 'position_ids' => array_values($p['position_ids'] ?? []) ?: null,
-            'after_course_ids' => array_values($p['after_course_ids'] ?? []) ?: null], fn ($x) => $x !== null);
+            'after_course_ids' => array_values($p['after_course_ids'] ?? []) ?: null,
+            // RN-AUL-24: perfil similar por curso previo y/o cargo declarado.
+            'match_by' => $d['rule_type'] === 'similar_buyers' ? (array_values(array_unique($p['match_by'] ?? [])) ?: ['previous_course', 'position']) : null], fn ($x) => $x !== null);
 
         return ['code' => $code, 'name' => trim($d['name']), 'description' => $d['description'] ?? null, 'rule_type' => $d['rule_type'], 'audience' => $d['audience'], 'course_ids' => $courses,
             'channels' => array_values(array_unique($d['channels'])), 'max_sends_per_person' => (int) ($d['max_sends_per_person'] ?? 1), 'send_period_days' => (int) ($d['send_period_days'] ?? 30),

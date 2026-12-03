@@ -80,7 +80,7 @@ it('muestra el modo de cada módulo según el plan', function () {
     $profesional = $modes(PROFESIONAL_EMAIL, ANDINAS_ID);
     expect($profesional['FIR'])->toBe('enabled')
         ->and($profesional['PRE'])->toBe('locked')
-        ->and($profesional['VTA'])->toBe('disabled_by_company');
+        ->and($profesional['VTA'])->toBe('read_only');   // RN-VTA-21: desactivada por la empresa, la venta queda en solo lectura
 
     expect($modes(CORPORATIVO_EMAIL, HUAYLAS_ID)['PRE'])->toBe('enabled');
 });

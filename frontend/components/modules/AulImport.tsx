@@ -161,3 +161,133 @@ export function AulQuestionImport({ bank, onClose, onDone }: { bank: { id: strin
     />
   );
 }
+
+// ─────────────── Matricular importando un Excel (SCR-AUL-05) ───────────────
+// Plantilla oficial versionada → subir el archivo → revisión fila por fila (documento, trabajador activo, fecha límite,
+// ya matriculado) → matricula solo las filas válidas. Endpoints: GET /aul/admin/courses/{id}/participants/import/template,
+// POST .../import/preview y POST .../import.
+
+type PRow = { row: number; document: string; name: string | null; due_on: string | null; action: "enroll" | "already" | "error"; errors: string[]; result?: string };
+type PPreview = { total: number; valid: number; already: number; with_errors: number; rows: PRow[] };
+type PData = { file_name: string; preview: PPreview | null };
+
+function PRowsTable({ rows, result }: { rows: PRow[]; result?: boolean }) {
+  const label = (r: PRow) => {
+    const a = result ? r.result : r.action;
+    return a === "enrolled" ? ["Matriculado", "ok"] : a === "enroll" ? ["Se matricula", "ok"] : a === "already" ? ["Ya matriculado", "na"] : ["Con error", "bad"];
+  };
+  return (
+    <div className="max-h-[46vh] overflow-auto rounded-xl border border-line">
+      <table className="w-full text-left text-sm">
+        <thead className="sticky top-0 border-b border-line bg-bg text-xs font-semibold text-muted">
+          <tr><th className="px-3 py-2">Fila</th><th className="px-3 py-2">Trabajador</th><th className="hidden px-3 py-2 sm:table-cell">Fecha límite</th><th className="px-3 py-2">Estado</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const [l, tone] = label(r);
+            return (
+              <tr key={r.row} className="border-b border-line align-top last:border-0">
+                <td className="px-3 py-2 tabular-nums text-muted">{r.row}</td>
+                <td className="px-3 py-2">
+                  <b className="block">{r.name ?? "—"}</b>
+                  <span className="text-xs text-muted">{r.document}</span>
+                  {r.errors.length > 0 && <ul className="mt-1 space-y-0.5 text-xs text-bad">{r.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+                </td>
+                <td className="hidden px-3 py-2 text-xs text-muted sm:table-cell">{r.due_on ? new Date(`${r.due_on}T12:00:00`).toLocaleDateString("es-PE") : "—"}</td>
+                <td className="px-3 py-2"><Chip tone={tone as "ok" | "na" | "bad"}>{l}</Chip></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function AulParticipantImport({ course, onClose, onDone }: { course: { id: string; code: string; title: string }; onClose: () => void; onDone: () => void }) {
+  const file = useRef<File | null>(null);
+  const base = `/aul/admin/courses/${course.id}/participants/import`;
+  const steps: WizardStep<PData>[] = [
+    {
+      title: "Plantilla",
+      hint: "Descarga la plantilla oficial, escribe un trabajador por fila y guárdala en Excel.",
+      render: () => (
+        <div className="space-y-4">
+          <Button icon="download" onClick={() => downloadFile(`${base}/template`, `plantilla-matricula-${course.code}.xlsx`).catch(() => undefined)}>Descargar plantilla (.xlsx)</Button>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>Número de documento del trabajador (obligatorio). Tipo: DNI, CE, PTP, Pasaporte u Otro; vacío = DNI.</li>
+            <li>El trabajador debe estar registrado y activo en Trabajadores.</li>
+            <li>Fecha límite opcional (dd/mm/aaaa); no puede ser pasada.</li>
+            <li>Quien ya está matriculado en el curso no se duplica.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      title: "Subir archivo",
+      validate: () => (!file.current ? "Elige el archivo de Excel completado." : null),
+      onNext: async () => ({ preview: await postFile<PPreview>(`${base}/preview`, file.current!) }),
+      render: (d, set) => (
+        <div className="space-y-3">
+          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-line p-8 text-center hover:border-brand/60">
+            <span className="text-sm font-semibold">{file.current ? file.current.name : d.file_name ? `Vuelve a elegir «${d.file_name}»` : "Elige el archivo .xlsx o .csv"}</span>
+            <span className="text-xs text-muted">Hasta 5 MB y 1000 trabajadores</span>
+            <input type="file" accept=".xlsx,.csv" className="sr-only" onChange={(e) => { file.current = e.target.files?.[0] ?? null; set({ file_name: file.current?.name ?? "", preview: null }); }} />
+          </label>
+          <p className="text-xs text-muted">Al continuar revisamos cada fila; todavía no se matricula a nadie.</p>
+        </div>
+      ),
+    },
+    {
+      title: "Revisión",
+      validate: (d) => (!d.preview ? "Vuelve a subir el archivo para revisarlo." : d.preview.valid === 0 ? "Ninguna fila se puede matricular: corrige el archivo y vuelve a subirlo." : null),
+      render: (d) => d.preview && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="ok">{d.preview.valid} se matricula(n)</Chip>
+            <Chip tone="na">{d.preview.already} ya matriculado(s)</Chip>
+            <Chip tone={d.preview.with_errors ? "bad" : "na"}>{d.preview.with_errors} con error</Chip>
+            <span className="text-sm text-muted">de {d.preview.total} fila(s)</span>
+          </div>
+          <PRowsTable rows={d.preview.rows} />
+          {d.preview.with_errors > 0 && <p className="text-sm text-muted">Las filas con error no se matriculan y no bloquean a las demás.</p>}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <Wizard<PData>
+      id={`aul-enroll-import-${course.id}`}
+      title="Matricular desde Excel"
+      subtitle={`En el curso ${course.code} · ${course.title}`}
+      icon="people"
+      initial={{ file_name: "", preview: null }}
+      steps={steps}
+      confirmLabel="Matricular"
+      onClose={onClose}
+      summary={(d, goTo) => (
+        <div>
+          <SummaryRow label="Archivo" value={d.file_name} onEdit={() => goTo(1)} />
+          <SummaryRow label="Se matricularán" value={String(d.preview?.valid ?? 0)} />
+          <SummaryRow label="Ya matriculados" value={String(d.preview?.already ?? 0)} />
+          <SummaryRow label="No se matriculan (con error)" value={String(d.preview?.with_errors ?? 0)} onEdit={() => goTo(2)} />
+        </div>
+      )}
+      onConfirm={async () => {
+        if (!file.current) throw new Error("Vuelve a elegir el archivo para importarlo.");
+        const r = await postFile<{ enrolled: number; already: number; failed: number; rows: PRow[] }>(base, file.current);
+        onDone();
+        return (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-3">
+              {([["Matriculados", r.enrolled, "text-ok"], ["Ya estaban", r.already, "text-muted"], ["Con error", r.failed, "text-bad"]] as const).map(([l, v, c]) => (
+                <div key={l} className="rounded-xl border border-line p-3 text-center"><p className="text-xs text-muted">{l}</p><p className={`font-display text-2xl font-bold ${c}`}>{v}</p></div>
+              ))}
+            </div>
+            <PRowsTable rows={r.rows} result />
+          </div>
+        );
+      }}
+    />
+  );
+}

@@ -18,6 +18,8 @@ export type CatalogOffer = {
   hours: number | null;
   delivery_mode: "self_paced" | "instructor_led" | "blended";
   certificate: boolean;
+  /** SCR-VTA-03: la oferta tiene imagen (se pide a /public/courses/{catálogo}/{oferta}/image). */
+  has_image?: boolean;
 };
 
 export type CatalogCompany = { name: string; catalog: string };
@@ -29,6 +31,8 @@ export type CatalogOfferDetail = CatalogOffer & {
   objectives: string | null;
   target_audience: string | null;
   sections: { title: string; description: string | null }[];
+  /** SCR-VTA-03/15: política de reembolso que escribió la empresa. */
+  refund_policy: string | null;
 };
 
 /** «unavailable»: la empresa existe pero no tiene la venta de cursos activa. */
@@ -47,10 +51,15 @@ async function get<T>(path: string): Promise<CatalogResult<T>> {
 
 export const getCatalog = (catalog: string) => get<{ company: CatalogCompany; offers: CatalogOffer[] }>(encodeURIComponent(catalog));
 
-export const getCatalogOffer = (catalog: string, offer: string) =>
-  get<{ company: CatalogCompany; offer: CatalogOfferDetail; others: CatalogOffer[]; payment_instructions: string | null }>(
-    `${encodeURIComponent(catalog)}/${encodeURIComponent(offer)}`,
+/** Con `preview` (código de vista previa de SCR-VTA-03) se ve la oferta aunque esté en borrador o no visible, sin poder comprar. */
+export const getCatalogOffer = (catalog: string, offer: string, preview?: string) =>
+  get<{ company: CatalogCompany; offer: CatalogOfferDetail; others: CatalogOffer[]; payment_instructions: string | null; preview?: boolean }>(
+    `${encodeURIComponent(catalog)}/${encodeURIComponent(offer)}${preview ? `?vista_previa=${encodeURIComponent(preview)}` : ""}`,
   );
+
+/** Dirección pública de la imagen de una oferta (para <img> en el navegador). */
+export const offerImageUrl = (catalog: string, offer: string, preview?: string) =>
+  `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/public/courses/${encodeURIComponent(catalog)}/${encodeURIComponent(offer)}/image${preview ? `?vista_previa=${encodeURIComponent(preview)}` : ""}`;
 
 export const soles = (n: number) => new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(n);
 

@@ -52,6 +52,10 @@ class RecordsController extends Controller
             ];
         }
         $mode = DB::selectOne('select mode from feature_flags where module_code = ? and deleted_at is null', [strtoupper($module)])?->mode;
+        // M-VTA RN-VTA-21: desactivado por la empresa, el módulo se consulta en solo lectura.
+        if ($mode === 'disabled_by_company' && in_array(strtoupper($module), FeatureGate::READ_ONLY_WHEN_DISABLED, true)) {
+            $mode = 'read_only';
+        }
 
         return response()->json(['module' => strtoupper($module), 'mode' => $mode, 'resources' => $out]);
     }

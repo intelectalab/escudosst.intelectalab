@@ -3,6 +3,7 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { CatalogRecommended } from "@/components/site/CatalogRecommended";
 import { CatalogGrid, CatalogUnavailable } from "@/components/site/CourseCatalog";
 import { getCatalog } from "@/lib/courseCatalog";
 
@@ -38,6 +39,7 @@ export default async function CourseCatalogPage({ params }: Props) {
         <p className="max-w-2xl text-[17px] text-[var(--site-text-2)]">
           Compra para ti o cupos para tu empresa. Los precios los define {company.name} e incluyen IGV.
         </p>
+        <CatalogRecommended catalog={company.catalog} />
         <CatalogGrid catalog={company.catalog} offers={offers} />
       </div>
     </section>

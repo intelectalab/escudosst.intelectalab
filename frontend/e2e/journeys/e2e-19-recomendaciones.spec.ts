@@ -87,6 +87,7 @@ test.describe.serial("E2E-19 · Recomendación de recapacitación con consentimi
       await form.getByLabel("Número").fill(people.ana.document);
       await form.getByLabel("Correo").fill(people.ana.email);
       await form.getByText(/Acepto que .* use mis datos/).click();
+      await form.getByText(/Acepto las condiciones de compra/).click();
       await form.getByRole("button", { name: "Solicitar compra" }).click();
       await expect(page.getByRole("heading", { name: "Recibimos tu pedido" })).toBeVisible({ timeout: 60_000 });
       orderNumber = (await page.locator("b.font-mono").first().textContent())?.trim() ?? "";

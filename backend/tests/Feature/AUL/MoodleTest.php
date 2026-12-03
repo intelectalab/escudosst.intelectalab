@@ -43,11 +43,12 @@ function moodleFake(array $overrides = []): void
 
         return Http::response(match ($fn) {
             'core_webservice_get_site_info' => ['sitename' => 'Moodle Huaylas', 'release' => '4.4', 'functions' => [['name' => 'core_user_get_users_by_field'],
-                ['name' => 'core_user_create_users'], ['name' => 'enrol_manual_enrol_users'], ['name' => 'gradereport_user_get_grade_items']]],
+                ['name' => 'core_user_create_users'], ['name' => 'enrol_manual_enrol_users'], ['name' => 'gradereport_user_get_grade_items'], ['name' => 'core_completion_get_course_completion_status']]],
             'core_user_get_users_by_field' => [],
             'core_user_create_users' => [['id' => 77, 'username' => 'x']],
             'enrol_manual_enrol_users' => null,
             'gradereport_user_get_grade_items' => ['usergrades' => [['gradeitems' => [['itemtype' => 'mod', 'graderaw' => 5], ['itemtype' => 'course', 'graderaw' => 16, 'grademin' => 0, 'grademax' => 20, 'gradeformatted' => '16,00']]]]],
+            'core_completion_get_course_completion_status' => ['completionstatus' => ['completed' => false, 'completions' => []]],
             default => ['exception' => 'moodle_exception', 'errorcode' => 'invalidfunction', 'message' => 'Función no válida'],
         }, 200);
     }]);
@@ -131,6 +132,38 @@ it('tras fallas seguidas la conexión queda en error y avisa al administrador', 
     $this->getJson('/api/v1/aul/admin/moodle', $h)->assertJsonPath('data.connection.status', 'error')->assertJsonPath('data.connection.last_sync_status', 'failed');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne("select count(*) as n from notifications where event_code = 'aul.lms_sync_failed'")->n)->toBeGreaterThan(0);
+});
+
+it('trae las finalizaciones de Moodle: completa la matrícula con un solo certificado y una sola asistencia en CAP, y deja historial', function () {
+    moodleFake(['core_completion_get_course_completion_status' => ['completionstatus' => ['completed' => true, 'completions' => [['type' => 4, 'timecompleted' => 1764000000]]]]]);
+    $h = moodleHdrs();
+    $this->putJson('/api/v1/aul/admin/moodle', ['base_url' => 'https://moodle.example.com', 'token' => 'tok-3333'], $h)->assertOk();
+    $t = $this->postJson('/api/v1/aul/admin/moodle/test', [], $h)->assertOk()->json('data');
+    expect($t['missing'])->toBe([]);
+    $course = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Moodle completo', 'hours' => 3], $h)->assertCreated()->json('data.id');
+    $this->putJson("/api/v1/aul/admin/moodle/courses/{$course}", ['external_course_id' => '15'], $h)->assertOk();
+    $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => (string) random_int(40000000, 79999999), 'first_name' => 'Uma', 'paternal_last_name' => 'Moodle',
+        'personal_email' => 'uma.moodle@example.com'], $h)->assertCreated()->json('data.id');
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $training = DB::selectOne("insert into trainings (company_id, title, training_type, modality, course_id, status) values (?, 'Tema Moodle', 'specific', 'virtual', ?, 'scheduled') returning id", [HUAYLAS_ID, $course])->id;
+    DB::insert("insert into course_enrollments (company_id, course_id, worker_id, source, status) values (?, ?, ?, 'manual', 'enrolled')", [HUAYLAS_ID, $course, $w]);
+    $this->postJson("/api/v1/aul/admin/moodle/courses/{$course}/push", [], $h)->assertOk()->assertJsonPath('data.sent', 1);
+
+    $g = $this->postJson("/api/v1/aul/admin/moodle/courses/{$course}/pull", [], $h)->assertOk()->json('data');
+    expect($g['completed'])->toBe(1)->and($g['updated'])->toBe(1);
+    Http::assertSent(fn (Request $q) => $q['wsfunction'] === 'core_completion_get_course_completion_status' && (int) $q['courseid'] === 15 && (int) $q['userid'] === 77);
+    // Repetir la sincronización no duplica (RN-AUL-23, criterio 17).
+    expect($this->postJson("/api/v1/aul/admin/moodle/courses/{$course}/pull", [], $h)->assertOk()->json('data.completed'))->toBe(0);
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $e = DB::selectOne('select id, status, completed_at, passed, progress_pct from course_enrollments where worker_id = ?', [$w]);
+    expect($e->status)->toBe('completed')->and($e->passed)->toBeTrue()->and((float) $e->progress_pct)->toBe(100.0)
+        ->and(substr((string) $e->completed_at, 0, 10))->toBe(date('Y-m-d', 1764000000));
+    expect(DB::selectOne("select count(*) as n from training_certificates where course_enrollment_id = ? and status <> 'voided'", [$e->id])->n)->toBe(1)
+        ->and(DB::selectOne('select count(*) as n from training_attendances a join training_sessions s on s.id = a.session_id where a.worker_id = ? and s.training_id = ?', [$w, $training])->n)->toBe(1);
+
+    $hist = $this->getJson('/api/v1/aul/admin/moodle/history', $h)->assertOk()->json('data');
+    expect($hist)->toHaveCount(3)->and($hist[0]['direction'])->toBe('pull')->and($hist[1]['completed'])->toBe(1)->and($hist[2]['direction'])->toBe('push')
+        ->and($hist[2]['sent'])->toBe(1)->and($hist[0]['status'])->toBe('ok')->and(json_encode($hist))->not->toContain('tok-3333');
 });
 
 it('sin el aula en el plan no se puede configurar', function () {

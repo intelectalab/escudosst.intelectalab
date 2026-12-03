@@ -2,7 +2,8 @@
 
 // Conexión opcional con Moodle (M-AUL SCR-AUL-19, docs/09 §11): la empresa que prefiere seguir con su Moodle pega la
 // dirección y el token del servicio web (se guarda cifrado y no se vuelve a mostrar), prueba la conexión, enlaza cada
-// curso con su id en Moodle, envía las matrículas y trae las notas. A Moodle solo van nombre y correo del participante.
+// curso con su id en Moodle, envía las matrículas y trae las notas y las finalizaciones (al completar en Moodle se crean el
+// certificado y la asistencia en Capacitaciones, sin duplicar); historial de sincronización. A Moodle solo van nombre y correo.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -18,6 +19,9 @@ type Conn = {
 };
 type MCourse = { id: string; code: string; title: string; status: string; external_course_id: string | null; enrolled: number; synced: number };
 type Data = { connection: Conn | null; courses: MCourse[] };
+type Sync = { at: string; actor: string | null; direction: "push" | "pull" | null; course: string | null; status: "ok" | "partial" | "failed" | null; sent: number | null;
+  skipped_without_email: number | null; updated: number | null; completed: number | null; without_grade: number | null; error: string | null };
+const SYNC_STATUS: Record<string, [string, ChipTone]> = { ok: ["Correcta", "ok"], partial: ["Parcial", "amber"], failed: ["Falló", "bad"] };
 
 const STATUS: Record<Conn["status"], [string, ChipTone]> = {
   pending: ["Sin probar", "amber"], active: ["Conectado", "ok"], error: ["Con errores", "bad"], disabled: ["Desactivado", "na"],
@@ -31,6 +35,7 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
+  const [history, setHistory] = useState<Sync[] | null>(null);
 
   const apply = useCallback((d: Data) => {
     setData(d);
@@ -41,6 +46,7 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
   }, []);
   const load = useCallback(() => {
     api<{ data: Data }>("/aul/admin/moodle", { withCompany: true }).then((r) => apply(r.data)).catch((e) => setLoadError(errorText(e)));
+    api<{ data: Sync[] }>("/aul/admin/moodle/history", { withCompany: true }).then((r) => setHistory(r.data)).catch(() => setHistory([]));
   }, [apply]);
   useEffect(load, [load]);
 
@@ -79,10 +85,10 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
     return `${r.data.sent} matrícula(s) enviadas a Moodle.${r.data.skipped_without_email ? ` ${r.data.skipped_without_email} sin correo (no se enviaron).` : ""}${r.data.errors.length ? ` Error: ${r.data.errors[0]}` : ""}`;
   });
   const pull = (c: MCourse) => run(`pull:${c.id}`, async () => {
-    const r = await api<{ data: { updated: number; without_grade: number; errors: string[] } }>(`/aul/admin/moodle/courses/${c.id}/pull`, { method: "POST", withCompany: true });
+    const r = await api<{ data: { updated: number; without_grade: number; completed: number; errors: string[] } }>(`/aul/admin/moodle/courses/${c.id}/pull`, { method: "POST", withCompany: true });
     load();
-    if (r.data.errors.length && !r.data.updated) throw new Error(r.data.errors[0]);
-    return `${r.data.updated} nota(s) actualizadas.${r.data.without_grade ? ` ${r.data.without_grade} aún sin nota en Moodle.` : ""}`;
+    if (r.data.errors.length && !r.data.updated && !r.data.completed) throw new Error(r.data.errors[0]);
+    return `${r.data.updated} nota(s) actualizadas.${r.data.completed ? ` ${r.data.completed} curso(s) completados: con su certificado y asistencia en Capacitaciones.` : ""}${r.data.without_grade ? ` ${r.data.without_grade} aún sin nota en Moodle.` : ""}`;
   });
 
   const c = data?.connection ?? null;
@@ -117,12 +123,13 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
           <div className="grid gap-3 sm:grid-cols-2">
             <SwitchRow label="Enviar matrículas" hint="Matricula en Moodle a los participantes del curso (busca o crea a la persona por su correo)."
               checked={f.sync_enrollments} onChange={(v) => setF({ ...f, sync_enrollments: v })} />
-            <SwitchRow label="Traer notas" hint="Copia la nota final del curso en Moodle a la matrícula en EscudoSST." checked={f.sync_grades} onChange={(v) => setF({ ...f, sync_grades: v })} />
+            <SwitchRow label="Traer notas y finalizaciones" hint="Copia la nota final del curso en Moodle y, si lo completó, crea el certificado y la asistencia en Capacitaciones (una sola vez)." checked={f.sync_grades} onChange={(v) => setF({ ...f, sync_grades: v })} />
           </div>
           <SwitchRow label="Conexión activa" hint="Desactívala para dejar de sincronizar sin borrar los datos." checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} />
           <p className="text-xs text-muted">
             El servicio web necesita estas funciones: core_webservice_get_site_info, core_user_get_users_by_field, core_user_create_users,
-            enrol_manual_enrol_users y gradereport_user_get_grade_items. A Moodle solo se envían nombre y correo; nunca datos médicos.
+            enrol_manual_enrol_users, gradereport_user_get_grade_items y core_completion_get_course_completion_status. A Moodle solo se envían nombre y correo; nunca datos médicos.
+            El inicio de sesión único no está disponible: los servicios web estándar de Moodle no lo permiten sin instalar un complemento en tu Moodle.
           </p>
           {!readOnly && (
             <div className="flex flex-wrap gap-2">
@@ -150,12 +157,44 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
                     {x.external_course_id && canSync && (
                       <>
                         <Button loading={busy === `push:${x.id}`} disabled={!!busy || !c.sync_enrollments} onClick={() => push(x)}>Enviar matrículas</Button>
-                        <Button loading={busy === `pull:${x.id}`} disabled={!!busy || !c.sync_grades} onClick={() => pull(x)}>Traer notas</Button>
+                        <Button loading={busy === `pull:${x.id}`} disabled={!!busy || !c.sync_grades} onClick={() => pull(x)}>Traer notas y finalizaciones</Button>
                       </>
                     )}
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {c && (
+            <div className="space-y-2">
+              <h3 className="font-semibold">Historial de sincronización</h3>
+              {history === null ? <div className="h-16 animate-pulse rounded-xl bg-bg" /> : history.length === 0 ? <p className="text-sm text-muted">Aún no hay sincronizaciones.</p> : (
+                <div className="max-h-64 overflow-auto rounded-xl border border-line">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 bg-bg text-xs text-muted">
+                      <tr>{["Fecha", "Curso", "Qué se hizo", "Resultado", "Por"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {history.map((h, i) => {
+                        const [st, tn] = SYNC_STATUS[h.status ?? ""] ?? ["—", "na" as ChipTone];
+                        const what = h.direction === "push"
+                          ? `Envío de matrículas: ${h.sent ?? 0} enviada(s)${h.skipped_without_email ? `, ${h.skipped_without_email} sin correo` : ""}`
+                          : `Notas: ${h.updated ?? 0} · completados: ${h.completed ?? 0}${h.without_grade ? ` · ${h.without_grade} sin nota` : ""}`;
+                        return (
+                          <tr key={i} className="align-top">
+                            <td className="whitespace-nowrap px-3 py-2 text-xs">{when(h.at)}</td>
+                            <td className="px-3 py-2 text-xs">{h.course ?? "—"}</td>
+                            <td className="px-3 py-2 text-xs">{what}{h.error && <span className="block text-bad">{h.error}</span>}</td>
+                            <td className="px-3 py-2"><Chip tone={tn}>{st}</Chip></td>
+                            <td className="px-3 py-2 text-xs text-muted">{h.actor ?? "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </div>

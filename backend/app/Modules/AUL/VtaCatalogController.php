@@ -17,7 +17,10 @@ use Illuminate\Support\Str;
  * Catálogo público de cursos de una empresa (VTA · SCR-VTA-12, 15 y 16), sin sesión y con límite de uso por IP:
  *  GET  /public/courses/{catalog}                    empresa y ofertas publicadas, visibles y vigentes
  *  GET  /public/courses/{catalog}/{offer}            ficha del curso (temario, horas, certificado, precio) y otras ofertas
- *  POST /public/courses/{catalog}/{offer}/order      solicitud de compra: pedido pendiente de pago (persona o cupos para empresa)
+ *  GET  /public/courses/{catalog}/{offer}/image      imagen de la oferta (SCR-VTA-03); ?vista_previa= abre la ficha o la imagen de una
+ *                                                    oferta en borrador o no visible (VtaOfferPreview), sin poder comprar
+ *  POST /public/courses/{catalog}/{offer}/order      solicitud de compra: pedido pendiente de pago (persona o cupos para empresa); exige
+ *                                                    aceptar los términos (condiciones y política de reembolso, SCR-VTA-16) y el aviso de privacidad
  * Con sesión, para la empresa vendedora:
  *  GET  /vta/catalog                                 dirección de su catálogo público
  *  PUT  /vta/catalog {slug}                          cambia el identificador de la dirección
@@ -33,7 +36,7 @@ class VtaCatalogController extends Controller
     {
         return $this->inCatalog($catalog, function (object $c) {
             $offers = DB::select(
-                "select o.slug, o.title, o.short_description, o.list_price, o.sale_price, o.price_includes_igv, o.access_days, o.allows_company_purchase,
+                "select o.slug, o.title, o.short_description, o.list_price, o.sale_price, o.price_includes_igv, o.access_days, o.allows_company_purchase, o.image_file_id,
                         case when o.seats_total is null then null else greatest(o.seats_total - o.seats_sold - {$this->reservedSql()}, 0) end as seats_left,
                         c.category, c.hours, c.delivery_mode, c.certificate_enabled
                    from course_offers o join courses c on c.id = o.course_id and c.status = 'published' and c.deleted_at is null
@@ -45,19 +48,27 @@ class VtaCatalogController extends Controller
         });
     }
 
-    public function show(string $catalog, string $offer): JsonResponse
+    public function show(Request $request, string $catalog, string $offer): JsonResponse
     {
-        return $this->inCatalog($catalog, function (object $c) use ($offer) {
-            $o = $this->findOffer($offer);
+        $preview = $request->query('vista_previa');
+
+        return $this->inCatalog($catalog, function (object $c) use ($offer, $preview) {
+            $o = $this->findOffer($offer, is_string($preview) ? $preview : null);
+            // SCR-VTA-13: «También te puede interesar» pone primero los cursos complementarios o siguientes de la ruta
+            // según las reglas de recomendación activas de la empresa; luego, los de la misma categoría.
+            $complementary = '{'.implode(',', array_column(DB::select(
+                "select distinct unnest(r.course_ids)::text as id from recommendation_rules r
+                  where r.deleted_at is null and r.is_active and r.rule_type in ('complementary', 'learning_path_next')
+                    and coalesce(r.parameters->'after_course_ids', '[]'::jsonb) @> jsonb_build_array(?::text)", [$o->course_id]), 'id')).'}';
             $sections = DB::select('select title, description from course_sections where course_id = ? and is_visible and deleted_at is null order by sort_order, section_number', [$o->course_id]);
             $others = DB::select(
-                "select o.slug, o.title, o.short_description, o.list_price, o.sale_price, o.price_includes_igv, o.access_days, o.allows_company_purchase,
+                "select o.slug, o.title, o.short_description, o.list_price, o.sale_price, o.price_includes_igv, o.access_days, o.allows_company_purchase, o.image_file_id,
                         case when o.seats_total is null then null else greatest(o.seats_total - o.seats_sold - {$this->reservedSql()}, 0) end as seats_left,
                         c.category, c.hours, c.delivery_mode, c.certificate_enabled
                    from course_offers o join courses c on c.id = o.course_id and c.status = 'published' and c.deleted_at is null
-                  where o.status = 'published' and o.is_public and o.deleted_at is null and o.id <> ? {$this->onSaleSql()}
-                  order by (c.category is not distinct from ?) desc, o.title limit 3",
-                [$o->id, $o->category]
+                  where o.status = 'published' and o.is_public and o.deleted_at is null and o.id <> ? and o.course_id <> ? {$this->onSaleSql()}
+                  order by (o.course_id = any(?::uuid[])) desc, (c.category is not distinct from ?) desc, o.title limit 3",
+                [$o->id, $o->course_id, $complementary, $o->category]
             );
 
             return response()->json(['data' => [
@@ -65,10 +76,15 @@ class VtaCatalogController extends Controller
                 'offer' => $this->offer($o) + [
                     'min_company_seats' => $o->min_company_seats ? (int) $o->min_company_seats : null,
                     'summary' => $o->summary, 'description' => $o->description, 'objectives' => $o->objectives, 'target_audience' => $o->target_audience,
+                    'refund_policy' => $o->refund_policy,
                     'sections' => array_map(fn ($s) => ['title' => $s->title, 'description' => $s->description], $sections),
                 ],
                 'others' => array_map(fn ($x) => $this->offer($x), $others),
                 'payment_instructions' => null,
+                // SCR-VTA-16: si la empresa tiene una pasarela activa e integrada se paga en línea; si no, la empresa indica cómo pagar.
+                'online_payment' => VtaPaymentController::availability(),
+                // SCR-VTA-03: vista previa de quien edita la oferta (no se puede comprar con ella).
+                'preview' => $o->preview,
             ]]);
         });
     }
@@ -87,6 +103,7 @@ class VtaCatalogController extends Controller
             'phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9 +()-]+$/'],
             'seats' => ['nullable', 'integer', 'min:1', 'max:500'],
             'privacy_consent' => ['accepted'],
+            'terms_accepted' => ['accepted'],
             'marketing_consent' => ['boolean'],
             'idempotency_key' => ['nullable', 'uuid'],
             'coupon_code' => ['nullable', 'string', 'max:40'],
@@ -98,6 +115,7 @@ class VtaCatalogController extends Controller
             'ruc.regex' => 'El RUC debe tener 11 dígitos y empezar con 10, 15, 17 o 20.',
             'document_number.regex' => 'Escribe el número de documento sin espacios ni guiones.',
             'privacy_consent.accepted' => 'Para comprar, acepta el tratamiento de tus datos.',
+            'terms_accepted.accepted' => 'Para comprar, acepta las condiciones de compra y la política de reembolso del curso.',
         ]);
 
         return $this->inCatalog($catalog, function (object $c) use ($d, $offer, $request) {
@@ -133,8 +151,8 @@ class VtaCatalogController extends Controller
 
             $id = DB::selectOne(
                 "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_phone,
-                    buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending', now() + make_interval(mins => ?), decode(?, 'hex')) returning id",
+                    buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending', now() + make_interval(mins => ?), decode(?, 'hex'), now()) returning id",
                 [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
                     mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
                     $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, $key, VtaSales::ttlMinutes(), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]
@@ -186,7 +204,7 @@ class VtaCatalogController extends Controller
      * Ubica la empresa del catálogo (la tabla companies no se lee sin sesión: se consulta con el rol de plataforma solo
      * su nombre y si VTA está activo) y ejecuta con el contexto RLS de esa empresa.
      */
-    private function inCatalog(string $catalog, callable $fn): JsonResponse
+    private function inCatalog(string $catalog, callable $fn): \Symfony\Component\HttpFoundation\Response
     {
         $ref = strtolower($catalog);
         $isId = Str::isUuid($ref);
@@ -214,21 +232,47 @@ class VtaCatalogController extends Controller
         });
     }
 
-    private function findOffer(string $slug): object
+    /** Oferta a la venta; con un código de vista previa válido (SCR-VTA-03), también en borrador, pausada o no vigente. */
+    private function findOffer(string $slug, ?string $preview = null): object
     {
-        $o = preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/', $slug) ? DB::selectOne(
-            "select o.*, case when o.seats_total is null then null else greatest(o.seats_total - o.seats_sold - {$this->reservedSql()}, 0) end as seats_left,
+        $sql = "select o.*, case when o.seats_total is null then null else greatest(o.seats_total - o.seats_sold - {$this->reservedSql()}, 0) end as seats_left,
                     c.summary, c.description, c.objectives, c.target_audience, c.category, c.hours, c.delivery_mode, c.certificate_enabled
-               from course_offers o join courses c on c.id = o.course_id and c.status = 'published' and c.deleted_at is null
-              where o.slug = ? and o.status = 'published' and o.deleted_at is null {$this->onSaleSql()}
-              limit 1",
-            [$slug]
-        ) : null;
+               from course_offers o join courses c on c.id = o.course_id and c.deleted_at is null
+              where o.slug = ? and o.deleted_at is null";
+        $ok = preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/', $slug);
+        $o = $ok ? DB::selectOne("{$sql} and c.status = 'published' and o.status = 'published' {$this->onSaleSql()} limit 1", [$slug]) : null;
+        if ($o) {
+            $o->preview = false;
+        } elseif ($ok && $preview && ($p = DB::selectOne("{$sql} and o.status <> 'archived' limit 1", [$slug])) && VtaOfferPreview::valid($p->id, $preview)) {
+            $o = $p;
+            $o->preview = true;
+        }
         if (! $o) {
             throw ApiProblem::notFound('Este curso no está a la venta.');
         }
 
         return $o;
+    }
+
+    /**
+     * GET /public/courses/{catalog}/{offer}/image — imagen de la oferta (SCR-VTA-03) para el catálogo público. Solo de
+     * ofertas a la venta (o con el código de vista previa) y solo si el archivo es una imagen.
+     */
+    public function image(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
+    {
+        $preview = $request->query('vista_previa');
+
+        return $this->inCatalog($catalog, function () use ($offer, $preview) {
+            $o = $this->findOffer($offer, is_string($preview) ? $preview : null);
+            $f = $o->image_file_id ? DB::selectOne("select bucket, object_key, mime_type from files where id = ? and deleted_at is null and status = 'available' and not is_medical
+                                                      and mime_type in ('image/png', 'image/jpeg', 'image/webp')", [$o->image_file_id]) : null;
+            $bytes = $f ? \Illuminate\Support\Facades\Storage::disk($f->bucket)->get($f->object_key) : null;
+            if ($bytes === null) {
+                throw ApiProblem::notFound('Este curso no tiene imagen.');
+            }
+
+            return response($bytes, 200, ['Content-Type' => $f->mime_type, 'Cache-Control' => 'public, max-age=600', 'X-Content-Type-Options' => 'nosniff']);
+        });
     }
 
     /** Cupos reservados por pedidos pendientes que todavía no vencen (para la oferta «o» de la consulta). */
@@ -258,6 +302,7 @@ class VtaCatalogController extends Controller
             'access_days' => $o->access_days ? (int) $o->access_days : null, 'seats_left' => $o->seats_left !== null ? (int) $o->seats_left : null,
             'allows_company_purchase' => (bool) $o->allows_company_purchase, 'category' => $o->category,
             'hours' => $o->hours !== null ? (float) $o->hours : null, 'delivery_mode' => $o->delivery_mode, 'certificate' => (bool) $o->certificate_enabled,
+            'has_image' => ! empty($o->image_file_id),
         ];
     }
 
@@ -265,7 +310,7 @@ class VtaCatalogController extends Controller
     {
         return response()->json(['data' => [
             'order_number' => $order->order_number, 'total' => (float) $order->total, 'discount' => (float) ($order->discount_total ?? 0), 'status' => 'pending', 'expires_at' => $order->expires_at,
-            'company' => $c->name, 'payment_instructions' => null,
+            'company' => $c->name, 'payment_instructions' => null, 'online_payment' => VtaPaymentController::availability(),
         ]], $status);
     }
 

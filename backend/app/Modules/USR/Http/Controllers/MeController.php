@@ -123,7 +123,8 @@ class MeController extends Controller
 
         $rows = DB::select(
             "select trim(m.code) as code, m.number, m.name, m.solves, m.group_number, m.plan_code,
-                    coalesce(f.mode, 'locked') as mode,
+                    -- M-VTA RN-VTA-21: la venta desactivada por la empresa se muestra en solo lectura (FeatureGate::READ_ONLY_WHEN_DISABLED).
+                    case when f.mode = 'disabled_by_company' and trim(m.code) = 'VTA' then 'read_only' else coalesce(f.mode, 'locked') end as mode,
                     coalesce((select p.code from plan_modules pm join plans p on p.id = pm.plan_id
                                where pm.module_code = m.code and p.code in ('E', 'P', 'C')
                                order by p.sort_order limit 1), m.plan_code) as required_plan,

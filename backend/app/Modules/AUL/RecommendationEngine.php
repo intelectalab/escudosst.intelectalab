@@ -23,8 +23,11 @@ use Illuminate\Support\Facades\DB;
  *  - inspection_finding / incident_related: hallazgo de inspección o evento de seguridad del área en los últimos
  *    `parameters.lookback_days` días (30 si la regla no lo fija) → los cursos de la regla a los trabajadores activos del
  *    área; el motivo no nombra al afectado ni trae datos de salud (RN-AUL-27/32).
- *  - similar_buyers: participantes externos que comparten un curso con quienes tomaron el curso de la regla → ese curso,
- *    con el motivo «Participantes con tu perfil también tomaron…» (RN-AUL-32). No aplica a trabajadores.
+ *  - similar_buyers: participantes externos con el mismo perfil que quienes tomaron (o compraron) el curso de la regla → ese
+ *    curso, con el motivo «Participantes con tu perfil también tomaron…» (RN-AUL-32). Perfil (RN-AUL-24, `parameters.match_by`,
+ *    ambos por defecto): `previous_course` (comparten un curso previo) y `position` (mismo cargo declarado,
+ *    external_learners.job_title, sin distinguir mayúsculas ni espacios). El rubro queda abierto: la ficha no define dónde se
+ *    declara. No aplica a trabajadores.
  * Límite global (RN-AUL-28): si la empresa fija `recommendation_max_messages_per_period`, al alcanzarlo en el periodo de la
  * regla los envíos por correo o WhatsApp pasan a solo portal.
  */
@@ -80,6 +83,10 @@ final class RecommendationEngine
             }
 
             return $out;
+        }
+        // M-VTA RN-VTA-23: a una empresa compradora se le recomienda recomprar cupos para recapacitar a sus asignados.
+        if ($rule->audience === 'buyer_companies' && $rule->rule_type === 'certificate_expiring') {
+            return VtaRepurchase::run($db, $company, $rule, $dry, $out);
         }
         $params = json_decode($rule->parameters ?? '{}', true) ?: [];
         $courses = $this->uuids($rule->course_ids);
@@ -250,16 +257,35 @@ final class RecommendationEngine
                 if ($workers || ! $courses) {
                     break;
                 }
+                $match = array_values(array_intersect((array) ($params['match_by'] ?? ['previous_course', 'position']), ['previous_course', 'position'])) ?: ['previous_course', 'position'];
                 foreach ($courses as $cid) {
-                    $rows = $db->select(
-                        "select distinct xl.id as person, coalesce(xl.first_name || ' ' || xl.last_name, 'Participante') as name, c.title
-                           from course_enrollments mine
-                           join course_enrollments peer on peer.course_id = mine.course_id and peer.external_learner_id <> mine.external_learner_id and peer.deleted_at is null
-                           join course_enrollments took on took.external_learner_id = peer.external_learner_id and took.course_id = ? and took.deleted_at is null
-                           join external_learners xl on xl.id = mine.external_learner_id and xl.deleted_at is null
-                           join courses c on c.id = ?
-                          where mine.deleted_at is null and mine.external_learner_id is not null and mine.course_id <> ?", [$cid, $cid, $cid]);
+                    $rows = [];
+                    if (in_array('previous_course', $match, true)) {
+                        $rows = $db->select(
+                            "select distinct xl.id as person, coalesce(xl.first_name || ' ' || xl.last_name, 'Participante') as name, c.title
+                               from course_enrollments mine
+                               join course_enrollments peer on peer.course_id = mine.course_id and peer.external_learner_id <> mine.external_learner_id and peer.deleted_at is null
+                               join course_enrollments took on took.external_learner_id = peer.external_learner_id and took.course_id = ? and took.deleted_at is null
+                               join external_learners xl on xl.id = mine.external_learner_id and xl.deleted_at is null
+                               join courses c on c.id = ?
+                              where mine.deleted_at is null and mine.external_learner_id is not null and mine.course_id <> ?", [$cid, $cid, $cid]);
+                    }
+                    if (in_array('position', $match, true)) {
+                        // Mismo cargo declarado que quien tomó o compró el curso (RN-AUL-24).
+                        array_push($rows, ...$db->select(
+                            "select distinct xl.id as person, coalesce(xl.first_name || ' ' || xl.last_name, 'Participante') as name, c.title
+                               from external_learners xl join courses c on c.id = ?
+                              where xl.deleted_at is null and xl.status = 'active' and nullif(btrim(xl.job_title), '') is not null
+                                and exists (select 1 from course_enrollments took join external_learners px on px.id = took.external_learner_id
+                                             where took.course_id = ? and took.deleted_at is null and px.id <> xl.id and px.deleted_at is null
+                                               and lower(regexp_replace(btrim(px.job_title), '\s+', ' ', 'g')) = lower(regexp_replace(btrim(xl.job_title), '\s+', ' ', 'g')))", [$cid, $cid]));
+                    }
+                    $seen = [];
                     foreach ($rows as $r) {
+                        if (isset($seen[$r->person])) {
+                            continue;
+                        }
+                        $seen[$r->person] = true;
                         $out[] = ['worker_id' => null, 'external_learner_id' => $r->person, 'name' => (string) $r->name, 'course_id' => $cid, 'course_title' => $r->title,
                             'reason_code' => 'similar_buyers', 'recert' => false, 'message' => "Participantes con tu perfil también tomaron «{$r->title}»."];
                     }

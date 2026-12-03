@@ -48,6 +48,7 @@ test.describe.serial("E2E-16 · Venta de cursos en el catálogo público", () =>
       await form.getByLabel("Correo").fill(email);
       await form.getByLabel(/Cupón de descuento/).fill("NOEXISTE-E2E");
       await form.getByText(/Acepto que .* use mis datos/).click();
+      await form.getByText(/Acepto las condiciones de compra/).click();
       await form.getByRole("button", { name: "Solicitar compra" }).click();
       await expect(form.locator("span", { hasText: /^● / }).first()).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole("heading", { name: "Recibimos tu pedido" })).toHaveCount(0);

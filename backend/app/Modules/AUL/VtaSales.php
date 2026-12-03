@@ -4,6 +4,7 @@ namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
@@ -116,6 +117,110 @@ final class VtaSales
     public static function expire(\Illuminate\Database\ConnectionInterface $db): int
     {
         return $db->update("update orders set status = 'expired', updated_at = now() where status = 'pending' and expires_at is not null and expires_at <= now() and deleted_at is null");
+    }
+
+    /**
+     * Entrega lo comprado al quedar pagado el pedido (RN-VTA-13), con el pago manual o con la pasarela: cuenta el uso del
+     * cupón (RN-VTA-11), suma lo vendido a la oferta y crea la matrícula (persona) o los cupos (empresa). Con $tolerant
+     * (pago en línea) una línea que no se puede entregar no deshace el pago: el pedido queda pagado y el aviso «Pago
+     * confirmado sin matrícula creada» lo detecta.
+     * @return list<array<string, mixed>>
+     */
+    public static function deliver(object $order, ?string $actor, bool $tolerant = false): array
+    {
+        $actor = $actor ?: null;
+        if ($order->coupon_id) {
+            DB::update('update coupons set redemptions_count = redemptions_count + 1, updated_at = now() where id = ?', [$order->coupon_id]);
+        }
+        $out = [];
+        foreach (DB::select('select i.*, o.access_days from order_items i join course_offers o on o.id = i.course_offer_id where i.order_id = ? and i.deleted_at is null', [$order->id]) as $it) {
+            $one = function () use ($order, $it, $actor) {
+                DB::update('update course_offers set seats_sold = seats_sold + ? where id = ?', [$it->quantity, $it->course_offer_id]);
+                if ($it->item_type === 'license') {
+                    $code = 'LIC-'.strtoupper(\Illuminate\Support\Str::random(8));
+                    $lic = DB::selectOne(
+                        "insert into course_licenses (company_id, order_item_id, course_id, course_offer_id, buyer_ruc, buyer_legal_name, buyer_contact_email, license_code, seats_purchased,
+                            access_days, expires_at, status, created_by, updated_by)
+                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, case when ?::int is null then null else now() + make_interval(days => ?::int) end, 'active', ?, ?) returning id",
+                        [$order->company_id, $it->id, $it->course_id, $it->course_offer_id, $order->buyer_ruc, $order->buyer_legal_name, $order->buyer_email, $code, $it->quantity,
+                            $it->access_days, $it->access_days, $it->access_days, $actor, $actor]
+                    )->id;
+                    DB::update('update order_items set course_license_id = ? where id = ?', [$lic, $it->id]);
+
+                    return ['type' => 'license', 'code' => $code, 'seats' => (int) $it->quantity];
+                }
+                DB::insert(
+                    "insert into course_enrollments (company_id, course_id, external_learner_id, source, order_item_id, enrolled_by, access_until, status, created_by, updated_by)
+                     values (?, ?, ?, 'purchase', ?, ?, case when ?::int is null then null else now() + make_interval(days => ?::int) end, 'enrolled', ?, ?)",
+                    [$order->company_id, $it->course_id, $order->external_learner_id, $it->id, $actor, $it->access_days, $it->access_days, $actor, $actor]
+                );
+
+                return ['type' => 'enrollment', 'learner' => $order->buyer_name];
+            };
+            if (! $tolerant) {
+                $out[] = $one();
+                continue;
+            }
+            try {
+                $out[] = DB::transaction($one);   // punto de guardado: si falla, el pago sigue registrado
+            } catch (\Throwable $e) {
+                report($e);
+                $out[] = ['type' => 'failed', 'item' => $it->id];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Después de pagarse el pedido: avisos de matrícula y de pedido pagado, cuenta del portal y comprobante de la empresa
+     * vendedora (RN-VTA-17). Nada de esto interrumpe el pago.
+     * @return array{document: ?object, note: ?string}
+     */
+    public static function afterPaid(object $order): array
+    {
+        try {
+            AulAlerts::enrolled(array_column(DB::select('select e.id from course_enrollments e join order_items i on i.id = e.order_item_id where i.order_id = ? and e.deleted_at is null', [$order->id]), 'id'));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+        AulAlerts::orderPaid($order->id);
+        try {
+            if ($order->external_learner_id) {
+                self::ensureAccount($order->external_learner_id);
+            }
+            foreach (DB::select('select course_license_id from order_items where order_id = ? and course_license_id is not null', [$order->id]) as $it) {
+                self::ensureManager($it->course_license_id);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+        try {
+            return DB::transaction(fn () => Invoicing\Invoicing::issueForOrder($order->id));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return ['document' => null, 'note' => 'No se pudo pedir el comprobante: inténtalo desde Comprobantes.'];
+        }
+    }
+
+    /**
+     * Ejecuta con la empresa como contexto de la aplicación cuando no hay sesión (webhook de la pasarela, conciliación):
+     * los avisos, parámetros y comprobantes leen la empresa de CompanyContext.
+     */
+    public static function asCompany(string $company, callable $fn): mixed
+    {
+        if (app()->bound(CompanyContext::class) && app(CompanyContext::class)->companyId === $company) {
+            return $fn();
+        }
+        $prev = app()->bound(CompanyContext::class) ? app(CompanyContext::class) : null;
+        $c = DB::selectOne('select coalesce(trade_name, legal_name) as name, ruc from companies where id = ?', [$company]);
+        app()->instance(CompanyContext::class, new CompanyContext($company, '', 'system', (string) ($c->name ?? ''), (string) ($c->ruc ?? '')));
+        try {
+            return $fn();
+        } finally {
+            $prev ? app()->instance(CompanyContext::class, $prev) : app()->forgetInstance(CompanyContext::class);
+        }
     }
 
     /** @return list<string> */

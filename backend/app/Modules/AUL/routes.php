@@ -27,7 +27,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->gro
     // M-VTA §11: conversión de recomendaciones y campañas en ventas (por pedido, campaña y empresa compradora).
     Route::get('conversion', [\App\Modules\AUL\VtaConversionController::class, 'show']);
     Route::get('conversion.xlsx', [\App\Modules\AUL\VtaConversionController::class, 'xlsx']);
-    Route::post('campaigns', [VtaSalesController::class, 'campaign'])->middleware('throttle:10,1');
+    Route::post('campaigns', [\App\Modules\AUL\VtaCampaignController::class, 'store'])->middleware('throttle:10,1');
     Route::get('portal', [VtaPortalController::class, 'show']);
     Route::put('portal/consents', [VtaPortalController::class, 'consents'])->middleware('throttle:20,1');
     Route::post('portal/recommendations/{id}', [VtaPortalController::class, 'recommendation'])->whereUuid('id')->middleware('throttle:60,1');
@@ -37,15 +37,51 @@ Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->gro
     Route::get('portal/arco', [\App\Modules\AUL\VtaReportsController::class, 'arcoIndex']);
     Route::post('portal/arco', [\App\Modules\AUL\VtaReportsController::class, 'arcoStore'])->middleware('throttle:10,1');
     Route::get('portal/my-data.xlsx', [\App\Modules\AUL\VtaReportsController::class, 'myData']);
+    // SCR-VTA-03 vista previa pública, SCR-VTA-13 recomendados en el catálogo, RN-VTA-13 reintento de la entrega.
+    Route::get('offers/{id}/preview-link', [\App\Modules\AUL\VtaExtrasController::class, 'previewLink'])->whereUuid('id');
+    Route::get('catalog/recommended', [\App\Modules\AUL\VtaExtrasController::class, 'recommended']);
+    Route::post('orders/{id}/retry-delivery', [\App\Modules\AUL\VtaExtrasController::class, 'retryDelivery'])->whereUuid('id')->middleware('throttle:20,1');
     Route::get('catalog', [VtaCatalogController::class, 'link']);
     Route::put('catalog', [VtaCatalogController::class, 'setSlug']);
+});
+
+// Webhook de la pasarela de pagos de cada empresa (RN-VTA-06/07): público, verifica la firma con el secreto de esa pasarela.
+Route::middleware('throttle:600,1')->post('webhooks/payments/{gateway}', [\App\Modules\AUL\VtaPaymentController::class, 'webhook']);
+
+// Pasarela (SCR-VTA-10), comprobantes de la empresa vendedora (SCR-VTA-11) y reportes de conciliación y reembolsos (SCR-VTA-20).
+Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->controller(\App\Modules\AUL\VtaBillingController::class)->group(function () {
+    Route::get('gateway', 'gateway');
+    Route::put('gateway', 'saveGateway');
+    Route::post('gateway/test', 'testGateway')->middleware('throttle:10,1');
+    Route::get('einvoice', 'einvoice');
+    Route::post('einvoice/series', 'saveSeries');
+    Route::put('einvoice/series/{id}', 'updateSeries')->whereUuid('id');
+    Route::post('orders/{id}/sales-document', 'issue')->whereUuid('id')->middleware('throttle:30,1');
+    Route::post('sales-documents/manual', 'manual')->middleware('throttle:30,1');
+    Route::post('sales-documents/{id}/files', 'upload')->whereUuid('id')->middleware('throttle:30,1');
+    Route::post('sales-documents/{id}/retry', 'retry')->whereUuid('id')->middleware('throttle:30,1');
+    Route::post('sales-documents/{id}/status', 'refresh')->whereUuid('id')->middleware('throttle:30,1');
+    Route::get('sales-documents/{id}/download/{kind}', 'download')->whereUuid('id')->whereIn('kind', ['pdf', 'xml', 'cdr']);
+    Route::get('reconciliation.xlsx', 'reconciliation');
+    Route::get('refunds.xlsx', 'refunds');
 });
 
 // Catálogo público de cursos de la empresa (sin sesión): lectura y solicitud de compra con límite de uso por IP (RN-VTA-24).
 Route::prefix('public/courses/{catalog}')->where(['catalog' => '[A-Za-z0-9-]{3,60}', 'offer' => '[a-z0-9-]{1,120}'])->group(function () {
     Route::middleware('throttle:web-read')->get('/', [VtaCatalogController::class, 'index']);
     Route::middleware('throttle:web-read')->get('{offer}', [VtaCatalogController::class, 'show']);
+    Route::middleware('throttle:web-read')->get('{offer}/image', [VtaCatalogController::class, 'image']);
     Route::middleware('throttle:web-forms')->post('{offer}/order', [VtaCatalogController::class, 'order']);
+    // SCR-VTA-16/17: pagar en línea el pedido y ver su resultado (pagado, pendiente de confirmación o rechazado).
+    Route::middleware('throttle:web-read')->get('orders/{number}', [\App\Modules\AUL\VtaPaymentController::class, 'status'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
+    Route::middleware('throttle:web-forms')->post('orders/{number}/pay', [\App\Modules\AUL\VtaPaymentController::class, 'pay'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
+    Route::middleware('throttle:web-forms')->post('orders/{number}/simulate', [\App\Modules\AUL\VtaPaymentController::class, 'simulate'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
+});
+
+// Baja de las recomendaciones de cursos desde el enlace del correo o WhatsApp (M-AUL RN-AUL-29/30), sin sesión.
+Route::prefix('public/recommendations/unsubscribe/{token}')->where(['token' => '[A-Za-z0-9_-]{40,120}\.[0-9a-f]{32}'])->group(function () {
+    Route::middleware('throttle:web-read')->get('/', [\App\Modules\AUL\RecommendationOptOut::class, 'show']);
+    Route::middleware('throttle:web-forms')->post('/', [\App\Modules\AUL\RecommendationOptOut::class, 'store']);
 });
 
 // Aula virtual para quien aprende: mis cursos, lecciones, examen; y alternativas de las preguntas.
@@ -127,6 +163,31 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
     Route::get('banks/{id}/import/template', [QuestionImport::class, 'template'])->whereUuid('id')->middleware('permission:aul.questions.import');
     Route::post('banks/{id}/import/preview', [QuestionImport::class, 'preview'])->whereUuid('id')->middleware(['permission:aul.questions.import', 'throttle:30,1']);
     Route::post('banks/{id}/import', [QuestionImport::class, 'import'])->whereUuid('id')->middleware(['permission:aul.questions.import', 'throttle:10,1']);
+});
+
+// Trabajo diario del aula: libro de notas en Excel (SCR-AUL-06), matrícula por Excel (SCR-AUL-05), «Mi disponibilidad» (SCR-AUL-12),
+// «Mis cursos» del capacitador con rezagados y mensajes (SCR-AUL-13), recomendar oferta o a empresa compradora con avisos
+// (SCR-AUL-16), editar y aprobar en lote (SCR-AUL-17) e historial de Moodle (SCR-AUL-19).
+Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin')->group(function () {
+    Route::controller(\App\Modules\AUL\AulWorkController::class)->group(function () {
+        Route::get('courses/{id}/grades.xlsx', 'gradesXlsx')->whereUuid('id')->middleware('permission:aul.quiz_attempts.read');
+        Route::get('my/availability', 'myAvailability')->middleware('permission:aul.trainer_availability.read');
+        Route::delete('my/availability/{id}', 'deleteMyAvailability')->whereUuid('id')->middleware('permission:aul.trainer_availability.delete');
+        Route::get('my/courses', 'myCourses')->middleware('permission:aul.courses.read');
+        Route::get('courses/{id}/messages', 'messages')->whereUuid('id')->middleware('permission:aul.course_enrollments.read');
+        Route::post('courses/{id}/messages', 'sendMessage')->whereUuid('id')->middleware(['permission:aul.course_enrollments.read', 'throttle:20,1']);
+        Route::get('recommendations/targets', 'targets')->middleware('permission:aul.course_recommendations.create');
+        Route::post('recommendations/preview', 'preview')->middleware('permission:aul.course_recommendations.create');
+        Route::post('recommendations/external', 'recommendExternal')->middleware('permission:aul.course_recommendations.create');
+        Route::post('recommendations/approve', 'approveBatch')->middleware('permission:aul.course_recommendations.update');
+        Route::put('recommendations/{id}/message', 'editMessage')->whereUuid('id')->middleware('permission:aul.course_recommendations.update');
+    });
+    Route::controller(\App\Modules\AUL\ParticipantImport::class)->prefix('courses/{id}/participants/import')->group(function () {
+        Route::get('template', 'template')->whereUuid('id')->middleware('permission:aul.course_enrollments.create');
+        Route::post('preview', 'preview')->whereUuid('id')->middleware(['permission:aul.course_enrollments.create', 'throttle:30,1']);
+        Route::post('/', 'import')->whereUuid('id')->middleware(['permission:aul.course_enrollments.create', 'throttle:10,1']);
+    });
+    Route::get('moodle/history', [MoodleController::class, 'history'])->middleware('permission:aul.lms_connections.read');
 });
 
 // Activación por empresa del aula y de la venta de cursos (M-AUL RN-AUL-20/21). Sin el módulo activo también se consulta.
