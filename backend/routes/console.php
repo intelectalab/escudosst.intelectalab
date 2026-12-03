@@ -332,6 +332,34 @@ Artisan::command('escudo:aul-alerts', function (\App\Modules\AUL\AulAlerts $aler
 Schedule::command('escudo:aul-alerts')->hourlyAt(15)->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-alerts');
 
 /*
+| Conciliación de la venta de cursos (M-VTA RN-VTA-09): consulta a la pasarela los pedidos pendientes sin webhook pasado
+| vta_reconcile_after_minutes y aplica el resultado con las mismas reglas de idempotencia; además reintenta los
+| comprobantes con error de envío al proveedor cuya espera ya pasó (RN-VTA-17).
+| Uso: php artisan escudo:vta-reconcile
+*/
+Artisan::command('escudo:vta-reconcile', function (\App\Modules\SUS\Services\AccountsService $accounts) {
+    $companies = \Illuminate\Support\Facades\DB::connection('platform')->select(
+        "select c.id from companies c join feature_flags f on f.company_id = c.id and f.module_code = 'VTA' and f.mode = 'enabled' and f.deleted_at is null
+          where c.deleted_at is null and c.status = 'active'");
+    [$paid, $docs] = [0, 0];
+    foreach ($companies as $c) {
+        try {
+            $accounts->withCompany($c->id, function () use ($c, &$paid, &$docs) {
+                \App\Modules\AUL\VtaSales::asCompany($c->id, function () use (&$paid, &$docs) {
+                    $paid += \App\Modules\AUL\Payments\Gateways::reconcile();
+                    $docs += \App\Modules\AUL\Invoicing\Invoicing::retryDue();
+                });
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+    $this->info("Pedidos conciliados: {$paid} · comprobantes reintentados: {$docs}");
+})->purpose('Concilia los pagos pendientes con la pasarela y reintenta los comprobantes con error de envío');
+
+Schedule::command('escudo:vta-reconcile')->everyFiveMinutes()->withoutOverlapping()->runInBackground()->name('escudo:vta-reconcile');
+
+/*
 | Entrega por correo y WhatsApp de los avisos de la campana (M-NOT): críticos al momento, enlaces de votación,
 | respuesta a reportes y resumen diario por WhatsApp a quien lo aceptó. Cada intento queda en notification_deliveries.
 | Uso: php artisan escudo:alerts-deliver
@@ -372,6 +400,18 @@ Schedule::command('escudo:webhooks')->everyMinute()->withoutOverlapping()->runIn
 Artisan::command('escudo:aul-recommendations', function (\App\Modules\AUL\RecommendationEngine $engine) {
     $this->info('Recomendaciones creadas: '.$engine->run());
 })->purpose('Evalúa las reglas de recomendación de cursos del aula virtual');
+
+/*
+| Envío por correo y WhatsApp de las recomendaciones de cursos publicadas (M-AUL §10 «Curso recomendado», RN-AUL-29/30,
+| M-VTA RN-VTA-22): con consentimiento, con enlace de baja y sin WhatsApp si no está configurado.
+| Uso: php artisan escudo:aul-recommendations-deliver
+*/
+Artisan::command('escudo:aul-recommendations-deliver', function (\App\Modules\AUL\RecommendationDelivery $delivery) {
+    $n = $delivery->run();
+    $this->info("Correos: {$n['email']} · WhatsApp: {$n['whatsapp']}");
+})->purpose('Envía por correo y WhatsApp las recomendaciones de cursos');
+
+Schedule::command('escudo:aul-recommendations-deliver')->everyFiveMinutes()->withoutOverlapping()->runInBackground()->name('escudo:aul-recommendations-deliver');
 
 Schedule::command('escudo:aul-recommendations')->dailyAt('06:00')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-recommendations');
 

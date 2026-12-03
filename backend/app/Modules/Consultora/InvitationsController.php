@@ -98,13 +98,13 @@ class InvitationsController extends Controller
     public function revoke(string $id): JsonResponse
     {
         $con = Consultancy::resolve();
-        $n = $this->p()->update("update client_invitations set status = 'cancelled', revoked_at = now(), updated_at = now(), updated_by = ?
+        $n = $this->p()->update("update client_invitations set status = 'revoked', revoked_at = now(), updated_at = now(), updated_by = ?
                                    where id = ? and consultancy_account_id = ? and status = 'sent'", [(string) auth()->id(), $id, $con->account_id]);
         if (! $n) {
             throw ApiProblem::notFound('La invitación no existe o ya no está pendiente.');
         }
 
-        return response()->json(['data' => ['id' => $id, 'status' => 'cancelled']]);
+        return response()->json(['data' => ['id' => $id, 'status' => 'revoked']]);
     }
 
     public function preview(string $token): JsonResponse
@@ -250,7 +250,7 @@ class InvitationsController extends Controller
         $this->p()->update('update companies set managed_by_account_id = null, updated_at = now() where id = ?', [$ctx->companyId]);
         $accounts->withCompany($ctx->companyId, function (ConnectionInterface $db) use ($account, $ctx) {
             $users = array_column($db->select("select consultant_user_id from consultant_assignments where consultancy_account_id = ? and status = 'active' and deleted_at is null", [$account]), 'consultant_user_id');
-            $db->update("update consultant_assignments set status = 'revoked', ends_on = current_date, updated_at = now() where consultancy_account_id = ? and status = 'active'", [$account]);
+            $db->update("update consultant_assignments set status = 'ended', ends_on = current_date, updated_at = now() where consultancy_account_id = ? and status = 'active'", [$account]);
             if ($users) {
                 $db->update("update memberships m set status = 'revoked', updated_at = now() from roles r
                               where r.id = m.role_id and r.code = 'consultant' and m.company_id = ? and m.user_id = any(?::uuid[]) and m.status = 'active'", [$ctx->companyId, '{'.implode(',', $users).'}']);

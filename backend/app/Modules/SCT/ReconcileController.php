@@ -89,16 +89,24 @@ class ReconcileController extends Controller
         $uncovered = array_values(array_map(fn ($w) => ['full_name' => $w->full_name, 'document' => $w->document, 'position' => $w->position, 'site' => $w->site], $missing));
 
         $created = 0;
+        $fileId = null;
         if ($apply) {
             $uid = (string) auth()->id();
             $company = app(CompanyContext::class)->companyId;
-            DB::transaction(function () use ($matched, $p, $from, $to, $uid, $company, &$created) {
+            // SCR-SCT-02: la lista de asegurados que se subió queda guardada como sustento de las coberturas del periodo.
+            if ($f = $request->file('file')) {
+                $mime = \App\Core\Support\UploadGuard::realMime($f);
+                $ext = strtolower($f->getClientOriginalExtension()) === 'csv' ? 'csv' : 'xlsx';
+                $fileId = \App\Modules\DOC\FilesController::put($f, $ext === 'csv' ? 'text/csv' : $mime, $ext, 'SCT', 'sctr_policies', $p->id);
+            }
+            DB::transaction(function () use ($matched, $p, $from, $to, $uid, $company, $fileId, &$created) {
                 foreach ($matched as $m) {
                     if ($m['already']) {
                         continue;
                     }
-                    DB::insert("insert into sctr_coverages (company_id, sctr_policy_id, worker_id, covered_from, covered_until, status, created_by, updated_by)
-                                values (?, ?, ?, ?, ?, 'covered', ?, ?)", [$company, $p->id, $m['worker_id'], $from, $to, $uid, $uid]);
+                    // M-SCT §5: origen «planilla importada».
+                    DB::insert("insert into sctr_coverages (company_id, sctr_policy_id, worker_id, covered_from, covered_until, file_id, source, status, created_by, updated_by)
+                                values (?, ?, ?, ?, ?, ?, 'imported_payroll', 'covered', ?, ?)", [$company, $p->id, $m['worker_id'], $from, $to, $fileId, $uid, $uid]);
                     $created++;
                 }
             });
@@ -123,7 +131,63 @@ class ReconcileController extends Controller
             'uncovered' => $uncovered,
             'created' => $created,
             'applied' => $apply,
+            'file_id' => $fileId,
         ]]);
+    }
+
+    /**
+     * POST /sct/certificate {sctr_policy_id, from, to, file (PDF), worker_ids[], constancy_number?} — SCR-SCT-02: la constancia del
+     * periodo en PDF queda guardada como evidencia y, leyéndola, se registra a mano la cobertura de cada trabajador que figura en
+     * ella (origen «constancia»). La lectura automática del PDF no se hace: depende del formato de cada aseguradora.
+     */
+    public function certificate(Request $request): JsonResponse
+    {
+        $this->can('sct.sctr_coverages.create');
+        $d = $request->validate([
+            'sctr_policy_id' => ['required', 'uuid'],
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'file' => ['required', 'file', 'max:15360'],
+            'worker_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX],
+            'worker_ids.*' => ['uuid'],
+            'constancy_number' => ['nullable', 'string', 'max:60'],
+        ], ['file.required' => 'Sube la constancia en PDF.', 'worker_ids.required' => 'Marca los trabajadores que figuran en la constancia.',
+            'worker_ids.min' => 'Marca los trabajadores que figuran en la constancia.', 'to.after_or_equal' => 'El fin del periodo no puede ser anterior al inicio.']);
+        $p = DB::selectOne('select id, coverage_kind, starts_on, ends_on, contractor_id from sctr_policies where id = ? and deleted_at is null', [$d['sctr_policy_id']])
+            ?? throw ApiProblem::notFound('La póliza no existe o es de otra empresa.');
+        if ($p->contractor_id) {
+            $this->fail('sctr_policy_id', 'Esa póliza es de un contratista: su cobertura se controla con los trabajadores del contratista.');
+        }
+        // RN-SCT-03: la cobertura no sale de la vigencia de la póliza.
+        if ($d['from'] < $p->starts_on || $d['to'] > $p->ends_on) {
+            $this->fail('from', 'El periodo está fuera de la vigencia de la póliza ('.date('d/m/Y', strtotime($p->starts_on)).' al '.date('d/m/Y', strtotime($p->ends_on)).').');
+        }
+        $mime = \App\Core\Support\UploadGuard::assertType($request->file('file'), ['application/pdf'], 'file', 'La constancia debe ser un PDF.');
+        $ids = array_values(array_unique($d['worker_ids']));
+        $found = (int) DB::selectOne('select count(*) as n from workers where deleted_at is null and id = any(?::uuid[])', ['{'.implode(',', $ids).'}'])->n;
+        if ($found !== count($ids)) {
+            $this->fail('worker_ids', 'Algún trabajador no existe en esta empresa.');
+        }
+        $uid = (string) auth()->id();
+        $company = app(CompanyContext::class)->companyId;
+        $fileId = \App\Modules\DOC\FilesController::put($request->file('file'), $mime, 'pdf', 'SCT', 'sctr_policies', $p->id);
+        $created = 0;
+        $skipped = 0;
+        DB::transaction(function () use ($ids, $p, $d, $uid, $company, $fileId, &$created, &$skipped) {
+            foreach ($ids as $w) {
+                // RN-SCT-08: sin duplicar trabajador, tipo de cobertura y periodo.
+                if ($this->covered($w, $p->coverage_kind, $d['from'], $d['to'])) {
+                    $skipped++;
+
+                    continue;
+                }
+                DB::insert("insert into sctr_coverages (company_id, sctr_policy_id, worker_id, covered_from, covered_until, constancy_number, file_id, source, status, created_by, updated_by)
+                            values (?, ?, ?, ?, ?, ?, ?, 'certificate', 'covered', ?, ?)", [$company, $p->id, $w, $d['from'], $d['to'], $d['constancy_number'] ?? null, $fileId, $uid, $uid]);
+                $created++;
+            }
+        });
+
+        return response()->json(['data' => ['file_id' => $fileId, 'created' => $created, 'already' => $skipped]], 201);
     }
 
     /** Cobertura del mismo tipo que se cruza con el periodo (RN-SCT-08). */

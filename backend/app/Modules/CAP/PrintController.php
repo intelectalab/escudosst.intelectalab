@@ -53,7 +53,7 @@ class PrintController extends Controller
         ]]);
     }
 
-    public function credential(string $id): JsonResponse
+    public function credential(Request $request, string $id): JsonResponse
     {
         $this->can('fot.credentials.read');
         $c = Str::isUuid($id) ? DB::selectOne('select * from credentials where id = ? and deleted_at is null', [$id]) : null;
@@ -67,12 +67,17 @@ class PrintController extends Controller
             : DB::selectOne("select first_name || ' ' || paternal_last_name as full_name, document_last4, photo_file_id, position_text as position, null as site
                                from contractor_workers where id = ?", [$c->contractor_worker_id]);
         $type = DB::selectOne('select name from credential_types where id = ?', [$c->credential_type_id]);
-        $token = PeopleRules::credentialToken($c->company_id, $c->credential_number);
-        // Al imprimir, el QR vale con este token (los fotochecks emitidos antes de este cambio quedan al día al reimprimirlos).
-        DB::update("update credentials set printed_at = now(), token_hash = decode(?, 'hex'), token_last4 = ? where id = ?", [hash('sha256', $token), substr($token, -4), $id]);
+        // RN-FOT-08: el token depende de las rotaciones; tras rotar, solo el QR nuevo vale.
+        $token = PeopleRules::credentialToken($c->company_id, $c->credential_number, (int) $c->token_rotation);
+        // SCR-FOT-03: la vista previa (anverso/reverso) de la ficha no cuenta como impresión.
+        if (! $request->boolean('preview')) {
+            // Al imprimir, el QR vale con este token (los fotochecks emitidos antes de este cambio quedan al día al reimprimirlos).
+            DB::update("update credentials set printed_at = now(), token_hash = decode(?, 'hex'), token_last4 = ? where id = ?", [hash('sha256', $token), substr($token, -4), $id]);
+        }
 
         return response()->json(['data' => [
             'credential_number' => $c->credential_number, 'type' => $type?->name, 'status' => $c->status, 'valid_from' => $c->valid_from, 'expires_on' => $c->expires_on,
+            'observations' => json_decode((string) ($c->observations ?? '[]'), true) ?: [], 'printed_at' => $c->printed_at, 'token_rotation' => (int) $c->token_rotation,
             'holder_name' => $p?->full_name, 'document_masked' => $p?->document_last4 ? '****'.$p->document_last4 : null, 'position' => $p?->position, 'site' => $p?->site,
             'photo_file_id' => $p?->photo_file_id, 'company' => $this->company(),
             'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/fotocheck/'.$token,
@@ -193,10 +198,10 @@ class PrintController extends Controller
         foreach ($find as $c) {
             $out = DB::transaction(function () use ($c, $token) {
                 \App\Core\Tenancy\DbContext::setCompany($c->id);
-                $cr = DB::selectOne("select c.credential_number, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
+                $cr = DB::selectOne("select c.credential_number, c.token_rotation, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
                                        left join workers w on w.id = c.worker_id
                                       where c.deleted_at is null and c.token_hash = sha256(convert_to(?, 'UTF8'))", [$token]);
-                if (! $cr || \App\Modules\REC\Rules\PeopleRules::credentialToken($c->id, $cr->credential_number) !== $token) {
+                if (! $cr || \App\Modules\REC\Rules\PeopleRules::credentialToken($c->id, $cr->credential_number, (int) $cr->token_rotation) !== $token) {
                     return null;
                 }
                 $photo = $cr->shows_photo && $cr->photo_file_id

@@ -10,6 +10,7 @@ import { api, type ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Kpi } from "./Summary";
+import { EmoReports, FotReports } from "./FotEmoReports";
 
 const EXCEL: Record<string, [string, string, string]> = {
   TRB: ["/reports/workers.xlsx", "padron-trabajadores.xlsx", "Padrón de trabajadores activos (Excel)"],
@@ -22,7 +23,7 @@ const EXCEL: Record<string, [string, string, string]> = {
   PET: ["/reports/procedures.xlsx", "lista-maestra-pets.xlsx", "Lista maestra de PETS (Excel)"],
 };
 
-export const hasModuleReports = (code: string) => code in EXCEL || code === "INV" || code === "MRL";
+export const hasModuleReports = (code: string) => code in EXCEL || code === "INV" || code === "MRL" || code === "FOT" || code === "EMO";
 
 export function ModuleReports({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
@@ -52,6 +53,8 @@ export function ModuleReports({ code }: { code: string }) {
         {code === "ACR" && <ActionsReport />}
         {code === "INV" && <CausesPareto />}
         {code === "MRL" && <LegalPeriodReport />}
+        {code === "FOT" && <FotReports />}
+        {code === "EMO" && <EmoReports />}
       </div>
     </details>
   );

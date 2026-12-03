@@ -61,7 +61,52 @@ function EvidenceLinker({ area, readOnly, onChanged }: { area: Area; readOnly: b
     </div>
   );
 }
-type Diagnosis = { score: number | null; risk_weighted_score: number | null; very_serious_gaps: number; evaluated_at: string; areas: Area[] };
+type Gap = Area & { gap_weight: number; suggested_action: { title: string; priority: string } | null; action: { id: string; code: string | null; status: string } | null };
+type Diagnosis = { score: number | null; risk_weighted_score: number | null; very_serious_gaps: number; evaluated_at: string; areas: Area[]; top_gaps?: Gap[] };
+
+/**
+ * SCR-SUN-01 / §12: las brechas a cerrar primero, ordenadas por gravedad (tipo de infracción) y por cuánto falta. Cada una trae
+ * su acción sugerida para ACR; no se abre sola: se crea aquí cuando el usuario lo decide.
+ */
+function TopGaps({ gaps, readOnly, onChanged }: { gaps: Gap[]; readOnly: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const create = (g: Gap) => {
+    setBusy(g.code);
+    setErr(null);
+    api(`/sun/diagnosis/${g.code}/action`, { method: "POST", withCompany: true })
+      .then(onChanged)
+      .catch((e: ApiError) => setErr(e.detail ?? e.title))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <div className="mb-4 rounded-lg border border-line p-3">
+      <p className="mb-2 text-sm font-semibold">Brechas a cerrar primero</p>
+      <ol className="space-y-2">
+        {gaps.map((g, i) => (
+          <li key={g.code} className="flex flex-wrap items-center gap-2 text-sm">
+            <b className="w-5 tabular-nums">{i + 1}.</b>
+            <Dot tone={g.tone} />
+            <span className="min-w-0 flex-1">
+              <b>{g.name}</b> <span className="text-xs text-muted">· {g.severity_label} · {g.pct ?? "—"}%</span>
+              <span className="block text-xs text-muted">{g.detail}</span>
+            </span>
+            {g.action ? (
+              <Link className="text-xs font-semibold text-brand hover:underline" href={recordsHref("ACR", "corrective_actions", { open: g.action.id })}>
+                Acción {g.action.code ?? "abierta"}
+              </Link>
+            ) : g.suggested_action && !readOnly ? (
+              <Button size="sm" disabled={busy === g.code} onClick={() => create(g)} title={`Acción sugerida: ${g.suggested_action.title}`}>
+                {busy === g.code ? "Creando…" : "Crear acción en ACR"}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {err && <p role="alert" className="mt-2 text-xs text-bad">{err}</p>}
+    </div>
+  );
+}
 type Month = { month: string; id: string; score: number | null; weighted: number | null; very_serious_gaps: number };
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 
@@ -143,6 +188,7 @@ export function SunSummary({ readOnly }: { readOnly: boolean }) {
                 <p className="mt-1 text-xs text-muted">Evaluado el {dt(diag.evaluated_at)} con los datos del sistema. Toca un área para ir a resolverla.</p>
               </div>
             </div>
+            {diag.top_gaps && diag.top_gaps.length > 0 && <TopGaps gaps={diag.top_gaps} readOnly={readOnly} onChanged={load} />}
             <ul className="divide-y divide-line">
               {[...diag.areas]
                 .sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))

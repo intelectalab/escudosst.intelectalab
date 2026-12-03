@@ -72,7 +72,7 @@ class DossierBuilder extends Controller
      */
     public function status(string $dossier): JsonResponse
     {
-        $d = Str::isUuid($dossier) ? DB::selectOne('select id, status, built_at, error_message, scope, requested_by from inspection_dossiers where id = ? and deleted_at is null', [$dossier]) : null;
+        $d = Str::isUuid($dossier) ? DB::selectOne('select id, status, built_at, error_message, scope, requested_by, version_number from inspection_dossiers where id = ? and deleted_at is null', [$dossier]) : null;
         if (! $d) {
             throw ApiProblem::notFound('El expediente no existe o es de otra empresa.');
         }
@@ -86,7 +86,7 @@ class DossierBuilder extends Controller
                from dossier_items where dossier_id = ? and deleted_at is null and source_type is distinct from 'manual' order by sort_order", [$dossier]) : [];
 
         return response()->json(['data' => [
-            'id' => $d->id, 'status' => $d->status, 'built_at' => $d->built_at, 'error_message' => $d->error_message,
+            'id' => $d->id, 'status' => $d->status, 'built_at' => $d->built_at, 'error_message' => $d->error_message, 'version' => (int) $d->version_number,
             // Un expediente recién registrado queda «en cola» por omisión, pero nadie pidió armarlo todavía (requested_by
             // se fija al pedir el armado): no está pendiente y la pantalla no debe quedarse en «Generando…».
             'pending' => $d->status === 'building' || ($d->status === 'queued' && $d->requested_by !== null),
@@ -118,8 +118,8 @@ class DossierBuilder extends Controller
         $to = $d->period_to ?? date('Y-m-d');
         $workers = (int) DB::selectOne("select count(*) as n from workers where deleted_at is null and status in ('active','on_leave')")->n;
         $items = [];
-        $add = function (string $code, string $title, string $module, ?string $table, ?string $id, string $status, ?string $gap = null, ?string $workerId = null) use (&$items) {
-            $items[] = compact('code', 'title', 'module', 'table', 'id', 'status', 'gap') + ['worker_id' => $workerId];
+        $add = function (string $code, string $title, string $module, ?string $table, ?string $id, string $status, ?string $gap = null, ?string $workerId = null, ?string $register = null) use (&$items) {
+            $items[] = compact('code', 'title', 'module', 'table', 'id', 'status', 'gap') + ['worker_id' => $workerId, 'register_type' => $register];
         };
         $one = fn (string $sql, array $b = []) => DB::selectOne($sql, $b);
 
@@ -194,8 +194,22 @@ class DossierBuilder extends Controller
         $acc = (int) $one("select count(*) as n from sst_events where deleted_at is null and status <> 'discarded' and (occurred_at at time zone 'America/Lima')::date between ? and ?", [$from, $to])->n;
         $openInv = (int) $one("select count(*) as n from investigations i join sst_events e on e.id = i.event_id where i.deleted_at is null and i.status <> 'closed'
                                  and (e.occurred_at at time zone 'America/Lima')::date between ? and ?", [$from, $to])->n;
-        $add('16', "Registros obligatorios del periodo (accidentes e incidentes: {$acc}) e investigaciones", 'REG', 'register_exports', null, $openInv === 0 ? 'included' : 'missing',
+        $add('16', "Investigaciones de los accidentes e incidentes del periodo ({$acc} eventos)", 'INV', 'investigations', null, $openInv === 0 ? 'included' : 'missing',
             $openInv === 0 ? null : "{$openInv} investigación(es) del periodo sin cerrar.");
+        // M-SUN §11: cada registro obligatorio de REG entra como su propio punto, con la versión formal (generada o firmada) que
+        // cubre el periodo del expediente; su copia congelada es la de esa versión.
+        $n = 0;
+        foreach (\App\Modules\REG\RegistersController::TYPES as $type => $name) {
+            $n++;
+            $x = $one("select id, status, period_from, period_to from register_exports where deleted_at is null and register_type = ? and status in ('generated', 'pending_signature', 'signed')
+                         and period_from <= ?::date and period_to >= ?::date order by (period_from <= ?::date and period_to >= ?::date) desc, coalesce(generated_at, created_at) desc limit 1",
+                [$type, $to, $from, $from, $to]);
+            $whole = $x && $x->period_from <= $from && $x->period_to >= $to;
+            $add(sprintf('R%02d', $n), $name.($x ? ' ('.date('d/m/Y', strtotime($x->period_from)).' al '.date('d/m/Y', strtotime($x->period_to)).')' : ''), 'REG', 'register_exports', $x?->id,
+                $x ? ($whole ? 'included' : 'missing') : 'missing',
+                ! $x ? 'No hay una versión formal del registro que cubra el periodo: genérala en Registros obligatorios.'
+                    : ($whole ? ($x->status === 'pending_signature' ? 'La versión está pendiente de firma.' : null) : 'La versión formal cubre solo parte del periodo.'), null, $type);
+        }
         // M-VUL: adecuaciones de puesto vigentes (sin la condición, que vive en la base médica); una vencida sin revisar es brecha (RN-VUL-04).
         $adj = $one("select count(*) filter (where status = 'active' and (ends_on is null or ends_on >= ?::date)) as active,
                             count(*) filter (where status = 'active' and ends_on < ?::date) as late from work_adjustments where deleted_at is null", [$to, $to]);
@@ -231,7 +245,7 @@ class DossierBuilder extends Controller
             ! $p ? 'No hay política vigente que difundir.' : ($ack >= $workers ? null : ($workers - $ack).' trabajador(es) sin cargo de lectura de la política.'));
 
         // M-ATS §11 y M-PTR §11: análisis de trabajo seguro y permisos de trabajo de alto riesgo del periodo.
-        $ats = $one("select count(*) as n, count(*) filter (where status in ('signed', 'in_execution', 'closed')) as ok from ats_forms where deleted_at is null and performed_on between ? and ?", [$from, $to]);
+        $ats = $one("select count(*) as n, count(*) filter (where status in ('signed_by_team', 'active', 'closed')) as ok from ats_forms where deleted_at is null and performed_on between ? and ?", [$from, $to]);
         $add('21', "ATS del periodo ({$ats->ok} firmados de {$ats->n})", 'ATS', 'ats_forms', null, (int) $ats->n === 0 ? 'not_applicable' : ((int) $ats->ok === (int) $ats->n ? 'included' : 'missing'),
             (int) $ats->n === 0 ? 'No hubo ATS en el periodo.' : ((int) $ats->ok === (int) $ats->n ? null : ((int) $ats->n - (int) $ats->ok).' ATS sin firmar.'));
         $ptr = $one("select count(*) as n, count(*) filter (where status in ('active', 'closed', 'expired', 'suspended')) as issued from work_permits where deleted_at is null and valid_from::date between ? and ?", [$from, $to]);
@@ -304,17 +318,16 @@ class DossierBuilder extends Controller
 
         // M-EQE §11, RN-EQE-02/03/08: equipos de emergencia con mantenimiento, recarga e inspección al día y el mínimo de extintores por sede.
         $eqe = $one("select count(*) as n,
-                            count(*) filter (where status in ('inspection_overdue', 'out_of_service', 'needs_maintenance')
+                            count(*) filter (where inspection_overdue or status in ('out_of_service', 'observed')
                                                or least(next_recharge_on, next_hydrostatic_test_on, next_maintenance_on, next_inspection_on, expires_on) < current_date) as late,
                             (select count(*) from equipment_checks c where c.deleted_at is null and (c.checked_at at time zone 'America/Lima')::date between ? and ?) as checks
                        from emergency_equipment where deleted_at is null and status <> 'retired'", [$from, $to]);
-        $exGap = DB::select("select s.name from sites s where s.deleted_at is null and s.status = 'active' and s.min_extinguishers is not null
-                               and (select count(*) from emergency_equipment e where e.site_id = s.id and e.deleted_at is null and e.equipment_type = 'fire_extinguisher' and e.status = 'operational') < s.min_extinguishers
-                             order by s.name");
+        // RN-EQE-08: mínimo de extintores por tipo de riesgo configurado (y el propio de la sede, si lo tiene).
+        $exGap = ExtinguisherGap::below();
         $add('32', "Equipos de seguridad o emergencia ({$eqe->n} equipos, {$eqe->checks} inspecciones o mantenimientos en el periodo)", 'EQE', 'emergency_equipment', null,
             (int) $eqe->n === 0 || $exGap ? 'missing' : ((int) $eqe->late > 0 ? 'expired' : 'included'),
             (int) $eqe->n === 0 ? 'No hay equipos de emergencia registrados.' : (((int) $eqe->late > 0 || $exGap) ? trim(((int) $eqe->late > 0 ? "{$eqe->late} equipo(s) con inspección, recarga o mantenimiento vencido, o inoperativos. " : '')
-                .($exGap ? 'Sedes bajo el mínimo de extintores: '.implode(', ', array_map(fn ($s) => $s->name, array_slice($exGap, 0, 5))).'.' : '')) : null));
+                .($exGap ? 'Sedes bajo el mínimo de extintores: '.implode(', ', array_map(fn ($s) => ExtinguisherGap::label($s), array_slice($exGap, 0, 5))).'.' : '')) : null));
 
         foreach ($selected as $worker) {
             $w = $worker->id;
@@ -404,18 +417,28 @@ class DossierBuilder extends Controller
         }
         unset($it);
         // Las evidencias manuales (archivos que subió la persona) se conservan al volver a armar.
+        // RN-SUN-05 y §9: cada armado es una versión nueva del expediente; los ítems de la versión anterior se archivan (quedan
+        // con su número de versión y su copia congelada) y las evidencias manuales pasan a la nueva.
+        $version = (int) DB::selectOne('update inspection_dossiers set version_number = version_number + 1 where id = ? returning version_number', [$dossier])->version_number;
         DB::update("update dossier_items set deleted_at = now() where dossier_id = ? and deleted_at is null and source_type is distinct from 'manual'", [$dossier]);
+        DB::update("update dossier_items set dossier_version = ? where dossier_id = ? and deleted_at is null and source_type = 'manual'", [$version, $dossier]);
         foreach ($items as $k => $it) {
             $p = $prev[$it['code'].'|'.$it['worker_id']] ?? null;
             $excluded = $p && $p->status === 'excluded';
+            // RN-SUN-05: copia congelada de cada ítem con su huella: el registro de origen tal como estaba, o el contenido del
+            // punto (título, estado y brecha) cuando no tiene un registro único. El PDF, el ZIP y la vista del inspector la leen.
             $snap = self::snapshot($it['table'] ?? null, $it['id'] ?? null);
+            if ($snap[0] === null) {
+                $j = json_encode(['item' => ['title' => $it['title'], 'status' => $it['status'], 'gap' => $it['gap'], 'module' => $it['module'], 'table' => $it['table']]], JSON_UNESCAPED_UNICODE);
+                $snap = [$j, hash('sha256', $j)];
+            }
             DB::insert(
-                "insert into dossier_items (company_id, dossier_id, worker_id, section_code, title, source_module, source_type, source_id, status, gap_description, sort_order,
-                        exclusion_reason, manual_sort, snapshot, snapshot_hash, frozen_at, is_medical_certificate, approved_by, approved_at, created_by, updated_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, case when ?::text is null then null else now() end, ?, ?, ?, ?, ?)",
-                [$d->company_id, $dossier, $it['worker_id'], $it['code'], mb_substr($it['title'], 0, 300), $it['module'], $it['table'], $it['id'], $excluded ? 'excluded' : $it['status'], $it['gap'],
+                "insert into dossier_items (company_id, dossier_id, worker_id, section_code, register_type, title, source_module, source_type, source_id, status, gap_description, sort_order,
+                        exclusion_reason, manual_sort, snapshot, snapshot_hash, frozen_at, dossier_version, is_medical_certificate, approved_by, approved_at, created_by, updated_by)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, now(), ?, ?, ?, ?, ?, ?)",
+                [$d->company_id, $dossier, $it['worker_id'], $it['code'], $it['register_type'], mb_substr($it['title'], 0, 300), $it['module'], $it['table'], $it['id'], $excluded ? 'excluded' : $it['status'], $it['gap'],
                     $p && $p->manual_sort ? (int) $p->sort_order : $k + 1, $excluded ? $p->exclusion_reason : null, $p && $p->manual_sort ? 'true' : 'false',
-                    $snap[0], $snap[1], $snap[1], $it['medical'] ? 'true' : 'false', $it['approved_by'], $it['approved_at'], $userId, $userId]
+                    $snap[0], $snap[1], $version, $it['medical'] ? 'true' : 'false', $it['approved_by'], $it['approved_at'], $userId, $userId]
             );
         }
         // Lo excluido con motivo no cuenta como brecha (sigue en el índice con su motivo).
@@ -426,7 +449,7 @@ class DossierBuilder extends Controller
 
         $items = array_map(fn ($i) => array_diff_key($i, ['medical' => 1, 'approved_by' => 1, 'approved_at' => 1]), $items);
 
-        return ['items' => $items, 'gaps' => count($gaps), 'total' => count($items)];
+        return ['items' => $items, 'gaps' => count($gaps), 'total' => count($items), 'version' => $version];
     }
 
     /** Recalcula las brechas y el estado del expediente después de revisar un ítem (sin volver a armarlo). */
@@ -436,6 +459,97 @@ class DossierBuilder extends Controller
                               and status = any(?::text[]) order by sort_order", [$dossier, '{'.implode(',', self::GAP_STATUSES).'}']);
         DB::update("update inspection_dossiers set status = case when status in ('ready', 'ready_with_gaps') then ? else status end, gaps = ?::jsonb where id = ?",
             [$gaps ? 'ready_with_gaps' : 'ready', json_encode($gaps, JSON_UNESCAPED_UNICODE), $dossier]);
+    }
+
+    /**
+     * GET /sun/dossiers/{id}/versions — RN-SUN-05 y §9: versiones del expediente (cada armado) con su fecha, quién lo armó, sus
+     * ítems y brechas. Los ítems de versiones anteriores se conservan archivados con su copia congelada.
+     */
+    public function versions(string $dossier): JsonResponse
+    {
+        $d = Str::isUuid($dossier) ? DB::selectOne('select id, version_number from inspection_dossiers where id = ? and deleted_at is null', [$dossier]) : null;
+        if (! $d) {
+            throw ApiProblem::notFound('El expediente no existe o es de otra empresa.');
+        }
+        $rows = DB::select(
+            "select i.dossier_version as version, min(i.created_at) as built_at, max(u.full_name) as built_by, count(*) as items,
+                    count(*) filter (where i.status = any(?::text[])) as gaps, bool_and(i.deleted_at is null) as current
+               from dossier_items i left join users u on u.id = i.created_by
+              where i.dossier_id = ? and i.dossier_version is not null and i.source_type is distinct from 'manual'
+              group by i.dossier_version order by i.dossier_version desc", ['{'.implode(',', self::GAP_STATUSES).'}', $dossier]);
+
+        return response()->json(['data' => ['current' => (int) $d->version_number, 'versions' => array_map(fn ($r) => ['version' => (int) $r->version, 'built_at' => $r->built_at,
+            'built_by' => $r->built_by, 'items' => (int) $r->items, 'gaps' => (int) $r->gaps, 'current' => (bool) $r->current], $rows)]]);
+    }
+
+    /**
+     * RN-SUN-05: lo que se muestra de la copia congelada de un ítem (PDF, vista del inspector): los campos del registro de origen
+     * tal como estaban al armar, con sus nombres en español; sin identificadores internos ni campos cifrados. RN-SUN-07: de la
+     * constancia de aptitud solo la aptitud y su vigencia.
+     *
+     * @return list<array{label: string, value: string}>
+     */
+    public static function frozenFields(object $item): array
+    {
+        $snap = is_string($item->snapshot ?? null) ? json_decode($item->snapshot, true) : null;
+        if (! is_array($snap) || isset($snap['item'])) {
+            return [];
+        }
+        $res = $item->source_type ? (\App\Modules\REC\Registry::data()['resources'][$item->source_type] ?? null) : null;
+        if (! $res) {
+            return [];
+        }
+        $only = ! empty($item->is_medical_certificate) ? ['status', 'valid_until'] : null;
+        $out = [];
+        foreach ($res['fields'] as $f) {
+            $v = $snap[$f['name']] ?? null;
+            if ($v === null || $v === '' || ! empty($f['encrypted']) || in_array($f['type'], ['ref', 'refs', 'file', 'json'], true) || is_array($v)
+                || ($only !== null && ! in_array($f['name'], $only, true))) {
+                continue;
+            }
+            if ($f['type'] === 'enum') {
+                $v = collect($f['options'] ?? [])->firstWhere('value', $v)['label'] ?? $v;
+            } elseif ($f['type'] === 'bool') {
+                $v = $v ? 'Sí' : 'No';
+            } elseif ($f['type'] === 'date' && is_string($v)) {
+                $v = date('d/m/Y', strtotime($v));
+            } elseif (in_array($f['type'], ['datetime', 'timestamp'], true) && is_string($v)) {
+                $v = date('d/m/Y H:i', strtotime($v));
+            }
+            $out[] = ['label' => (string) $f['label'], 'value' => mb_substr((string) $v, 0, 500)];
+            if (count($out) >= 15) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * RN-SUN-05: archivos del ítem según su copia congelada (no según el registro actual), sin archivos médicos.
+     *
+     * @return list<object{id: string, bucket: string, object_key: string, original_name: string, mime_type: ?string}>
+     */
+    public static function frozenFiles(object $item): array
+    {
+        $ids = [];
+        if ($item->source_type === 'manual' && $item->file_id) {
+            $ids[] = $item->file_id;
+        }
+        $snap = is_string($item->snapshot ?? null) ? json_decode($item->snapshot, true) : null;
+        foreach (DossierZip::FILE_COLUMNS[$item->source_type] ?? [] as $c) {
+            if (is_array($snap) && is_string($snap[$c] ?? null) && Str::isUuid($snap[$c])) {
+                $ids[] = $snap[$c];
+            }
+        }
+        $out = [];
+        foreach (array_unique($ids) as $fid) {
+            if ($f = DB::selectOne('select id, bucket, object_key, original_name, mime_type from files where id = ? and deleted_at is null and not is_medical', [$fid])) {
+                $out[] = $f;
+            }
+        }
+
+        return $out;
     }
 
     private function badWorker(): never

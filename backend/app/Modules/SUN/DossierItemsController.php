@@ -26,7 +26,7 @@ class DossierItemsController extends Controller
                from dossier_items where dossier_id = ? and deleted_at is null order by sort_order", [$dossier]);
         // RN-SUN-05: el expediente conserva la copia congelada; se avisa si el origen cambió después de armarlo.
         foreach ($rows as $r) {
-            $r->source_changed = $r->snapshot_hash !== null && DossierBuilder::snapshot($r->table, $r->source_id)[1] !== $r->snapshot_hash;
+            $r->source_changed = $r->snapshot_hash !== null && $r->source_id !== null && DossierBuilder::snapshot($r->table, $r->source_id)[1] !== $r->snapshot_hash;
         }
 
         return response()->json(['data' => $rows]);

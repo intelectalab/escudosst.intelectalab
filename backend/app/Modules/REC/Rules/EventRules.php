@@ -171,6 +171,62 @@ class EventRules extends RecordRules
         if ($res['table'] === 'investigations' && $op === 'create') {
             DB::update("update sst_events set status = 'under_investigation' where id = (select event_id from investigations where id = ?) and status not in ('closed','discarded')", [$id]);
         }
+        if ($res['table'] === 'investigation_team') {
+            self::syncLeader((string) DB::selectOne('select investigation_id from investigation_team where id = ?', [$id])?->investigation_id);
+        }
+    }
+
+    public function afterDelete(array $res, object $current): void
+    {
+        if ($res['table'] === 'investigation_team') {
+            self::syncLeader((string) $current->investigation_id);
+        }
+    }
+
+    /** SCR-INV-01: el nombre del líder del equipo investigador queda en la investigación para la lista. */
+    public static function syncLeader(string $invId): void
+    {
+        if ($invId === '') {
+            return;
+        }
+        DB::update("update investigations set leader_name = (select coalesce(w.full_name, u.full_name, t.external_name) from investigation_team t
+                       left join workers w on w.id = t.worker_id left join users u on u.id = t.user_id
+                      where t.investigation_id = investigations.id and t.role = 'leader' and t.deleted_at is null order by t.created_at limit 1)
+                     where id = ?", [$invId]);
+    }
+
+    /**
+     * RN-INV-04: el plazo de la investigación (investigation_due_days) se cuenta desde la fecha en que ocurrió el evento
+     * (hora de Lima); sin evento, desde hoy.
+     */
+    public static function dueOn(?string $eventId): string
+    {
+        $base = $eventId ? DB::selectOne("select (occurred_at at time zone 'America/Lima')::date as d from sst_events where id = ?", [$eventId])?->d : null;
+
+        return date('Y-m-d', strtotime(($base ?? date('Y-m-d')).' +'.(int) LegalParams::number('investigation_due_days', 10).' days'));
+    }
+
+    /**
+     * RN-INV-03: el representante del comité del equipo es de verdad miembro activo del comité de SST; en empresas con
+     * supervisor (sst_model = supervisor), es el Supervisor SST (designado en COM o con ese rol en la empresa).
+     */
+    private function committeeRepresentativeOk(string $invId, ?string $model): bool
+    {
+        $types = $model === 'supervisor' ? "('supervisor')" : "('committee', 'subcommittee')";
+        if (DB::selectOne("select 1 as ok from investigation_team t
+                             join committee_members cm on cm.deleted_at is null and cm.status = 'active' and (cm.ends_on is null or cm.ends_on >= current_date)
+                              and cm.worker_id in (select t.worker_id union select w.id from workers w where t.user_id is not null and w.user_id = t.user_id and w.deleted_at is null)
+                             join committees c on c.id = cm.committee_id and c.deleted_at is null and c.status <> 'ended' and c.committee_type in {$types}
+                            where t.investigation_id = ? and t.role = 'committee_representative' and t.deleted_at is null limit 1", [$invId])) {
+            return true;
+        }
+
+        return $model === 'supervisor' && (bool) DB::selectOne(
+            "select 1 as ok from investigation_team t
+               join memberships m on m.status = 'active' and m.deleted_at is null and m.company_id = t.company_id
+                and m.user_id in (select t.user_id union select w.user_id from workers w where w.id = t.worker_id)
+               join roles r on r.id = m.role_id and coalesce(r.base_role_code, r.code) = 'sst_supervisor'
+              where t.investigation_id = ? and t.role = 'committee_representative' and t.deleted_at is null limit 1", [$invId]);
     }
 
     private function event(string $op, array &$values, ?object $current, array &$extra): void
@@ -289,7 +345,7 @@ class EventRules extends RecordRules
                 } while (DB::selectOne('select 1 as ok from investigations where code = ? and deleted_at is null', [$values['code']]));
             }
             $values['started_on'] ??= date('Y-m-d');
-            $values['due_on'] ??= date('Y-m-d', strtotime('+'.(int) LegalParams::number('investigation_due_days', 10).' days'));
+            $values['due_on'] ??= self::dueOn($values['event_id'] ?? null);
         }
         // SCR-INV-02: cronología, entrevistas y evidencias como listas (RN-INV-07: sin datos de salud en las entrevistas).
         foreach (['chronology' => 50, 'interviews' => 30, 'evidence_file_ids' => 30] as $col => $max) {
@@ -334,11 +390,16 @@ class EventRules extends RecordRules
                     $this->fail('status', 'Cada causa básica o raíz debe tener su acción correctiva antes de aprobar la investigación.');
                 }
                 // RN-INV-03: el equipo incluye al representante del comité (o al supervisor SST).
+                $model = DB::selectOne('select sst_model from companies where id = ?', [$current->company_id])?->sst_model;
                 if (! DB::selectOne("select 1 as ok from investigation_team where investigation_id = ? and role = 'committee_representative' and deleted_at is null", [$current->id])) {
-                    $model = DB::selectOne('select sst_model from companies where id = ?', [$current->company_id])?->sst_model;
                     $this->fail('status', $model === 'supervisor'
                         ? 'Agrega al supervisor de SST al equipo investigador (rol «Representante del comité»).'
                         : 'Agrega a un miembro del comité de SST al equipo investigador (rol «Representante del comité»).');
+                }
+                if (! $this->committeeRepresentativeOk($current->id, $model)) {
+                    $this->fail('status', $model === 'supervisor'
+                        ? 'El representante del comité del equipo no es el Supervisor de SST: agrega al supervisor designado en Comité SST.'
+                        : 'El representante del comité del equipo no es miembro activo del comité de SST: agrega a un integrante del comité.');
                 }
                 // RN-INV-06: se identifica una causa de gestión (factores del trabajo, sistema de gestión o falta de control) o se justifica.
                 if (! DB::selectOne("select 1 as ok from investigation_causes where investigation_id = ? and deleted_at is null
@@ -440,8 +501,8 @@ class EventRules extends RecordRules
             } while (DB::selectOne('select 1 as ok from investigations where code = ? and deleted_at is null', [$code]));
             DB::insert(
                 "insert into investigations (company_id, event_id, code, method, started_on, due_on, status, created_by, updated_by)
-                 values (?, ?, ?, 'cause_tree', current_date, current_date + ?::int, 'open', ?, ?)",
-                [$e->company_id, $id, $code, (int) LegalParams::number('investigation_due_days', 10), (string) auth()->id(), (string) auth()->id()]
+                 values (?, ?, ?, 'cause_tree', current_date, ?::date, 'open', ?, ?)",
+                [$e->company_id, $id, $code, self::dueOn($id), (string) auth()->id(), (string) auth()->id()]
             );
             DB::update("update sst_events set status = 'under_investigation' where id = ? and status = 'reported'", [$id]);
         }

@@ -34,12 +34,16 @@ class EquipmentCalendarController extends Controller
             $i->overdue = $i->due < $today;
         }
         $sites = DB::select(
-            "select s.id, s.name, s.min_extinguishers,
+            // RN-EQE-08: el mínimo es el del tipo de riesgo de la sede (configurado por la empresa) o el propio de la sede, el mayor.
+            "select s.id, s.name, m.risk_type,
+                    case when s.min_extinguishers is null and m.id is null then null else greatest(coalesce(s.min_extinguishers, 0), coalesce(m.min_extinguishers, 0)) end as min_extinguishers,
                     (select count(*) from emergency_equipment e where e.site_id = s.id and e.deleted_at is null and e.equipment_type = 'fire_extinguisher' and e.status = 'operational') as operational
-               from sites s where s.deleted_at is null and s.status = 'active'".\App\Core\Auth\Scope::andTable('sites', 's').' order by s.name');
+               from sites s left join extinguisher_minimums m on m.id = s.extinguisher_minimum_id and m.deleted_at is null
+              where s.deleted_at is null and s.status = 'active'".\App\Core\Auth\Scope::andTable('sites', 's').' order by s.name');
         foreach ($sites as $s) {
             $s->operational = (int) $s->operational;
-            $s->gap = $s->min_extinguishers !== null && $s->operational < (int) $s->min_extinguishers;
+            $s->min_extinguishers = $s->min_extinguishers === null ? null : (int) $s->min_extinguishers;
+            $s->gap = $s->min_extinguishers !== null && $s->operational < $s->min_extinguishers;
         }
 
         return response()->json(['data' => ['year' => $year, 'items' => $items, 'sites' => $sites]]);

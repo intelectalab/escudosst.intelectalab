@@ -80,6 +80,14 @@ it('un accidente incapacitante calcula su plazo, abre la investigación y no se 
         ->assertStatus(422)->assertJsonPath('errors.status.0', fn ($m) => str_contains($m, 'equipo investigador'));
     $rep = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '40404099', 'first_name' => 'Luz', 'paternal_last_name' => 'Comité'], $h)->json('data.id');
     $this->postJson('/api/v1/records/INV/investigation_team', ['investigation_id' => $inv[0]['id'], 'worker_id' => $rep, 'role' => 'committee_representative'], $h)->assertCreated();
+    // Sin ser miembro activo del comité no basta el rol (RN-INV-03).
+    $this->patchJson("/api/v1/records/INV/investigations/{$inv[0]['id']}", ['status' => 'approved', 'conclusions' => 'Falta de procedimiento y de supervisión.'], $h)
+        ->assertStatus(422)->assertJsonPath('errors.status.0', fn ($m) => str_contains($m, 'miembro activo del comité'));
+    // RN-INV-03: el representante es integrante activo del comité de SST.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    $com = DB::selectOne("select id from committees where committee_type = 'committee' and status = 'active' and deleted_at is null limit 1")?->id
+        ?? DB::selectOne("insert into committees (company_id, committee_type, name, status, period_start_on, period_end_on) values (?, 'committee', 'Comité', 'active', current_date, current_date + 730) returning id", [ANDINAS_ID])->id;
+    DB::insert("insert into committee_members (company_id, committee_id, worker_id, representation, starts_on) values (?, ?, ?, 'workers', current_date)", [ANDINAS_ID, $com, $rep]);
     $this->patchJson("/api/v1/records/INV/investigations/{$inv[0]['id']}", ['status' => 'approved', 'conclusions' => 'Falta de procedimiento y de supervisión.'], $h)->assertOk();
     // RN-INV-05: aprobado, el informe no cambia (solo adendas).
     $this->patchJson("/api/v1/records/INV/investigations/{$inv[0]['id']}", ['conclusions' => 'Otra cosa'], $h)->assertStatus(409);

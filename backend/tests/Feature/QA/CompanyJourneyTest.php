@@ -423,6 +423,10 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     // RN-INV-03: el equipo incluye al representante del comité (o al supervisor SST).
     $rep = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '45454590', 'first_name' => 'Comité', 'paternal_last_name' => 'Representante'], $a)->qaStatus(201)->json('data.id');
     $this->postJson('/api/v1/records/INV/investigation_team', ['investigation_id' => $inv, 'worker_id' => $rep, 'role' => 'committee_representative'], $a)->qaStatus(201);
+    // RN-INV-03: el representante es integrante activo del comité (o el Supervisor SST designado).
+    DB::select("select set_config('app.company_id', ?, false)", [$cid]);
+    $repCom = $model === 'committee' ? $com : DB::selectOne("insert into committees (company_id, committee_type, name, status, period_start_on, period_end_on) values (?, 'supervisor', 'Supervisor SST', 'active', current_date, current_date + 730) returning id", [$cid])->id;
+    DB::insert('insert into committee_members (company_id, committee_id, worker_id, representation, starts_on) values (?, ?, ?, ?, current_date)', [$cid, $repCom, $rep, $model === 'committee' ? 'workers' : 'supervisor']);
     $this->postJson("/api/v1/acr/from/investigation_causes/{$basic}", ['title' => 'Capacitar en manipulación de planchas', 'responsible_user_id' => $bId, 'due_on' => now()->addDays(15)->toDateString()], $a)->qaStatus(201);
     $this->postJson("/api/v1/acr/from/investigation_causes/{$basic}", ['title' => 'Repetida', 'responsible_user_id' => $bId, 'due_on' => now()->addDays(15)->toDateString()], $a)->assertStatus(409);
     // RN-INV-06: sin causa de gestión, se justifica.

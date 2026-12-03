@@ -1324,7 +1324,19 @@
   "holders_notification_required": "Hay que avisar a los titulares",
   "holders_notified_at": "Titulares avisados el",
   "corrective_measures": "Medidas correctivas",
-  "use_position_matrix": "Usa la matriz de capacitación del cargo"
+  "use_position_matrix": "Usa la matriz de capacitación del cargo",
+  "can_message_participants": "Puede enviar mensajes a los participantes",
+  "job_title": "Cargo declarado",
+  "leader_name": "Líder",
+  "dossier_version": "Versión del expediente",
+  "sctr_coverages.source": "Origen",
+  "image_file_id": "Imagen del curso",
+  "refund_policy": "Política de reembolso",
+  "first_expiring_requirement": "Requisito que vence primero",
+  "credentials.observations": "Observaciones (periodo de gracia)",
+  "inspection_overdue": "Inspección vencida",
+  "extinguisher_minimum_id": "Tipo de riesgo (mínimo de extintores)",
+  "risk_type": "Tipo de riesgo"
  },
  "values": {
   "A": "Tipo A",
@@ -2101,7 +2113,14 @@
   "contractor_worker": "Trabajador de contratista",
   "granted": "Permitido",
   "denied": "Denegado",
-  "overridden": "Permitido por excepción"
+  "overridden": "Permitido por excepción",
+  "completed_with_conflicts": "Completado con conflictos",
+  "edited_accepted": "Editado y aceptado",
+  "imported_payroll": "Planilla importada",
+  "rejected_sensitive": "Rechazado por datos sensibles",
+  "sctr_coverages.source.certificate": "Constancia",
+  "sctr_coverages.source.imported_payroll": "Planilla importada",
+  "signed_by_team": "Firmado por el equipo"
  },
  "tables": {
   "absences": "Ausencias",
@@ -2285,6 +2304,7 @@
   "credential_verifications": "Verificaciones del fotocheck",
   "access_events": "Ingresos y salidas",
   "arco_requests": "Solicitudes ARCO",
-  "data_breaches": "Brechas de seguridad"
+  "data_breaches": "Brechas de seguridad",
+  "extinguisher_minimums": "Mínimo de extintores"
  }
 }

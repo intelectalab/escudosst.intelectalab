@@ -922,6 +922,17 @@
     "comment": null
    },
    {
+    "name": "extinguisher_minimum_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "extinguisher_minimums.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -26663,8 +26674,8 @@
     "default": "'draft'",
     "values": [
      "draft",
-     "signed",
-     "in_execution",
+     "signed_by_team",
+     "active",
      "closed",
      "cancelled",
      "not_closed"
@@ -30234,10 +30245,9 @@
     "default": "'operational'",
     "values": [
      "operational",
-     "needs_maintenance",
+     "observed",
      "out_of_service",
-     "retired",
-     "inspection_overdue"
+     "retired"
     ],
     "ref": null,
     "encrypted": false,
@@ -30309,6 +30319,17 @@
     "encrypted": false,
     "generated": null,
     "comment": null
+   },
+   {
+    "name": "inspection_overdue",
+    "type": "boolean",
+    "not_null": true,
+    "default": "false",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "Inspección vencida: sin inspección en equipment_check_days (RN-EQE-02); la fija la revisión diaria"
    },
    {
     "name": "created_at",
@@ -31008,6 +31029,129 @@
    "current_quantity >= 0"
   ],
   "uniques": []
+ },
+ {
+  "table": "extinguisher_minimums",
+  "db": "main",
+  "module": "EQE",
+  "kind": "company",
+  "opts": [],
+  "comment": "[EQE] Mínimo de extintores por tipo de riesgo",
+  "immutable": false,
+  "checks": [],
+  "uniques": [],
+  "columns": [
+   {
+    "name": "id",
+    "type": "uuid",
+    "not_null": true,
+    "default": "uuidv7()",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "company_id",
+    "type": "uuid",
+    "not_null": true,
+    "default": null,
+    "values": null,
+    "ref": "companies.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "risk_type",
+    "type": "text",
+    "not_null": true,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "min_extinguishers",
+    "type": "integer",
+    "not_null": true,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "notes",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "created_at",
+    "type": "timestamptz",
+    "not_null": true,
+    "default": "now()",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "created_by",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "users.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "updated_at",
+    "type": "timestamptz",
+    "not_null": true,
+    "default": "now()",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "updated_by",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "users.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "deleted_at",
+    "type": "timestamptz",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   }
+  ]
  },
  {
   "table": "drills",
@@ -36890,6 +37034,17 @@
     "comment": null
    },
    {
+    "name": "can_message_participants",
+    "type": "boolean",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -39303,6 +39458,39 @@
     "comment": null
    },
    {
+    "name": "token_rotation",
+    "type": "integer",
+    "not_null": true,
+    "default": "0",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[FOT] RN-FOT-08: veces que se cambió el token del QR (el anterior deja de valer)"
+   },
+   {
+    "name": "first_expiring_requirement",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[FOT] SCR-FOT-02: requisito que vence primero, con su fecha (sin datos médicos)"
+   },
+   {
+    "name": "observations",
+    "type": "jsonb",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[FOT] RN-FOT-13: requisitos pendientes dentro de su periodo de gracia (habilitado con observación)"
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -40740,6 +40928,17 @@
     "comment": null
    },
    {
+    "name": "job_title",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -41050,6 +41249,28 @@
      "paused",
      "archived"
     ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "image_file_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "files",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "refund_policy",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
     "ref": null,
     "encrypted": false,
     "generated": null,
@@ -45057,6 +45278,17 @@
    {
     "name": "evidence_file_ids",
     "type": "jsonb",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "leader_name",
+    "type": "text",
     "not_null": false,
     "default": null,
     "values": null,
@@ -49720,6 +49952,20 @@
     "comment": null
    },
    {
+    "name": "source",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": [
+     "certificate",
+     "imported_payroll"
+    ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -51113,6 +51359,17 @@
     "comment": null
    },
    {
+    "name": "version_number",
+    "type": "integer",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -51370,6 +51627,17 @@
    {
     "name": "approved_at",
     "type": "timestamptz",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "dossier_version",
+    "type": "integer",
     "not_null": false,
     "default": null,
     "values": null,
@@ -52176,9 +52444,9 @@
     "values": [
      "received",
      "processing",
-     "applied",
-     "partially_applied",
-     "rejected"
+     "completed",
+     "completed_with_conflicts",
+     "failed"
     ],
     "ref": null,
     "encrypted": false,
@@ -52415,6 +52683,20 @@
     "encrypted": false,
     "generated": null,
     "comment": null
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "not_null": true,
+    "default": "'open'",
+    "values": [
+     "open",
+     "resolved"
+    ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "open → resolved (M-OFF §9)"
    },
    {
     "name": "resolved_by",
@@ -52768,7 +53050,7 @@
      "running",
      "completed",
      "failed",
-     "blocked"
+     "rejected_sensitive"
     ],
     "ref": null,
     "encrypted": false,
@@ -52976,9 +53258,8 @@
     "values": [
      "pending",
      "accepted",
-     "partially_accepted",
-     "rejected",
-     "expired"
+     "edited_accepted",
+     "discarded"
     ],
     "ref": null,
     "encrypted": false,
@@ -53462,8 +53743,7 @@
     "default": "'active'",
     "values": [
      "active",
-     "ended",
-     "revoked"
+     "ended"
     ],
     "ref": null,
     "encrypted": false,
@@ -53650,10 +53930,8 @@
     "values": [
      "sent",
      "accepted",
-     "declined",
      "expired",
-     "revoked",
-     "cancelled"
+     "revoked"
     ],
     "ref": null,
     "encrypted": false,
@@ -55185,6 +55463,17 @@
      "transferred",
      "disposed"
     ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "category",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
     "ref": null,
     "encrypted": false,
     "generated": null,

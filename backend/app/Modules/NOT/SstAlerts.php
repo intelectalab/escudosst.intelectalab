@@ -59,10 +59,11 @@ final class SstAlerts
                       where status in ('open', 'analysis') and due_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
         // M-ATS RN-ATS-05: ATS firmado o en ejecución de un día anterior que no se cerró → «no cerrado».
         $db->update("update ats_forms set status = 'not_closed', updated_at = now()
-                      where status in ('signed', 'in_execution') and performed_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
-        // M-EQE RN-EQE-02: equipo operativo sin inspección en equipment_check_days → «inspección vencida» (vuelve a operativo al inspeccionarlo).
-        $db->update("update emergency_equipment e set status = 'inspection_overdue', updated_at = now()
-                      where e.status = 'operational' and e.deleted_at is null and coalesce(e.installed_on, e.created_at::date) < current_date - ?::int
+                      where status in ('signed_by_team', 'active') and performed_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
+        // M-EQE RN-EQE-02: equipo sin inspección en equipment_check_days → «inspección vencida». No es un estado de la ficha (§9):
+        // es la marca inspection_overdue (semáforo de SCR-EQE-01); la inspección la borra (DocsFieldRules).
+        $db->update("update emergency_equipment e set inspection_overdue = true, updated_at = now()
+                      where not e.inspection_overdue and e.status <> 'retired' and e.deleted_at is null and coalesce(e.installed_on, e.created_at::date) < current_date - ?::int
                         and not exists (select 1 from equipment_checks c where c.equipment_id = e.id and c.deleted_at is null and c.checked_at > now() - make_interval(days => ?::int))",
             [self::days('equipment_check_days', 30), self::days('equipment_check_days', 30)]);
         // M-IPC RN-IPC-08: matriz vigente que pasó su fecha de revisión → «revisión vencida».
@@ -719,7 +720,7 @@ final class SstAlerts
                 'pet.critical_without_pets', 'normal', 'Tarea crítica sin PETS', fn ($r) => "La tarea crítica «{$r->ref}» del IPERC {$r->name} no tiene un PETS vigente.", '/m/ipc?t=iperc_rows&open=', ['sst_manager'], true],
             // M-ATS §10: ATS sin cierre al fin de la jornada (desde la hora ats_close_check_hour) → al supervisor.
             ['ATS', "select id, code as ref, task as name, supervisor_user_id as owner, performed_on as due, 'ats' as kind from ats_forms
-                      where deleted_at is null and status in ('signed', 'in_execution', 'not_closed')
+                      where deleted_at is null and status in ('signed_by_team', 'active', 'not_closed')
                         and (performed_on < (now() at time zone 'America/Lima')::date
                              or (performed_on = (now() at time zone 'America/Lima')::date and extract(hour from now() at time zone 'America/Lima') >= ".self::days('ats_close_check_hour', 18)."))",
                 'ats.not_closed', 'normal', 'ATS sin cerrar', fn ($r) => "El ATS {$r->ref} del ".date('d/m/Y', strtotime($r->due)).' sigue abierto: ciérralo.', '/m/ats?t=ats_forms&open=', [], false],
@@ -963,6 +964,8 @@ final class SstAlerts
         }
         $created += AckCampaigns::daily($db, $company, $enabled);
         $created += $this->extras($db, $company, $enabled);
+        // M-PAS §12: acción correctiva por actividad vencida, si la empresa lo activó (ajuste pas_overdue_creates_action).
+        $created += in_array('PAS', $enabled, true) && in_array('ACR', $enabled, true) ? \App\Modules\PAS\OverdueActions::daily($db, $company) : 0;
 
         if ($digest ?? ((int) now('America/Lima')->format('G') === self::days('digest_hour', 7))) {
             $this->email($db, $company);

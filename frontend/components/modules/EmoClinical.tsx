@@ -16,7 +16,7 @@ type ExamFile = { id: string; file_kind: string; name: string; mime_type: string
 type Exam = {
   id: string; order_id: string | null; exam_type: string; exam_on: string; clinic_name: string | null; clinic_ruc: string | null;
   examining_doctor_name: string | null; examining_doctor_cmp: string | null; results: { exam: string; result: string | null }[];
-  observations: string | null; diagnoses: { code: string; description: string | null }[]; recommendations: string | null;
+  observations: string | null; diagnoses: { code: string; description: string | null }[]; recommendations: string | null; restrictions_clinical?: string | null;
   fitness_result: Fitness; work_restrictions: string | null; fitness_valid_until: string | null; status: string; files: ExamFile[];
 };
 type Order = { id: string; worker_id: string; worker: string; document_masked: string | null; position: string | null; exam_type: string; clinic_name: string | null; clinic_ruc: string | null; scheduled_at: string | null; status: string };
@@ -185,6 +185,7 @@ function ExamBody({ exam }: { exam: Exam }) {
       )}
       {exam.observations && <p><b>Observaciones:</b> {exam.observations}</p>}
       {exam.recommendations && <p><b>Recomendaciones:</b> {exam.recommendations}</p>}
+      {exam.restrictions_clinical && <p><b>Restricciones clínicas:</b> {exam.restrictions_clinical}</p>}
       {exam.fitness_result !== "pending" && (
         <p><b>Aptitud:</b> {FITNESS[exam.fitness_result]?.[0]}{exam.fitness_valid_until ? ` · vigente hasta ${d(exam.fitness_valid_until)}` : ""}{exam.work_restrictions ? ` · ${exam.work_restrictions}` : ""}</p>
       )}
@@ -192,21 +193,27 @@ function ExamBody({ exam }: { exam: Exam }) {
   );
 }
 
-/** Descarga con la clave médica en la cabecera (no se puede abrir como enlace simple). */
+/**
+ * RN-EMO-09: con la clave médica se pide un enlace firmado de corta vida (medical_signed_url_ttl) y se abre en otra pestaña.
+ * El acceso queda registrado al pedir el enlace.
+ */
 async function openFile(id: string, reauthId: string) {
-  const headers: Record<string, string> = { "X-Medical-Reauth": reauthId };
+  const headers: Record<string, string> = { "X-Medical-Reauth": reauthId, "Content-Type": "application/json", Accept: "application/json" };
   const t = session.getToken();
   const c = session.getCompanyId();
   if (t) headers.Authorization = `Bearer ${t}`;
   if (c) headers["X-Company-Id"] = c;
-  const res = await fetch(`${API_URL}/api/v1/emo/files/${id}`, { headers });
+  const tab = window.open("", "_blank");
+  const res = await fetch(`${API_URL}/api/v1/emo/files/${id}/link`, { method: "POST", headers, body: "{}" });
+  const j = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const j = await res.json().catch(() => ({}));
+    tab?.close();
     throw new ApiError(res.status, j.type ?? "error", j.title ?? "Error", j.detail);
   }
-  const url = URL.createObjectURL(await res.blob());
-  window.open(url, "_blank", "noopener");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  if (tab) {
+    tab.opener = null;
+    tab.location.href = j.data.url;
+  } else window.location.assign(j.data.url);
 }
 
 function FileList({ files, reauthId }: { files: ExamFile[]; reauthId: string }) {
@@ -283,7 +290,7 @@ function ResultForm({ med, order, exam, canFitness, onCancel, onSaved }: {
     exam_on: exam?.exam_on?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
     clinic_name: exam?.clinic_name ?? order.clinic_name ?? "", clinic_ruc: exam?.clinic_ruc ?? order.clinic_ruc ?? "",
     examining_doctor_name: exam?.examining_doctor_name ?? "", examining_doctor_cmp: exam?.examining_doctor_cmp ?? "",
-    observations: exam?.observations ?? "", recommendations: exam?.recommendations ?? "",
+    observations: exam?.observations ?? "", recommendations: exam?.recommendations ?? "", restrictions_clinical: exam?.restrictions_clinical ?? "",
     fitness_result: (exam?.fitness_result ?? "pending") as Fitness, work_restrictions: exam?.work_restrictions ?? "",
     fitness_valid_until: exam?.fitness_valid_until?.slice(0, 10) ?? "",
   });
@@ -301,7 +308,7 @@ function ResultForm({ med, order, exam, canFitness, onCancel, onSaved }: {
       await med(`/emo/orders/${order.id}/clinical`, {
         method: "PUT",
         body: {
-          ...f, clinic_ruc: f.clinic_ruc || null, fitness_valid_until: f.fitness_valid_until || null, work_restrictions: f.work_restrictions || null,
+          ...f, clinic_ruc: f.clinic_ruc || null, restrictions_clinical: f.restrictions_clinical || null, fitness_valid_until: f.fitness_valid_until || null, work_restrictions: f.work_restrictions || null,
           results: results.filter((r) => r.exam.trim()), diagnoses: dx.filter((x) => x.code.trim()).map((x) => ({ code: x.code.trim().toUpperCase(), description: x.description || null })),
         },
       });
@@ -373,6 +380,10 @@ function ResultForm({ med, order, exam, canFitness, onCancel, onSaved }: {
 
       <FormField label="Recomendaciones" error={err("recommendations")}>
         <textarea className="filter-control w-full" rows={2} value={f.recommendations} onChange={(e) => set("recommendations", e.target.value)} />
+      </FormField>
+
+      <FormField label="Restricciones clínicas" hint="Dato médico cifrado: solo lo ve el médico. No pasa a la ficha del trabajador." error={err("restrictions_clinical")}>
+        <textarea className="filter-control w-full" rows={2} value={f.restrictions_clinical} onChange={(e) => set("restrictions_clinical", e.target.value)} />
       </FormField>
 
       <div className="grid gap-3 sm:grid-cols-2">

@@ -117,6 +117,6 @@ it('anula una invitación pendiente', function () {
     conConsultant();
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), ANDINAS_ID);
     $id = $this->postJson('/api/v1/con/invitations', ['ruc' => '20605478914', 'legal_name' => 'AgroExport', 'admin_email' => 'g@agro.pe'], $h)->assertCreated()->json('data.id');
-    $this->postJson("/api/v1/con/invitations/{$id}/revoke", [], $h)->assertOk()->assertJsonPath('data.status', 'cancelled');
+    $this->postJson("/api/v1/con/invitations/{$id}/revoke", [], $h)->assertOk()->assertJsonPath('data.status', 'revoked');
     $this->postJson("/api/v1/con/invitations/{$id}/revoke", [], $h)->assertStatus(404);
 });

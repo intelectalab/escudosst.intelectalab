@@ -72,6 +72,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:CH5'])->prefix('ch5')->con
     Route::post('quick', 'quick')->middleware('throttle:30,1');
     Route::get('coverage', 'coverage');
     Route::get('report.xlsx', 'report');
+    Route::get('report.pdf', 'reportPdf');
+    Route::get('calendar', 'calendar');
+    Route::get('workers', 'searchWorkers');
     Route::get('topics', 'topics');
     Route::post('topics', 'saveTopic');
     Route::get('talks/{id}/attendances', 'attendances')->whereUuid('id');
@@ -85,17 +88,27 @@ Route::middleware(['auth:sanctum', 'company', 'module:SIM'])->prefix('sim/drills
     Route::post('evaluation', 'evaluate')->middleware('throttle:30,1');
     Route::get('report', 'report');
 });
+Route::middleware(['auth:sanctum', 'company', 'module:SIM'])->prefix('sim')->controller(\App\Modules\REC\DrillRunController::class)->group(function () {
+    Route::get('calendar', 'calendar');
+    Route::get('brigades', 'brigades');
+});
 
 // Nuevo ATS (M-ATS SCR-ATS-02): copiar pasos desde un PETS, un ATS anterior o filas del IPERC vigente.
 Route::middleware(['auth:sanctum', 'company', 'module:ATS'])->prefix('ats/forms/{id}')->whereUuid('id')->controller(\App\Modules\REC\AtsCopyController::class)->group(function () {
     Route::get('sources', 'sources');
     Route::post('copy', 'copy')->middleware('throttle:30,1');
 });
+// Firmas del equipo (M-ATS SCR-ATS-03): firma asistida uno tras otro en la pantalla del líder.
+Route::middleware(['auth:sanctum', 'company', 'module:ATS'])->prefix('ats')->controller(\App\Modules\REC\AtsSignController::class)->group(function () {
+    Route::get('forms/{id}/participants', 'participants')->whereUuid('id');
+    Route::post('participants/{id}/sign', 'sign')->whereUuid('id')->middleware('throttle:60,1');
+});
 
 // Monitoreo de agentes (M-MAG SCR-MAG-01/02, RN-MAG-04/07): mapa de puntos con semáforo, calendario y conversión de unidades.
 Route::middleware(['auth:sanctum', 'company', 'module:MAG'])->prefix('mag')->controller(\App\Modules\REC\MagOverviewController::class)->group(function () {
     Route::get('points', 'points');
     Route::get('calendar', 'calendar');
+    Route::get('limits', 'limits');
     Route::get('unit-conversions', 'conversions');
     Route::post('unit-conversions', 'storeConversion');
     Route::delete('unit-conversions/{id}', 'deleteConversion')->whereUuid('id');
@@ -164,6 +177,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUI'])->prefix('aui')->con
     Route::get('record-types', 'recordTypes');
     Route::get('audits/{id}/checklist.xlsx', 'checklistXlsx')->whereUuid('id');
     Route::post('audits/{id}/checklist', 'loadChecklist')->whereUuid('id');
+    Route::get('checklist-template', 'checklistTemplate');
+    Route::put('checklist-template', 'saveChecklistTemplate');
     Route::post('audits/{id}/auditor-access', 'auditorAccess')->whereUuid('id')->middleware('throttle:login');
 });
 

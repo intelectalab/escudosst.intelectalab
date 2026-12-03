@@ -22,7 +22,13 @@ use Illuminate\Support\Str;
 class DiagnosisController extends Controller
 {
     /** Código de cada obligación del catálogo (en el orden en que se evalúan). */
-    public const CODES = ['committee', 'iperc', 'pets', 'drills', 'registers', 'training', 'emo', 'policy', 'ppe', 'legal'];
+    public const CODES = ['committee', 'iperc', 'pets', 'drills', 'registers', 'training', 'emo', 'policy', 'ppe', 'legal', 'extinguishers'];
+
+    /** M-SUN §7: brechas ponderadas por gravedad que se muestran primero en la portada (SCR-SUN-01). */
+    public const TOP_GAPS = 5;
+
+    /** Prioridad de la acción sugerida en ACR según la gravedad de la infracción. */
+    public const ACTION_PRIORITY = ['minor' => 'low', 'serious' => 'medium', 'very_serious' => 'high'];
 
     public const CHECKLIST_VERSION = 'SUN-2026.1';
 
@@ -116,6 +122,7 @@ class DiagnosisController extends Controller
             $this->policy($workers),
             $this->ppe($today),
             $this->legal($today),
+            $this->extinguishers(),
         ];
         $severity = json_decode(LegalParams::text('sunafil_obligation_severity', '{}'), true) ?: [];
         $weights = ['minor' => LegalParams::number('sunafil_weight_minor', 1), 'serious' => LegalParams::number('sunafil_weight_serious', 2),
@@ -152,10 +159,28 @@ class DiagnosisController extends Controller
             $a['severity_label'] = self::SEVERITY_LABEL[$a['severity']];
             $areas[] = $a;
         }
+        // M-SUN §7 y §12: cada brecha lleva su acción sugerida para ACR (no se abre sola: la crea quien revisa) y, si ya se
+        // creó, la acción abierta.
+        $open = [];
+        foreach (DB::select("select id, code, title, status from corrective_actions where deleted_at is null and source_type = 'other' and title like ?
+                               and status not in ('verified', 'cancelled') order by created_at", [self::ACTION_PREFIX.'%']) as $x) {
+            $open[$x->title] = ['id' => $x->id, 'code' => $x->code, 'status' => $x->status];
+        }
+        foreach ($areas as &$a) {
+            $a['gap_weight'] = $a['pct'] === null || $a['result'] === 'complies' ? 0 : (int) round($weights[$a['severity']] * (100 - $a['pct']));
+            $a['suggested_action'] = $a['gap_weight'] > 0 ? ['title' => self::actionTitle($a['name']), 'priority' => self::ACTION_PRIORITY[$a['severity']]] : null;
+            $a['action'] = $a['suggested_action'] ? ($open[$a['suggested_action']['title']] ?? null) : null;
+        }
+        unset($a);
         $measured = array_filter($areas, fn ($a) => $a['pct'] !== null);
         $score = $measured ? (int) round(array_sum(array_column($measured, 'pct')) / count($measured)) : null;
         $wsum = array_sum(array_map(fn ($a) => $weights[$a['severity']], $measured));
         $weighted = $measured && $wsum > 0 ? (int) round(array_sum(array_map(fn ($a) => $a['pct'] * $weights[$a['severity']], $measured)) / $wsum) : null;
+        // SCR-SUN-01: top de brechas ponderadas por gravedad (factor sunafil_weight_* de su gravedad × lo que falta para cumplir).
+        $gaps = array_values(array_filter($areas, fn ($a) => $a['gap_weight'] > 0));
+        usort($gaps, fn ($x, $y) => [$y['gap_weight'], $x['pct']] <=> [$x['gap_weight'], $y['pct']]);
+        $top = array_map(fn ($a) => array_intersect_key($a, array_flip(['code', 'name', 'module', 'table', 'pct', 'tone', 'detail', 'severity', 'severity_label', 'gap_weight', 'suggested_action', 'action', 'enabled', 'no_module', 'sector'])),
+            array_slice($gaps, 0, self::TOP_GAPS));
 
         return [
             'score' => $score,
@@ -164,7 +189,60 @@ class DiagnosisController extends Controller
             'checklist_version' => self::CHECKLIST_VERSION,
             'evaluated_at' => now('America/Lima')->toIso8601String(),
             'areas' => $areas,
+            'top_gaps' => $top,
         ];
+    }
+
+    /** Inicio del título de las acciones que se crean desde una brecha del autodiagnóstico. */
+    public const ACTION_PREFIX = 'Brecha SUNAFIL: ';
+
+    public static function actionTitle(string $area): string
+    {
+        return self::ACTION_PREFIX.$area;
+    }
+
+    /**
+     * POST /sun/diagnosis/{code}/action {responsible_user_id?, due_on?} — M-SUN §12: la brecha del autodiagnóstico pasa a ACR como
+     * acción correctiva (origen «otro», con la brecha y su gravedad en la descripción). Solo se crea cuando alguien la acepta y una
+     * vez mientras siga abierta.
+     */
+    public function createAction(Request $request, string $code): JsonResponse
+    {
+        if (! in_array('acr.corrective_actions.create', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no crea acciones correctivas (o la empresa no tiene el módulo de acciones correctivas).');
+        }
+        $d = $request->validate(['responsible_user_id' => ['nullable', 'uuid'], 'due_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today']],
+            ['due_on.after_or_equal' => 'La fecha límite no puede ser pasada.']);
+        $a = collect($this->evaluate()['areas'])->firstWhere('code', $code) ?? throw ApiProblem::notFound('La obligación no existe en el catálogo.');
+        if (! $a['suggested_action']) {
+            throw new ApiProblem(409, 'conflict', 'Sin brecha', 'Esa obligación no tiene brecha: no hay acción que sugerir.');
+        }
+        if ($a['action']) {
+            throw new ApiProblem(409, 'conflict', 'Ya existe', "La brecha ya tiene la acción {$a['action']['code']} abierta.", ['action' => $a['action']]);
+        }
+        if (isset($d['responsible_user_id']) && ! DB::selectOne("select 1 as ok from memberships where user_id = ? and status = 'active' and deleted_at is null", [$d['responsible_user_id']])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El responsable no es usuario de la empresa.', ['errors' => ['responsible_user_id' => ['El responsable no es usuario de la empresa.']]]);
+        }
+        $desc = "{$a['detail']} Gravedad de la infracción: {$a['severity_label']}. Sugerida por el autodiagnóstico SUNAFIL del ".now('America/Lima')->format('d/m/Y').'.';
+        $id = \App\Modules\ACR\AutoAction::create(app(CompanyContext::class)->companyId, 'other', null, $a['suggested_action']['title'], $desc,
+            $d['responsible_user_id'] ?? null, $d['due_on'] ?? null, $a['suggested_action']['priority']);
+
+        return response()->json(['data' => DB::selectOne('select id, code, title, status, priority, due_on from corrective_actions where id = ?', [$id])], 201);
+    }
+
+    /** RN-EQE-08: sedes con el mínimo de extintores de su tipo de riesgo (configurado por la empresa) cubierto con extintores operativos. */
+    private function extinguishers(): array
+    {
+        $sites = ExtinguisherGap::sites();
+        if (! $sites) {
+            return $this->area('Extintores por sede', 'EQE', 'extinguisher_minimums', null, 'No hay un mínimo de extintores configurado: define los tipos de riesgo con su mínimo y asígnalos a cada sede.');
+        }
+        $below = array_values(array_filter($sites, fn ($s) => (int) $s->have < (int) $s->required));
+        $ok = count($sites) - count($below);
+
+        return $this->area('Extintores por sede', 'EQE', 'emergency_equipment', $ok * 100 / count($sites),
+            $below ? "{$ok} de ".count($sites).' sedes con el mínimo de extintores operativos · bajo el mínimo: '.implode(', ', array_map(fn ($s) => ExtinguisherGap::label($s), array_slice($below, 0, 5))).'.'
+                : 'Todas las sedes tienen el mínimo de extintores operativos de su tipo de riesgo.');
     }
 
     /** Etiqueta del documento de DOC que lo vincula como evidencia manual de una obligación (RN-SUN-03). */

@@ -67,8 +67,8 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
     { label: "Asistentes registrados", table: "talk_attendances", color: "teal" },
   ],
   ATS: [
-    { label: "En ejecución", table: "ats_forms", filters: { status: "in_execution" }, color: "brand" },
-    { label: "Firmados", table: "ats_forms", filters: { status: "signed" }, color: "ok" },
+    { label: "Activos", table: "ats_forms", filters: { status: "active" }, color: "brand" },
+    { label: "Firmados por el equipo", table: "ats_forms", filters: { status: "signed_by_team" }, color: "ok" },
     { label: "En borrador", table: "ats_forms", filters: { status: "draft" }, color: "amber" },
     { label: "Cerrados", table: "ats_forms", filters: { status: "closed" }, color: "teal" },
   ],
@@ -105,7 +105,7 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
   EQE: [
     { label: "Equipos operativos", table: "emergency_equipment", filters: { status: "operational" }, color: "ok" },
     { label: "Por mantener (30 días)", table: "emergency_equipment", filters: { next_maintenance_on__lte: "+30d" }, color: "amber" },
-    { label: "Fuera de servicio", table: "emergency_equipment", filters: { status: "needs_maintenance,out_of_service" }, color: "bad" },
+    { label: "Fuera de servicio", table: "emergency_equipment", filters: { status: "observed,out_of_service" }, color: "bad" },
     { label: "Botiquines", table: "first_aid_kits", color: "teal" },
   ],
   SIM: [

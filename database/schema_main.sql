@@ -566,12 +566,14 @@ CREATE TABLE IF NOT EXISTS workers (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
+  recommendation_opt_out_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_workers_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_workers_1 CHECK (termination_on IS NULL OR hire_on IS NULL OR termination_on >= hire_on),
   CONSTRAINT ck_workers_2 CHECK (status <> 'terminated' OR termination_on IS NOT NULL)
 );
 COMMENT ON TABLE workers IS '[TRB] Ficha única del trabajador (legajo SST)';
+COMMENT ON COLUMN workers.recommendation_opt_out_at IS '[AUL] Se dio de baja de las recomendaciones de cursos por correo o WhatsApp (RN-AUL-30: no aplica a la capacitación obligatoria)';
 COMMENT ON COLUMN workers.document_number IS '[CIFRADO EN APLICACIÓN]';
 COMMENT ON COLUMN workers.document_number_hash IS 'HMAC del número para búsqueda y unicidad';
 COMMENT ON COLUMN workers.document_last4 IS 'para mostrar enmascarado';
@@ -3179,7 +3181,7 @@ CREATE TABLE IF NOT EXISTS ats_forms (
   longitude numeric(9,6),
   started_at timestamptz,
   closed_at timestamptz,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'signed', 'in_execution', 'closed', 'cancelled', 'not_closed')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'signed_by_team', 'active', 'closed', 'cancelled', 'not_closed')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -3607,7 +3609,7 @@ CREATE TABLE IF NOT EXISTS emergency_equipment (
   expires_on date,
   latitude numeric(9,6),
   longitude numeric(9,6),
-  status text NOT NULL DEFAULT 'operational' CHECK (status IN ('operational', 'needs_maintenance', 'out_of_service', 'retired', 'inspection_overdue')),
+  status text NOT NULL DEFAULT 'operational' CHECK (status IN ('operational', 'observed', 'out_of_service', 'retired')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -3619,11 +3621,13 @@ CREATE TABLE IF NOT EXISTS emergency_equipment (
   next_hydrostatic_test_on date,
   manufacture_date date,
   next_inspection_on date,
+  inspection_overdue boolean NOT NULL DEFAULT false,
   PRIMARY KEY (id),
   CONSTRAINT uq_emergency_equipment_company_id_id UNIQUE (company_id, id)
 );
 COMMENT ON TABLE emergency_equipment IS '[EQE] Equipo de emergencia (extintores, luces, alarmas, lavaojos…)';
 COMMENT ON COLUMN emergency_equipment.specs IS 'agente, capacidad, clase';
+COMMENT ON COLUMN emergency_equipment.inspection_overdue IS '[EQE] Inspección vencida: sin inspección en equipment_check_days (RN-EQE-02); la fija la revisión diaria';
 
 -- EQE · equipment_checks (company, sync)
 CREATE TABLE IF NOT EXISTS equipment_checks (
@@ -3731,10 +3735,12 @@ CREATE TABLE IF NOT EXISTS drills (
   deleted_at timestamptz,
   alarm_time timestamptz,
   evacuation_complete_time timestamptz,
+  zone_counts jsonb,
   PRIMARY KEY (id),
   CONSTRAINT uq_drills_company_id_id UNIQUE (company_id, id)
 );
 COMMENT ON TABLE drills IS '[SIM] Simulacro programado y ejecutado (registro obligatorio)';
+COMMENT ON COLUMN drills.zone_counts IS '[SIM] Conteo por zona segura en la ejecución (SCR-SIM-02): [{zone, count}]';
 
 -- SIM · drill_participants (company, sync)
 CREATE TABLE IF NOT EXISTS drill_participants (
@@ -4649,6 +4655,9 @@ CREATE TABLE IF NOT EXISTS course_recommendations (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
+  channels_sent text[],
+  delivery_attempted_at timestamptz,
+  delivery_note text,
   PRIMARY KEY (id),
   CONSTRAINT uq_course_recommendations_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_course_recommendations_1 CHECK (((worker_id IS NOT NULL)::int + (external_learner_id IS NOT NULL)::int + (buyer_company_ruc IS NOT NULL)::int) = 1),
@@ -4663,6 +4672,10 @@ CREATE TABLE IF NOT EXISTS course_recommendations (
   CONSTRAINT ck_course_recommendations_10 CHECK (target_scope <> 'area' OR target_area_id IS NOT NULL)
 );
 COMMENT ON TABLE course_recommendations IS '[AUL] Recomendación de un curso a un trabajador, participante externo o empresa compradora, con su embudo de conversión';
+COMMENT ON COLUMN course_recommendations.channels_sent IS '[AUL] Canales por los que salió la recomendación además del portal (email, whatsapp)';
+COMMENT ON COLUMN course_recommendations.delivery_attempted_at IS '[AUL] Último intento de entrega por correo o WhatsApp';
+COMMENT ON COLUMN course_recommendations.delivery_note IS '[AUL] Por qué no salió por correo o WhatsApp (sin consentimiento, de baja, sin contacto, error del proveedor)';
+CREATE INDEX IF NOT EXISTS idx_course_recommendations_delivery ON course_recommendations (company_id, sent_at) WHERE channel IN ('email', 'whatsapp') AND delivery_attempted_at IS NULL AND deleted_at IS NULL;
 COMMENT ON COLUMN course_recommendations.course_offer_id IS 'oferta de venta cuando el destinatario es externo';
 COMMENT ON COLUMN course_recommendations.buyer_company_ruc IS 'empresa compradora destinataria';
 COMMENT ON COLUMN course_recommendations.recommended_by IS 'autor de la recomendación manual o aprobador de la sugerencia de IA';
@@ -4963,6 +4976,8 @@ CREATE TABLE IF NOT EXISTS course_offers (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
+  image_file_id uuid,
+  refund_policy text,
   PRIMARY KEY (id),
   CONSTRAINT uq_course_offers_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_course_offers_1 CHECK (currency = 'PEN'),
@@ -4975,6 +4990,8 @@ CREATE TABLE IF NOT EXISTS course_offers (
   CONSTRAINT ck_course_offers_8 CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
 );
 COMMENT ON TABLE course_offers IS '[VTA] Curso a la venta: precio en soles (lo define la empresa), vigencia del acceso, cupo y visibilidad en el catálogo público';
+COMMENT ON COLUMN course_offers.image_file_id IS '[VTA] Imagen del curso en el catálogo público (SCR-VTA-03)';
+COMMENT ON COLUMN course_offers.refund_policy IS '[VTA] Política de reembolso que la empresa muestra en la ficha pública (SCR-VTA-03/15)';
 COMMENT ON COLUMN course_offers.slug IS 'identificador en la URL del catálogo público';
 COMMENT ON COLUMN course_offers.title IS 'título comercial';
 COMMENT ON COLUMN course_offers.list_price IS 'precio de lista con IGV (dato de la empresa)';
@@ -5062,6 +5079,7 @@ CREATE TABLE IF NOT EXISTS orders (
   manual_payment_evidence_file_id uuid,
   refunded_total numeric(12,2) NOT NULL DEFAULT 0,
   refund_reason text,
+  terms_accepted_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_orders_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_orders_1 CHECK (currency = 'PEN'),
@@ -5075,6 +5093,7 @@ CREATE TABLE IF NOT EXISTS orders (
   CONSTRAINT ck_orders_9 CHECK (status <> 'voided' OR void_reason IS NOT NULL)
 );
 COMMENT ON TABLE orders IS '[VTA] Pedido de compra de cursos (persona o empresa compradora con RUC), totales con IGV e idempotencia';
+COMMENT ON COLUMN orders.terms_accepted_at IS '[VTA] Aceptación de los términos de la compra en el carrito (SCR-VTA-16, RN-VTA-19)';
 COMMENT ON COLUMN orders.order_number IS 'correlativo legible, p. ej. PED-2026-000031';
 COMMENT ON COLUMN orders.buyer_document_number IS '[CIFRADO EN APLICACIÓN]';
 COMMENT ON COLUMN orders.buyer_phone IS '[CIFRADO EN APLICACIÓN]';
@@ -5121,7 +5140,7 @@ COMMENT ON COLUMN order_items.course_license_id IS 'cupos generados al pagarse (
 CREATE TABLE IF NOT EXISTS payment_gateways (
   id uuid NOT NULL DEFAULT uuidv7(),
   company_id uuid NOT NULL,
-  provider text NOT NULL CHECK (provider IN ('culqi', 'niubiz', 'izipay', 'mercadopago')),
+  provider text NOT NULL CHECK (provider IN ('culqi', 'niubiz', 'izipay', 'mercadopago', 'fake')),
   name text NOT NULL,
   mode text NOT NULL DEFAULT 'test' CHECK (mode IN ('test', 'production')),
   public_key text,
@@ -5157,7 +5176,7 @@ CREATE TABLE IF NOT EXISTS payment_transactions (
   company_id uuid NOT NULL,
   order_id uuid NOT NULL,
   payment_gateway_id uuid NOT NULL,
-  provider text NOT NULL CHECK (provider IN ('culqi', 'niubiz', 'izipay', 'mercadopago')),
+  provider text NOT NULL CHECK (provider IN ('culqi', 'niubiz', 'izipay', 'mercadopago', 'fake')),
   external_id text NOT NULL,
   provider_reference text,
   kind text NOT NULL DEFAULT 'charge' CHECK (kind IN ('charge', 'refund', 'chargeback')),
@@ -6276,11 +6295,13 @@ CREATE TABLE IF NOT EXISTS devices (
   deleted_at timestamptz,
   credential_hash bytea,
   last_login_at timestamptz,
+  local_key_version integer NOT NULL DEFAULT 1,
   PRIMARY KEY (id),
   CONSTRAINT uq_devices_company_id_id UNIQUE (company_id, id)
 );
 COMMENT ON TABLE devices IS '[OFF] Dispositivo registrado para uso offline (revocable)';
 COMMENT ON COLUMN devices.push_token IS '[CIFRADO EN APLICACIÓN]';
+COMMENT ON COLUMN devices.local_key_version IS 'versión de la llave local derivada de la sesión (RN-OFF-04)';
 
 -- OFF · sync_batches (company)
 CREATE TABLE IF NOT EXISTS sync_batches (
@@ -6301,7 +6322,7 @@ CREATE TABLE IF NOT EXISTS sync_batches (
   conflict_count integer NOT NULL DEFAULT 0,
   rejected_count integer NOT NULL DEFAULT 0,
   error_summary jsonb,
-  status text NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'processing', 'applied', 'partially_applied', 'rejected')),
+  status text NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'processing', 'completed', 'completed_with_conflicts', 'failed')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -6328,6 +6349,7 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
   server_snapshot jsonb,
   conflict_type text NOT NULL CHECK (conflict_type IN ('version_mismatch', 'deleted_on_server', 'validation_failed', 'permission_denied', 'duplicate', 'state_transition')),
   resolution text NOT NULL DEFAULT 'pending' CHECK (resolution IN ('pending', 'client_wins', 'server_wins', 'merged', 'discarded')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
   resolved_by uuid,
   resolved_at timestamptz,
   resolution_notes text,
@@ -6338,9 +6360,11 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
   deleted_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_sync_conflicts_company_id_id UNIQUE (company_id, id),
-  CONSTRAINT ck_sync_conflicts_1 CHECK (resolution = 'pending' OR resolved_at IS NOT NULL)
+  CONSTRAINT ck_sync_conflicts_1 CHECK (resolution = 'pending' OR resolved_at IS NOT NULL),
+  CONSTRAINT ck_sync_conflicts_2 CHECK ((status = 'open') = (resolution = 'pending'))
 );
 COMMENT ON TABLE sync_conflicts IS '[OFF] Conflicto de sincronización registrado (no se pisa; se resuelve)';
+COMMENT ON COLUMN sync_conflicts.status IS 'open → resolved (M-OFF §9)';
 
 -- IAA · ai_requests (company)
 CREATE TABLE IF NOT EXISTS ai_requests (
@@ -6365,7 +6389,7 @@ CREATE TABLE IF NOT EXISTS ai_requests (
   input_hash text,
   input_fields text[],
   idempotency_key text,
-  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'blocked')),
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'completed', 'failed', 'rejected_sensitive')),
   error_code text,
   completed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -6393,7 +6417,7 @@ CREATE TABLE IF NOT EXISTS ai_suggestions (
   payload jsonb NOT NULL,
   rationale text,
   confidence numeric(4,3),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'partially_accepted', 'rejected', 'expired')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'edited_accepted', 'discarded')),
   reviewed_by uuid,
   reviewed_at timestamptz,
   review_notes text,
@@ -6407,7 +6431,7 @@ CREATE TABLE IF NOT EXISTS ai_suggestions (
   deleted_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_ai_suggestions_company_id_id UNIQUE (company_id, id),
-  CONSTRAINT ck_ai_suggestions_1 CHECK (status IN ('pending','expired') OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CONSTRAINT ck_ai_suggestions_1 CHECK (status = 'pending' OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)),
   CONSTRAINT ck_ai_suggestions_2 CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 1)
 );
 COMMENT ON TABLE ai_suggestions IS '[IAA] Sugerencia de la IA pendiente de revisión humana (la IA nunca aplica cambios)';
@@ -6450,7 +6474,7 @@ CREATE TABLE IF NOT EXISTS consultant_assignments (
   is_lead boolean NOT NULL DEFAULT false,
   starts_on date NOT NULL DEFAULT current_date,
   ends_on date,
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended', 'revoked')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended')),
   notes text,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
@@ -6472,7 +6496,7 @@ CREATE TABLE IF NOT EXISTS client_invitations (
   token_hash bytea NOT NULL,
   message text,
   access_level text NOT NULL DEFAULT 'full_management' CHECK (access_level IN ('full_management', 'read_only')),
-  status text NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'accepted', 'declined', 'expired', 'revoked', 'cancelled')),
+  status text NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'accepted', 'expired', 'revoked')),
   sent_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   responded_at timestamptz,
@@ -10406,6 +10430,7 @@ ALTER TABLE external_learners ADD CONSTRAINT fk_external_learners_created_by FOR
 ALTER TABLE external_learners ADD CONSTRAINT fk_external_learners_updated_by FOREIGN KEY (updated_by) REFERENCES users (id);
 ALTER TABLE course_offers ADD CONSTRAINT fk_course_offers_company_id FOREIGN KEY (company_id) REFERENCES companies (id);
 ALTER TABLE course_offers ADD CONSTRAINT fk_course_offers_course_id FOREIGN KEY (course_id) REFERENCES courses (id);
+ALTER TABLE course_offers ADD CONSTRAINT fk_course_offers_image_file_id FOREIGN KEY (company_id, image_file_id) REFERENCES files (company_id, id);
 CREATE INDEX IF NOT EXISTS idx_course_offers_fk_course_id ON course_offers (course_id);
 ALTER TABLE course_offers ADD CONSTRAINT fk_course_offers_created_by FOREIGN KEY (created_by) REFERENCES users (id);
 ALTER TABLE course_offers ADD CONSTRAINT fk_course_offers_updated_by FOREIGN KEY (updated_by) REFERENCES users (id);
@@ -17642,6 +17667,213 @@ COMMENT ON COLUMN credential_types.use_position_matrix IS '[FOT] RN-FOT-10: los 
 ALTER TABLE arco_requests ADD COLUMN IF NOT EXISTS external_learner_id uuid REFERENCES external_learners (id);
 CREATE INDEX IF NOT EXISTS idx_arco_requests_external_learner ON arco_requests (external_learner_id);
 COMMENT ON COLUMN arco_requests.external_learner_id IS '[TRB] Participante externo que pide (M-VTA RN-VTA-19); el trabajador va en worker_id';
+
+-- VTA · pasarela de pagos y comprobantes de la empresa vendedora (added): RN-VTA-04 a 09 y 17, SCR-VTA-10 y 11
+ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS secrets_enc text;
+ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS last_webhook_at timestamptz;
+ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS last_error text;
+ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS invalid_signature_count integer NOT NULL DEFAULT 0;
+COMMENT ON COLUMN payment_gateways.secrets_enc IS '[VTA] llave secreta y secreto del webhook cifrados por la aplicación (RN-VTA-04); secret_key_ref y webhook_secret_ref apuntan aquí';
+COMMENT ON COLUMN payment_gateways.invalid_signature_count IS '[VTA] webhooks seguidos con firma inválida (vuelve a 0 con una firma válida)';
+-- docs/13 DA-24: simulador «fake» de PaymentGateway, solo en modo de pruebas
+ALTER TABLE payment_gateways ADD CONSTRAINT ck_payment_gateways_fake_test CHECK (provider <> 'fake' OR mode = 'test');
+ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS retry_count integer NOT NULL DEFAULT 0;
+ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS next_retry_at timestamptz;
+ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS last_error text;
+COMMENT ON COLUMN sales_documents.next_retry_at IS '[VTA] siguiente reintento automático tras un error de envío al proveedor';
+CREATE TABLE IF NOT EXISTS sales_document_series (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  company_id uuid NOT NULL REFERENCES companies (id),
+  document_type text NOT NULL CHECK (document_type IN ('receipt', 'invoice', 'credit_note')),
+  for_document_type text CHECK (for_document_type IN ('receipt', 'invoice')),
+  series text NOT NULL,
+  next_number integer NOT NULL DEFAULT 1,
+  provider text NOT NULL DEFAULT 'manual',
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  deleted_at timestamptz,
+  PRIMARY KEY (id),
+  CONSTRAINT uq_sales_document_series_company_id_id UNIQUE (company_id, id),
+  CONSTRAINT ck_sales_document_series_1 CHECK (series ~ '^[BF][A-Z0-9]{3}$'),
+  CONSTRAINT ck_sales_document_series_2 CHECK (next_number > 0),
+  CONSTRAINT ck_sales_document_series_3 CHECK ((document_type = 'credit_note') = (for_document_type IS NOT NULL)),
+  CONSTRAINT ck_sales_document_series_4 CHECK (left(series, 1) = CASE coalesce(for_document_type, document_type) WHEN 'invoice' THEN 'F' ELSE 'B' END)
+);
+COMMENT ON TABLE sales_document_series IS '[VTA] Series de comprobantes de la empresa vendedora (su RUC, no el de EscudoSST) con su correlativo y el proveedor que las emite (manual mientras no se elija uno)';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_document_series_1 ON sales_document_series (company_id, document_type, series) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_document_series_2 ON sales_document_series (company_id, document_type, coalesce(for_document_type, '')) WHERE is_active AND deleted_at IS NULL;
+CREATE TRIGGER trg_sales_document_series_updated_at BEFORE UPDATE ON sales_document_series FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+ALTER TABLE sales_document_series ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales_document_series FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_sales_document_series_company ON sales_document_series TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+GRANT SELECT, INSERT, UPDATE ON sales_document_series TO escudo_app;
+
+-- AUL · trainer_permissions.can_message_participants (added): M-AUL §5 y SCR-AUL-13, mensajes del capacitador a sus participantes
+ALTER TABLE trainer_permissions ADD COLUMN IF NOT EXISTS can_message_participants boolean NOT NULL DEFAULT false;
+
+-- VTA · external_learners.job_title (added): M-VTA §5, cargo declarado del participante externo (perfil similar, RN-AUL-24)
+ALTER TABLE external_learners ADD COLUMN IF NOT EXISTS job_title text;
+COMMENT ON COLUMN external_learners.job_title IS 'cargo declarado por el participante (perfil similar, RN-AUL-24)';
+
+-- INV · investigations.leader_name (added): SCR-INV-01, líder del equipo investigador en la lista
+ALTER TABLE investigations ADD COLUMN IF NOT EXISTS leader_name text;
+COMMENT ON COLUMN investigations.leader_name IS '[INV] SCR-INV-01: nombre del líder del equipo investigador (lo fija el sistema)';
+
+-- SCT · sctr_coverages.source (added): M-SCT §5, origen de la cobertura (constancia o planilla importada)
+ALTER TABLE sctr_coverages ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'certificate';
+ALTER TABLE sctr_coverages DROP CONSTRAINT IF EXISTS ck_sctr_coverages_source;
+ALTER TABLE sctr_coverages ADD CONSTRAINT ck_sctr_coverages_source CHECK (source IN ('certificate', 'imported_payroll'));
+COMMENT ON COLUMN sctr_coverages.source IS '[SCT] Origen de la cobertura: constancia o planilla importada (M-SCT §5)';
+
+-- SUN · versiones del expediente y documento visto por el inspector (added): RN-SUN-05, RN-SUN-09
+ALTER TABLE inspection_dossiers ADD COLUMN IF NOT EXISTS version_number integer NOT NULL DEFAULT 0;
+COMMENT ON COLUMN inspection_dossiers.version_number IS '[SUN] RN-SUN-05: versión del expediente (cada armado suma una)';
+ALTER TABLE dossier_items ADD COLUMN IF NOT EXISTS dossier_version integer;
+COMMENT ON COLUMN dossier_items.dossier_version IS '[SUN] RN-SUN-05: versión del expediente en que se congeló el ítem';
+ALTER TABLE dossier_share_accesses ADD COLUMN IF NOT EXISTS dossier_item_id uuid;
+COMMENT ON COLUMN dossier_share_accesses.dossier_item_id IS '[SUN] RN-SUN-09: ítem del expediente que vio el inspector';
+ALTER TABLE dossier_share_accesses DROP CONSTRAINT IF EXISTS dossier_share_accesses_action_check;
+ALTER TABLE dossier_share_accesses ADD CONSTRAINT dossier_share_accesses_action_check CHECK (action IN ('created', 'approved', 'rejected', 'view', 'document', 'download', 'denied', 'revoked'));
+
+-- FOT · rotación del token del QR, requisito que vence primero y observaciones de gracia (added): RN-FOT-08, SCR-FOT-02, RN-FOT-13
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS token_rotation integer NOT NULL DEFAULT 0;
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS first_expiring_requirement text;
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS observations jsonb;
+COMMENT ON COLUMN credentials.token_rotation IS '[FOT] RN-FOT-08: veces que se cambió el token del QR (el anterior deja de valer)';
+COMMENT ON COLUMN credentials.first_expiring_requirement IS '[FOT] SCR-FOT-02: requisito que vence primero, con su fecha (sin datos médicos)';
+COMMENT ON COLUMN credentials.observations IS '[FOT] RN-FOT-13: requisitos pendientes dentro de su periodo de gracia (habilitado con observación)';
+
+-- EQE · extinguisher_minimums (company) y sites.extinguisher_minimum_id (added): RN-EQE-08, mínimo de extintores por tipo de riesgo configurado por la empresa
+CREATE TABLE IF NOT EXISTS extinguisher_minimums (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  company_id uuid NOT NULL REFERENCES companies (id),
+  risk_type text NOT NULL,
+  min_extinguishers integer NOT NULL CHECK (min_extinguishers > 0),
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  deleted_at timestamptz,
+  PRIMARY KEY (id),
+  CONSTRAINT uq_extinguisher_minimums_company_id_id UNIQUE (company_id, id)
+);
+COMMENT ON TABLE extinguisher_minimums IS '[EQE] Mínimo de extintores por tipo de riesgo que configura la empresa (RN-EQE-08)';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_extinguisher_minimums_risk_type ON extinguisher_minimums (company_id, lower(risk_type)) WHERE deleted_at IS NULL;
+ALTER TABLE extinguisher_minimums ENABLE ROW LEVEL SECURITY;
+ALTER TABLE extinguisher_minimums FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_extinguisher_minimums_company ON extinguisher_minimums;
+CREATE POLICY rls_extinguisher_minimums_company ON extinguisher_minimums USING (company_id = (NULLIF(current_setting('app.company_id', true), ''))::uuid) WITH CHECK (company_id = (NULLIF(current_setting('app.company_id', true), ''))::uuid);
+GRANT SELECT, INSERT, UPDATE ON extinguisher_minimums TO escudo_app;
+GRANT SELECT, INSERT, UPDATE ON extinguisher_minimums TO escudo_definer;
+DROP TRIGGER IF EXISTS trg_extinguisher_minimums_updated_at ON extinguisher_minimums;
+CREATE TRIGGER trg_extinguisher_minimums_updated_at BEFORE UPDATE ON extinguisher_minimums FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+ALTER TABLE sites ADD COLUMN IF NOT EXISTS extinguisher_minimum_id uuid;
+ALTER TABLE sites DROP CONSTRAINT IF EXISTS fk_sites_extinguisher_minimum_id;
+ALTER TABLE sites ADD CONSTRAINT fk_sites_extinguisher_minimum_id FOREIGN KEY (company_id, extinguisher_minimum_id) REFERENCES extinguisher_minimums (company_id, id);
+COMMENT ON COLUMN sites.extinguisher_minimum_id IS '[EQE] RN-EQE-08: tipo de riesgo de la sede (fija su mínimo de extintores)';
+
+-- ---------- Datos que las fichas no dan: campos configurables (2026_12_03_000800)
+CREATE TABLE IF NOT EXISTS ubigeo_districts (
+  code char(6) NOT NULL CHECK (code ~ '^[0-9]{6}$'),
+  department text NOT NULL,
+  province text NOT NULL,
+  district text NOT NULL,
+  source text,
+  loaded_at timestamptz NOT NULL DEFAULT now(),
+  loaded_by uuid REFERENCES users (id),
+  PRIMARY KEY (code)
+);
+COMMENT ON TABLE ubigeo_districts IS '[TEN] Catálogo de ubigeo del INEI (departamento, provincia, distrito); lo importa el Dueño del archivo oficial';
+GRANT SELECT ON ubigeo_districts TO escudo_app;
+GRANT SELECT ON ubigeo_districts TO escudo_definer;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ubigeo_districts TO escudo_platform;
+CREATE TABLE IF NOT EXISTS minor_prohibited_jobs (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  description text NOT NULL,
+  legal_reference text,
+  to_confirm boolean NOT NULL DEFAULT true,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  deleted_at timestamptz,
+  PRIMARY KEY (id)
+);
+COMMENT ON TABLE minor_prohibited_jobs IS '[VUL] Lista oficial de trabajos prohibidos para menores (RN-VUL-03); la mantiene el Dueño, a confirmar por especialista';
+DROP TRIGGER IF EXISTS trg_minor_prohibited_jobs_updated_at ON minor_prohibited_jobs;
+CREATE TRIGGER trg_minor_prohibited_jobs_updated_at BEFORE UPDATE ON minor_prohibited_jobs FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+GRANT SELECT ON minor_prohibited_jobs TO escudo_app;
+GRANT SELECT ON minor_prohibited_jobs TO escudo_definer;
+GRANT SELECT, INSERT, UPDATE ON minor_prohibited_jobs TO escudo_platform;
+CREATE TABLE IF NOT EXISTS map_pictograms (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  ntp_code text NOT NULL,
+  name text NOT NULL,
+  marker_type text NOT NULL CHECK (marker_type IN ('hazard', 'mandatory', 'prohibition', 'warning', 'evacuation', 'emergency_equipment', 'first_aid', 'assembly_point', 'fire')),
+  image_data bytea,
+  image_mime text CHECK (image_mime IN ('image/png', 'image/jpeg', 'image/webp')),
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  deleted_at timestamptz,
+  PRIMARY KEY (id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_map_pictograms_ntp_code ON map_pictograms (upper(ntp_code)) WHERE deleted_at IS NULL;
+COMMENT ON TABLE map_pictograms IS '[MAP] Biblioteca controlada de pictogramas NTP 399.010-1 (RN-MAP-07); global, la mantiene el administrador de la plataforma';
+DROP TRIGGER IF EXISTS trg_map_pictograms_updated_at ON map_pictograms;
+CREATE TRIGGER trg_map_pictograms_updated_at BEFORE UPDATE ON map_pictograms FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+GRANT SELECT ON map_pictograms TO escudo_app;
+GRANT SELECT, INSERT, UPDATE ON map_pictograms TO escudo_platform;
+CREATE TABLE IF NOT EXISTS position_minor_prohibitions (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  company_id uuid NOT NULL REFERENCES companies (id),
+  position_id uuid NOT NULL,
+  job_id uuid NOT NULL REFERENCES minor_prohibited_jobs (id),
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  deleted_at timestamptz,
+  PRIMARY KEY (id),
+  CONSTRAINT uq_position_minor_prohibitions_company_id_id UNIQUE (company_id, id),
+  CONSTRAINT fk_position_minor_prohibitions_position FOREIGN KEY (company_id, position_id) REFERENCES positions (company_id, id)
+);
+COMMENT ON TABLE position_minor_prohibitions IS '[VUL] Puesto con un trabajo prohibido para menores (RN-VUL-03): un menor no se asigna a ese puesto';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_position_minor_prohibitions_job ON position_minor_prohibitions (company_id, position_id, job_id) WHERE deleted_at IS NULL;
+ALTER TABLE position_minor_prohibitions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE position_minor_prohibitions FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_position_minor_prohibitions_company ON position_minor_prohibitions USING (company_id = (NULLIF(current_setting('app.company_id', true), ''))::uuid) WITH CHECK (company_id = (NULLIF(current_setting('app.company_id', true), ''))::uuid);
+GRANT SELECT, INSERT, UPDATE ON position_minor_prohibitions TO escudo_app;
+GRANT SELECT, INSERT, UPDATE ON position_minor_prohibitions TO escudo_definer;
+DROP TRIGGER IF EXISTS trg_position_minor_prohibitions_updated_at ON position_minor_prohibitions;
+CREATE TRIGGER trg_position_minor_prohibitions_updated_at BEFORE UPDATE ON position_minor_prohibitions FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+ALTER TABLE waste_records ADD COLUMN IF NOT EXISTS category text;
+COMMENT ON COLUMN waste_records.category IS '[AMB] Categoría del residuo (de la lista de la empresa, si la definió)';
+CREATE OR REPLACE FUNCTION public.trg_signature_requests_default_ttl() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  IF NEW.expires_at IS NULL THEN
+    SELECT p.value INTO v FROM legal_parameters p
+     WHERE p.key = 'signature_request_ttl_days' AND (p.company_id IS NULL OR p.company_id = NEW.company_id)
+       AND p.valid_from <= current_date AND (p.valid_to IS NULL OR p.valid_to >= current_date) AND p.deleted_at IS NULL
+     ORDER BY p.company_id NULLS LAST, p.valid_from DESC LIMIT 1;
+    IF v ~ '^[0-9]{1,4}$' AND v::int > 0 THEN
+      NEW.expires_at := now() + make_interval(days => v::int);
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_signature_requests_default_ttl ON signature_requests;
+CREATE TRIGGER trg_signature_requests_default_ttl BEFORE INSERT ON signature_requests FOR EACH ROW EXECUTE FUNCTION trg_signature_requests_default_ttl();
 
 -- ---------- Propiedad de lo agregado después del bloque de propiedad (sin tocar permisos de escudo_definer)
 DO $$

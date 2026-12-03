@@ -150,7 +150,8 @@
    "emergency_equipment",
    "equipment_checks",
    "first_aid_kits",
-   "first_aid_kit_items"
+   "first_aid_kit_items",
+   "extinguisher_minimums"
   ],
   "SIM": [
    "drills",
@@ -482,6 +483,12 @@
      "name": "min_extinguishers",
      "label": "Mínimo de extintores",
      "type": "int"
+    },
+    {
+     "name": "extinguisher_minimum_id",
+     "label": "Tipo de riesgo (mínimo de extintores)",
+     "type": "ref",
+     "ref": "extinguisher_minimums"
     }
    ]
   },
@@ -10922,12 +10929,12 @@
        "label": "Borrador"
       },
       {
-       "value": "signed",
-       "label": "Firmado"
+       "value": "signed_by_team",
+       "label": "Firmado por el equipo"
       },
       {
-       "value": "in_execution",
-       "label": "En ejecución"
+       "value": "active",
+       "label": "Activo"
       },
       {
        "value": "closed",
@@ -12398,7 +12405,8 @@
     "next_hydrostatic_test_on",
     "next_maintenance_on",
     "expires_on",
-    "status"
+    "status",
+    "inspection_overdue"
    ],
    "module": "EQE",
    "tab": "Equipos",
@@ -12550,8 +12558,8 @@
        "label": "Operativo"
       },
       {
-       "value": "needs_maintenance",
-       "label": "Requiere mantenimiento"
+       "value": "observed",
+       "label": "Observado"
       },
       {
        "value": "out_of_service",
@@ -12560,10 +12568,6 @@
       {
        "value": "retired",
        "label": "Dado de baja"
-      },
-      {
-       "value": "inspection_overdue",
-       "label": "Inspección vencida"
       }
      ],
      "default": "operational",
@@ -12603,6 +12607,14 @@
      "label": "Próxima inspección",
      "readonly": true,
      "type": "date",
+     "list": true
+    },
+    {
+     "name": "inspection_overdue",
+     "label": "Inspección vencida",
+     "readonly": true,
+     "type": "bool",
+     "default": false,
      "list": true
     }
    ]
@@ -12912,6 +12924,45 @@
      "label": "Fecha de vencimiento",
      "type": "date",
      "list": true
+    }
+   ]
+  },
+  "extinguisher_minimums": {
+   "columns": [
+    "risk_type",
+    "min_extinguishers"
+   ],
+   "module": "EQE",
+   "tab": "Mínimo de extintores",
+   "title": "Mínimo de extintores por tipo de riesgo",
+   "hybrid": false,
+   "immutable": false,
+   "soft_delete": true,
+   "stamps": true,
+   "updated_by": true,
+   "updated_at": true,
+   "label": "risk_type",
+   "order": 99,
+   "uniques": [],
+   "fields": [
+    {
+     "name": "risk_type",
+     "label": "Tipo de riesgo",
+     "type": "text",
+     "required": true,
+     "list": true
+    },
+    {
+     "name": "min_extinguishers",
+     "label": "Mínimo de extintores",
+     "type": "int",
+     "required": true,
+     "list": true
+    },
+    {
+     "name": "notes",
+     "label": "Notas",
+     "type": "longtext"
     }
    ]
   },
@@ -16001,6 +16052,11 @@
      "label": "Notas",
      "type": "longtext",
      "list": true
+    },
+    {
+     "name": "can_message_participants",
+     "label": "Puede enviar mensajes a los participantes",
+     "type": "bool"
     }
    ]
   },
@@ -17170,6 +17226,7 @@
     "worker_id",
     "credential_type_id",
     "expires_on",
+    "first_expiring_requirement",
     "status"
    ],
    "module": "FOT",
@@ -17323,6 +17380,26 @@
      "name": "printed_at",
      "label": "Impreso el",
      "type": "datetime"
+    },
+    {
+     "name": "token_rotation",
+     "label": "Cambios de QR",
+     "readonly": true,
+     "type": "int",
+     "default": 0
+    },
+    {
+     "name": "first_expiring_requirement",
+     "label": "Requisito que vence primero",
+     "readonly": true,
+     "type": "text",
+     "list": true
+    },
+    {
+     "name": "observations",
+     "label": "Observaciones (periodo de gracia)",
+     "readonly": true,
+     "type": "json"
     }
    ]
   },
@@ -18163,6 +18240,11 @@
      "name": "anonymized_at",
      "label": "Anonimizado el",
      "type": "datetime"
+    },
+    {
+     "name": "job_title",
+     "label": "Cargo declarado",
+     "type": "text"
     }
    ]
   },
@@ -18337,6 +18419,16 @@
      ],
      "default": "draft",
      "list": true
+    },
+    {
+     "name": "image_file_id",
+     "label": "Imagen del curso",
+     "type": "file"
+    },
+    {
+     "name": "refund_policy",
+     "label": "Política de reembolso",
+     "type": "longtext"
     }
    ]
   },
@@ -20275,7 +20367,7 @@
     "code",
     "event_id",
     "method",
-    "started_on",
+    "leader_name",
     "due_on",
     "status"
    ],
@@ -20342,8 +20434,7 @@
     {
      "name": "started_on",
      "label": "Fecha de inicio",
-     "type": "date",
-     "list": true
+     "type": "date"
     },
     {
      "name": "due_on",
@@ -20474,6 +20565,13 @@
      "name": "evidence_file_ids",
      "label": "Evidencias",
      "type": "json"
+    },
+    {
+     "name": "leader_name",
+     "label": "Líder",
+     "readonly": true,
+     "type": "text",
+     "list": true
     }
    ]
   },
@@ -23164,6 +23262,22 @@
      ],
      "default": "covered",
      "list": true
+    },
+    {
+     "name": "source",
+     "label": "Origen",
+     "readonly": true,
+     "type": "enum",
+     "options": [
+      {
+       "value": "certificate",
+       "label": "Constancia"
+      },
+      {
+       "value": "imported_payroll",
+       "label": "Planilla importada"
+      }
+     ]
     }
    ]
   },
@@ -23916,6 +24030,12 @@
      "name": "error_message",
      "label": "Mensaje de error",
      "type": "text"
+    },
+    {
+     "name": "version_number",
+     "label": "N.º de versión",
+     "readonly": true,
+     "type": "int"
     }
    ]
   },
@@ -24056,6 +24176,12 @@
      "readonly": true,
      "type": "datetime",
      "list": true
+    },
+    {
+     "name": "dossier_version",
+     "label": "Versión del expediente",
+     "readonly": true,
+     "type": "int"
     }
    ]
   },
@@ -24433,16 +24559,16 @@
        "label": "Procesando"
       },
       {
-       "value": "applied",
-       "label": "Aplicado"
+       "value": "completed",
+       "label": "Completado"
       },
       {
-       "value": "partially_applied",
-       "label": "Aplicado parcialmente"
+       "value": "completed_with_conflicts",
+       "label": "Completado con conflictos"
       },
       {
-       "value": "rejected",
-       "label": "Rechazado"
+       "value": "failed",
+       "label": "Fallido"
       }
      ],
      "default": "received",
@@ -24454,7 +24580,7 @@
    "columns": [
     "operation_idempotency_key",
     "resolved_at",
-    "operation"
+    "status"
    ],
    "module": "OFF",
    "tab": "Conflictos",
@@ -24500,8 +24626,7 @@
        "label": "Eliminar"
       }
      ],
-     "required": true,
-     "list": true
+     "required": true
     },
     {
      "name": "client_version",
@@ -24585,6 +24710,23 @@
       }
      ],
      "default": "pending"
+    },
+    {
+     "name": "status",
+     "label": "Estado",
+     "type": "enum",
+     "options": [
+      {
+       "value": "open",
+       "label": "Abierto"
+      },
+      {
+       "value": "resolved",
+       "label": "Resuelto"
+      }
+     ],
+     "default": "open",
+     "list": true
     },
     {
      "name": "resolved_by",
@@ -24772,8 +24914,8 @@
        "label": "Fallido"
       },
       {
-       "value": "blocked",
-       "label": "Bloqueado"
+       "value": "rejected_sensitive",
+       "label": "Rechazado por datos sensibles"
       }
      ],
      "default": "queued",
@@ -24855,16 +24997,12 @@
        "label": "Aceptado"
       },
       {
-       "value": "partially_accepted",
-       "label": "Aceptado parcialmente"
+       "value": "edited_accepted",
+       "label": "Editado y aceptado"
       },
       {
-       "value": "rejected",
-       "label": "Rechazado"
-      },
-      {
-       "value": "expired",
-       "label": "Vencido"
+       "value": "discarded",
+       "label": "Descartado"
       }
      ],
      "default": "pending",
@@ -24959,10 +25097,6 @@
       {
        "value": "ended",
        "label": "Finalizado"
-      },
-      {
-       "value": "revoked",
-       "label": "Revocado"
       }
      ],
      "default": "active",
@@ -25449,6 +25583,11 @@
      ],
      "default": "stored",
      "list": true
+    },
+    {
+     "name": "category",
+     "label": "Categoría",
+     "type": "text"
     }
    ]
   },

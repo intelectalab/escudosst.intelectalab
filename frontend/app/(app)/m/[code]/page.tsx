@@ -16,6 +16,7 @@ import { VmdModule } from "@/components/vmd/VmdModule";
 import { IaaModule } from "@/components/addons/IaaModule";
 import { MyCourses } from "@/components/addons/AulLearner";
 import { VtaCampaign, VtaDashboard, VtaPortal } from "@/components/addons/VtaPanels";
+import { VtaBillingReports, VtaGatewayPanel, VtaInvoicesPanel } from "@/components/addons/VtaBillingPanels";
 import { BaselineCompare } from "@/components/modules/LbaExtras";
 import { AmbPanel } from "@/components/modules/AmbExtras";
 import { TenPanel } from "@/components/modules/TenExtras";
@@ -33,14 +34,17 @@ import { FotIssue } from "@/components/modules/FotIssue";
 import { CapTools, EmoDue, FotMatrix, VmdIndicators } from "@/components/modules/PeoplePanels";
 import { RegRegisters } from "@/components/modules/RegRegisters";
 import { hasModuleReports, ModuleReports } from "@/components/modules/ModuleReports";
+import { hasModuleSettings, ModuleSettings } from "@/components/modules/ModuleSettings";
 import { SctReconcile } from "@/components/modules/SctReconcile";
 import { Ch5Talks } from "@/components/modules/Ch5Talks";
 import { EmoProtocols } from "@/components/modules/EmoProtocols";
 import { SimRun } from "@/components/modules/SimRun";
+import { SimBrigades, SimCalendar } from "@/components/modules/SimExtras";
 import { AtsCopy } from "@/components/modules/AtsCopy";
 import { AtsClose, EppQuick } from "@/components/modules/FieldWork";
 import { MagFollowUp, MagTools } from "@/components/modules/MagTools";
 import { MagOverview } from "@/components/modules/MagOverview";
+import { MagLimits } from "@/components/modules/MagLimits";
 import { ErgoSummary, PsiInstruments, Rm375Form, RulaForm } from "@/components/modules/PsiTools";
 import { ObsModule } from "@/components/modules/ObsModule";
 import { RebaForm } from "@/components/modules/RebaForm";
@@ -151,6 +155,7 @@ export default function ModulePage() {
       )}
       {m.code !== "DSH" && header}
       {hasModuleReports(m.code) && <ModuleReports code={m.code} />}
+      {hasModuleSettings(m.code) && <ModuleSettings code={m.code} />}
       {m.code === "IAA" ? (
         <IaaModule />
       ) : m.code === "IPC" ? (
@@ -310,6 +315,9 @@ export default function ModulePage() {
       ) : m.code === "VTA" ? (
         <div className="space-y-5">
           <VtaDashboard />
+          <VtaBillingReports />
+          {m.mode !== "read_only" && <VtaGatewayPanel />}
+          <VtaInvoicesPanel />
           {m.mode !== "read_only" && <VtaCampaign />}
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>
@@ -357,7 +365,9 @@ function SimPage({ readOnly }: { readOnly: boolean }) {
   const [v, setV] = useState(0);
   return (
     <div className="space-y-6">
+      <SimCalendar key={`c${v}`} />
       <SimRun readOnly={readOnly} onSaved={() => setV((x) => x + 1)} />
+      <SimBrigades />
       <ModuleRecords key={v} code="SIM" readOnly={readOnly} />
     </div>
   );
@@ -383,6 +393,7 @@ function MagPage({ readOnly }: { readOnly: boolean }) {
       <MagOverview key={`o${v}`} readOnly={readOnly} />
       <MagTools readOnly={readOnly} onSaved={() => setV((x) => x + 1)} />
       <MagFollowUp />
+      <MagLimits key={`l${v}`} />
       <ModuleRecords key={v} code="MAG" readOnly={readOnly} />
     </div>
   );

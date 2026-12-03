@@ -21,7 +21,7 @@ class DossierZip extends Controller
     public const FILE_COLUMNS = [
         'sst_policies' => ['file_id'], 'risst_versions' => ['file_id'], 'procedure_versions' => ['file_id'], 'document_versions' => ['file_id'],
         'committee_meetings' => ['minutes_file_id'], 'training_certificates' => [], 'annual_plans' => [], 'event_notifications' => ['receipt_file_id'],
-        'baseline_assessments' => [], 'iperc_matrices' => [],
+        'baseline_assessments' => [], 'iperc_matrices' => [], 'register_exports' => ['file_id'], 'sctr_coverages' => ['file_id'],
     ];
 
     public function __invoke(string $dossier): BinaryFileResponse
@@ -50,24 +50,11 @@ class DossierZip extends Controller
         $files = 0;
         foreach ($items as $it) {
             $attached = [];
-            $cols = self::FILE_COLUMNS[$it->source_type] ?? [];
-            // Evidencia manual: el archivo va en el propio ítem.
-            if ($it->source_type === 'manual' && $it->file_id) {
-                $f = DB::selectOne('select bucket, object_key, original_name from files where id = ? and deleted_at is null and not is_medical', [$it->file_id]);
-                if ($f && Storage::disk($f->bucket)->exists($f->object_key)) {
-                    $name = $it->section_code.'/'.preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name);
-                    $zip->addFromString($name, Storage::disk($f->bucket)->get($f->object_key));
-                    $attached[] = $name;
-                    $files++;
-                }
-            }
-            if ($it->source_id && $cols) {
-                $src = DB::selectOne('select '.implode(', ', array_map(fn ($c) => "\"{$c}\"", $cols))." from \"{$it->source_type}\" where id = ?", [$it->source_id]);
-                foreach ($cols as $c) {
-                    $fid = $src?->{$c} ?? null;
-                    $f = $fid ? DB::selectOne('select bucket, object_key, original_name from files where id = ? and deleted_at is null and not is_medical', [$fid]) : null;
-                    if ($f && Storage::disk($f->bucket)->exists($f->object_key)) {
-                        // Con varios trabajadores, cada uno tiene su carpeta (W1-xxxxxx) para que sus documentos no se mezclen.
+            // RN-SUN-05: los archivos salen de la copia congelada del ítem (como estaba al armar), no del registro actual.
+            // Con varios trabajadores, cada uno tiene su carpeta (W1-xxxxxx) para que sus documentos no se mezclen.
+            if ($it->status !== 'excluded') {
+                foreach (DossierBuilder::frozenFiles($it) as $f) {
+                    if (Storage::disk($f->bucket)->exists($f->object_key)) {
                         $name = sprintf('%s/%s', $it->section_code.($it->worker_id ? '-'.substr((string) $it->worker_id, -6) : ''), preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name));
                         $zip->addFromString($name, Storage::disk($f->bucket)->get($f->object_key));
                         $attached[] = $name;

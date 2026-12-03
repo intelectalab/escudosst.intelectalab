@@ -38,3 +38,26 @@ it('calcula las próximas fechas del extintor, lo deja fuera de servicio pasada 
     $s = collect($cal['sites'])->firstWhere('id', $site);
     expect($s['min_extinguishers'])->toBe(2)->and($s['gap'])->toBeTrue();
 });
+
+it('estados de la ficha (M-EQE §9): «observado» al revisar con observaciones; la inspección vencida es una marca que no cambia el estado y se borra al inspeccionar', function () {
+    $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'EQ'.random_int(1000, 99999), 'name' => 'Sede marca'], $this->h)->assertCreated()->json('data.id');
+    $e = $this->postJson('/api/v1/records/EQE/emergency_equipment', ['code' => 'LUZ-'.random_int(1000, 99999), 'equipment_type' => 'emergency_light', 'site_id' => $site,
+        'installed_on' => now()->subDays(90)->toDateString()], $this->h)->assertCreated()->json('data');
+    expect($e['status'])->toBe('operational')->and($e['inspection_overdue'])->toBeFalse();
+
+    // RN-EQE-02: sin inspección en equipment_check_days la revisión diaria la marca «inspección vencida»; el estado sigue «operativo».
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    $row = DB::selectOne('select status, inspection_overdue from emergency_equipment where id = ?', [$e['id']]);
+    DB::select("select set_config('app.company_id', '', false)");
+    expect($row->status)->toBe('operational')->and($row->inspection_overdue)->toBeTrue();
+
+    // Inspección con observaciones: pasa a «observado» (operational ↔ observed) y se borra la marca.
+    $this->postJson('/api/v1/records/EQE/equipment_checks', ['equipment_id' => $e['id'], 'check_type' => 'monthly_inspection', 'checked_at' => now()->toIso8601String(), 'result' => 'observed',
+        'checklist' => [['item' => 'Batería', 'answer' => 'non_compliant']]], $this->h)->assertCreated();
+    $this->getJson("/api/v1/records/EQE/emergency_equipment/{$e['id']}", $this->h)->assertJsonPath('data.status', 'observed')->assertJsonPath('data.inspection_overdue', false);
+    $this->postJson('/api/v1/records/EQE/equipment_checks', ['equipment_id' => $e['id'], 'check_type' => 'monthly_inspection', 'checked_at' => now()->toIso8601String(), 'result' => 'ok',
+        'checklist' => [['item' => 'Batería', 'answer' => 'compliant']]], $this->h)->assertCreated();
+    $this->getJson("/api/v1/records/EQE/emergency_equipment/{$e['id']}", $this->h)->assertJsonPath('data.status', 'operational');
+    $this->patchJson("/api/v1/records/EQE/emergency_equipment/{$e['id']}", ['status' => 'needs_maintenance'], $this->h)->assertStatus(422);
+});

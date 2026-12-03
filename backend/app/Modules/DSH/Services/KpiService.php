@@ -137,13 +137,15 @@ final class KpiService
             'baseline_score' => ['LBA', 'baseline_assessments', ['status' => 'completed,approved']],
             'ppe_compliance' => ['EPP', 'ppe_deliveries', ['status' => 'delivered'] + $site],
             'talk_coverage' => ['CH5', 'safety_talks', []],
-            'ats_signed_before_start' => ['ATS', 'ats_forms', ['status' => 'signed,in_execution,closed,not_closed'] + $period('performed_on') + $site],
+            'ats_signed_before_start' => ['ATS', 'ats_forms', ['status' => 'signed_by_team,active,closed,not_closed'] + $period('performed_on') + $site],
             'ats_late_signatures' => ['ATS', 'ats_participants', ['late_signature' => 'true']],
             'emo_valid' => ['EMO', 'fitness_status', ['is_current' => 'true']],
             'events_notified_on_time' => ['ACC', 'event_notifications', $period('deadline_at')],
             'frequency_index', 'severity_index', 'accident_rate' => ['ACC', 'sst_events', ['event_type' => 'disabling_accident,fatal_accident'] + $period('occurred_at') + $site],
             'substandard_reports' => ['ACT', 'substandard_reports', $period('reported_at') + $site],
             'credentials_enabled' => ['FOT', 'credentials', ['status' => 'active']],
+            'risst_delivered' => ['RIS', 'risst_deliveries', ['status' => 'signed']],
+            'safe_behavior' => ['OBS', 'behavior_observation_items', ['result' => 'safe,at_risk']],
             default => [null, null, []],
         };
 
@@ -199,7 +201,7 @@ final class KpiService
             'ats_signed_before_start_pct' => $this->ratio(
                 "select count(*) filter (where not exists (select 1 from ats_participants p where p.ats_form_id = a.id and p.deleted_at is null and p.late_signature)) as num,
                         count(*) as den
-                   from ats_forms a where a.deleted_at is null and a.status in ('signed','in_execution','closed','not_closed') and a.performed_on between ? and ?"
+                   from ats_forms a where a.deleted_at is null and a.status in ('signed_by_team','active','closed','not_closed') and a.performed_on between ? and ?"
                    .$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
                 'ATS firmados por todos antes de iniciar el trabajo'),
             'ats_late_signatures_count' => $this->count(
@@ -229,6 +231,20 @@ final class KpiService
             'substandard_reports_count' => $this->count(
                 "select count(*) as num, null as den from substandard_reports where deleted_at is null and reported_at::date between ? and ?".$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
                 'reportes de actos y condiciones subestándar en el año'),
+            // M-RIS §12: entregas firmadas de la versión vigente del RISST / trabajadores activos (la ficha no da meta).
+            // M-OBS RN-OBS-02: % seguro = comportamientos seguros / comportamientos observados (seguros + en riesgo) del año.
+            'bbs_safe_pct' => $this->ratio(
+                "select count(*) filter (where i.result = 'safe') as num, count(*) as den from behavior_observation_items i
+                   join behavior_observations o on o.id = i.observation_id and o.deleted_at is null and o.status <> 'draft'
+                  where i.deleted_at is null and i.result in ('safe', 'at_risk') and o.observed_on between ? and ?".$this->siteSql('o.site_id').$this->areaSql('o.area_id'), [$this->from, $this->to],
+                'comportamientos seguros de los observados en el año'),
+            'risst_delivered_pct' => DB::selectOne("select 1 as ok from risst_versions where status = 'current' and deleted_at is null limit 1")
+                ? $this->ratio(
+                    "select count(*) filter (where exists (select 1 from risst_deliveries d join risst_versions v on v.id = d.risst_version_id and v.status = 'current' and v.deleted_at is null
+                                                            where d.worker_id = w.id and d.deleted_at is null and d.status = 'signed')) as num, count(*) as den
+                       from workers w where w.deleted_at is null and w.status = 'active'".$this->siteSql('w.current_site_id').$this->areaSql('w.current_area_id'), [],
+                    'trabajadores activos con la entrega del RISST vigente firmada')
+                : ['value' => null, 'numerator' => null, 'denominator' => null, 'label' => 'No aplica', 'basis' => 'No hay un RISST vigente.'],
             'credentials_enabled_pct' => $this->ratio(
                 "select count(*) filter (where status = 'active' and (expires_on is null or expires_on >= ?)) as num, count(*) as den from credentials
                   where deleted_at is null and status in ('issued','active','blocked','expired')", [$this->today],
@@ -350,6 +366,10 @@ final class KpiService
         }
         $green = $d->green_threshold !== null ? (float) $d->green_threshold : null;
         $amber = $d->amber_threshold !== null ? (float) $d->amber_threshold : null;
+        // Indicadores sin meta en su ficha: sin umbrales propios de la empresa no se colorean (no se inventa una meta).
+        if ($green === null && in_array($d->code, self::NO_DEFAULT_TARGET, true)) {
+            return null;
+        }
         if ($green === null && $d->unit === '%' && $d->direction === 'higher_better') {
             [$green, $amber] = self::DEFAULT_PCT;
         }
@@ -366,12 +386,15 @@ final class KpiService
             : ($v <= $green ? 'green' : ($v <= $amber ? 'amber' : 'red'));
     }
 
+    /** Indicadores cuya meta no da la ficha: la fija la empresa en su definición del indicador (umbral verde y ámbar). */
+    private const NO_DEFAULT_TARGET = ['risst_delivered', 'safe_behavior'];
+
     /** Áreas del jefe de área (con sus subáreas): sus indicadores se calculan solo con los registros de esas áreas. @var list<string> */
     private array $areas = [];
 
     /** Indicadores que se pueden acotar a un área (tienen el área en sus registros); los demás no aplican para el área. */
     private const AREA_KPIS = ['talk_coverage_pct', 'ats_signed_before_start_pct', 'ats_late_signatures_count', 'inspection_compliance_pct', 'corrective_actions_overdue_count', 'corrective_actions_on_time_pct', 'ppe_compliance_pct', 'emo_valid_pct',
-        'events_notified_on_time_pct', 'substandard_reports_count'];
+        'events_notified_on_time_pct', 'substandard_reports_count', 'risst_delivered_pct', 'bbs_safe_pct'];
 
     /** @param list<string> $areas */
     public function forAreas(array $areas): self

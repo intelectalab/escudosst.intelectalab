@@ -33,7 +33,7 @@ type Panel = {
 type Invitation = { id: string; ruc: string; legal_name: string | null; company_name: string | null; invited_email: string | null; suggested_plan: string | null; status: string; sent_at: string; expires_at: string };
 
 const STATUS: Record<string, [string, Tone]> = {
-  sent: ["Enviada", "warn"], accepted: ["Aceptada", "ok"], expired: ["Vencida", "na"], cancelled: ["Anulada", "na"], revoked: ["Revocada", "na"], declined: ["Rechazada", "bad"],
+  sent: ["Enviada", "warn"], accepted: ["Aceptada", "ok"], expired: ["Vencida", "na"], revoked: ["Anulada", "na"],
 };
 const fmtDate = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" });
 const msgOf = (e: ApiError) => Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title;

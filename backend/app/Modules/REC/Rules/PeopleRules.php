@@ -142,6 +142,10 @@ class PeopleRules extends RecordRules
 
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
+        if ($res['table'] === 'credentials' && $this->blockedNow) {
+            $this->blockedNow = false;
+            self::notifyBlocked($id);
+        }
         // RN-CTR-05: la constancia de aptitud aprobada actualiza la aptitud y su vigencia en la ficha del trabajador contratista.
         if ($res['table'] === 'contractor_documents' && ($values['status'] ?? null) === 'approved') {
             $d = DB::selectOne('select contractor_worker_id, fitness_result, expires_on from contractor_documents where id = ?', [$id]);
@@ -252,23 +256,10 @@ class PeopleRules extends RecordRules
 
     private function fitness(string $op, array &$values, ?object $current, array &$extra): void
     {
-        $status = $this->value($values, $current, 'status');
-        if (in_array($status, ['fit', 'fit_with_restrictions'], true) && ! $this->value($values, $current, 'valid_until')) {
-            $this->fail('valid_until', 'Indica hasta cuándo es válida la aptitud.');
-        }
-        if ($status === 'fit_with_restrictions' && ! $this->value($values, $current, 'work_restrictions')) {
-            $this->fail('work_restrictions', 'Describe las restricciones de trabajo.');
-        }
-        $order = $this->value($values, $current, 'medical_exam_order_id');
-        if ($order && in_array(DB::selectOne('select status from medical_exam_orders where id = ?', [$order])?->status, ['scheduled', 'no_show', 'cancelled'], true)) {
-            $this->fail('medical_exam_order_id', 'La orden aún no figura como atendida: registra la atención del examen antes de emitir la aptitud.');
-        }
-        if ($op === 'create') {
-            $values['is_current'] ??= true;
-            $values['valid_from'] ??= date('Y-m-d');
-            $extra['issued_by'] = ['?', [(string) auth()->id()]];
-            $extra['issued_at'] = ['now()', []];
-        }
+        // RN-EMO-02 y RN-EMO-04: la aptitud la publica solo el servicio de aptitud a partir del resultado de un examen que
+        // registra el médico ocupacional (EMO › orden › resultado clínico, EmoClinicalController). Por la ficha genérica no
+        // se crea ni se cambia, tenga el rol que tenga (la vigilancia médica la ajusta por su propio flujo).
+        throw \App\Core\Http\ApiProblem::forbidden('La aptitud la registra el médico ocupacional desde el resultado del examen (orden de EMO › Resultado). Aquí solo se consulta.');
     }
 
     private function examOrder(string $op, array &$values, ?object $current, array &$extra): void
@@ -515,11 +506,21 @@ class PeopleRules extends RecordRules
         // RN-FOT-02: vence con el primero de sus requisitos que venza (sin pasar la vigencia del tipo), salvo fecha indicada a mano.
         $expires = $explicitExpiry ? $values['expires_on'] : self::credentialExpiry($type, $this->value($values, $current, 'valid_from'), $worker, $cworker);
         $values['expires_on'] = $expires;
-        $reasons = self::credentialReasons($type, $worker, $cworker, $expires);
+        $ev = self::credentialEvaluation($type, $worker, $cworker, $expires);
+        $reasons = array_column($ev['reasons'], 'text');
         $values['status'] = $reasons ? 'blocked' : 'active';
         $values['blocking_reasons'] = $reasons;
         $extra['last_evaluated_at'] = ['now()', []];
+        // SCR-FOT-02 y RN-FOT-13: requisito que vence primero y requisitos en periodo de gracia («habilitado con observación»).
+        $extra['first_expiring_requirement'] = ['?', [$ev['first']]];
+        $extra['observations'] = ['?::jsonb', [$ev['observations'] ? json_encode($ev['observations'], JSON_UNESCAPED_UNICODE) : null]];
+        if ($current && $current->status === 'active' && $values['status'] === 'blocked') {
+            $this->blockedNow = true;
+        }
     }
+
+    /** El fotocheck que se acaba de guardar pasó de habilitado a no habilitado (aviso inmediato en after()). */
+    private bool $blockedNow = false;
 
     /** RN-FOT-02: fin de vigencia del fotocheck = lo que vence primero entre la vigencia del tipo y sus requisitos cumplidos. */
     public static function credentialExpiry(?string $type, ?string $validFrom, ?string $worker, ?string $cworker): string
@@ -538,12 +539,18 @@ class PeopleRules extends RecordRules
     public static function refreshCredential(\Illuminate\Database\ConnectionInterface $db, object $c): void
     {
         $expires = self::credentialExpiry($c->credential_type_id, $c->valid_from, $c->worker_id, $c->contractor_worker_id);
-        $reasons = self::credentialReasons($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
+        $ev = self::credentialEvaluation($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
+        $reasons = array_column($ev['reasons'], 'text');
         $status = $reasons ? 'blocked' : 'active';
-        $db->update('update credentials set status = ?, expires_on = ?, blocking_reasons = ?::jsonb, last_evaluated_at = '.($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
-            [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $c->id]);
+        $db->update('update credentials set status = ?, expires_on = ?, blocking_reasons = ?::jsonb, first_expiring_requirement = ?, observations = ?::jsonb, last_evaluated_at = '
+            .($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
+            [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $ev['first'], $ev['observations'] ? json_encode($ev['observations'], JSON_UNESCAPED_UNICODE) : null, $c->id]);
         if ($status !== $c->status) {
             \App\Modules\API\Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
+        }
+        // M-FOT §10: «pasa a no habilitado» se avisa en el momento (no solo en la revisión diaria).
+        if ($c->status === 'active' && $status === 'blocked') {
+            self::notifyBlocked($c->id);
         }
     }
 
@@ -568,10 +575,42 @@ class PeopleRules extends RecordRules
         }
     }
 
-    /** Token del QR: depende de la empresa y del número (dos empresas pueden tener el mismo número). */
-    public static function credentialToken(string $companyId, string $number): string
+    /**
+     * Token del QR: depende de la empresa y del número (dos empresas pueden tener el mismo número) y, desde la primera
+     * rotación (RN-FOT-08), de la cantidad de rotaciones: al rotar, el QR impreso antes deja de valer.
+     */
+    public static function credentialToken(string $companyId, string $number, int $rotation = 0): string
     {
-        return strtoupper(substr(hash_hmac('sha256', 'credential|'.$companyId.'|'.$number, (string) config('app.key')), 0, 32));
+        return strtoupper(substr(hash_hmac('sha256', 'credential|'.$companyId.'|'.$number.($rotation > 0 ? '|'.$rotation : ''), (string) config('app.key')), 0, 32));
+    }
+
+    /** Texto uniforme del requisito médico que falta (RN-FOT-04): nunca aptitud, diagnóstico ni «no apto». */
+    public const EMO_PENDING = 'Examen médico ocupacional pendiente';
+
+    /**
+     * RN-FOT-03 / M-FOT §10: aviso inmediato de que el fotocheck pasó a no habilitado → trabajador, jefe del área y Jefe SST
+     * (App y WhatsApp por NOT). Usa la misma llave que la revisión diaria (SstAlerts «fot.blocked»), así que no se repite.
+     */
+    public static function notifyBlocked(string $credentialId): void
+    {
+        try {
+            $c = DB::selectOne("select c.id, c.credential_number, c.worker_id, to_char(c.last_evaluated_at, 'YYYYMMDDHH24MI') as dk,
+                                       (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = w.current_area_id) as lead
+                                  from credentials c left join workers w on w.id = c.worker_id where c.id = ? and c.status = 'blocked'", [$credentialId]);
+            if (! $c) {
+                return;
+            }
+            $dedupe = 'fot.blocked:'.$c->id.':'.$c->dk;
+            $link = '/m/fot?t=credentials&open='.$c->id;
+            \App\Modules\NOT\Notify::users([$c->lead, ...\App\Modules\NOT\Notify::roles(['sst_manager'], 'credentials', $c->id)], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
+                "El fotocheck {$c->credential_number} quedó no habilitado: revisa sus requisitos.", $link, 'normal', $dedupe, null, true);
+            if ($c->worker_id) {
+                \App\Modules\NOT\Notify::workers([$c->worker_id], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
+                    'Tu fotocheck quedó no habilitado: acércate a SST para ver qué requisito falta.', '/mi/fotocheck', 'normal', $dedupe.':w');
+            }
+        } catch (\Throwable) {
+            // El aviso nunca impide la evaluación del fotocheck.
+        }
     }
 
     /**
@@ -598,12 +637,18 @@ class PeopleRules extends RecordRules
      *  - RN-FOT-01: solo los que aplican al puesto del trabajador (sin puesto en el requisito = aplica a todos).
      *  - RN-FOT-13: un requisito con días de gracia no bloquea a quien ingresó hace menos de esos días.
      *  - RN-FOT-02: «until» = el vencimiento más próximo de los requisitos cumplidos (null si ninguno vence).
-     * @return array{reasons: list<array{type: string, text: string}>, until: ?string}
+     *  - SCR-FOT-02: «first» = ese requisito con su fecha («Trabajo en altura · vence el 15/12/2026»).
+     *  - RN-FOT-13: «observations» = requisitos que faltan pero siguen dentro de su gracia (habilitado con observación).
+     *  - RN-FOT-04: el requisito médico que falta siempre es «Examen médico ocupacional pendiente».
+     *  - Criterio 6: una capacitación vencida dice la fecha en que venció («Trabajo en altura (vencida el 01/10/2026)»).
+     * @return array{reasons: list<array{type: string, text: string}>, until: ?string, first: ?string, observations: list<string>}
      */
     public static function credentialEvaluation(?string $type, ?string $worker, ?string $cworker, ?string $expires): array
     {
         $reasons = [];
         $dates = [];
+        $firstName = null;
+        $observations = [];
         $w = $worker ? DB::selectOne('select current_position_id, hire_on from workers where id = ?', [$worker]) : null;
         $today = date('Y-m-d');
         $reqs = DB::select('select * from credential_requirements where credential_type_id = ? and deleted_at is null and is_blocking
@@ -684,25 +729,42 @@ class PeopleRules extends RecordRules
                 })(),
                 default => true,
             };
+            $name = $r->requirement_type === 'emo_fitness' ? 'Examen médico ocupacional' : ($r->description ?: ['training' => 'Capacitación vigente', 'induction' => 'Inducción',
+                'sctr' => 'SCTR salud y pensión vigentes', 'accreditation' => 'Contratista acreditado', 'ppe_delivery' => 'EPP obligatorio entregado y vigente',
+                'document' => 'Documento vigente'][$r->requirement_type] ?? $r->requirement_type);
             if ($ok) {
                 if ($until) {
-                    $dates[] = substr((string) $until, 0, 10);
+                    $d = substr((string) $until, 0, 10);
+                    $dates[] = $d;
+                    if ($d === min($dates)) {
+                        $firstName = $name.' · vence el '.date('d/m/Y', strtotime($d));
+                    }
                 }
 
                 continue;
             }
-            if ((int) $r->grace_days > 0 && $w?->hire_on && date('Y-m-d', strtotime($w->hire_on.' +'.(int) $r->grace_days.' days')) >= $today) {
+            $text = $r->requirement_type === 'emo_fitness' ? self::EMO_PENDING : $name;
+            // Criterio 6 (M-FOT §13): la capacitación que venció dice desde cuándo («Trabajo en altura (vencida el 01/10/2026)»).
+            if (in_array($r->requirement_type, ['training', 'induction'], true) && ! empty($r->training_id)) {
+                $gone = DB::selectOne("select max(expires_on) as d from training_certificates where (worker_id = ? or contractor_worker_id = ?) and training_id = ?
+                                         and status in ('validated', 'expired') and expires_on < current_date and deleted_at is null", [$worker, $cworker, $r->training_id])?->d;
+                if ($gone) {
+                    $text .= ' (vencida el '.date('d/m/Y', strtotime($gone)).')';
+                }
+            }
+            if ((int) $r->grace_days > 0 && $w?->hire_on && ($graceEnd = date('Y-m-d', strtotime($w->hire_on.' +'.(int) $r->grace_days.' days'))) >= $today) {
+                // RN-FOT-13: dentro del periodo de gracia no bloquea, pero queda como observación hasta que se cumpla.
+                $observations[] = $text.': periodo de gracia hasta el '.date('d/m/Y', strtotime($graceEnd));
+
                 continue;
             }
-            $reasons[] = ['type' => (string) $r->requirement_type, 'text' => $r->description ?: ['emo_fitness' => 'Aptitud médica vigente', 'training' => 'Capacitación vigente', 'induction' => 'Inducción',
-                'sctr' => 'SCTR salud y pensión vigentes', 'accreditation' => 'Contratista acreditado', 'ppe_delivery' => 'EPP obligatorio entregado y vigente',
-                'document' => 'Documento vigente'][$r->requirement_type] ?? $r->requirement_type];
+            $reasons[] = ['type' => (string) $r->requirement_type, 'text' => $text];
         }
         if ($expires && $expires < $today) {
             $reasons[] = ['type' => 'expired', 'text' => 'Fotocheck vencido'];
         }
 
-        return ['reasons' => $reasons, 'until' => $dates ? min($dates) : null];
+        return ['reasons' => $reasons, 'until' => $dates ? min($dates) : null, 'first' => $firstName, 'observations' => $observations];
     }
 
     /**
@@ -833,7 +895,7 @@ class PeopleRules extends RecordRules
             if ($type?->requires_ats && ! $ats) {
                 $this->fail('ats_form_id', 'Este tipo de permiso exige vincular el ATS de la tarea.');
             }
-            if ($ats && ! DB::selectOne("select 1 as ok from ats_forms where id = ? and status in ('signed', 'in_execution') and deleted_at is null", [$ats])) {
+            if ($ats && ! DB::selectOne("select 1 as ok from ats_forms where id = ? and status in ('signed_by_team', 'active') and deleted_at is null", [$ats])) {
                 $this->fail('ats_form_id', 'El ATS vinculado debe estar firmado (o en ejecución), no cerrado ni en borrador.');
             }
             $gas = $this->value($values, $current, 'gas_measurements');

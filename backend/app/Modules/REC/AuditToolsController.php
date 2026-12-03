@@ -22,7 +22,11 @@ use Illuminate\Support\Str;
  *  GET  /aui/record-types                   RN-AUI-07: tipos de registro del sistema que se pueden vincular como evidencia (por módulo)
  *  GET  /aui/audits/{id}/checklist.xlsx     checklist de la auditoría con resultado, evidencia y registros vinculados
  *  POST /aui/audits/{id}/checklist          RN-AUI-07: precarga los ítems del checklist desde la plantilla de la norma (Ley 29783: las
- *                                           preguntas base de EscudoSST, las mismas de la línea base); no duplica ítems
+ *                                           preguntas base de EscudoSST, las mismas de la línea base; ISO 45001: la plantilla que escriben
+ *                                           el administrador de la plataforma o la empresa); no duplica ítems
+ *  GET  /aui/checklist-template             RN-AUI-07: plantilla del checklist ISO 45001 (cláusula y requisito) vigente para la empresa
+ *  PUT  /aui/checklist-template {items: [{clause, requirement}]}  la empresa escribe su plantilla (aui.audits.update). EscudoSST no
+ *                                           trae el texto de la norma: la plantilla global empieza vacía y la llena el administrador.
  *  POST /aui/audits/{id}/auditor-access     flujo 1 y RN-AUI-02: invita al auditor externo con el rol «auditor externo» y acceso que vence
  *                                           al terminar la auditoría + auditor_access_grace_days; queda ligado a la auditoría.
  *                                           {modules?: ['AUI','DOC',…]} RN-AUI-08: módulos que verá (memberships.allowed_modules;
@@ -121,9 +125,17 @@ class AuditToolsController extends Controller
         if (in_array($a->status, ['completed', 'closed', 'cancelled'], true)) {
             throw new ApiProblem(409, 'conflict', 'No se modifica', 'La auditoría ya está completada o cerrada.');
         }
+        if ($a->standard === 'iso_45001') {
+            if (! self::isoTemplate()) {
+                $msg = 'Aún no hay plantilla de ISO 45001: escribe sus ítems (cláusula y requisito) en «Plantilla ISO 45001» o agrégalos a mano.';
+                throw new ApiProblem(422, 'validation_failed', 'Sin plantilla', $msg, ['errors' => ['standard' => [$msg]]]);
+            }
+
+            return response()->json(['data' => ['added' => self::preloadIso($a, (string) auth()->id())]]);
+        }
         if (! in_array($a->standard, ['ley_29783', 'integrated'], true)) {
-            throw new ApiProblem(422, 'validation_failed', 'Sin plantilla', 'Solo hay plantilla para la Ley 29783; para otras normas agrega los ítems a mano.',
-                ['errors' => ['standard' => ['Solo hay plantilla para la Ley 29783; para otras normas agrega los ítems a mano.']]]);
+            throw new ApiProblem(422, 'validation_failed', 'Sin plantilla', 'Solo hay plantilla para la Ley 29783 y la ISO 45001; para otras normas agrega los ítems a mano.',
+                ['errors' => ['standard' => ['Solo hay plantilla para la Ley 29783 y la ISO 45001; para otras normas agrega los ítems a mano.']]]);
         }
         $questions = DB::connection('platform')->select(
             "select q.section, q.question_text, q.legal_reference, q.sort_order from assessment_questions q join assessment_questionnaires n on n.id = q.questionnaire_id
@@ -200,6 +212,78 @@ class AuditToolsController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"hallazgos-por-clausula-{$year}.xlsx\"",
         ]);
+    }
+
+    public const ISO_TEMPLATE_KEY = 'audit_checklist_iso_45001';
+
+    /** RN-AUI-07: ítems de la plantilla ISO 45001 vigente (la de la empresa, si no la global). @return list<array{clause: string, requirement: string}> */
+    public static function isoTemplate(): array
+    {
+        $raw = json_decode(LegalParams::text(self::ISO_TEMPLATE_KEY, '[]'), true);
+        $out = [];
+        foreach (is_array($raw) ? $raw : [] as $i) {
+            $req = is_array($i) && is_string($i['requirement'] ?? null) ? trim($i['requirement']) : '';
+            if ($req !== '') {
+                $out[] = ['clause' => is_string($i['clause'] ?? null) ? trim($i['clause']) : '', 'requirement' => $req];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Agrega a la auditoría los ítems de la plantilla ISO 45001 que aún no tiene; devuelve cuántos agregó. */
+    public static function preloadIso(object $audit, ?string $userId): int
+    {
+        $added = 0;
+        foreach (self::isoTemplate() as $n => $i) {
+            if (DB::selectOne("select 1 as ok from audit_checklist_items where audit_id = ? and requirement = ? and coalesce(clause_code, '') = ? and deleted_at is null",
+                [$audit->id, $i['requirement'], $i['clause']])) {
+                continue;
+            }
+            DB::insert('insert into audit_checklist_items (company_id, audit_id, clause_code, requirement, sort_order, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?)',
+                [$audit->company_id, $audit->id, $i['clause'] !== '' ? $i['clause'] : null, $i['requirement'], $n + 1, $userId, $userId]);
+            $added++;
+        }
+
+        return $added;
+    }
+
+    public function checklistTemplate(): JsonResponse
+    {
+        $this->can('aui.audits.read');
+        $own = (bool) DB::selectOne('select 1 as ok from legal_parameters where key = ? and company_id is not null and deleted_at is null and valid_from <= current_date
+                                      and (valid_to is null or valid_to >= current_date)', [self::ISO_TEMPLATE_KEY]);
+
+        return response()->json(['data' => ['standard' => 'iso_45001', 'items' => self::isoTemplate(), 'own' => $own,
+            'can_edit' => in_array('aui.audits.update', Permissions::effective(), true)]]);
+    }
+
+    public function saveChecklistTemplate(Request $request): JsonResponse
+    {
+        $this->can('aui.audits.update');
+        $in = $request->input('items');
+        $fail = fn (string $m) => new ApiProblem(422, 'validation_failed', 'Revisa los datos', $m, ['errors' => ['items' => [$m]]]);
+        if (! is_array($in)) {
+            throw $fail('Envía los ítems de la plantilla (cláusula y requisito).');
+        }
+        $out = [];
+        foreach ($in as $i) {
+            $req = is_array($i) && is_string($i['requirement'] ?? null) ? mb_substr(trim($i['requirement']), 0, 1000) : '';
+            $clause = is_array($i) && is_string($i['clause'] ?? null) ? mb_substr(trim($i['clause']), 0, 30) : '';
+            if ($req === '' && $clause === '') {
+                continue;
+            }
+            if ($req === '') {
+                throw $fail("El ítem de la cláusula {$clause} no tiene requisito.");
+            }
+            $out[] = ['clause' => $clause, 'requirement' => $req];
+        }
+        if (count($out) > 300) {
+            throw $fail('La plantilla tiene como máximo 300 ítems.');
+        }
+        LegalParams::setForCompany(self::ISO_TEMPLATE_KEY, json_encode($out, JSON_UNESCAPED_UNICODE));
+
+        return $this->checklistTemplate();
     }
 
     private function audit(string $id): object

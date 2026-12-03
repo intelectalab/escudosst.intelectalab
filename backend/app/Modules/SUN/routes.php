@@ -9,9 +9,11 @@ Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.insp
     Route::get('diagnosis', \App\Modules\SUN\DiagnosisController::class);
     Route::get('diagnosis/evidence-options', [\App\Modules\SUN\DiagnosisController::class, 'evidenceOptions']);
     Route::post('diagnosis/{code}/evidence', [\App\Modules\SUN\DiagnosisController::class, 'link'])->where('code', '[a-z0-9_]+');
+    Route::post('diagnosis/{code}/action', [\App\Modules\SUN\DiagnosisController::class, 'createAction'])->where('code', '[a-z0-9_]+');
     Route::delete('diagnosis/{code}/evidence/{document}', [\App\Modules\SUN\DiagnosisController::class, 'unlink'])->where('code', '[a-z0-9_]+')->whereUuid('document');
     Route::post('dossiers/{dossier}/build', DossierBuilder::class)->whereUuid('dossier');
     Route::get('dossiers/{dossier}/status', [DossierBuilder::class, 'status'])->whereUuid('dossier');
+    Route::get('dossiers/{dossier}/versions', [DossierBuilder::class, 'versions'])->whereUuid('dossier');
     Route::get('dossiers/{dossier}/zip', \App\Modules\SUN\DossierZip::class)->whereUuid('dossier');
     Route::get('dossiers/{dossier}/print', \App\Modules\SUN\DossierPrint::class)->whereUuid('dossier');
     Route::get('dossiers/{dossier}/share-links', [ShareLinkController::class, 'index'])->whereUuid('dossier');
@@ -26,6 +28,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.insp
 });
 Route::middleware('throttle:30,1')->get('public/sun/{company}/{token}', [ShareLinkController::class, 'show']);
 Route::middleware('throttle:10,1')->get('public/sun/{company}/{token}/download', [ShareLinkController::class, 'download']);
+Route::middleware('throttle:60,1')->get('public/sun/{company}/{token}/items/{item}', [ShareLinkController::class, 'item'])->whereUuid('item');
+Route::middleware('throttle:60,1')->get('public/sun/{company}/{token}/items/{item}/files/{file}', [ShareLinkController::class, 'itemFile'])->whereUuid(['item', 'file']);
 Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.self_diagnostics.read'])->prefix('sun/self-diagnostics')->group(function () {
     Route::post('', [\App\Modules\SUN\SelfDiagnosisController::class, 'store']);
     Route::get('monthly', [\App\Modules\SUN\SelfDiagnosisController::class, 'monthly']);

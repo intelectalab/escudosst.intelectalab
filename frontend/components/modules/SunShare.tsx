@@ -47,6 +47,7 @@ const ACTION: Record<string, string> = {
   approved: "Aprobado",
   rejected: "Rechazado",
   view: "Vio el índice",
+  document: "Vio un documento",
   download: "Descargó",
   denied: "Acceso rechazado",
   revoked: "Anulado",

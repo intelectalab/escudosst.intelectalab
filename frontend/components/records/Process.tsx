@@ -4,7 +4,8 @@
 // - TraceStrip: «Viene de» → este registro → «Generó», con enlaces a cada registro o lista filtrada (cualquier módulo).
 // - RecordActions: los pasos propios del proceso según la tabla (acción correctiva, inspección, hallazgo).
 
-import { AttendanceSign, CredentialVerify, TrainerWarning } from "./PeopleExtras";
+import { AttendanceSign, CredentialPreview, CredentialVerify, TrainerWarning } from "./PeopleExtras";
+import { SiteMapLink } from "@/components/modules/SiteMapLink";
 import { InvWorkspace } from "./InvWorkspace";
 import { BaselineRadar } from "@/components/modules/LbaExtras";
 import { AccreditationScope } from "@/components/modules/CtrExtras";
@@ -38,6 +39,7 @@ import { DossierSharePanel, ShareLinkDetail } from "@/components/modules/SunShar
 import { buildDossier, waitDossier, type DossierStatus } from "@/components/modules/SunBuildStatus";
 import { useApp } from "@/components/AppContext";
 import { submitInspectionAnswers } from "@/lib/offline";
+import { AtsSignRound } from "@/components/modules/FieldWork";
 import { fieldPlace } from "@/lib/geo";
 
 /** Texto de un filtro que llegó por enlace (chips «Mostrando solo: …»). */
@@ -287,6 +289,7 @@ function RecordActionsInner({
     return (
       <div className="space-y-3">
         <AtsTrainingCheck row={row} />
+        {!readOnly && <AtsSignRound atsId={row.id} canSignForm={res.can.update} onChanged={onChanged} />}
         <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />
       </div>
     );
@@ -295,7 +298,7 @@ function RecordActionsInner({
     return (
       <div className="space-y-3">
         <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />
-        {res.table === "credentials" ? <CredentialVerify row={row} /> : <PermitQr row={row} />}
+        {res.table === "credentials" ? <><CredentialPreview row={row} canEdit={res.can.update} onChanged={onChanged} /><CredentialVerify row={row} /></> : <PermitQr row={row} />}
       </div>
     );
   if (STEPS[res.table]) return <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />;
@@ -310,12 +313,24 @@ function RecordActionsInner({
         <TrainerWarning row={row} />
         {!!row.out_of_hours && <p className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">Sesión fuera del horario de trabajo de la sede: quedó registrada con advertencia (RN-CAP-17).</p>}
         <SessionHeld row={row} canEdit={res.can.update} onChanged={onChanged} />
+        <InductionMap row={row} />
       </div>
     );
   if (res.table === "training_attendances" && res.can.update && !readOnly) return <AttendanceSign row={row} onChanged={onChanged} />;
   if (res.table === "trainings") return <IssueCertificates row={row} onChanged={onChanged} />;
   void code;
   return null;
+}
+
+/** M-MAP §11: en la sesión de una inducción (general o específica) se muestra el mapa de riesgos vigente de su sede. */
+function InductionMap({ row }: { row: RecordRow }) {
+  const [type, setType] = useState<string | null>(null);
+  useEffect(() => {
+    if (!row.training_id) return;
+    records.get("CAP", "trainings", String(row.training_id)).then((r) => setType(String(r.data.training_type ?? ""))).catch(() => setType(null));
+  }, [row.training_id]);
+  if (type !== "induction" && type !== "specific") return null;
+  return <SiteMapLink siteId={row.site_id ? String(row.site_id) : null} purpose="Úsalo en la inducción para mostrar los riesgos, las rutas de evacuación y los puntos de reunión." />;
 }
 
 // ─────────────── ACT: QR del punto de reporte ───────────────
@@ -1222,9 +1237,9 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
   ats_forms: {
     help: "Completa los pasos (peligros y controles) y los participantes; cada participante firma (fecha de firma) y luego firmas el ATS, inicias el trabajo y lo cierras.",
     steps: [
-      { from: ["draft"], label: "Firmar ATS", body: { status: "signed" }, primary: true },
-      { from: ["signed"], label: "Iniciar trabajo", body: { status: "in_execution" }, primary: true },
-      { from: ["in_execution"], label: "Cerrar ATS", body: { status: "closed" } },
+      { from: ["draft"], label: "Firmar ATS", body: { status: "signed_by_team" }, primary: true },
+      { from: ["signed_by_team"], label: "Validar y activar", body: { status: "active" }, primary: true },
+      { from: ["active"], label: "Cerrar ATS", body: { status: "closed" } },
     ],
   },
   risst_deliveries: {
@@ -1434,6 +1449,9 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
         {table === "credentials" && Array.isArray(row.blocking_reasons) && row.blocking_reasons.length > 0 && (
           <p className="rounded-lg bg-bad-soft px-3 py-2 text-bad">Bloqueado por: {(row.blocking_reasons as string[]).join(", ")}.</p>
         )}
+        {table === "credentials" && row.status === "active" && Array.isArray(row.observations) && row.observations.length > 0 && (
+          <p className="rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">Habilitado con observación: {(row.observations as string[]).join("; ")}.</p>
+        )}
         {canEdit && options.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {options.map((x) => (
@@ -1505,8 +1523,13 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   const [worker, setWorker] = useState<string>(savedWorker);
   const canShare = ["ready", "ready_with_gaps"].includes(String(row.status)) || items !== null;
   // SCR-SUN-04: ítems guardados (con su id) para excluir con motivo y reordenar; se conservan al volver a armar.
-  const loadItems = () => api<{ data: (DossierItem & { id: string; item_id?: string; source_id: string | null })[] }>(`/sun/dossiers/${row.id}/items`, { withCompany: true })
-    .then((r) => setItems(r.data.map((x) => ({ ...x, item_id: x.id, id: x.source_id ?? "" })) as DossierItem[])).catch(() => undefined);
+  // RN-SUN-05: cada armado es una versión congelada; la anterior queda en el historial.
+  const [versions, setVersions] = useState<{ version: number; built_at: string | null; built_by: string | null; items: number; gaps: number; current: boolean }[]>([]);
+  const loadItems = () => {
+    api<{ data: { versions: typeof versions } }>(`/sun/dossiers/${row.id}/versions`, { withCompany: true }).then((r) => setVersions(r.data.versions)).catch(() => undefined);
+    return api<{ data: (DossierItem & { id: string; item_id?: string; source_id: string | null })[] }>(`/sun/dossiers/${row.id}/items`, { withCompany: true })
+      .then((r) => setItems(r.data.map((x) => ({ ...x, item_id: x.id, id: x.source_id ?? "" })) as DossierItem[])).catch(() => undefined);
+  };
   useEffect(() => { if (["ready", "ready_with_gaps"].includes(String(row.status))) void loadItems(); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const exclude = async (it: DossierItem & { item_id?: string }) => {
     const excluded = it.status !== "excluded";
@@ -1583,6 +1606,19 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
         </div>
       )}
       {msg && <p className="font-semibold text-brand-strong">{msg}</p>}
+      {versions.length > 0 && (
+        <details className="rounded-lg bg-bg p-3 text-xs">
+          <summary className="cursor-pointer font-semibold">Versión {versions.find((v) => v.current)?.version ?? versions[0].version} del expediente · {versions.length} armado(s)</summary>
+          <ul className="mt-2 space-y-1">
+            {versions.map((v) => (
+              <li key={v.version}>
+                <b>Versión {v.version}</b>{v.current ? " (vigente)" : ""} · {v.built_at ? new Date(v.built_at).toLocaleString("es-PE", { timeZone: "America/Lima" }) : "—"}
+                {v.built_by ? ` · ${v.built_by}` : ""} · {v.items} puntos, {v.gaps} con brechas
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {items && (
         <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-brand underline">
           Agregar evidencia manual (archivo)

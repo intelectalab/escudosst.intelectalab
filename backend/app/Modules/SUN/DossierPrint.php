@@ -24,7 +24,7 @@ class DossierPrint extends Controller
     public function __invoke(string $dossier): JsonResponse
     {
         $d = Str::isUuid($dossier) ? DB::selectOne(
-            'select d.id, d.title, d.request_type, d.inspection_order_number, d.inspector_name, d.appearance_at, d.period_from, d.period_to, d.built_at, d.status,
+            'select d.id, d.title, d.request_type, d.inspection_order_number, d.inspector_name, d.appearance_at, d.period_from, d.period_to, d.built_at, d.status, d.version_number,
                     s.name as site_name
                from inspection_dossiers d left join sites s on s.id = d.site_id where d.id = ? and d.deleted_at is null', [$dossier]) : null;
         if (! $d) {
@@ -36,7 +36,7 @@ class DossierPrint extends Controller
         $company = DB::selectOne('select legal_name, coalesce(trade_name, legal_name) as name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
         $rows = DB::select(
             "select i.section_code, i.title, i.status, i.gap_description, i.source_module, i.source_type, i.source_id, i.register_type, i.updated_at,
-                    i.worker_id, w.full_name as worker_name
+                    i.worker_id, w.full_name as worker_name, i.file_id, i.snapshot, i.snapshot_hash, i.frozen_at, i.is_medical_certificate
                from dossier_items i left join workers w on w.id = i.worker_id
               where i.dossier_id = ? and i.deleted_at is null order by i.sort_order, i.section_code", [$dossier]);
 
@@ -68,6 +68,10 @@ class DossierPrint extends Controller
                 'section' => $key,
                 'reviewed_at' => $it->updated_at,
                 'files' => $this->files($it),
+                // RN-SUN-05: la hoja muestra la copia congelada (campos y huella), no el registro actual.
+                'frozen' => $it->status === 'excluded' ? [] : DossierBuilder::frozenFields($it),
+                'snapshot_hash' => $it->snapshot_hash,
+                'frozen_at' => $it->frozen_at,
             ];
         }
 
@@ -91,20 +95,6 @@ class DossierPrint extends Controller
     /** @return list<string> nombres de los documentos adjuntos del registro de origen (sin archivos médicos). */
     private function files(object $it): array
     {
-        $cols = DossierZip::FILE_COLUMNS[$it->source_type] ?? [];
-        if (! $it->source_id || ! $cols) {
-            return [];
-        }
-        $src = DB::selectOne('select '.implode(', ', array_map(fn ($c) => "\"{$c}\"", $cols))." from \"{$it->source_type}\" where id = ?", [$it->source_id]);
-        $out = [];
-        foreach ($cols as $c) {
-            $fid = $src?->{$c} ?? null;
-            $f = $fid ? DB::selectOne('select original_name from files where id = ? and deleted_at is null and not is_medical', [$fid]) : null;
-            if ($f) {
-                $out[] = (string) $f->original_name;
-            }
-        }
-
-        return $out;
+        return $it->status === 'excluded' ? [] : array_map(fn ($f) => (string) $f->original_name, DossierBuilder::frozenFiles($it));
     }
 }

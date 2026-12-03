@@ -26,8 +26,10 @@ SYSTEM = {"id", "company_id", "created_at", "created_by", "updated_at", "updated
 SECRET_COLS = {"webhooks.secret"}
 HIDDEN_REFS = {"signature_requests", "signatures", "devices", "sync_batches", "accounts", "companies", "ai_requests", "memberships", "bulk_imports"}
 # Campos que calcula el sistema: se muestran pero no se editan.
-READONLY = {"baseline_assessments.submitted_for_review_at", "sst_events.classified_at", "sst_events.classified_by", "orders.manual_payment_method", "orders.manual_payment_reference", "orders.manual_payment_evidence_file_id", "orders.refunded_total", "orders.refund_reason", "order_items.refunded_quantity", "courses.version_number", "courses.previous_course_id", "inspections.signed_at", "inspection_templates.previous_template_id", "substandard_reports.escalated_event_id", "report_points.token_rotation", "psychosocial_surveys.instrument_id", "iperc_matrices.document_id", "risk_maps.unmarked_justifications", "change_requests.management_approved_by", "change_requests.management_approved_at", "change_requests.verified_by", "change_requests.verified_at", "measurements.approved_by", "measurements.approved_at", "annual_programs.version_number", "annual_programs.previous_program_id", "program_activities.previous_activity_id", "credential_requirements.training_program_item_id", "vendor_evaluations.approved_by", "vendor_evaluations.approved_at", "vendor_evaluations.rating", "emergency_equipment.next_recharge_on", "emergency_equipment.next_hydrostatic_test_on", "emergency_equipment.next_inspection_on", "man_hours.validated_by", "man_hours.validated_at", "monthly_statistics.adjustments", "monthly_statistics.includes_contractors", "annual_plans.version_number", "annual_plans.previous_plan_id", "training_program_items.position_id", "position_training_requirements.effective_from", "measurements.original_value", "measurements.original_unit", "position_training_requirements.effective_to", "training_sessions.out_of_hours", "annual_plans.document_version_id", "annual_plans.closed_at", "annual_plans.closed_by", "annual_plans.closure_report_file_id",  "register_exports.snapshot", "register_exports.data_hash", "register_exports.format_version", "register_exports.superseded_by", "register_exports.status", "register_exports.sha256", "register_exports.rows_count","psychosocial_surveys.is_anonymous", "psychosocial_surveys.min_responses_param", "psychosocial_responses.worker_id", "areas.depth", "workers.document_last4", "workers.activated_at", "workers.whatsapp_opt_in_at",
+READONLY = {"baseline_assessments.submitted_for_review_at", "sst_events.classified_at", "sst_events.classified_by", "orders.manual_payment_method", "orders.manual_payment_reference", "orders.manual_payment_evidence_file_id", "orders.refunded_total", "orders.refund_reason", "order_items.refunded_quantity", "courses.version_number", "courses.previous_course_id", "inspections.signed_at", "inspection_templates.previous_template_id", "substandard_reports.escalated_event_id", "report_points.token_rotation", "psychosocial_surveys.instrument_id", "iperc_matrices.document_id", "risk_maps.unmarked_justifications", "change_requests.management_approved_by", "change_requests.management_approved_at", "change_requests.verified_by", "change_requests.verified_at", "measurements.approved_by", "measurements.approved_at", "annual_programs.version_number", "annual_programs.previous_program_id", "program_activities.previous_activity_id", "credential_requirements.training_program_item_id", "vendor_evaluations.approved_by", "vendor_evaluations.approved_at", "vendor_evaluations.rating", "emergency_equipment.next_recharge_on", "emergency_equipment.next_hydrostatic_test_on", "emergency_equipment.next_inspection_on", "emergency_equipment.inspection_overdue","man_hours.validated_by", "man_hours.validated_at", "monthly_statistics.adjustments", "monthly_statistics.includes_contractors", "annual_plans.version_number", "annual_plans.previous_plan_id", "training_program_items.position_id", "position_training_requirements.effective_from", "measurements.original_value", "measurements.original_unit", "position_training_requirements.effective_to", "training_sessions.out_of_hours", "annual_plans.document_version_id", "annual_plans.closed_at", "annual_plans.closed_by", "annual_plans.closure_report_file_id",  "register_exports.snapshot", "register_exports.data_hash", "register_exports.format_version", "register_exports.superseded_by", "register_exports.status", "register_exports.sha256", "register_exports.rows_count","psychosocial_surveys.is_anonymous", "psychosocial_surveys.min_responses_param", "psychosocial_responses.worker_id", "areas.depth", "workers.document_last4", "workers.activated_at", "workers.whatsapp_opt_in_at",
             "workers.full_name",
+            # SCR-INV-01 (líder en la lista), M-SCT §5 (origen de la cobertura) y RN-SUN-05 (versión del expediente): los fija el sistema.
+            "investigations.leader_name", "sctr_coverages.source", "inspection_dossiers.version_number", "dossier_items.dossier_version",
             # SUN RN-SUN-07: la aprobación de la constancia de aptitud la registra el médico ocupacional.
             "dossier_items.is_medical_certificate", "dossier_items.approved_by", "dossier_items.approved_at",
             # API RN-API-01: la aprobación de la lectura de la aptitud la registra quien tiene api.api_clients.approve.
@@ -77,7 +79,7 @@ READONLY = {"baseline_assessments.submitted_for_review_at", "sst_events.classifi
             "change_requests.decision_at", "change_requests.implemented_at",
             # Salud, contratistas, fotocheck, permisos y presupuesto.
             "credentials.credential_number", "credentials.token_last4", "credentials.issued_at", "credentials.issued_by", "credentials.last_evaluated_at",
-            "credentials.blocking_reasons", "credentials.revoked_at", "credentials.qr_payload_version", "work_permits.requested_by", "work_permits.activated_at",
+            "credentials.blocking_reasons", "credentials.revoked_at", "credentials.qr_payload_version", "credentials.token_rotation", "credentials.first_expiring_requirement", "credentials.observations", "work_permits.requested_by", "work_permits.activated_at",
             "work_permits.closed_at", "work_permits.closed_by", "contractor_documents.reviewed_by", "contractor_documents.reviewed_at",
             "contractor_documents.uploaded_by", "contractor_accreditations.approved_by", "contractor_accreditations.approved_at",
             "contractor_accreditations.reviewed_by", "contractor_accreditations.reviewed_at", "contractor_accreditations.submitted_at",
@@ -141,14 +143,14 @@ LIST = {
     "ppe_position_requirements": ["position_id", "ppe_item_id", "quantity", "replacement_days", "is_mandatory"],
     "ppe_stock_movements": ["moved_at", "ppe_item_id", "site_id", "movement_type", "quantity"],
     "ppe_deliveries": ["worker_id", "ppe_item_id", "quantity", "delivered_at", "expires_on", "status"],
-    "emergency_equipment": ["code", "equipment_type", "site_id", "next_inspection_on", "next_recharge_on", "next_hydrostatic_test_on", "next_maintenance_on", "expires_on", "status"],
+    "emergency_equipment": ["code", "equipment_type", "site_id", "next_inspection_on", "next_recharge_on", "next_hydrostatic_test_on", "next_maintenance_on", "expires_on", "status", "inspection_overdue"],
     "first_aid_kits": ["code", "kit_type", "site_id", "responsible_worker_id", "last_checked_on", "status"],
     "drills": ["code", "scheduled_at", "drill_type", "site_id", "participants_count", "evacuation_time_seconds", "status"],
     "brigades": ["name", "brigade_type", "leader_worker_id", "site_id", "status"],
     "trainings": ["code", "title", "modality", "instructor_name", "duration_minutes", "status"],
     "training_certificates": ["certificate_code", "holder_name", "course_title", "score", "issued_on", "expires_on", "status"],
     "position_training_requirements": ["position_id", "training_id", "requirement_level", "renewal_months"],
-    "credentials": ["credential_number", "worker_id", "credential_type_id", "expires_on", "status"],
+    "credentials": ["credential_number", "worker_id", "credential_type_id", "expires_on", "first_expiring_requirement", "status"],
     "medical_exam_orders": ["worker_id", "position_id", "exam_type", "clinic_name", "scheduled_at", "status"],
     "fitness_status": ["worker_id", "status", "valid_from", "valid_until", "is_current"],
     "absences": ["worker_id", "absence_type", "starts_on", "ends_on", "days", "status"],
@@ -156,7 +158,7 @@ LIST = {
     "course_offers": ["title", "course_id", "sale_price", "currency", "seats_sold", "status"],
     "orders": ["order_number", "buyer_name", "total", "currency", "paid_at", "status"],
     "course_licenses": ["buyer_legal_name", "course_id", "seats_purchased", "seats_used", "expires_at", "status"],
-    "investigations": ["code", "event_id", "method", "started_on", "due_on", "status"],
+    "investigations": ["code", "event_id", "method", "leader_name", "due_on", "status"],
     "corrective_actions": ["code", "title", "source_type", "responsible_user_id", "due_on", "status"],
     "audits": ["code", "audit_type", "lead_auditor_name", "starts_on", "status"],
     "management_reviews": ["year", "review_on", "title", "status"],
@@ -198,7 +200,7 @@ COMPUTED = {"vendor_evaluation_templates.criteria", "vendor_evaluations.scores",
             "arco_requests.due_on", "arco_requests.received_at", "arco_requests.requester_name", "arco_requests.channel"}
 LONG_TEXT = re.compile(r"(^|_)(description|notes|note|comment|comments|summary|functions|observations|content|body|"
                        r"details|detail|justification|reason|instructions|scope|recommendations|conclusions|text|"
-                       r"statement|commitments|methodology|findings|lessons|answer|explanation|purpose|html)$")
+                       r"statement|commitments|methodology|findings|lessons|answer|explanation|purpose|html|policy)$")
 LABEL_COLS = ["name", "full_name", "title", "hazard", "question", "subject", "label", "item", "description", "code"]
 
 
@@ -254,7 +256,7 @@ def main():
             base = typ.split("(")[0]
             if name in SYSTEM:
                 continue
-            f = {"name": name, "label": col_labels.get(name) or name.replace("_", " ").capitalize()}
+            f = {"name": name, "label": col_labels.get(f'{t["table"]}.{name}') or col_labels.get(name) or name.replace("_", " ").capitalize()}
             ref = (c["ref"] or "").split(".")[0] or None
             if base == "bytea" or name.endswith("_hash") or name.endswith("_hmac") or f'{t["table"]}.{name}' in SECRET_COLS:
                 continue

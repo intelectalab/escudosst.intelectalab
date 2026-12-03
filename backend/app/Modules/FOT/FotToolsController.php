@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
  *  GET  /fot/matrix?credential_type_id=         SCR-FOT-01: requisitos por puesto (los generales del tipo y los propios de cada puesto)
  *  POST /fot/credentials/{id}/verifications     SCR-FOT-07: «Registrar verificación» en campo (con sesión): resultado calculado en el momento
  *  GET  /fot/credentials/{id}/verifications     SCR-FOT-03: historial de verificaciones (QR público, campo, garita)
+ *  POST /fot/credentials/{id}/rotate-token      RN-FOT-08: cambia el token del QR; el QR impreso antes deja de valer y hay que reimprimir
  *  GET  /fot/credentials/batch?credential_type_id=&site_id=&area_id=   SCR-FOT-04: fotochecks activos para imprimir en lote
  */
 class FotToolsController extends Controller
@@ -62,13 +63,17 @@ class FotToolsController extends Controller
             in_array($c->status, ['active', 'issued'], true) && $ev['reasons'] === [] => 'enabled',
             default => 'not_enabled',
         };
-        // Lo que ve el supervisor: requisitos que faltan, sin términos médicos (RN-FOT-04).
-        $missing = array_map(fn ($r) => $r['type'] === 'emo_fitness' ? 'Examen médico ocupacional pendiente' : $r['text'], $ev['reasons']);
+        // Lo que ve el supervisor: requisitos que faltan, sin términos médicos (RN-FOT-04), con la fecha en que venció
+        // la capacitación (criterio 6), y las observaciones del periodo de gracia (RN-FOT-13: habilitado con observación).
+        $missing = array_map(fn ($r) => $r['type'] === 'emo_fitness' ? PeopleRules::EMO_PENDING : $r['text'], $ev['reasons']);
+        $observations = $result === 'enabled' ? $ev['observations'] : [];
         DB::insert("insert into credential_verifications (company_id, credential_id, channel, verifier_user_id, result, response_snapshot, latitude, longitude)
                     values (?, ?, 'app_scan', ?, ?, ?::jsonb, ?, ?)",
-            [app(CompanyContext::class)->companyId, $c->id, (string) auth()->id(), $result, json_encode(['missing' => $missing], JSON_UNESCAPED_UNICODE), $d['latitude'] ?? null, $d['longitude'] ?? null]);
+            [app(CompanyContext::class)->companyId, $c->id, (string) auth()->id(), $result, json_encode(array_filter(['missing' => $missing, 'observations' => $observations]) ?: ['missing' => []], JSON_UNESCAPED_UNICODE),
+                $d['latitude'] ?? null, $d['longitude'] ?? null]);
 
-        return response()->json(['data' => ['result' => $result, 'missing' => $missing]], 201);
+        return response()->json(['data' => ['result' => $result, 'missing' => $missing, 'observations' => $observations,
+            'label' => match ($result) { 'enabled' => $observations ? 'Habilitado con observación' : 'Habilitado', 'revoked' => 'Revocado', default => 'No habilitado' }]], 201);
     }
 
     public function history(string $id): JsonResponse
@@ -77,8 +82,32 @@ class FotToolsController extends Controller
         $c = $this->credential($id);
 
         return response()->json(['data' => DB::select(
-            'select v.verified_at, v.channel, v.result, u.full_name as verifier from credential_verifications v left join users u on u.id = v.verifier_user_id
+            'select v.verified_at, v.channel, v.result, u.full_name as verifier, p.name as access_point from credential_verifications v left join users u on u.id = v.verifier_user_id
+               left join access_points p on p.id = v.access_point_id
               where v.credential_id = ? order by v.verified_at desc limit 200', [$c->id])]);
+    }
+
+    /**
+     * RN-FOT-08: rotación del token del QR. El token nuevo invalida el QR impreso o capturado antes (la verificación pública
+     * busca por el hash del token), así que el fotocheck queda «por reimprimir» (printed_at vacío).
+     */
+    public function rotate(string $id): JsonResponse
+    {
+        $this->can('fot.credentials.update');
+        $c = $this->credential($id);
+        if ($c->status === 'revoked') {
+            throw new ApiProblem(409, 'conflict', 'Fotocheck revocado', 'El fotocheck está revocado: no se le cambia el QR.');
+        }
+        $ctx = app(CompanyContext::class);
+        $n = (int) $c->token_rotation + 1;
+        $token = PeopleRules::credentialToken($c->company_id, $c->credential_number, $n);
+        DB::update("update credentials set token_rotation = ?, token_hash = decode(?, 'hex'), token_last4 = ?, printed_at = null, updated_by = ? where id = ?",
+            [$n, hash('sha256', $token), substr($token, -4), (string) auth()->id(), $c->id]);
+        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'FOT', 'credentials', ?, ?::jsonb)",
+            [$ctx->companyId, (string) auth()->id(), $ctx->roleCode, $c->id, json_encode(['token_rotation' => ['from' => $n - 1, 'to' => $n]])]);
+
+        return response()->json(['data' => ['rotations' => $n, 'token_last4' => substr($token, -4),
+            'message' => 'Se cambió el QR: el fotocheck impreso antes ya no sirve. Reimprímelo.']]);
     }
 
     public function batch(Request $request): JsonResponse

@@ -32,22 +32,29 @@ final class AlertDelivery
 
     /** Avisos que siempre van por correo en el momento (además de los críticos). */
     private const EMAIL_EVENTS = ['com.election_called', 'aul.lms_sync_failed', 'aul.enrolled', 'aul.course_due', 'aul.commitment_reminder', 'aul.course_completed', 'vta.paid_without_enrollment',
+        // M-AUL §10 «Compromiso de culminación pendiente» (app y correo) y M-VTA §10 «Cupos sin asignar por vencer» (correo).
+        'aul.commitment_pending', 'vta.license_unassigned',
+        'vta.document_rejected', 'vta.webhook_invalid_signature',
         // Canal «correo» de la tabla §10 de cada ficha (además de la campana).
         'acc.notification_overdue', 'acr.overdue', 'aui.upcoming', 'aui.external_due', 'cap.certificate_valid', 'cap.certificate_voided', 'cap.session_call', 'cap.expired_required',
         'cap.pending_validation', 'com.term_ending', 'com.meeting_upcoming', 'doc.review_pending', 'doc.review_due', 'dsh.kpi_red', 'emo.appointment', 'est.month_missing',
         'inv.team_assigned', 'ipc.submitted', 'ipc.review_required', 'ipc.review', 'mag.exceeds_limit', 'mag.upcoming', 'pas.activity_overdue', 'pla.submitted', 'pla.plan_missing',
-        'pol.in_review', 'pol.review_due', 'pre.submitted', 'ris.grace_exceeded', 'sct.policy_expiring', 'sim.upcoming', 'sun.share_link_pending', 'sun.very_serious_gap',
+        'pol.in_review', 'pol.review_due', 'pre.submitted', 'pse.new_version', 'ris.grace_exceeded', 'sct.policy_expiring', 'sim.upcoming', 'sun.share_link_pending', 'sun.very_serious_gap',
         'trb.import_finished', 'trb.doc_expiring', 'ten.committee_threshold', 'ten.site_closing', 'lba.review_requested', 'lba.reassessment_due', 'eqe.due', 'fir.signature_requested',
         'sus.plan_changed', 'aud.mass_export', 'aud.medical_denied', 'dsh.monthly_summary', 'con.weekly_due', 'pas.monthly_progress',
         // M-CTR §10 (documento por vencer, observado; acreditación aprobada o suspendida), M-CON §10 (vinculación revocada) y M-API §10 (webhook con fallos).
-        'ctr.document_expiring', 'ctr.document_observed', 'ctr.accreditation_accredited', 'ctr.accreditation_suspended', 'con.link_revoked', 'api.delivery_abandoned'];
+        'ctr.document_expiring', 'ctr.document_observed', 'ctr.accreditation_accredited', 'ctr.accreditation_suspended', 'con.link_revoked', 'api.delivery_abandoned',
+        // M-EMO §10: recordatorio de la cita del examen (correo, además de la app y WhatsApp).
+        'emo.appointment_reminder'];
 
     /** Avisos que van por WhatsApp uno a uno (además de los críticos). */
     private const WHATSAPP_EVENTS = ['com.election_called', 'com.election_voting_open', 'com.vote_link', 'act.report_closed', 'aul.enrolled',
         // Canal «WhatsApp» de la tabla §10 de cada ficha (solo a quien lo aceptó, RN-NOT-04).
         'acr.assigned', 'acr.due_soon', 'ptr.approval_pending', 'ptr.suspended', 'emo.appointment', 'cap.session_call', 'com.agreement_due', 'com.agreement_overdue',
         'com.vote_reminder', 'doc.ack_requested', 'doc.ack_reminder', 'ris.pending', 'ris.reminder', 'psi.survey_open', 'lba.gap_due', 'ins.upcoming', 'ins.critical',
-        'ipc.control_overdue', 'pas.activity_upcoming', 'vmd.followup_reminder', 'fir.signature_requested', 'fir.signature_reminder'];
+        'ipc.control_overdue', 'pas.activity_upcoming', 'vmd.followup_reminder', 'fir.signature_requested', 'fir.signature_reminder',
+        // M-EMO §10 (recordatorio de la cita) y M-FOT §10 (fotocheck que pasa a no habilitado: inmediato).
+        'emo.appointment_reminder', 'fot.blocked'];
 
     /** Avisos del resumen diario (SstAlerts): por WhatsApp en un solo mensaje por persona y día. */
     public const DIGEST_EVENTS = ['acr.overdue', 'acr.due_soon', 'acc.notification', 'ipc.review', 'ins.late', 'emo.expiring', 'epp.expiring', 'fot.expiring',

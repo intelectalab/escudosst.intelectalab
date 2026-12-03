@@ -66,9 +66,11 @@ final class Permissions
                    join permissions p on p.id = rp.permission_id and p.deleted_at is null
                    join feature_flags f on f.module_code = p.module_code and f.deleted_at is null
                   where ms.id = ?
-                    and (f.mode = 'enabled' or (f.mode = 'read_only' and p.action = any(?::text[])))
+                    and (f.mode = 'enabled' or (f.mode = 'read_only' and p.action = any(?::text[]))
+                         -- M-VTA RN-VTA-21: desactivado por la empresa, el módulo queda en solo lectura (FeatureGate::READ_ONLY_WHEN_DISABLED).
+                         or (f.mode = 'disabled_by_company' and p.module_code = any(?::text[]) and p.action = any(?::text[])))
                   order by p.code",
-                [$membershipId, '{'.implode(',', self::READ_ACTIONS).'}']
+                [$membershipId, '{'.implode(',', self::READ_ACTIONS).'}', '{'.implode(',', \App\Core\Http\Middleware\FeatureGate::READ_ONLY_WHEN_DISABLED).'}', '{'.implode(',', self::READ_ACTIONS).'}']
             )
         );
     }

@@ -70,7 +70,7 @@ it('un ATS no se firma sin pasos ni participantes', function () {
     $ats = $this->postJson('/api/v1/records/ATS/ats_forms', ['task' => 'Montaje de andamio', 'site_id' => $site, 'performed_on' => now()->toDateString()], $h)
         ->assertCreated();
     expect($ats->json('data.code'))->toStartWith('ATS-');
-    $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats->json('data.id')}", ['status' => 'signed'], $h)
+    $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats->json('data.id')}", ['status' => 'signed_by_team'], $h)
         ->assertStatus(422)->assertJsonPath('errors.status.0', 'Registra los pasos de la tarea con sus peligros y controles antes de firmar el ATS.');
 });
 

@@ -26,7 +26,7 @@ it('deja una sola aptitud vigente por trabajador y bloquea el fotocheck sin ella
     $this->postJson('/api/v1/records/FOT/credential_requirements', ['credential_type_id' => $type, 'requirement_type' => 'emo_fitness', 'is_blocking' => true,
         'description' => 'Aptitud médica vigente'], $h)->assertCreated();
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $h)->assertCreated();
-    expect($cred->json('data.status'))->toBe('blocked')->and($cred->json('data.blocking_reasons'))->toBe(['Aptitud médica vigente'])
+    expect($cred->json('data.status'))->toBe('blocked')->and($cred->json('data.blocking_reasons'))->toBe(['Examen médico ocupacional pendiente'])
         ->and($cred->json('data.credential_number'))->toStartWith('FOT-');
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);

@@ -21,7 +21,7 @@ class CredentialCheckController extends Controller
 {
     private const SOON_DAYS = 30;
 
-    private const NAMES = ['emo_fitness' => 'Aptitud médica vigente', 'training' => 'Capacitación vigente', 'induction' => 'Inducción SST',
+    private const NAMES = ['emo_fitness' => 'Examen médico ocupacional', 'training' => 'Capacitación vigente', 'induction' => 'Inducción SST',
         'sctr' => 'SCTR salud y pensión', 'accreditation' => 'Contratista acreditado', 'document' => 'Documento', 'ppe_delivery' => 'Entrega de EPP'];
 
     private string $today;
@@ -131,12 +131,13 @@ class CredentialCheckController extends Controller
     {
         $f = DB::selectOne("select valid_until from fitness_status where worker_id = ? and is_current and status in ('fit','fit_with_restrictions') and deleted_at is null
                              order by valid_until desc nulls first limit 1", [$worker]);
+        // RN-FOT-04: lo que falta se dice siempre igual, sin aptitud, diagnóstico ni «no apto».
         if (! $f) {
-            return ['bad', 'Examen médico pendiente'];
+            return ['bad', \App\Modules\REC\Rules\PeopleRules::EMO_PENDING];
         }
         $s = $this->byDate($f->valid_until);
 
-        return [$s, $s === 'bad' ? 'Aptitud vencida el '.$this->fmt($f->valid_until) : ($f->valid_until ? 'Apto, vigente hasta el '.$this->fmt($f->valid_until) : 'Apto')];
+        return [$s, $s === 'bad' ? \App\Modules\REC\Rules\PeopleRules::EMO_PENDING : ($f->valid_until ? 'Vigente hasta el '.$this->fmt($f->valid_until) : 'Vigente')];
     }
 
     /** @return array{0: string, 1: string} */
@@ -148,7 +149,10 @@ class CredentialCheckController extends Controller
         $c = DB::selectOne("select certificate_code, expires_on from training_certificates where worker_id = ? and training_id = ? and status = 'validated' and deleted_at is null
                              order by expires_on desc nulls first limit 1", [$worker, $r->training_id]);
         if (! $c) {
-            return ['bad', 'Sin certificado validado de «'.$r->training_title.'»'];
+            $gone = DB::selectOne("select max(expires_on) as d from training_certificates where worker_id = ? and training_id = ? and status in ('validated', 'expired')
+                                     and expires_on < ? and deleted_at is null", [$worker, $r->training_id, $this->today])?->d;
+
+            return ['bad', 'Sin certificado validado de «'.$r->training_title.'»'.($gone ? ' (vencida el '.$this->fmt($gone).')' : '')];
         }
         $s = $this->byDate($c->expires_on);
 

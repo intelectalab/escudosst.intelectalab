@@ -26,6 +26,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *  POST /sun/share-links/{id}/revoke       lo anula al momento
  *  GET  /public/sun/{company}/{token}            el inspector ve el índice (sin sesión); cuenta la visita, respeta vencimiento y máximo
  *  GET  /public/sun/{company}/{token}/download   el inspector descarga el ZIP si el enlace lo permite; cuenta la descarga
+ *  GET  /public/sun/{company}/{token}/items/{item}               visor (SCR-SUN-07): copia congelada del ítem y sus documentos
+ *  GET  /public/sun/{company}/{token}/items/{item}/files/{file}  abre un documento del ítem; RN-SUN-09: queda el documento visto
  * En la base solo queda el hash del token. Cada acceso (y cada intento rechazado) queda en dossier_share_accesses.
  */
 class ShareLinkController extends Controller
@@ -167,8 +169,9 @@ class ShareLinkController extends Controller
         return $this->publicLink($request, $company, $token, function (object $l, int $views) use ($company) {
             $d = DB::selectOne('select title, request_type, inspection_order_number, period_from, period_to, built_at, status from inspection_dossiers where id = ?', [$l->dossier_id]);
             $c = DB::selectOne('select legal_name, ruc from companies where id = ?', [$company]);
-            $items = DB::select('select section_code as code, title, status, coalesce(exclusion_reason, gap_description) as gap, worker_id is not null as per_worker from dossier_items
-                                  where dossier_id = ? and deleted_at is null order by sort_order', [$l->dossier_id]);
+            $items = DB::select("select id, section_code as code, title, status, coalesce(exclusion_reason, gap_description) as gap, worker_id is not null as per_worker,
+                                        status in ('included', 'expired') as viewable
+                                   from dossier_items where dossier_id = ? and deleted_at is null order by sort_order", [$l->dossier_id]);
             $downloads = (bool) $l->allow_download && ($l->max_downloads === null || (int) $l->download_count < (int) $l->max_downloads);
 
             return response()->json(['data' => [
@@ -189,6 +192,57 @@ class ShareLinkController extends Controller
 
             return response()->download(DossierZip::pack($d, $company), 'expediente-'.Str::slug($d->title).'.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend(true);
         }, 'download');
+    }
+
+    /** Visor del inspector (SCR-SUN-07): la copia congelada del ítem (RN-SUN-05) y sus documentos, sin datos médicos (RN-SUN-07). */
+    public function item(Request $request, string $company, string $token, string $item): JsonResponse
+    {
+        return $this->publicLink($request, $company, $token, function (object $l, $ip, $ua) use ($company, $item) {
+            $it = $this->viewable($l, $item);
+            if ($it instanceof ApiProblem) {
+                return $it;
+            }
+            $this->log($l->id, 'document', mb_substr("N.° {$it->number} · {$it->title}", 0, 300), null, $ip, $ua, $company, $it->id);
+
+            return response()->json(['data' => ['id' => $it->id, 'number' => (int) $it->number, 'code' => $it->section_code, 'title' => $it->title, 'status' => $it->status,
+                'gap' => $it->gap_description, 'frozen_at' => $it->frozen_at, 'snapshot_hash' => $it->snapshot_hash, 'fields' => DossierBuilder::frozenFields($it),
+                'files' => array_map(fn ($f) => ['id' => $f->id, 'name' => $f->original_name, 'mime_type' => $f->mime_type], DossierBuilder::frozenFiles($it))]]);
+        }, 'document');
+    }
+
+    public function itemFile(Request $request, string $company, string $token, string $item, string $file): mixed
+    {
+        return $this->publicLink($request, $company, $token, function (object $l, $ip, $ua) use ($company, $item, $file) {
+            $it = $this->viewable($l, $item);
+            if ($it instanceof ApiProblem) {
+                return $it;
+            }
+            $f = collect(DossierBuilder::frozenFiles($it))->firstWhere('id', $file);
+            if (! $f || ! \Illuminate\Support\Facades\Storage::disk($f->bucket)->exists($f->object_key)) {
+                return ApiProblem::notFound('El documento no está en este punto del expediente.');
+            }
+            $this->log($l->id, 'document', mb_substr("N.° {$it->number} · {$it->title} · {$f->original_name}", 0, 300), null, $ip, $ua, $company, $it->id);
+            $name = preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name);
+
+            return response(\Illuminate\Support\Facades\Storage::disk($f->bucket)->get($f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
+                'Content-Disposition' => 'inline; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        }, 'document');
+    }
+
+    /** Ítem del expediente del enlace que el inspector puede abrir: incluido o vencido (no faltante ni excluido), con su número. */
+    private function viewable(object $l, string $item): object
+    {
+        $it = Str::isUuid($item) ? DB::selectOne(
+            'select * from (select i.*, row_number() over (order by i.sort_order, i.section_code) as number from dossier_items i where i.dossier_id = ? and i.deleted_at is null) x where x.id = ?',
+            [$l->dossier_id, $item]) : null;
+        if (! $it) {
+            return ApiProblem::notFound('Ese punto no está en el expediente.');
+        }
+        if (! in_array($it->status, ['included', 'expired'], true)) {
+            return new ApiProblem(409, 'conflict', 'Sin documento', 'Ese punto no tiene documentos para mostrar (falta, no aplica o la empresa lo excluyó).');
+        }
+
+        return $it;
     }
 
     /** Valida el enlace público, cuenta la visita o la descarga, deja el acceso en el historial y responde. */
@@ -235,6 +289,11 @@ class ShareLinkController extends Controller
                 return $respond($l);
             }
 
+            // SCR-SUN-07: abrir un documento en el visor no cuenta como visita; queda en el historial con el documento (RN-SUN-09).
+            if ($action === 'document') {
+                return $respond($l, $ip, $ua);
+            }
+
             $views = (int) $l->view_count + 1;
             $exhausted = $l->max_views !== null && $views >= (int) $l->max_views;
             DB::update('update dossier_share_links set view_count = ?, last_accessed_at = now(), status = ? where id = ?', [$views, $exhausted ? 'exhausted' : 'active', $l->id]);
@@ -249,10 +308,10 @@ class ShareLinkController extends Controller
         return $out;
     }
 
-    private function log(string $linkId, string $action, ?string $detail, ?string $user, ?string $ip = null, ?string $ua = null, ?string $company = null): void
+    private function log(string $linkId, string $action, ?string $detail, ?string $user, ?string $ip = null, ?string $ua = null, ?string $company = null, ?string $itemId = null): void
     {
-        DB::insert('insert into dossier_share_accesses (company_id, share_link_id, action, detail, ip_prefix, user_agent, user_id) values (?, ?, ?, ?, ?, ?, ?)',
-            [$company ?? app(CompanyContext::class)->companyId, $linkId, $action, $detail, $ip, $ua, $user]);
+        DB::insert('insert into dossier_share_accesses (company_id, share_link_id, action, detail, ip_prefix, user_agent, user_id, dossier_item_id) values (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$company ?? app(CompanyContext::class)->companyId, $linkId, $action, $detail, $ip, $ua, $user, $itemId]);
         if (in_array($action, ['view', 'download'], true) && $user === null) {
             try {
                 $l = DB::selectOne("select coalesce(recipient_name, 'el inspector') as who from dossier_share_links where id = ?", [$linkId]);

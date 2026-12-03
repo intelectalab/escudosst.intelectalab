@@ -3,7 +3,7 @@
 // Hojas para imprimir o guardar en PDF (con el diálogo del navegador): certificado A4 horizontal y fotocheck tamaño
 // tarjeta, ambos con su QR de verificación. Usan la sesión de la pestaña (misma app).
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { QrCode } from "@/components/mfa/QrCode";
 import { CertificateView, type CertData } from "./CertificateView";
@@ -46,7 +46,8 @@ export function CertificateSheet({ id }: { id: string }) {
 
 type Cred = {
   credential_number: string; type: string | null; status: string; valid_from: string | null; expires_on: string | null; holder_name: string | null;
-  document_masked: string | null; position: string | null; site: string | null; photo_file_id: string | null; company: { name: string; ruc: string }; verify_url: string;
+  document_masked: string | null; position: string | null; site: string | null; photo_file_id: string | null; company: { name: string; legal_name: string; ruc: string }; verify_url: string;
+  observations?: string[]; printed_at?: string | null; token_rotation?: number;
 };
 
 export function CredentialSheet({ id }: { id: string }) {
@@ -58,9 +59,9 @@ export function CredentialSheet({ id }: { id: string }) {
   );
 }
 
-/** Tarjeta CR80 (54 × 86 mm) de un fotocheck; en el lote cada tarjeta va en su propia hoja (M-FOT SCR-FOT-04). */
-export function CredentialCard({ id, toolbar = false }: { id: string; toolbar?: boolean }) {
-  const { data: c, error } = useSheet<Cred>(`/fot/credentials/${id}/print`);
+/** Datos del fotocheck para imprimir (o para la vista previa, que no cuenta como impresión) y su foto. */
+function useCredential(id: string, preview: boolean) {
+  const { data: c, error } = useSheet<Cred>(`/fot/credentials/${id}/print${preview ? "?preview=1" : ""}`);
   const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => {
     if (!c?.photo_file_id) return;
@@ -71,21 +72,100 @@ export function CredentialCard({ id, toolbar = false }: { id: string; toolbar?: 
       if (res.ok) setPhoto(URL.createObjectURL(await res.blob()));
     });
   }, [c?.photo_file_id]);
+  return { c, error, photo };
+}
+
+const CARD = { width: "54mm", height: "86mm" } as const;
+
+/** Anverso CR80 (54 × 86 mm): empresa, foto, nombre, puesto y QR de verificación. */
+function CardFront({ c, photo }: { c: Cred; photo: string | null }) {
+  return (
+    <div className="flex flex-col items-center overflow-hidden bg-white text-center text-gray-900" style={CARD}>
+      <div className="w-full bg-[#0d3b6e] py-1.5 text-[9px] font-bold uppercase tracking-wider text-white">{c.company.name}</div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {photo ? <img src={photo} alt="" className="mt-2 h-[24mm] w-[20mm] rounded object-cover" /> : <div className="mt-2 h-[24mm] w-[20mm] rounded bg-gray-200" />}
+      <p className="mt-1.5 px-2 text-[11px] font-bold leading-tight">{c.holder_name}</p>
+      <p className="text-[8px] text-gray-600">{c.position ?? ""}{c.site ? ` · ${c.site}` : ""}</p>
+      <div className="mt-1"><QrCode value={c.verify_url} size={78} /></div>
+      <p className="text-[7px] text-gray-600">{c.credential_number} · vence {d(c.expires_on)}</p>
+      <p className="text-[7px] text-gray-500">{c.document_masked ?? ""}</p>
+    </div>
+  );
+}
+
+/** Reverso: tipo de fotocheck, número, vigencia, empresa con RUC y cómo verificarlo. */
+function CardBack({ c }: { c: Cred }) {
+  return (
+    <div className="flex flex-col items-center justify-between overflow-hidden bg-white px-3 py-3 text-center text-gray-900" style={CARD}>
+      <div>
+        <p className="text-[8px] font-bold uppercase tracking-wider text-[#0d3b6e]">Fotocheck SST</p>
+        <p className="mt-1 text-[10px] font-bold leading-tight">{c.type ?? ""}</p>
+      </div>
+      <div className="space-y-1 text-[8px] leading-snug">
+        <p><b>N.°</b> {c.credential_number}</p>
+        <p><b>Válido desde</b> {d(c.valid_from)}</p>
+        <p><b>Vence</b> {d(c.expires_on)}</p>
+      </div>
+      <p className="text-[7.5px] leading-snug text-gray-700">Escanea el QR del anverso para ver en línea si está habilitado. El estado vale solo en la consulta.</p>
+      <div className="text-[7px] text-gray-600">
+        <p className="font-semibold">{c.company.legal_name}</p>
+        <p>RUC {c.company.ruc}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Marcas de corte alrededor de la tarjeta (fuera de ella), para cortar el CR80 de la hoja (M-FOT SCR-FOT-04). */
+function CropMarks({ children }: { children: ReactNode }) {
+  const m = "absolute bg-black";
+  const len = "4mm";
+  const off = "-5mm";
+  const thin = "0.2mm";
+  return (
+    <div className="relative" style={CARD}>
+      {children}
+      {/* esquinas: una línea horizontal y una vertical por esquina, separadas 1 mm del borde */}
+      <span className={m} style={{ top: 0, left: off, width: len, height: thin }} />
+      <span className={m} style={{ top: off, left: 0, width: thin, height: len }} />
+      <span className={m} style={{ top: 0, right: off, width: len, height: thin }} />
+      <span className={m} style={{ top: off, right: 0, width: thin, height: len }} />
+      <span className={m} style={{ bottom: 0, left: off, width: len, height: thin }} />
+      <span className={m} style={{ bottom: off, left: 0, width: thin, height: len }} />
+      <span className={m} style={{ bottom: 0, right: off, width: len, height: thin }} />
+      <span className={m} style={{ bottom: off, right: 0, width: thin, height: len }} />
+    </div>
+  );
+}
+
+/**
+ * Fotocheck CR80 (54 × 86 mm), anverso y reverso.
+ *  - Hoja individual: cada cara en su propia hoja del tamaño de la tarjeta.
+ *  - «crop»: anverso y reverso lado a lado con marcas de corte, para el lote en hoja A4 (SCR-FOT-04).
+ *  - «preview»: vista previa en la ficha (SCR-FOT-03), sin marcar el fotocheck como impreso.
+ */
+export function CredentialCard({ id, toolbar = false, mode = "sheet" }: { id: string; toolbar?: boolean; mode?: "sheet" | "crop" | "preview" }) {
+  const { c, error, photo } = useCredential(id, mode === "preview");
   if (error) return <p className="p-8">{error}</p>;
   if (!c) return <p className="p-8">Preparando el fotocheck…</p>;
+  if (mode === "crop")
+    return (
+      <div className="flex gap-[12mm]" style={{ breakInside: "avoid" }}>
+        <CropMarks><CardFront c={c} photo={photo} /></CropMarks>
+        <CropMarks><CardBack c={c} /></CropMarks>
+      </div>
+    );
+  if (mode === "preview")
+    return (
+      <div className="flex flex-wrap gap-4">
+        <figure className="space-y-1"><div className="rounded-lg border border-line shadow-sm"><CardFront c={c} photo={photo} /></div><figcaption className="text-center text-xs text-muted">Anverso</figcaption></figure>
+        <figure className="space-y-1"><div className="rounded-lg border border-line shadow-sm"><CardBack c={c} /></div><figcaption className="text-center text-xs text-muted">Reverso</figcaption></figure>
+      </div>
+    );
   return (
     <>
-      {toolbar && <Toolbar hint={c.status === "active" ? "Imprime en tarjeta (54 × 86 mm)." : "Atención: el fotocheck no está activo; el QR dirá que no está habilitado."} />}
-      <div className="mx-auto mb-4 flex flex-col items-center overflow-hidden rounded-xl bg-white text-center text-gray-900 shadow print:mb-0 print:shadow-none" style={{ width: "54mm", height: "86mm", breakAfter: "page" }}>
-        <div className="w-full bg-[#0d3b6e] py-1.5 text-[9px] font-bold uppercase tracking-wider text-white">{c.company.name}</div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {photo ? <img src={photo} alt="" className="mt-2 h-[24mm] w-[20mm] rounded object-cover" /> : <div className="mt-2 h-[24mm] w-[20mm] rounded bg-gray-200" />}
-        <p className="mt-1.5 px-2 text-[11px] font-bold leading-tight">{c.holder_name}</p>
-        <p className="text-[8px] text-gray-600">{c.position ?? ""}{c.site ? ` · ${c.site}` : ""}</p>
-        <div className="mt-1"><QrCode value={c.verify_url} size={78} /></div>
-        <p className="text-[7px] text-gray-600">{c.credential_number} · vence {d(c.expires_on)}</p>
-        <p className="text-[7px] text-gray-500">{c.document_masked ?? ""}</p>
-      </div>
+      {toolbar && <Toolbar hint={c.status === "active" ? "Imprime en tarjeta (54 × 86 mm): anverso y reverso." : "Atención: el fotocheck no está activo; el QR dirá que no está habilitado."} />}
+      <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardFront c={c} photo={photo} /></div>
+      <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardBack c={c} /></div>
     </>
   );
 }

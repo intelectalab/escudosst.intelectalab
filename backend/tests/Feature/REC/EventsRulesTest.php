@@ -58,7 +58,12 @@ it('al aprobar exige acción en cada causa básica y causa de gestión; se cierr
     $inv = $this->getJson("/api/v1/records/INV/investigations?f[event_id]={$ev}", $this->h)->json('data.0.id');
     $w = fn ($dni, $n) => $this->postJson('/api/v1/records/TRB/workers', ['document_number' => $dni, 'first_name' => $n, 'paternal_last_name' => 'Prueba'], $this->h)->json('data.id');
     $this->postJson('/api/v1/records/INV/investigation_team', ['investigation_id' => $inv, 'worker_id' => $w('61616161', 'Lider'), 'role' => 'leader'], $this->h)->assertCreated();
-    $this->postJson('/api/v1/records/INV/investigation_team', ['investigation_id' => $inv, 'worker_id' => $w('61616162', 'Comite'), 'role' => 'committee_representative'], $this->h)->assertCreated();
+    $this->postJson('/api/v1/records/INV/investigation_team', ['investigation_id' => $inv, 'worker_id' => $rep = $w('61616162', 'Comite'), 'role' => 'committee_representative'], $this->h)->assertCreated();
+    // RN-INV-03: el representante es integrante activo del comité de SST.
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $com = DB::selectOne("select id from committees where committee_type = 'committee' and status = 'active' and deleted_at is null limit 1")?->id
+        ?? DB::selectOne("insert into committees (company_id, committee_type, name, status, period_start_on, period_end_on) values (?, 'committee', 'Comité', 'active', current_date, current_date + 730) returning id", [HUAYLAS_ID])->id;
+    DB::insert("insert into committee_members (company_id, committee_id, worker_id, representation, starts_on) values (?, ?, ?, 'workers', current_date)", [HUAYLAS_ID, $com, $rep]);
     $this->postJson('/api/v1/records/INV/investigation_causes', ['investigation_id' => $inv, 'cause_level' => 'immediate', 'cause_category' => 'unsafe_act', 'description' => 'Carga mal estibada'], $this->h)->assertCreated();
     $basic = $this->postJson('/api/v1/records/INV/investigation_causes', ['investigation_id' => $inv, 'cause_level' => 'basic', 'cause_category' => 'management_system',
         'description' => 'Sin procedimiento de estiba'], $this->h)->assertCreated()->json('data.id');

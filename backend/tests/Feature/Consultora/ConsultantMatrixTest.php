@@ -73,6 +73,8 @@ it('el administrador de la consultora asigna y quita consultores en la matriz', 
     expect(collect($r->json('data.assignments'))->firstWhere('user_id', $esencial))->toBeNull();
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     expect(DB::selectOne('select m.status from memberships m where m.company_id = ? and m.user_id = ?', [ANDINAS_ID, $esencial])->status)->toBe('revoked');
+    // M-CON §9: consultant_assignments «active → ended».
+    expect(DB::selectOne('select status from consultant_assignments where company_id = ? and consultant_user_id = ? order by created_at desc limit 1', [ANDINAS_ID, $esencial])->status)->toBe('ended');
 });
 
 it('la empresa cliente ve a su consultora y le quita el acceso', function () {
@@ -95,4 +97,7 @@ it('la empresa cliente ve a su consultora y le quita el acceso', function () {
     // Se avisa al administrador de la consultora en su empresa.
     DB::select("select set_config('app.company_id', ?, false)", [CONX_COMPANY_ID]);
     expect(DB::selectOne("select count(*) as n from notifications where event_code = 'con.link_revoked' and recipient_user_id = ?", [conxUser(CORPORATIVO_EMAIL)])->n)->toBe(1);
+    // M-CON §9: la asignación queda «ended» (no hay otro estado de fin en la ficha).
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    expect(DB::selectOne('select status from consultant_assignments where company_id = ? and consultant_user_id = ?', [ANDINAS_ID, conxUser(ESENCIAL_EMAIL)])->status)->toBe('ended');
 });

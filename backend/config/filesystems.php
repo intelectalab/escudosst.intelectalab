@@ -54,6 +54,24 @@ return [
             'report' => false,
         ],
 
+        // M-EMO RN-EMO-09: archivos médicos (cifrados con la llave médica). Por defecto, el mismo volumen privado del servidor;
+        // con MEDICAL_DISK_DRIVER=s3, el bucket médico separado (B2 u otro compatible con S3) con cifrado del lado del servidor.
+        // Se elige con MEDICAL_FILES_DISK=medical (config/escudo.php). Las llaves van solo en backend/.env del servidor.
+        'medical' => [
+            'driver' => env('MEDICAL_DISK_DRIVER', 'local'),
+            'root' => env('MEDICAL_DISK_DRIVER', 'local') === 'local' ? storage_path('app/private') : '',
+            'key' => env('MEDICAL_S3_KEY'),
+            'secret' => env('MEDICAL_S3_SECRET'),
+            'region' => env('MEDICAL_S3_REGION', 'us-east-1'),
+            'bucket' => env('MEDICAL_S3_BUCKET'),
+            'endpoint' => env('MEDICAL_S3_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
+            'options' => ['ServerSideEncryption' => 'AES256'],
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

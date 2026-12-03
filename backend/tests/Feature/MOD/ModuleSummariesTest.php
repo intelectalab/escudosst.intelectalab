@@ -82,7 +82,7 @@ it('evalúa los requisitos del fotocheck de un trabajador sin datos médicos', f
 
     $e = $this->getJson("/api/v1/fot/evaluate?worker_id={$w}&credential_type_id={$type}", $h)->assertOk()->json('data');
     expect($e['overall'])->toBe('bad')->and($e['requirements'][0]['status'])->toBe('bad')
-        ->and($e['requirements'][0]['detail'])->toBe('Examen médico pendiente')->and($e['worker']['name'])->toContain('Luis');
+        ->and($e['requirements'][0]['detail'])->toBe('Examen médico ocupacional pendiente')->and($e['worker']['name'])->toContain('Luis');
     $this->getJson('/api/v1/fot/evaluate?worker_id=x', $h)->assertNotFound();
 });
 

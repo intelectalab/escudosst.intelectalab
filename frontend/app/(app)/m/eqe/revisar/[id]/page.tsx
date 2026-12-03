@@ -12,11 +12,10 @@ import { api, type ApiError } from "@/lib/api";
 import { records, uploadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 
-type Eq = { id: string; code: string; equipment_type: string; location_text: string | null; status: string; next_maintenance_on: string | null; expires_on: string | null };
+type Eq = { id: string; code: string; equipment_type: string; location_text: string | null; status: string; inspection_overdue?: boolean; next_maintenance_on: string | null; expires_on: string | null };
 const TYPE: Record<string, string> = { fire_extinguisher: "Extintor", emergency_light: "Luz de emergencia", alarm: "Alarma", hose_cabinet: "Gabinete contra incendio", eyewash: "Lavaojos",
   shower: "Ducha de emergencia", stretcher: "Camilla", aed: "Desfibrilador", signage: "Señalización", other: "Otro" };
-const STATUS: Record<string, string> = { operational: "Operativo", needs_maintenance: "Requiere mantenimiento", out_of_service: "Fuera de servicio", retired: "Dado de baja",
-  inspection_overdue: "Inspección vencida" };
+const STATUS: Record<string, string> = { operational: "Operativo", observed: "Observado", out_of_service: "Fuera de servicio", retired: "Dado de baja" };
 const DEFAULT_ITEMS = ["Presión", "Precinto", "Señalización", "Acceso libre"];
 const ANSWERS: [string, string][] = [["compliant", "Cumple"], ["non_compliant", "No cumple"], ["na", "No aplica"]];
 const RESULTS: [string, string][] = [["ok", "Conforme"], ["observed", "Con observaciones"], ["failed", "Inoperativo"]];
@@ -65,7 +64,7 @@ export default function RevisarEquipo() {
       <div className="rounded-xl border border-line bg-surface p-4">
         <h1 className="font-display text-xl font-bold">{eq.code}</h1>
         <p className="text-sm text-muted">{TYPE[eq.equipment_type] ?? eq.equipment_type}{eq.location_text ? ` · ${eq.location_text}` : ""}</p>
-        <p className="mt-1 text-sm">Estado: <b>{STATUS[eq.status] ?? eq.status}</b> · Próximo mantenimiento: {fmt(eq.next_maintenance_on)} · Vence: {fmt(eq.expires_on)}</p>
+        <p className="mt-1 text-sm">Estado: <b>{STATUS[eq.status] ?? eq.status}</b>{eq.inspection_overdue && <> · <b className="text-bad">Inspección vencida</b></>} · Próximo mantenimiento: {fmt(eq.next_maintenance_on)} · Vence: {fmt(eq.expires_on)}</p>
       </div>
       {done ? (
         <div role="status" className="rounded-xl border border-line bg-ok-soft p-4 text-sm text-ok">

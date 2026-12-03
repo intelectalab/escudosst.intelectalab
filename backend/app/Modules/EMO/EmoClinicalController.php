@@ -24,6 +24,8 @@ use Symfony\Component\HttpFoundation\Response;
  *  PUT  /emo/orders/{order}/clinical         registra o corrige el resultado; con aptitud la publica en fitness_status
  *  POST /emo/exams/{exam}/files              adjunta un archivo (PDF o imagen) al resultado, cifrado en el disco médico
  *  GET  /emo/files/{file}                    descarga del archivo clínico
+ *  POST /emo/files/{file}/link               RN-EMO-09: enlace firmado de vida medical_signed_url_ttl minutos para abrir el archivo
+ *  GET  /public/emo/files/{company}/{file}   descarga con ese enlace firmado (sin sesión; exige la clave médica aún vigente)
  *  GET  /emo/workers/{worker}/history        historia ocupacional del trabajador (todos sus EMO con archivos)
  *
  * Todo exige la clave médica (cabecera X-Medical-Reauth). Cada acceso se registra antes en sensitive_access_logs
@@ -82,6 +84,8 @@ class EmoClinicalController extends Controller
             'diagnoses' => ['nullable', 'array', 'max:20'],
             'diagnoses.*.code' => ['required', 'string', 'regex:/^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$/'], 'diagnoses.*.description' => ['nullable', 'string', 'max:300'],
             'recommendations' => ['nullable', 'string', 'max:5000'],
+            // SCR-EMO-03: restricciones clínicas (cifradas con la llave médica; nunca pasan a la base principal).
+            'restrictions_clinical' => ['nullable', 'string', 'max:5000'],
             'fitness_result' => ['required', 'in:pending,fit,fit_with_restrictions,unfit'],
             'work_restrictions' => ['nullable', 'string', 'max:1000'],
             'fitness_valid_until' => ['nullable', 'date', 'after_or_equal:exam_on'],
@@ -112,7 +116,10 @@ class EmoClinicalController extends Controller
         $reauth = $this->reauthId($request);
 
         $results = array_values(array_map(fn ($r) => ['exam' => trim($r['exam']), 'result' => $r['result'] ?? null], $d['results'] ?? []));
-        $summary = MedicalCipher::encrypt(json_encode(['results' => $results, 'observations' => $d['observations'] ?? null], JSON_UNESCAPED_UNICODE));
+        // Hallazgos, observaciones y restricciones clínicas van juntos y cifrados con la llave médica (M-EMO §5 restrictions_clinical,
+        // RN-EMO-01): a la base principal solo pasa la restricción laboral redactada sin diagnóstico (work_restrictions).
+        $summary = MedicalCipher::encrypt(json_encode(['results' => $results, 'observations' => $d['observations'] ?? null,
+            'restrictions_clinical' => ($d['restrictions_clinical'] ?? null) ?: null], JSON_UNESCAPED_UNICODE));
         $dx = array_values(array_map(fn ($x) => ['code' => $x['code'], 'description' => $x['description'] ?? null], $d['diagnoses'] ?? []));
         $diagnoses = json_encode(MedicalCipher::encrypt(json_encode($dx, JSON_UNESCAPED_UNICODE)));
         $performed = '{'.implode(',', array_map(fn ($r) => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $r['exam']).'"', $results)).'}';
@@ -260,6 +267,63 @@ class EmoClinicalController extends Controller
         ]);
     }
 
+    /**
+     * RN-EMO-09: enlace firmado y de corta vida (medical_signed_url_ttl minutos) para abrir el archivo médico en otra pestaña.
+     * Antes de entregarlo se exige la clave médica y se registra el acceso (RN-EMO-03: sensitive_access_logs y base médica).
+     */
+    public function link(Request $request, string $file): JsonResponse
+    {
+        $this->can('emo.medical_exam_files.read_sensitive');
+        $reauth = $this->reauthId($request);
+        $f = $this->med($reauth, function ($db) use ($file) {
+            $f = Str::isUuid($file) ? $db->selectOne("select id, worker_id from medical_exam_files where id = ? and deleted_at is null and status = 'available'", [$file]) : null;
+
+            return $f ?? throw ApiProblem::notFound('El archivo no existe.');
+        });
+        $this->audit('medical_file', $f->id, $f->worker_id, 'download', $reauth, $request->input('purpose'));
+        $this->med($reauth, fn ($db) => $this->log($db, 'medical_file', $f->id, $f->worker_id, 'download', $request->input('purpose')));
+        $minutes = max(1, (int) \App\Core\Support\LegalParams::number('medical_signed_url_ttl', 10));
+        $expires = now()->addMinutes($minutes);
+        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('emo.files.signed', $expires,
+            ['company' => $this->company(), 'file' => $f->id, 'u' => $this->uid(), 'r' => $reauth, 'role' => (string) app(CompanyContext::class)->roleCode]);
+
+        return response()->json(['data' => ['url' => $url, 'expires_at' => $expires->toIso8601String(), 'minutes' => $minutes]]);
+    }
+
+    /** Descarga con el enlace firmado: vale mientras no venza el enlace y siga vigente la clave médica de quien lo pidió. */
+    public function signed(Request $request, string $company, string $file): Response
+    {
+        $u = (string) $request->query('u');
+        $reauth = (string) $request->query('r');
+        $r = Str::isUuid($reauth) ? Cache::get("vmd-reauth:{$reauth}") : null;
+        if (! Str::isUuid($company) || ! Str::isUuid($file) || ! $r || $r['user'] !== $u || $r['company'] !== $company) {
+            throw ApiProblem::notFound('El enlace venció: vuelve a abrir el archivo desde EscudoSST.');
+        }
+        $db = DB::connection('medical');
+        $f = $db->transaction(function () use ($db, $company, $u, $reauth, $file, $request) {
+            $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)", [$company, $u, $reauth]);
+            $f = $db->selectOne("select * from medical_exam_files where id = ? and deleted_at is null and status = 'available'", [$file]);
+            if ($f) {
+                $db->select('select med_log_access(?, ?::uuid, ?, ?::uuid, ?, ?, ?::inet)',
+                    ['medical_file', $f->id, 'download', $f->worker_id, (string) $request->query('role') ?: null, 'Enlace firmado', $request->ip()]);
+            }
+
+            return $f;
+        });
+        if (! $f) {
+            throw ApiProblem::notFound('El archivo ya no está disponible.');
+        }
+        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $name = str_replace(['"', "\r", "\n"], '', MedicalCipher::decrypt($f->original_name) ?? 'archivo-medico');
+
+        return response($bytes, 200, [
+            'Content-Type' => $f->mime_type,
+            'Content-Disposition' => "inline; filename=\"{$name}\"",
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
     public function history(Request $request, string $worker): JsonResponse
     {
         $w = Str::isUuid($worker) ? DB::selectOne('select w.id, w.full_name, w.document_last4, p.name as position from workers w left join positions p on p.id = w.current_position_id where w.id = ? and w.deleted_at is null', [$worker]) : null;
@@ -314,7 +378,7 @@ class EmoClinicalController extends Controller
         return [
             'id' => $e->id, 'order_id' => $e->medical_exam_order_ref, 'exam_type' => $e->exam_type, 'exam_on' => $e->exam_on, 'clinic_name' => $e->clinic_name, 'clinic_ruc' => $e->clinic_ruc,
             'examining_doctor_name' => $e->examining_doctor_name, 'examining_doctor_cmp' => $e->examining_doctor_cmp,
-            'results' => $summary['results'] ?? [], 'observations' => $summary['observations'] ?? null,
+            'results' => $summary['results'] ?? [], 'observations' => $summary['observations'] ?? null, 'restrictions_clinical' => $summary['restrictions_clinical'] ?? null,
             'diagnoses' => is_string($dxRaw) ? (json_decode((string) MedicalCipher::decrypt($dxRaw), true) ?: []) : [],
             'recommendations' => MedicalCipher::decrypt($e->recommendations),
             'fitness_result' => $e->fitness_result, 'work_restrictions' => $e->work_restrictions, 'fitness_valid_until' => $e->fitness_valid_until,

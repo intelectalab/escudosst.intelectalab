@@ -123,7 +123,8 @@ class WorkerSelfController extends Controller
                 'worker' => $this->holder($w)]]);
         }
         $today = WorkerSelf::today();
-        $reasons = PeopleRules::credentialReasons($c->credential_type_id, $w->id, null, $c->expires_on);
+        $ev = PeopleRules::credentialEvaluation($c->credential_type_id, $w->id, null, $c->expires_on);
+        $reasons = array_column($ev['reasons'], 'text');
         if ($c->expires_on && $c->expires_on < $today) {
             $reasons[] = 'El fotocheck venció el '.date('d/m/Y', strtotime($c->expires_on)).'.';
         }
@@ -131,7 +132,7 @@ class WorkerSelfController extends Controller
             $reasons[] = $c->status === 'blocked' ? 'El fotocheck está bloqueado.' : ($c->status === 'draft' ? 'El fotocheck aún no se emite.' : 'El fotocheck no está vigente.');
         }
         // Mismo token del QR que el fotocheck impreso (PrintController::credential).
-        $token = PeopleRules::credentialToken($c->company_id, $c->credential_number);
+        $token = PeopleRules::credentialToken($c->company_id, $c->credential_number, (int) $c->token_rotation);
         if (bin2hex(WorkerAppAccess::bytes($c->token_hash)) !== hash('sha256', $token)) {
             DB::update("update credentials set token_hash = decode(?, 'hex'), token_last4 = ? where id = ?", [hash('sha256', $token), substr($token, -4), $c->id]);
         }
@@ -140,6 +141,8 @@ class WorkerSelfController extends Controller
             'credential' => ['id' => $c->id, 'number' => $c->credential_number, 'type' => $c->type_name, 'status' => $c->status, 'valid_from' => $c->valid_from, 'expires_on' => $c->expires_on],
             'enabled' => $reasons === [],
             'reasons' => array_values(array_unique($reasons)),
+            // RN-FOT-13: habilitado con observación (requisito dentro de su periodo de gracia).
+            'observations' => $reasons === [] ? $ev['observations'] : [],
             'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/fotocheck/'.$token,
             'worker' => $this->holder($w),
         ]]);
@@ -248,7 +251,7 @@ class WorkerSelfController extends Controller
                 // M-IPC SCR-IPC-08: la firma «Lo conozco» queda como firma del trabajador sobre la versión vigente del IPERC.
                 'iperc' => null,
                 'ats' => DB::update("update ats_participants p set signature_id = ?, signed_at = now(), updated_by = ?,
-                        late_signature = exists (select 1 from ats_forms f where f.id = p.ats_form_id and (f.status in ('signed', 'in_execution') or f.started_at < now())) where p.id = ?", [$sig, $uid, $row->id]),
+                        late_signature = exists (select 1 from ats_forms f where f.id = p.ats_form_id and (f.status in ('signed_by_team', 'active') or f.started_at < now())) where p.id = ?", [$sig, $uid, $row->id]),
             };
         }
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, ip, user_agent)
@@ -257,6 +260,32 @@ class WorkerSelfController extends Controller
                 $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]);
 
         return response()->json(['data' => ['status' => 'signed', 'signature_id' => $sig, 'method' => $method]]);
+    }
+
+    /**
+     * GET /me/worker/risst — RISST en la app del trabajador (M-RIS SCR-RIS-04): la versión vigente con su contenido (el índice
+     * navegable lo arma la app con sus títulos y con las secciones del art. 74 marcadas en la versión) y la entrega que le toca.
+     * «Recibí el RISST» firma esa entrega con POST /me/worker/sign {kind: risst} (la misma evidencia de firma que en «Mis pendientes»).
+     */
+    public function risst(): JsonResponse
+    {
+        $w = WorkerSelf::row();
+        $this->module('RIS');
+        $v = DB::selectOne("select id, title, version_number, effective_on, content_html, content_outline, file_id from risst_versions
+                             where status = 'current' and deleted_at is null order by version_number desc limit 1");
+        if (! $v) {
+            return response()->json(['data' => null]);
+        }
+        $o = $v->content_outline;
+        for ($i = 0; $i < 2 && is_string($o); $i++) {
+            $o = json_decode($o, true);
+        }
+        $d = DB::selectOne("select id, status, delivered_on, method from risst_deliveries where risst_version_id = ? and worker_id = ? and deleted_at is null and status <> 'voided'
+                             order by created_at desc limit 1", [$v->id, $w->id]);
+
+        return response()->json(['data' => ['version_id' => $v->id, 'title' => $v->title, 'version_number' => (int) $v->version_number, 'effective_on' => $v->effective_on,
+            'content_html' => $v->content_html, 'file_id' => $v->file_id, 'sections' => is_array($o) ? array_values($o) : [],
+            'delivery' => $d ? ['id' => $d->id, 'status' => $d->status, 'signed' => $d->status !== 'pending', 'delivered_on' => $d->delivered_on] : null]]);
     }
 
     /** GET /me/worker/iperc — Mi IPERC (M-IPC SCR-IPC-08). */
@@ -537,7 +566,7 @@ class WorkerSelfController extends Controller
         if (WorkerSelf::usable('ATS')) {
             foreach (DB::select(
                 "select p.id, f.code, f.task, f.performed_on from ats_participants p join ats_forms f on f.id = p.ats_form_id
-                  where p.worker_id = ? and p.signature_id is null and p.deleted_at is null and f.deleted_at is null and f.status in ('draft', 'signed', 'in_execution')
+                  where p.worker_id = ? and p.signature_id is null and p.deleted_at is null and f.deleted_at is null and f.status in ('draft', 'signed_by_team', 'active')
                   order by f.performed_on", [$w->id]) as $r) {
                 $items[] = ['kind' => 'ats', 'id' => $r->id, 'title' => 'Firmar el ATS', 'detail' => trim(($r->code ? $r->code.' · ' : '').$r->task).($r->performed_on ? ' · '.date('d/m/Y', strtotime($r->performed_on)) : ''), 'due' => $r->performed_on, 'at' => $r->performed_on];
             }

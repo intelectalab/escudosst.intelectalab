@@ -20,6 +20,10 @@ type Item = {
   section?: string;
   reviewed_at: string | null;
   files: string[];
+  /** RN-SUN-05: campos de la copia congelada al armar, su huella y la fecha. */
+  frozen?: { label: string; value: string }[];
+  snapshot_hash?: string | null;
+  frozen_at?: string | null;
 };
 type Sheet = {
   company: { name: string; legal_name: string; ruc: string };
@@ -172,17 +176,27 @@ export function DossierSheet({ id }: { id: string }) {
                 <dd>{it.worker}</dd>
               </>
             )}
-            {it.register_type && (
-              <>
-                <dt className="text-gray-500">Registro</dt>
-                <dd>{it.register_type}</dd>
-              </>
-            )}
             <dt className="text-gray-500">Revisado</dt>
             <dd>{dtm(it.reviewed_at)}</dd>
             <dt className="text-gray-500">Documentos adjuntos</dt>
             <dd>{it.files.length ? it.files.join(", ") : "Registro en el sistema; se muestra en la diligencia."}</dd>
+            {it.frozen_at && (
+              <>
+                <dt className="text-gray-500">Copia congelada</dt>
+                <dd>{dtm(it.frozen_at)}{it.snapshot_hash ? <span className="block break-all font-mono text-[10px] text-gray-500">SHA-256 {it.snapshot_hash}</span> : null}</dd>
+              </>
+            )}
           </dl>
+          {it.frozen && it.frozen.length > 0 && (
+            <dl className="mt-4 grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1 border-t border-gray-200 pt-3 text-xs">
+              {it.frozen.map((f, i) => (
+                <div key={i} className="contents">
+                  <dt className="text-gray-500">{f.label}</dt>
+                  <dd>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {it.gap && <p className="mt-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{it.gap}</p>}
         </Page>
       ))}

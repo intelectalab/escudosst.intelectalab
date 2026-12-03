@@ -2,7 +2,8 @@
 
 // Auditorías (M-AUI): SCR-AUI-01 calendario anual por mes con estado, SCR-AUI-02 preparación con el último autodiagnóstico SUNAFIL,
 // y por auditoría: cargar el checklist desde la plantilla de la Ley 29783 (RN-AUI-07) y dar acceso temporal al auditor externo (RN-AUI-02),
-// acotado a los módulos que se eligen (RN-AUI-08).
+// acotado a los módulos que se eligen (RN-AUI-08). La plantilla ISO 45001 la escribe la empresa (cláusula y requisito): EscudoSST no
+// trae el texto de la norma; al crear una auditoría ISO 45001 se precarga desde ella.
 
 import { useCallback, useContext, useEffect, useState } from "react";
 import { AppContext } from "@/components/AppContext";
@@ -26,6 +27,63 @@ const STATUS: Record<string, string> = { planned: "Planificada", in_progress: "E
 const NOT_OFFERED = ["EMO", "VMD", "DES", "PSI", "VUL", "USR", "NOT", "TEN"];
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 const gapsText = (g: unknown): string[] => (Array.isArray(g) ? g.map((x) => (typeof x === "string" ? x : String((x as Record<string, unknown>)?.title ?? (x as Record<string, unknown>)?.question ?? JSON.stringify(x)))) : []);
+
+type TemplateItem = { clause: string; requirement: string };
+
+/** RN-AUI-07: plantilla del checklist ISO 45001 de la empresa (o la de la plataforma, si la empresa no tiene una propia). */
+function IsoTemplate({ readOnly }: { readOnly: boolean }) {
+  const [t, setT] = useState<{ items: TemplateItem[]; own: boolean; can_edit: boolean } | null>(null);
+  const [rows, setRows] = useState<TemplateItem[]>([]);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    api<{ data: { items: TemplateItem[]; own: boolean; can_edit: boolean } }>("/aui/checklist-template", { withCompany: true })
+      .then((r) => { setT(r.data); setRows(r.data.items); }).catch(() => setT(null));
+  }, []);
+  if (!t) return null;
+  const edit = t.can_edit && !readOnly;
+  const save = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ data: { items: TemplateItem[]; own: boolean; can_edit: boolean } }>("/aui/checklist-template", { method: "PUT", withCompany: true, body: { items: rows } });
+      setT(r.data);
+      setRows(r.data.items);
+      setMsg({ ok: true, text: `Plantilla guardada con ${r.data.items.length} ítem(s).` });
+    } catch (e) {
+      const err = e as ApiError;
+      setMsg({ ok: false, text: err.errors ? Object.values(err.errors).flat()[0] : (err.detail ?? err.title) });
+    }
+  };
+  return (
+    <Card title="Plantilla del checklist ISO 45001">
+      <p className="text-sm text-muted">
+        {t.items.length === 0 ? "Aún no hay plantilla: las auditorías ISO 45001 se crean sin ítems." : `${t.items.length} ítem(s)${t.own ? " escritos por tu empresa" : " de la plantilla de la plataforma"}.`}{" "}
+        Escribe cada ítem con su cláusula y el requisito a auditar. Al crear una auditoría ISO 45001 se precarga con esta plantilla.
+      </p>
+      <button type="button" className="mt-2 text-sm font-semibold text-brand underline" onClick={() => setOpen(!open)}>{open ? "Ocultar plantilla" : "Ver plantilla"}</button>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {rows.map((r, i) => (
+            <div key={i} className="flex flex-wrap items-start gap-2">
+              <input className="input w-24" aria-label="Cláusula" placeholder="Cláusula" value={r.clause} disabled={!edit}
+                onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, clause: e.target.value } : x)))} />
+              <textarea className="input min-h-10 flex-1" aria-label="Requisito" placeholder="Requisito a auditar" value={r.requirement} disabled={!edit}
+                onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, requirement: e.target.value } : x)))} />
+              {edit && <button type="button" className="text-xs font-semibold text-muted underline hover:text-bad" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Quitar</button>}
+            </div>
+          ))}
+          {edit && (
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => setRows([...rows, { clause: "", requirement: "" }])}>Agregar ítem</Button>
+              <Button size="sm" variant="primary" onClick={() => void save()}>Guardar plantilla</Button>
+            </div>
+          )}
+          {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export function AuiTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: () => void }) {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -125,8 +183,17 @@ export function AuiTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <div className="space-y-2 text-sm">
                 <p className="font-semibold">Checklist</p>
-                <p className="text-muted">Carga los ítems de la plantilla de la Ley 29783 (las preguntas base de EscudoSST). No duplica los ya cargados.</p>
-                <Button onClick={loadChecklist}>Cargar checklist de la Ley 29783</Button>
+                {d.audits.find((a) => a.id === sel)?.standard === "iso_45001" ? (
+                  <>
+                    <p className="text-muted">Carga los ítems de la plantilla ISO 45001 de la empresa. No duplica los ya cargados.</p>
+                    <Button onClick={loadChecklist}>Cargar checklist de la plantilla ISO 45001</Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-muted">Carga los ítems de la plantilla de la Ley 29783 (las preguntas base de EscudoSST). No duplica los ya cargados.</p>
+                    <Button onClick={loadChecklist}>Cargar checklist de la Ley 29783</Button>
+                  </>
+                )}
                 <p className="text-muted">En cada ítem del checklist puedes vincular registros del sistema como evidencia.</p>
                 <ReportButton path={`/aui/audits/${sel}/checklist.xlsx`} file="checklist-auditoria.xlsx" label="Checklist con evidencias en Excel" />
               </div>
@@ -154,6 +221,7 @@ export function AuiTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
         </Card>
       )}
       {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+      <IsoTemplate readOnly={readOnly} />
     </div>
   );
 }

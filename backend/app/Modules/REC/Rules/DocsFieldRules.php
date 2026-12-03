@@ -107,8 +107,14 @@ class DocsFieldRules extends RecordRules
         if (! in_array($map->status, ['draft', 'in_review'], true)) {
             $this->invalidTransition('El mapa ya está aprobado o vigente: para cambiar pictogramas crea una nueva versión del mapa.');
         }
-        // RN-MAP-01: un marcador de peligro va ligado a una fila del IPERC vigente de la misma sede.
         $type = $this->value($values, $current, 'marker_type');
+        // RN-MAP-07: si la biblioteca controlada tiene pictogramas (con imagen) para ese tipo, se elige solo de ella.
+        if ($type && \App\Modules\MAP\PictogramsController::libraryHas($type)
+            && (! $current || array_intersect(['marker_type', 'pictogram_code'], array_keys($values)) !== [])
+            && ! \App\Modules\MAP\PictogramsController::validCode($type, (string) $this->value($values, $current, 'pictogram_code'))) {
+            $this->fail('pictogram_code', 'Elige el pictograma de la biblioteca NTP 399.010-1 para este tipo de marcador.');
+        }
+        // RN-MAP-01: un marcador de peligro va ligado a una fila del IPERC vigente de la misma sede.
         $row = $this->value($values, $current, 'iperc_row_id');
         if ($type === 'hazard' && (! $current || array_intersect(['marker_type', 'iperc_row_id'], array_keys($values)) !== [])) {
             if (! $row) {
@@ -195,7 +201,8 @@ class DocsFieldRules extends RecordRules
             DB::update(
                 "update emergency_equipment set last_maintenance_on = greatest(coalesce(last_maintenance_on, ?::date), ?::date),
                         next_maintenance_on = coalesce(?::date, next_maintenance_on),
-                        status = case when ? = 'failed' then 'out_of_service' when ? = 'observed' then 'needs_maintenance' when ? = 'ok' and status <> 'retired' then 'operational' else status end
+                        status = case when ? = 'failed' then 'out_of_service' when ? = 'observed' then 'observed' when ? = 'ok' and status <> 'retired' then 'operational' else status end,
+                        inspection_overdue = false
                   where id = ?",
                 [substr($c->checked_at, 0, 10), substr($c->checked_at, 0, 10), $c->next_due_on, $c->result, $c->result, $c->result, $c->equipment_id]
             );
@@ -541,7 +548,7 @@ class DocsFieldRules extends RecordRules
             && ($miss = \App\Modules\REC\AtsTrainingController::missing((string) $ats, (string) $worker))) {
             $this->fail(($values['signature_id'] ?? null) ? 'signature_id' : 'signed_at', 'Este trabajador no puede firmar el ATS: le falta la capacitación «'.implode('», «', $miss).'».');
         }
-        if (in_array($st, ['signed', 'in_execution'], true)) {
+        if (in_array($st, ['signed_by_team', 'active'], true)) {
             if (! $participant) {
                 $this->invalidTransition('El ATS ya fue firmado: sus pasos, peligros y controles no se cambian. Si la tarea cambió, haz un ATS nuevo.');
             }
@@ -565,38 +572,44 @@ class DocsFieldRules extends RecordRules
         }
         $to = $values['status'] ?? null;
         // RN-ATS-05: «no cerrado» lo pone el sistema al pasar el día; se cierra igual (queda constancia del atraso).
-        $flow = ['draft' => ['signed', 'cancelled'], 'signed' => ['in_execution', 'draft', 'cancelled'], 'in_execution' => ['closed'], 'not_closed' => ['closed'], 'closed' => [], 'cancelled' => []];
+        $flow = ['draft' => ['signed_by_team', 'cancelled'], 'signed_by_team' => ['active', 'draft', 'cancelled'], 'active' => ['closed'], 'not_closed' => ['closed'], 'closed' => [], 'cancelled' => []];
         if ($current && $to && $to !== $current->status && ! in_array($to, $flow[$current->status] ?? [], true)) {
             $this->fail('status', $current->status === 'draft' ? 'Primero firma el ATS con todos los participantes.' : 'Ese cambio de estado no está permitido.');
         }
-        // RN-ATS-07: una tarea de alto riesgo necesita su PETAR vinculado.
-        if (in_array($to, ['signed', 'in_execution'], true) && $current && $this->value($values, $current, 'is_high_risk') && ! $this->value($values, $current, 'work_permit_id')) {
-            $this->fail('work_permit_id', 'Es una tarea de alto riesgo: vincula su permiso de trabajo (PETAR) antes de firmar el ATS.');
+        // RN-ATS-07: con PTR habilitado, una tarea de alto riesgo necesita su PETAR vinculado desde que se crea el ATS (y al firmarlo).
+        $highRisk = $this->value($values, $current, 'is_high_risk') && ! $this->value($values, $current, 'work_permit_id');
+        if ($highRisk && ($op === 'create' || in_array($to, ['signed_by_team', 'active'], true) || ! empty($values['is_high_risk'])) && self::ptrEnabled()) {
+            $this->fail('work_permit_id', $op === 'create' ? 'Es una tarea de alto riesgo: vincula su permiso de trabajo (PETAR) al crear el ATS.'
+                : 'Es una tarea de alto riesgo: vincula su permiso de trabajo (PETAR) antes de firmar el ATS.');
         }
-        // RN-ATS-04: firmado o en ejecución, el ATS solo cambia de estado.
-        if ($current && in_array($current->status, ['signed', 'in_execution'], true)
+        // RN-ATS-04: firmado por el equipo o activo, el ATS solo cambia de estado.
+        if ($current && in_array($current->status, ['signed_by_team', 'active'], true)
             && array_diff(array_keys($values), ['status', 'started_at', 'closed_at', 'work_permit_id']) !== [] && ($to === null || $to === $current->status)) {
             $this->invalidTransition('El ATS ya fue firmado: no se edita. Si la tarea cambió, devuélvelo a borrador (antes de iniciar) o haz un ATS nuevo.');
         }
-        if ($to === 'signed' && $current) {
+        if ($to === 'signed_by_team' && $current) {
             $unsigned = (int) DB::selectOne('select count(*) as n from ats_participants where ats_form_id = ? and deleted_at is null and signed_at is null', [$current->id])->n;
             if ($unsigned > 0) {
                 $this->fail('status', "Faltan firmar {$unsigned} participante(s): cada trabajador firma que conoce los peligros y controles de la tarea.");
             }
         }
-        if (in_array($to, ['signed', 'in_execution'], true) && $current) {
+        if (in_array($to, ['signed_by_team', 'active'], true) && $current) {
             if (! DB::selectOne('select 1 as ok from ats_steps where ats_form_id = ? and deleted_at is null', [$current->id])) {
                 $this->fail('status', 'Registra los pasos de la tarea con sus peligros y controles antes de firmar el ATS.');
             }
             if (! DB::selectOne('select 1 as ok from ats_participants where ats_form_id = ? and deleted_at is null', [$current->id])) {
                 $this->fail('status', 'Registra a los trabajadores que participan antes de firmar el ATS.');
             }
+            // RN-ATS-01: al menos un ejecutor firmante además del supervisor.
+            if (! DB::selectOne("select 1 as ok from ats_participants where ats_form_id = ? and deleted_at is null and role = 'executor' and signed_at is not null", [$current->id])) {
+                $this->fail('status', 'Falta al menos un ejecutor que firme el ATS: registra a quien ejecuta la tarea con el rol «Ejecutor» y su firma.');
+            }
         }
         // RN-ATS-01: lo firma el supervisor responsable y al menos un ejecutante.
-        if ($to === 'signed' && $current && ! $this->value($values, $current, 'supervisor_user_id')) {
+        if ($to === 'signed_by_team' && $current && ! $this->value($values, $current, 'supervisor_user_id')) {
             $this->fail('supervisor_user_id', 'Indica al supervisor responsable que firma el ATS.');
         }
-        if ($to === 'in_execution') {
+        if ($to === 'active') {
             $values['started_at'] = $this->value($values, $current, 'started_at') ?? now()->toIso8601String();
         }
         if ($to === 'closed' && $current && $current->status !== 'closed') {
@@ -625,6 +638,12 @@ class DocsFieldRules extends RecordRules
         if ($current && in_array($current->status, ['closed', 'cancelled'], true) && $values !== []) {
             $this->invalidTransition('El ATS está cerrado: no se modifica.');
         }
+    }
+
+    /** RN-ATS-07: el PETAR se exige solo si el módulo PTR está habilitado en la empresa. */
+    private static function ptrEnabled(): bool
+    {
+        return (bool) DB::selectOne("select 1 as ok from feature_flags where module_code = 'PTR' and mode = 'enabled' and deleted_at is null");
     }
 
     private function drill(string $op, array &$values, ?object $current): void
