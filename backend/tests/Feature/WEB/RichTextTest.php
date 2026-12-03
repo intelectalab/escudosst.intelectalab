@@ -118,3 +118,62 @@ it('el menú por defecto enlaza Sectores y Recursos, y «Consultoras» solo cuan
     $pages = collect($this->getJson('/api/v1/internal/site/menu', $h)->assertOk()->json('pages'))->pluck('url');
     expect($pages)->toContain('/consultoras')->toContain('/integraciones')->toContain('/novedades')->toContain('/webinars');
 });
+
+it('como en el CRM: color de letra, fondo y tamaño pasan; cualquier otro estilo no, y el correo los lleva en línea', function () {
+    $c = RichText::clean('<p><span style="color: rgb(230, 0, 0); position: fixed; background-color: #ff0" onclick="x()">rojo</span> '
+        .'<span class="ql-size-large otra">grande</span> <span style="color: expression(alert(1))">x</span> <span style="background:url(javascript:alert(1))">y</span></p>');
+    expect($c)->toBe('<p><span style="color: rgb(230, 0, 0); background-color: #ff0">rojo</span> <span class="ql-size-large">grande</span> <span>x</span> <span>y</span></p>');
+    expect(RichText::forEmail($c))->toContain('<span style="color: rgb(230, 0, 0); background-color: #ff0;">rojo</span>')
+        ->toContain('<span class="ql-size-large" style="font-size:20px;">grande</span>');
+});
+
+it('la respuesta del Libro de Reclamaciones se escribe con formato, se guarda limpia y el correo respeta los saltos de línea', function () {
+    \Illuminate\Support\Facades\Mail::fake();
+    $form = ['consumer_full_name' => 'Juana Consumidora Pérez', 'consumer_document_type' => 'DNI', 'consumer_document_number' => '45678912',
+        'consumer_email' => 'juana@prueba.test', 'consumer_address' => 'Av. Arequipa 123, Lima', 'item_type' => 'service',
+        'item_description' => 'Suscripción plan Esencial', 'complaint_type' => 'claim', 'detail' => 'Me cobraron dos veces el mismo mes.',
+        'consumer_request' => 'Devolución del cobro duplicado.', 'privacy_consent' => true];
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $answer = function (string $text) use ($form, $h) {
+        $code = $this->postJson('/api/v1/public/complaints', $form)->assertCreated()->json('data.complaint_code');
+        $id = collect($this->getJson('/api/v1/internal/site/complaints', $h)->json('data'))->firstWhere('complaint_code', $code)['id'];
+        $this->postJson("/api/v1/internal/site/complaints/{$id}/actions", ['action' => 'start'], $h)->assertNoContent();
+
+        return [$id, $this->postJson("/api/v1/internal/site/complaints/{$id}/actions", ['action' => 'answer', 'text' => $text, 'channel' => 'email'], $h)];
+    };
+
+    // Vacía con etiquetas: no cuenta como respuesta.
+    $answer('<p><br></p>')[1]->assertStatus(422)->assertJsonValidationErrors('text');
+
+    [$id, $r] = $answer(RT_DANGER.'<p>Hemos devuelto el cobro duplicado.</p>');
+    $r->assertNoContent();
+    expect($this->getJson("/api/v1/internal/site/complaints/{$id}", $h)->json('data.response_text'))
+        ->not->toContain('<script')->not->toContain('onclick')->not->toContain('javascript:')->toContain('<strong>equipo</strong>');
+    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, function ($m) {
+        $html = $m->render();
+
+        return str_contains($html, '<strong>equipo</strong>') && ! str_contains($html, '<script') && ! str_contains($html, 'onclick')
+            && str_contains($html, '<h2 style="margin:22px 0 8px;font-size:17px;color:#0d3b6e;">Título</h2>');
+    });
+
+    // Texto simple con saltos de línea: el correo los conserva.
+    \Illuminate\Support\Facades\Mail::fake();
+    $answer("Hola Juana.\nHemos devuelto el cobro.\n\nSaludos.")[1]->assertNoContent();
+    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, fn ($m) => str_contains($m->render(), 'white-space:pre-line;">Hola Juana.'));
+});
+
+it('los textos legales escritos con el editor se guardan y se publican limpios; los de texto simple quedan igual', function () {
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $terms = collect($this->getJson('/api/v1/internal/site/legal', $h)->json('data'))->firstWhere('doc_type', 'terms');
+    $draft = $terms['versions'][0]['id'];
+    $content = "<p>Aviso <strong>importante</strong><script>alert(1)</script></p>\n\n## 1. Objeto\n\n<p onclick=\"x()\">Texto con <u>formato</u>.</p><a href=\"javascript:alert(1)\">x</a>\n\n## 2. Plazos\n\nTexto simple de antes.\n- uno\n- dos";
+    $this->patchJson("/api/v1/internal/site/legal/versions/{$draft}", ['content' => $content], $h)->assertNoContent();
+    $saved = DB::connection('platform')->selectOne('select content from legal_document_versions where id = ?', [$draft])->content;
+    expect($saved)->toBe("<p>Aviso <strong>importante</strong></p>\n\n## 1. Objeto\n\n<p>Texto con <u>formato</u>.</p><a rel=\"noopener noreferrer nofollow\">x</a>\n\n## 2. Plazos\n\nTexto simple de antes.\n- uno\n- dos");
+
+    // Aunque alguien lo deje sucio directo en la base, la página pública lo entrega limpio.
+    DB::connection('platform')->update('update legal_document_versions set content = ? where id = ?', [$content, $draft]);
+    $this->postJson("/api/v1/internal/site/legal/versions/{$draft}/publish", [], $h)->assertNoContent();
+    $pub = $this->getJson('/api/v1/public/legal/'.$terms['slug'])->assertOk()->json('data.content');
+    expect($pub)->not->toContain('<script')->not->toContain('onclick')->not->toContain('javascript:')->toContain("## 2. Plazos\n\nTexto simple de antes.\n- uno");
+});

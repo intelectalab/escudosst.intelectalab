@@ -11,11 +11,12 @@ import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/accounts";
 import { diffLines } from "@/lib/diff";
-import { buildLegal, type LegalDoc, parseLegal, TEST_MARK } from "@/lib/legalText";
+import { buildLegal, type LegalDoc, legalToText, parseLegal, TEST_MARK } from "@/lib/legalText";
 
 type Version = {
   id: string;
@@ -299,8 +300,9 @@ function Editor({ doc, onBack, onChanged }: { doc: Doc; onBack: () => void; onCh
         </section>
       ) : (
         <div className="space-y-4">
-          <FormField label="Nota al inicio (opcional)" hint="Se muestra destacada antes de la sección 1. Empieza la línea con «>» para que salga como aviso.">
-            <textarea className="input min-h-20" disabled={!editable} value={content.intro} onChange={(e) => update({ ...content, intro: e.target.value })} />
+          {/* Nota inicial y secciones con el editor tipo Word (como los textos legales del CRM). */}
+          <FormField label="Nota al inicio (opcional)" hint="Se muestra antes de la sección 1. Usa «Cita o nota» de la barra para que salga como aviso.">
+            <RichTextEditor value={content.intro} onChange={(intro) => update({ ...content, intro })} disabled={!editable} ariaLabel="Nota al inicio" minHeight={80} noImages />
           </FormField>
           {content.sections.map((s, i) => (
             <section key={i} className={`rounded-2xl border bg-surface p-4 shadow-sm sm:p-5 ${s.body.includes(TEST_MARK) || s.title.includes(TEST_MARK) ? "border-amber-ink/40" : "border-line"}`}>
@@ -321,13 +323,7 @@ function Editor({ doc, onBack, onChanged }: { doc: Doc; onBack: () => void; onCh
                   </span>
                 )}
               </div>
-              <textarea
-                className="input min-h-32 leading-relaxed"
-                aria-label={`Texto de la sección ${i + 1}`}
-                disabled={!editable}
-                value={s.body}
-                onChange={(e) => setSection(i, { body: e.target.value })}
-              />
+              <RichTextEditor value={s.body} onChange={(body) => setSection(i, { body })} disabled={!editable} ariaLabel={`Texto de la sección ${i + 1}`} minHeight={140} noImages />
               {s.body.includes(TEST_MARK) && <p className="mt-1.5 text-xs font-semibold text-amber-ink">Texto de prueba: reemplázalo con la redacción del abogado.</p>}
             </section>
           ))}
@@ -494,7 +490,8 @@ function PublishModal({
 
 /** Qué cambió entre dos versiones: en verde lo agregado y en rojo lo quitado (línea por línea). */
 function CompareModal({ before, after, onClose }: { before: Version; after: Version; onClose: () => void }) {
-  const lines = useMemo(() => diffLines(before.content, after.content), [before, after]);
+  // Las secciones escritas con el editor se comparan como texto (sin etiquetas), línea por línea.
+  const lines = useMemo(() => diffLines(legalToText(before.content), legalToText(after.content)), [before, after]);
   const added = lines.filter((l) => l.type === "added").length;
   const removed = lines.filter((l) => l.type === "removed").length;
   return (

@@ -20,7 +20,7 @@
   .r { text-align: right !important; white-space: nowrap; }
   .co { background: #F7F9FC; font-weight: bold; }
   .tot td { font-weight: bold; font-size: 12px; color: #0D3B6E; border-bottom: 0; }
-  .note { margin-top: 14px; padding: 9px 12px; background: #F7F9FC; border: 1px solid #d6dde6; border-radius: 6px; white-space: pre-line; }
+  .note { margin-top: 14px; padding: 9px 12px; background: #F7F9FC; border: 1px solid #d6dde6; border-radius: 6px; }
   .steps { margin-top: 14px; padding: 10px 12px; background: #EAF3FC; border-radius: 6px; }
   .steps ol { margin: 4px 0 0 16px; padding: 0; }
 </style>
@@ -73,7 +73,7 @@
   <p class="muted">Montos en soles (PEN). Cada empresa tiene su propia suscripción con el plan y los complementos indicados.</p>
 
   @if($q->client_notes)
-    <div class="note"><b>Condiciones y notas</b><br>{{ $q->client_notes }}</div>
+    <div class="note"><b>Condiciones y notas</b><br>{{-- dompdf no respeta white-space: pre-line: los saltos de línea se escriben como <br>. --}}{!! nl2br(e(trim($q->client_notes))) !!}</div>
   @endif
 
   <div class="steps">

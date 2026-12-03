@@ -13,9 +13,13 @@ test("centro de ayuda: el artículo se escribe con la barra de formato y la vist
   const editor = page.getByRole("textbox", { name: "Contenido del artículo" });
   await expect(editor).toBeVisible({ timeout: 30_000 });
   const bar = page.getByLabel("Formato del texto");
-  for (const name of ["Negrita (Ctrl+B)", "Cursiva (Ctrl+I)", "Subrayado (Ctrl+U)", "Lista numerada", "Lista con viñetas", "Enlace", "Imagen (desde una dirección https)", "Quitar formato"]) {
+  for (const name of ["Deshacer (Ctrl+Z)", "Rehacer (Ctrl+Y)", "Aumentar sangría", "Negrita (Ctrl+B)", "Cursiva (Ctrl+I)", "Subrayado (Ctrl+U)", "Lista numerada", "Lista con viñetas", "Enlace", "Imagen (desde una dirección https)", "Quitar formato"]) {
     await expect(bar.getByRole("button", { name })).toBeVisible();
   }
+
+  // Como en el CRM: tamaño, color de letra y de fondo.
+  for (const name of ["Tamaño de letra", "Color de letra", "Color de fondo (resaltar)"]) await expect(bar.locator(`[title="${name}"]`)).toBeVisible();
+  if (process.env.E2E_SHOT) await page.locator(".rich-editor").first().screenshot({ path: process.env.E2E_SHOT });
 
   await editor.click();
   await page.keyboard.type("Pasos para invitar");

@@ -4,6 +4,7 @@ namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
@@ -76,7 +77,7 @@ class VtaCatalogController extends Controller
                 'offer' => $this->offer($o) + [
                     'min_company_seats' => $o->min_company_seats ? (int) $o->min_company_seats : null,
                     'summary' => $o->summary, 'description' => $o->description, 'objectives' => $o->objectives, 'target_audience' => $o->target_audience,
-                    'refund_policy' => $o->refund_policy,
+                    'refund_policy' => RichText::forDisplay($o->refund_policy),
                     'sections' => array_map(fn ($s) => ['title' => $s->title, 'description' => $s->description], $sections),
                 ],
                 'others' => array_map(fn ($x) => $this->offer($x), $others),
@@ -148,14 +149,16 @@ class VtaCatalogController extends Controller
             } while (DB::selectOne('select 1 as ok from orders where order_number = ? and deleted_at is null', [$number]));
             $name = $company ? $d['legal_name'] : trim($d['first_name'].' '.$d['last_name']);
             $learner = $company ? null : $this->learner($c->company_id, $d);
+            // Copia de lo que acepta el comprador: la frase de la casilla y la política de reembolso de la oferta hoy.
+            $terms = self::termsText($c->name, $o->title, $o->refund_policy);
 
             $id = DB::selectOne(
                 "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_phone,
-                    buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now()) returning id",
+                    buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at, terms_accepted_text, terms_accepted_sha256)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now(), ?, sha256(convert_to(?, 'UTF8'))) returning id",
                 [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
                     mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
-                    $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, $key, VtaSales::ttlMinutes(), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]
+                    $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, $key, VtaSales::ttlMinutes(), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), $terms, $terms]
             )->id;
             DB::insert(
                 'insert into order_items (company_id, order_id, course_offer_id, course_id, description, item_type, quantity, unit_price, discount_amount, subtotal, igv_amount, total)
@@ -165,6 +168,16 @@ class VtaCatalogController extends Controller
 
             return $this->orderResponse($c, DB::selectOne('select order_number, total, discount_total, expires_at from orders where id = ?', [$id]), 201);
         });
+    }
+
+    /** Texto que acepta el comprador en el carrito (se guarda en el pedido con su huella). */
+    public static function termsText(string $company, string $course, ?string $refundPolicy): string
+    {
+        $policy = trim(RichText::toText($refundPolicy));
+
+        return "Acepto las condiciones de compra y la política de reembolso de este curso.\n\n"
+            ."Curso: {$course}\nVendido por: {$company}\n\nPolítica de reembolso:\n"
+            .($policy !== '' ? $policy : "{$company} no publicó una política de reembolso para este curso.");
     }
 
     /** Dirección del catálogo público de la empresa activa. */

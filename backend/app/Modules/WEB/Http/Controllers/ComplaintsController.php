@@ -2,11 +2,13 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
 use App\Modules\WEB\Services\ComplaintsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Libro de Reclamaciones (SCR-WEB-17, 18 y 25).
@@ -119,13 +121,22 @@ class ComplaintsController extends Controller
     {
         $data = $request->validate([
             'action' => ['required', 'in:start,extend,answer,close,note'],
-            'text' => ['nullable', 'required_if:action,extend,answer,note', 'string', 'max:6000'],
+            'text' => ['nullable', 'required_if:action,extend,answer,note', 'string', 'max:60000'],
             'until' => ['nullable', 'required_if:action,extend', 'date'],
             'channel' => ['nullable', 'in:email,address,other'],
         ], [
             'text.required_if' => 'Escribe el texto.',
             'until.required_if' => 'Indica la nueva fecha límite.',
         ]);
+        if ($data['action'] === 'answer') {
+            // La respuesta se escribe con el editor (como los textos legales del CRM): se guarda limpia y el tope de
+            // 6000 se mide en texto visible. Un texto simple se guarda como siempre.
+            $data['text'] = RichText::forSave((string) $data['text'], 1, 6000, function (string $m) {
+                throw ValidationException::withMessages(['text' => $m]);
+            });
+        } elseif (mb_strlen((string) ($data['text'] ?? '')) > 6000) {
+            throw ValidationException::withMessages(['text' => 'Máximo 6000 caracteres.']);
+        }
         $this->service->act($id, $data, $request->user()->id);
 
         return response()->noContent();

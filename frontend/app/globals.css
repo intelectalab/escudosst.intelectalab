@@ -454,6 +454,8 @@ h3 {
 .rich-text .ql-align-right { text-align: right; }
 .rich-text .ql-align-justify { text-align: justify; }
 .rich-text .ql-indent-1 { padding-left: 2em; } .rich-text .ql-indent-2 { padding-left: 4em; } .rich-text .ql-indent-3 { padding-left: 6em; }
+.rich-text .ql-indent-4 { padding-left: 8em; } .rich-text .ql-size-small { font-size: 0.8em; } .rich-text .ql-size-large { font-size: 1.4em; } .rich-text .ql-size-huge { font-size: 2em; line-height: 1.25; }
+.rich-text ol li.ql-indent-1, .rich-text ul li.ql-indent-1 { margin-left: 1.5em; padding-left: 0; } .rich-text li.ql-indent-2 { margin-left: 3em; padding-left: 0; }
 
 /* Editor: bordes del sistema, barra que pasa a varias filas en pantallas angostas y textos de Quill en español. */
 .rich-editor .ql-toolbar.ql-snow { border-color: var(--color-line, #d7dee8); border-radius: 10px 10px 0 0; display: flex; flex-wrap: wrap; gap: 2px; }
@@ -477,6 +479,11 @@ h3 {
 .rich-editor .ql-snow .ql-picker.ql-header .ql-picker-label[data-value="4"]::before,
 .rich-editor .ql-snow .ql-picker.ql-header .ql-picker-item[data-value="4"]::before { content: "Título menor"; }
 .rich-editor .ql-snow .ql-picker.ql-header { width: 128px; }
+.rich-editor .ql-snow .ql-picker.ql-size { width: 92px; }
+.rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item::before { content: "Normal"; }
+.rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="small"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="small"]::before { content: "Pequeño"; }
+.rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="large"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="large"]::before { content: "Grande"; }
+.rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="huge"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="huge"]::before { content: "Muy grande"; }
 
 /* Portada: palabras resaltadas del título con el trazo amarillo debajo. Es un fondo por línea (box-decoration-break),
    así cuando el resaltado se parte en dos líneas cada parte lleva su trazo en vez de quedar uno suelto. */

@@ -5,7 +5,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CatalogUnavailable, CoursePurchaseForm, OfferCard } from "@/components/site/CourseCatalog";
+import { HtmlContent } from "@/components/ui/HtmlContent";
 import { Icon } from "@/components/ui/Icon";
+import { isHtml } from "@/lib/richText";
 import { getCatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
 
 type Props = { params: Promise<{ empresa: string; oferta: string }>; searchParams: Promise<{ vista_previa?: string }> };
@@ -95,9 +97,13 @@ export default async function CourseOfferPage({ params, searchParams }: Props) {
             {/* SCR-VTA-15: condiciones y política de reembolso (las acepta el comprador en el carrito, SCR-VTA-16). */}
             <div className="site-card p-6">
               <h2 className="mb-2 font-display text-lg font-bold text-[var(--site-navy-title)]">Política de reembolso</h2>
-              <p className="whitespace-pre-line text-[var(--site-text)]">
-                {o.refund_policy || `${company.name} no publicó una política de reembolso para este curso: consúltala antes de comprar.`}
-              </p>
+              {o.refund_policy && isHtml(o.refund_policy) ? (
+                <HtmlContent html={o.refund_policy} className="text-[var(--site-text)]" />
+              ) : (
+                <p className="whitespace-pre-line text-[var(--site-text)]">
+                  {o.refund_policy || `${company.name} no publicó una política de reembolso para este curso: consúltala antes de comprar.`}
+                </p>
+              )}
             </div>
             {o.target_audience && (
               <div className="site-card p-6">

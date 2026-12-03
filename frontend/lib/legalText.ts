@@ -1,4 +1,7 @@
-// Textos legales: formato simple y seguro (sin HTML) para escribir por secciones.
+import { htmlToText, isHtml } from "./richText";
+
+// Textos legales por secciones. El cuerpo de cada sección es texto simple (formato de antes, abajo) o HTML del editor
+// tipo Word en una sola línea (components/ui/RichTextEditor.tsx); el servidor limpia ese HTML (RichText::cleanLegal).
 //  «## 1. Título»   → sección numerada (va al índice)
 //  «> texto»        → nota destacada
 //  «- texto»        → elemento de lista
@@ -37,6 +40,15 @@ export function blocks(body: string): Block[] {
       if (lines.every((l) => l.trim().startsWith(">"))) return { kind: "note" as const, text: lines.map((l) => l.replace(/^>\s?/, "")).join(" ") };
       return { kind: "p" as const, text: lines.join(" ") };
     });
+}
+
+/** El texto legal como texto plano (para comparar versiones): cada línea con HTML pasa a texto. */
+export function legalToText(content: string): string {
+  return content
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => (isHtml(l) ? htmlToText(l) : l))
+    .join("\n");
 }
 
 export const TEST_MARK = "[Texto de prueba]";

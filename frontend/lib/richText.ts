@@ -2,6 +2,9 @@
 // backend/app/Core/Support/RichText.php: el servidor limpia al guardar y al mostrar; aquí se limpia otra vez antes de
 // pintar en el navegador (por si llega HTML viejo o por otra vía) y se convierten los textos simples de antes.
 
+/** Columnas de texto largo que se escriben con el editor (gemelo de RichText::isRichField en el servidor). */
+export const isRichField = (name: string): boolean => name.endsWith("_html") || ["refund_policy"].includes(name);
+
 /** ¿Es HTML (del editor o de los módulos que ya lo guardaban)? Si no, es texto simple de antes. */
 export const isHtml = (v: string | null | undefined): boolean =>
   !!v && /<\s*\/?\s*(p|h[1-6]|ul|ol|li|br|strong|em|b|i|u|s|a|div|span|blockquote|img|pre|table)\b[^>]*>/i.test(v);
@@ -34,13 +37,24 @@ export function plainToHtml(text: string): string {
 }
 
 const ALLOWED: Record<string, string[]> = {
-  p: ["class"], h1: ["class"], h2: ["class"], h3: ["class"], h4: ["class"], blockquote: ["class"], li: ["class"], pre: ["class"], span: ["class"],
+  p: ["class"], h1: ["class"], h2: ["class"], h3: ["class"], h4: ["class"], blockquote: ["class"], li: ["class"], pre: ["class"], span: ["class", "style"],
   br: [], strong: [], b: [], em: [], i: [], u: [], s: [], sub: [], sup: [], code: [], ul: [], ol: [],
   table: [], thead: [], tbody: [], tfoot: [], tr: [], hr: [], th: ["colspan", "rowspan"], td: ["colspan", "rowspan"],
   a: ["href", "target", "class"], img: ["src", "alt", "width", "height"],
 };
 const DROP = "script,style,iframe,object,embed,template,noscript,svg,math,link,meta,form,input,button,textarea,select";
-const okClass = (c: string) => /^ql-(align-(center|right|justify)|indent-[1-8])$/.test(c);
+const okClass = (c: string) => /^ql-(align-(center|right|justify)|indent-[1-8]|size-(small|large|huge))$/.test(c);
+// Colores del editor (letra y fondo): solo #hex o rgb()/rgba(); ningún otro estilo pasa.
+const COLOR = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$/i;
+/** Deja del atributo style solo color y background-color con un color válido ("" si no queda nada). */
+export function safeStyle(style: string): string {
+  return style
+    .split(";")
+    .map((d) => d.split(":"))
+    .filter((p) => p.length === 2 && ["color", "background-color"].includes(p[0].trim().toLowerCase()) && COLOR.test(p[1].trim()))
+    .map((p) => `${p[0].trim().toLowerCase()}: ${p[1].trim()}`)
+    .join("; ");
+}
 const okHref = (v: string) => /^(https?:|mailto:|tel:|\/(?!\/)|#)/i.test(v.trim());
 const okSrc = (v: string) => /^(https:|\/(?!\/))/i.test(v.trim());
 
@@ -68,7 +82,11 @@ export function sanitizeHtml(html: string): string {
         else if (name === "href" && !okHref(a.value)) child.removeAttribute(a.name);
         else if (name === "src" && !okSrc(a.value)) child.removeAttribute(a.name);
         else if (name === "target" && a.value !== "_blank") child.removeAttribute(a.name);
-        else if (name === "class") {
+        else if (name === "style") {
+          const keep = safeStyle(a.value);
+          if (keep) child.setAttribute("style", keep);
+          else child.removeAttribute("style");
+        } else if (name === "class") {
           const keep = a.value.split(/\s+/).filter(okClass);
           if (keep.length) child.setAttribute("class", keep.join(" "));
           else child.removeAttribute("class");

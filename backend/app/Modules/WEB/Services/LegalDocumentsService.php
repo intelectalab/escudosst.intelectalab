@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
@@ -56,8 +57,9 @@ class LegalDocumentsService
         if ($v->status !== 'draft') {
             throw $this->conflict('Solo se edita el borrador. Para cambiar un texto publicado, crea una versión nueva.');
         }
+        // Las secciones escritas con el editor se guardan limpias (la huella del texto publicado se saca de esto).
         $this->db()->update('update legal_document_versions set content = ?, summary_of_changes = ?, updated_by = ? where id = ?',
-            [$content, $summary, $actor, $v->id]);
+            [RichText::cleanLegal($content), $summary, $actor, $v->id]);
         $this->accounts->audit($actor, 'legal_draft_saved', 'legal_document_versions', $v->id, ['document' => $v->title, 'version' => $v->version_label]);
     }
 
@@ -140,6 +142,8 @@ class LegalDocumentsService
 
         unset($published['summary_of_changes']);   // la nota de la versión es interna (solo panel)
         if (($published['result'] ?? '') === 'ok') {
+            $published['content'] = RichText::cleanLegal((string) ($published['content'] ?? ''));   // se limpia también al mostrar
+
             return ['status' => 'published'] + $published + ['history' => $history, 'others' => $others];
         }
         $draft = $this->db()->selectOne(
@@ -153,7 +157,7 @@ class LegalDocumentsService
             'title' => $published['title'] ?? '',
             'slug' => $slug,
             'version_label' => $draft->version_label ?? null,
-            'content' => $draft->content ?? '',
+            'content' => RichText::cleanLegal((string) ($draft->content ?? '')),
             'history' => $history,
             'others' => $others,
         ];

@@ -9,8 +9,9 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
  * Texto con formato que se escribe con el editor tipo Word (frontend/components/ui/RichTextEditor.tsx).
  * Se limpia en el servidor antes de guardarlo y antes de mostrarlo: solo pasan etiquetas seguras (párrafos, títulos,
  * negrita, cursiva, subrayado, tachado, listas, citas, enlaces http/https/mailto/tel e imágenes https o del propio
- * sistema). Nada de <script>, <style>, <iframe>, atributos on*, style ni enlaces javascript:.
- * Del editor solo se conservan las clases de alineación y sangría (ql-align-*, ql-indent-*).
+ * sistema). Nada de <script>, <style>, <iframe>, atributos on* ni enlaces javascript:.
+ * Del editor solo se conservan las clases de alineación, sangría y tamaño (ql-align-*, ql-indent-*, ql-size-*) y, en
+ * <span>, el color de letra y de fondo (style con color/background-color y un color #hex o rgb(); nada más).
  *
  * Los textos que ya existen en texto simple (o con el formato ligero de antes: «## título», «- viñeta») se convierten
  * a HTML al mostrarlos, así siguen viéndose bien sin migrar datos.
@@ -20,6 +21,8 @@ class RichText
     private const BLOCK_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'li', 'pre'];
 
     private const INLINE_TAGS = ['br', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'code', 'span'];
+
+    private const COLOR = '/^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$/i';
 
     private static ?HtmlSanitizer $sanitizer = null;
 
@@ -36,7 +39,11 @@ class RichText
             ->forceAttribute('a', 'rel', 'noopener noreferrer nofollow')
             ->withMaxInputLength(500_000);
         foreach ([...self::BLOCK_TAGS, ...self::INLINE_TAGS, 'ul', 'ol'] as $tag) {
-            $c = $c->allowElement($tag, in_array($tag, self::BLOCK_TAGS, true) || $tag === 'span' ? ['class'] : []);
+            $c = $c->allowElement($tag, match (true) {
+                $tag === 'span' => ['class', 'style'],
+                in_array($tag, self::BLOCK_TAGS, true) => ['class'],
+                default => [],
+            });
         }
         // Tablas: las usan documentos y procedimientos que ya se guardaban en HTML (el editor no las crea).
         foreach (['table', 'thead', 'tbody', 'tfoot', 'tr', 'hr'] as $tag) {
@@ -50,6 +57,26 @@ class RichText
             ->dropElement('embed')->dropElement('template')->dropElement('noscript')->dropElement('svg')->dropElement('math');
 
         return self::$sanitizer = new HtmlSanitizer($c);
+    }
+
+    /**
+     * Columnas de texto largo que se escriben con el editor: las *_html y textos de condiciones que el CRM también
+     * escribe con formato (política de reembolso de la venta de cursos).
+     */
+    public static function isRichField(string $name): bool
+    {
+        return str_ends_with($name, '_html') || in_array($name, ['refund_policy'], true);
+    }
+
+    /**
+     * Texto legal por secciones (frontend/lib/legalText.ts): las líneas «## N. Título» y el texto simple de antes quedan
+     * igual; cada línea con HTML (lo que escribe el editor en la nota inicial o en una sección) se limpia.
+     */
+    public static function cleanLegal(string $content): string
+    {
+        $lines = explode("\n", str_replace("\r\n", "\n", $content));
+
+        return implode("\n", array_map(fn ($l) => self::isHtml($l) ? self::clean($l) : $l, $lines));
     }
 
     /** ¿Ya es HTML (del editor o de los módulos que guardaban HTML)? Si no, es texto simple de antes. */
@@ -67,11 +94,17 @@ class RichText
         }
         $html = self::isHtml($value) ? $value : self::fromPlain($value);
         $out = self::sanitizer()->sanitize($html);
-        // Clases: solo alineación y sangría del editor (una clase del sitio podría tapar la página).
+        // Clases: solo alineación, sangría y tamaño del editor (una clase del sitio podría tapar la página).
         $out = preg_replace_callback('/\sclass="([^"]*)"/', function ($m) {
-            $keep = array_filter(preg_split('/\s+/', $m[1]) ?: [], fn ($c) => preg_match('/^ql-(align-(center|right|justify)|indent-[1-8])$/', $c));
+            $keep = array_filter(preg_split('/\s+/', $m[1]) ?: [], fn ($c) => preg_match('/^ql-(align-(center|right|justify)|indent-[1-8]|size-(small|large|huge))$/', $c));
 
             return $keep ? ' class="'.implode(' ', $keep).'"' : '';
+        }, $out) ?? '';
+        // Estilos: solo color de letra y de fondo con un color válido.
+        $out = preg_replace_callback('/\sstyle="([^"]*)"/', function ($m) {
+            $keep = self::safeStyle(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+            return $keep !== '' ? ' style="'.htmlspecialchars($keep, ENT_QUOTES, 'UTF-8').'"' : '';
         }, $out) ?? '';
         // target solo puede ser _blank (los enlaces ya llevan rel="noopener").
         $out = preg_replace('/\starget="(?!_blank")[^"]*"/', '', $out) ?? '';
@@ -79,6 +112,62 @@ class RichText
         $out = preg_replace('#<p>\s*</p>#', '', $out) ?? '';
 
         return trim($out);
+    }
+
+    /** Del atributo style deja solo color y background-color con un color #hex o rgb()/rgba(). */
+    public static function safeStyle(string $style): string
+    {
+        $keep = [];
+        foreach (explode(';', $style) as $decl) {
+            $p = explode(':', $decl);
+            if (count($p) !== 2) {
+                continue;
+            }
+            [$prop, $val] = [strtolower(trim($p[0])), trim($p[1])];
+            if (in_array($prop, ['color', 'background-color'], true) && preg_match(self::COLOR, $val)) {
+                $keep[] = "{$prop}: {$val}";
+            }
+        }
+
+        return implode('; ', $keep);
+    }
+
+    /**
+     * Para un correo: limpio y con los estilos escritos en cada etiqueta (los programas de correo no leen clases ni la
+     * hoja de estilos del sitio). Un texto simple de antes se convierte primero a párrafos, así no pierde los saltos de línea.
+     */
+    public static function forEmail(?string $value): string
+    {
+        $styles = [
+            'h1' => 'margin:22px 0 8px;font-size:19px;color:#0d3b6e;', 'h2' => 'margin:22px 0 8px;font-size:17px;color:#0d3b6e;',
+            'h3' => 'margin:18px 0 6px;font-size:16px;color:#0d3b6e;', 'h4' => 'margin:16px 0 6px;font-size:15px;color:#0d3b6e;',
+            'p' => 'margin:0 0 14px;', 'ul' => 'margin:0 0 14px;padding-left:20px;', 'ol' => 'margin:0 0 14px;padding-left:20px;',
+            'li' => 'margin:4px 0;', 'blockquote' => 'margin:0 0 14px;padding:4px 0 4px 12px;border-left:4px solid #d7dee8;color:#4a5462;',
+            'a' => 'color:#1f7fd1;', 'img' => 'max-width:100%;height:auto;', 'span' => '',
+        ];
+        $byClass = [
+            'ql-align-center' => 'text-align:center;', 'ql-align-right' => 'text-align:right;', 'ql-align-justify' => 'text-align:justify;',
+            'ql-size-small' => 'font-size:12px;', 'ql-size-large' => 'font-size:20px;', 'ql-size-huge' => 'font-size:28px;line-height:1.25;',
+        ];
+        for ($i = 1; $i <= 8; $i++) {
+            $byClass["ql-indent-{$i}"] = 'padding-left:'.(2 * $i).'em;';
+        }
+
+        return preg_replace_callback('/<(h[1-4]|p|ul|ol|li|blockquote|a|img|span)\b([^>]*)>/', function ($m) use ($styles, $byClass) {
+            $attrs = $m[2];
+            $style = $styles[$m[1]];
+            if (preg_match('/\sclass="([^"]*)"/', $attrs, $c)) {
+                foreach (explode(' ', $c[1]) as $cls) {
+                    $style .= $byClass[$cls] ?? '';
+                }
+            }
+            if (preg_match('/\sstyle="([^"]*)"/', $attrs, $st)) {   // colores del editor (ya filtrados en clean)
+                $style .= rtrim($st[1], '; ').';';
+                $attrs = str_replace($st[0], '', $attrs);
+            }
+
+            return '<'.$m[1].$attrs.($style !== '' ? ' style="'.$style.'"' : '').'>';
+        }, self::clean($value)) ?? '';
     }
 
     /** Si viene HTML se limpia; si viene vacío queda null (para columnas opcionales). */

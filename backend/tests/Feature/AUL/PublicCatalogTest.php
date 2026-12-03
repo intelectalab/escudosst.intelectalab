@@ -113,3 +113,27 @@ it('cupos para empresa: mínimo de la oferta y aforo que cuenta los pedidos pend
     $this->postJson($url, buyer())->assertCreated();
     $this->postJson($url, buyer(['document_number' => '72727272', 'email' => 'otro.pc@example.com']))->assertStatus(422)->assertJsonValidationErrors('seats');
 });
+
+it('el pedido guarda una copia de las condiciones que aceptó el comprador y su huella, aunque después cambie la política', function () {
+    DB::transaction(function () {
+        DbContext::setCompany(HUAYLAS_ID);
+        DB::update('update course_offers set refund_policy = ? where id = ?', ['<p>Devolución total hasta <strong>48 horas</strong> antes.</p><script>alert(1)</script>', $this->offer]);
+        DbContext::setCompany(null);
+    });
+    $base = '/api/v1/public/courses/'.HUAYLAS_ID.'/altura-pc';
+    // La ficha muestra la política limpia.
+    expect($this->getJson($base)->assertOk()->json('data.offer.refund_policy'))->toBe('<p>Devolución total hasta <strong>48 horas</strong> antes.</p>');
+
+    $number = $this->postJson("{$base}/order", buyer())->assertCreated()->json('data.order_number');
+    DB::transaction(function () use ($number) {
+        DbContext::setCompany(HUAYLAS_ID);
+        DB::update('update course_offers set refund_policy = ? where id = ?', ['Sin devoluciones.', $this->offer]);
+        $o = DB::selectOne("select terms_accepted_at, terms_accepted_text, encode(terms_accepted_sha256, 'hex') as sha from orders where order_number = ?", [$number]);
+        expect($o->terms_accepted_at)->not->toBeNull()
+            ->and($o->terms_accepted_text)->toStartWith('Acepto las condiciones de compra y la política de reembolso de este curso.')
+            ->toContain("Curso: Trabajo en altura\n")->toContain("Política de reembolso:\nDevolución total hasta 48 horas antes.")
+            ->not->toContain('<')->not->toContain('Sin devoluciones')
+            ->and($o->sha)->toBe(hash('sha256', $o->terms_accepted_text));
+        DbContext::setCompany(null);
+    });
+});

@@ -11,6 +11,7 @@ import { FormField } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
+import { RichTextEditor, RichTextView } from "@/components/ui/RichTextEditor";
 import { api, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
 
@@ -293,7 +294,7 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
             {d.response_text && (
               <div className="rounded-xl bg-ok-soft px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ok">Respuesta enviada</p>
-                <p className="mt-1 whitespace-pre-line">{d.response_text}</p>
+                <RichTextView value={d.response_text} className="mt-1" />
               </div>
             )}
           </section>
@@ -315,7 +316,12 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
                 hint={mode === "answer" ? "Se envía al correo del consumidor y queda en la hoja. Revisa bien antes de enviar: no se puede editar." : undefined}
                 error={errors.text?.[0]}
               >
-                <textarea className="input min-h-[120px]" maxLength={6000} value={text} onChange={(e) => setText(e.target.value)} />
+                {mode === "answer" ? (
+                  // Respuesta formal con formato (como los textos legales del CRM): sale por correo, por eso sin imágenes.
+                  <RichTextEditor value={text} onChange={setText} ariaLabel="Respuesta al consumidor" minHeight={180} maxLength={6000} noImages />
+                ) : (
+                  <textarea className="input min-h-[120px]" maxLength={6000} value={text} onChange={(e) => setText(e.target.value)} />
+                )}
               </FormField>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button onClick={() => setMode(null)}>Cancelar</Button>

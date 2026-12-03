@@ -17,7 +17,12 @@
                     <td style="padding:28px 24px;">
                         <p style="margin:0 0 12px;font-size:16px;">{{ in_array(mb_strtolower(trim($name)), ['', 'hola'], true) ? 'Hola:' : 'Hola, '.$name.':' }}</p>
                         <p style="margin:0 0 16px;padding:12px 14px;border-radius:10px;background:#e3effb;color:#0d3b6e;font-size:16px;font-weight:bold;">{{ $title }}</p>
-                        <p style="margin:0 0 18px;font-size:15px;line-height:1.5;">{{ $intro }}</p>
+                        @if (\App\Core\Support\RichText::isHtml($intro))
+                            {{-- Texto escrito con el editor (p. ej. la respuesta del Libro de Reclamaciones): limpio y con estilos en línea. --}}
+                            <div style="margin:0 0 18px;font-size:15px;line-height:1.5;">{!! \App\Core\Support\RichText::forEmail($intro) !!}</div>
+                        @else
+                            <p style="margin:0 0 18px;font-size:15px;line-height:1.5;white-space:pre-line;">{{ $intro }}</p>
+                        @endif
                         @if (count($rows))
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border:1px solid #e0e5eb;border-radius:10px;">
                                 @foreach ($rows as [$label, $value])

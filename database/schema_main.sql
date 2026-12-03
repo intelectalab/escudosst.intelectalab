@@ -5091,6 +5091,8 @@ CREATE TABLE IF NOT EXISTS orders (
   refunded_total numeric(12,2) NOT NULL DEFAULT 0,
   refund_reason text,
   terms_accepted_at timestamptz,
+  terms_accepted_text text,
+  terms_accepted_sha256 bytea,
   PRIMARY KEY (id),
   CONSTRAINT uq_orders_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_orders_1 CHECK (currency = 'PEN'),
@@ -5105,6 +5107,8 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 COMMENT ON TABLE orders IS '[VTA] Pedido de compra de cursos (persona o empresa compradora con RUC), totales con IGV e idempotencia';
 COMMENT ON COLUMN orders.terms_accepted_at IS '[VTA] Aceptación de los términos de la compra en el carrito (SCR-VTA-16, RN-VTA-19)';
+COMMENT ON COLUMN orders.terms_accepted_text IS '[VTA] Copia de las condiciones que aceptó el comprador (casilla y política de reembolso de la oferta en ese momento)';
+COMMENT ON COLUMN orders.terms_accepted_sha256 IS '[VTA] Huella SHA-256 de terms_accepted_text';
 COMMENT ON COLUMN orders.order_number IS 'correlativo legible, p. ej. PED-2026-000031';
 COMMENT ON COLUMN orders.buyer_document_number IS '[CIFRADO EN APLICACIÓN]';
 COMMENT ON COLUMN orders.buyer_phone IS '[CIFRADO EN APLICACIÓN]';

@@ -2,7 +2,7 @@
 
 {!! $title !!}
 
-{!! $intro !!}
+{!! \App\Core\Support\RichText::toText($intro) !!}
 
 @foreach ($rows as [$label, $value])
 - {!! $label !!}: {!! $value !!}
