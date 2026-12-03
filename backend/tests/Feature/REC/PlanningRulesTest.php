@@ -38,14 +38,14 @@ it('el objetivo se liga a la política vigente y se activa con su meta', functio
 });
 
 it('la entrega física del RISST pide el cargo y una firmada solo se anula con motivo', function () {
-    $v = DB::selectOne("select id from risst_versions where company_id = ? and status = 'current' and deleted_at is null", [HUAYLAS_ID])?->id;
-    $v ??= DB::selectOne("insert into risst_versions (company_id, version_number, title, status) values (?, 90, 'RISST de prueba', 'current') returning id", [HUAYLAS_ID])->id;
+    $v = DB::selectOne("select id from risst_versions where company_id = ? and status = 'effective' and deleted_at is null", [HUAYLAS_ID])?->id;
+    $v ??= DB::selectOne("insert into risst_versions (company_id, version_number, title, status) values (?, 90, 'RISST de prueba', 'effective') returning id", [HUAYLAS_ID])->id;
     $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '64646401', 'first_name' => 'Nuevo', 'paternal_last_name' => 'Ingreso'], $this->h)->json('data.id');
     $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $w, 'method' => 'physical_signed'], $this->h)
         ->assertStatus(422)->assertJsonValidationErrors('acknowledgement_file_id');
     $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('cargo.pdf', 20, 'application/pdf'), 'module' => 'RIS'], $this->h + ['Accept' => 'application/json'])->json('data.id');
     $d = $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $w, 'method' => 'physical_signed', 'acknowledgement_file_id' => $file], $this->h)
-        ->assertCreated()->assertJsonPath('data.status', 'signed')->json('data.id');
+        ->assertCreated()->assertJsonPath('data.status', 'delivered')->json('data.id');
     $this->patchJson("/api/v1/records/RIS/risst_deliveries/{$d}", ['delivered_on' => now()->subDay()->toDateString()], $this->h)->assertStatus(409);
     $this->patchJson("/api/v1/records/RIS/risst_deliveries/{$d}", ['status' => 'voided'], $this->h)->assertStatus(422)->assertJsonValidationErrors('void_reason');
     $this->patchJson("/api/v1/records/RIS/risst_deliveries/{$d}", ['status' => 'voided', 'void_reason' => 'Se registró a otro trabajador'], $this->h)->assertOk();

@@ -101,9 +101,9 @@ it('encola los avisos de trabajador creado, certificado emitido y cambio de esta
     // Cualquier cambio de estado del fotocheck, con el estado nuevo; un cambio sin estado no avisa.
     $cred = (string) Str::uuid7();
     \App\Modules\API\Webhooks::queue('credentials', 'update', $cred, ['notes' => 'x']);
-    \App\Modules\API\Webhooks::queue('credentials', 'update', $cred, ['status' => 'blocked']);
+    \App\Modules\API\Webhooks::queue('credentials', 'update', $cred, ['status' => 'not_enabled']);
     expect($count('credential.status_changed'))->toBe(1);
     expect(json_decode(DB::selectOne("select request_body from webhook_deliveries where webhook_id = ? and event_code = 'credential.status_changed'", [$hook])->request_body, true)['data'])
-        ->toBe(['status' => 'blocked']);
+        ->toBe(['status' => 'not_enabled']);
     expect(\App\Modules\API\Webhooks::codes())->toContain('worker.created', 'training.certificate_issued', 'credential.status_changed', 'inspection.completed');
 });

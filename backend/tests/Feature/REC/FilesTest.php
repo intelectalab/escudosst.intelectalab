@@ -20,7 +20,7 @@ it('sube el plano del mapa de riesgos, lo vincula y solo lo descarga su empresa'
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'FIL-S', 'name' => 'Sede plano'], $h)->json('data.id');
     $map = $this->postJson('/api/v1/records/MAP/risk_maps', ['site_id' => $site, 'title' => 'Mapa de riesgos planta', 'plan_file_id' => $file], $h)
         ->assertCreated()->assertJsonPath('data.plan_file_id__label', 'plano.png')->json('data.id');
-    foreach (['approved', 'current'] as $st) {
+    foreach (['approved', 'effective'] as $st) {
         $this->patchJson("/api/v1/records/MAP/risk_maps/{$map}", ['status' => $st], $h)->assertOk();
     }
 

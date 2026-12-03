@@ -26,7 +26,7 @@ use Illuminate\Support\Str;
  */
 class ScatController extends Controller
 {
-    private const LOCKED = ['approved', 'actions_in_progress', 'closed'];
+    private const LOCKED = ['approved', 'closed'];
 
     public function __construct(private RecordsService $records) {}
 
@@ -111,7 +111,7 @@ class ScatController extends Controller
             DB::update('update investigations set scat_contact = ?::jsonb, updated_by = ? where id = ?',
                 [json_encode(array_values(array_unique($d['contact']))), (string) auth()->id(), $inv->id]);
             if ($inv->status === 'open' && in_array('inv.investigations.update', Permissions::effective(), true)) {
-                $this->records->update(Registry::resource('INV', 'investigations'), $inv->id, ['status' => 'analysis']);
+                $this->records->update(Registry::resource('INV', 'investigations'), $inv->id, ['status' => 'in_analysis']);
             }
             // Primero inmediatas, luego básicas y al final las NAC, para enlazar cada una con su padre.
             $ids = [];

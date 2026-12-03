@@ -35,7 +35,7 @@ it('registra la charla con foto de grupo y cada asistente firma asistido; con la
     $this->postJson('/api/v1/ch5/quick', $base + ['photo_file_id' => '01900000-0000-7000-8000-0000000000ff'], $h)->assertStatus(422)->assertJsonValidationErrors('photo_file_id');
     $talk = $this->postJson('/api/v1/ch5/quick', $base + ['photo_file_id' => $photo], $h)->assertCreated()->json('data.id');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    expect(DB::selectOne('select photo_file_id, status from safety_talks where id = ?', [$talk]))->toMatchArray(['photo_file_id' => $photo, 'status' => 'scheduled']);
+    expect(DB::selectOne('select photo_file_id, status from safety_talks where id = ?', [$talk]))->toMatchArray(['photo_file_id' => $photo, 'status' => 'draft']);
 
     $list = $this->getJson("/api/v1/ch5/talks/{$talk}/attendances", $h)->assertOk()->json('data.attendances');
     expect($list)->toHaveCount(2)->and($list[0]['signed'])->toBeFalse();
@@ -51,7 +51,7 @@ it('registra la charla con foto de grupo y cada asistente firma asistido; con la
     $s = DB::selectOne('select method, signer_worker_id, evidence from signatures where id = ?', [$sig]);
     expect($s->method)->toBe('assisted_in_person')->and($s->signer_worker_id)->toBe($list[0]['worker_id'])
         ->and(json_decode($s->evidence, true))->toMatchArray(['identity' => 'stroke']);
-    expect(DB::selectOne('select status from safety_talks where id = ?', [$talk])->status)->toBe('held');
+    expect(DB::selectOne('select status from safety_talks where id = ?', [$talk])->status)->toBe('closed');
     expect((int) DB::selectOne('select count(*) as n from signature_strokes where signature_id = ?', [$sig])->n)->toBe(1);
     expect($this->getJson("/api/v1/ch5/talks/{$talk}/attendances", $h)->json('data.attendances.1.signed'))->toBeTrue();
 });

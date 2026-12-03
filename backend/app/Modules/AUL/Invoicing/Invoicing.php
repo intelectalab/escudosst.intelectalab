@@ -15,7 +15,8 @@ use Throwable;
  * (sales_document_series), nunca los de EscudoSST, y emitidos detrás de ElectronicInvoiceProvider:
  *  - al pagarse el pedido: boleta (comprador con DNI u otro documento) o factura (comprador con RUC);
  *  - al confirmarse un reembolso: nota de crédito ligada al comprobante original;
- *  - estados pending → sent → accepted / observed / rejected → voided (nunca retroceden);
+ *  - un solo estado, el de la ficha (M-VTA §9): pending → sent → accepted / rejected → voided (nunca retrocede); lo que SUNAT
+ *    acepta con observaciones queda accepted con la observación en sunat_description;
  *  - un error de envío deja el comprobante pendiente con reintento automático (espera creciente) y manual;
  *  - el rechazo del proveedor avisa al administrador de ventas (Jefe SST) en la app y por correo.
  * Con el proveedor «manual» el comprobante queda pendiente con su serie y correlativo para que la empresa lo emita fuera
@@ -25,11 +26,10 @@ final class Invoicing
 {
     public const TYPES = ['receipt' => 'Boleta', 'invoice' => 'Factura', 'credit_note' => 'Nota de crédito'];
 
-    public const STATUS = ['pending' => 'Pendiente', 'not_sent' => 'Pendiente', 'sent' => 'Enviado', 'accepted' => 'Aceptado', 'observed' => 'Aceptado con observaciones',
-        'rejected' => 'Rechazado', 'voided' => 'Anulado'];
+    public const STATUS = ['pending' => 'Pendiente', 'sent' => 'Enviado', 'accepted' => 'Aceptado', 'rejected' => 'Rechazado', 'voided' => 'Anulado'];
 
     /** Orden de los estados: un resultado que llevaría a un estado anterior o igual no cambia nada. */
-    private const STAGE = ['pending' => 0, 'not_sent' => 0, 'sent' => 1, 'accepted' => 2, 'observed' => 2, 'rejected' => 2, 'voided' => 3];
+    private const STAGE = ['pending' => 0, 'sent' => 1, 'accepted' => 2, 'rejected' => 2, 'voided' => 3];
 
     public const ACCOUNTANT_NOTICE = 'Validar con el contador de la empresa el tratamiento del IGV de los cursos, las series y los casos de boleta y factura.';
 
@@ -73,7 +73,7 @@ final class Invoicing
     public static function issueForOrder(string $orderId): array
     {
         $o = DB::selectOne('select * from orders where id = ? and deleted_at is null for update', [$orderId]);
-        if (! $o || ! in_array($o->status, ['paid', 'partially_refunded', 'refunded'], true)) {
+        if (! $o || ! in_array($o->status, \App\Modules\AUL\VtaSales::SOLD, true)) {
             return ['document' => null, 'note' => 'El pedido no está pagado.'];
         }
         if ($doc = DB::selectOne("select * from sales_documents where order_id = ? and document_type in ('receipt', 'invoice') and status <> 'voided' and deleted_at is null limit 1", [$o->id])) {
@@ -167,7 +167,7 @@ final class Invoicing
     /** Aplica la respuesta del proveedor respetando el orden de los estados; el rechazo avisa al administrador de ventas. */
     public static function apply(object $doc, InvoiceResult $r): object
     {
-        $from = self::STAGE[$doc->sunat_status] ?? 0;
+        $from = self::STAGE[$doc->status] ?? 0;
         $to = self::STAGE[$r->status];
         if ($to <= $from) {
             DB::update('update sales_documents set provider_document_id = coalesce(provider_document_id, ?), updated_at = now() where id = ?', [$r->providerDocumentId, $doc->id]);
@@ -175,17 +175,16 @@ final class Invoicing
             return self::find($doc->id);
         }
         DB::update(
-            "update sales_documents set sunat_status = ?, provider_document_id = coalesce(?, provider_document_id), sunat_response_code = coalesce(?, sunat_response_code),
+            "update sales_documents set status = ?, provider_document_id = coalesce(?, provider_document_id), sunat_response_code = coalesce(?, sunat_response_code),
                     sunat_description = coalesce(?, sunat_description), hash_code = coalesce(?, hash_code),
-                    sent_at = coalesce(sent_at, now()), accepted_at = case when ? in ('accepted', 'observed') then coalesce(accepted_at, now()) else accepted_at end,
-                    status = case when ? in ('accepted', 'observed') then 'issued' when ? = 'voided' then 'voided' else status end, updated_at = now()
+                    sent_at = coalesce(sent_at, now()), accepted_at = case when ? = 'accepted' then coalesce(accepted_at, now()) else accepted_at end, updated_at = now()
               where id = ?",
-            [$r->status, $r->providerDocumentId, $r->responseCode, $r->description, $r->hash, $r->status, $r->status, $r->status, $doc->id]);
+            [$r->status, $r->providerDocumentId, $r->responseCode, $r->description, $r->hash, $r->status, $doc->id]);
         $doc = self::find($doc->id);
         if ($r->status === 'rejected') {
             self::rejected($doc);
         }
-        if (in_array($r->status, ['accepted', 'observed'], true) && ($p = self::provider($doc->provider)) && $p->automatic()) {
+        if ($r->status === 'accepted' && ($p = self::provider($doc->provider)) && $p->automatic()) {
             foreach (['pdf', 'xml', 'cdr'] as $kind) {
                 try {
                     self::fetch($doc, $kind);
@@ -203,8 +202,8 @@ final class Invoicing
     public static function retryDue(): int
     {
         $n = 0;
-        foreach (DB::select("select * from sales_documents where sunat_status in ('pending', 'not_sent') and last_error is not null and next_retry_at is not null and next_retry_at <= now()
-                               and status <> 'voided' and deleted_at is null order by next_retry_at limit 50") as $d) {
+        foreach (DB::select("select * from sales_documents where status = 'pending' and last_error is not null and next_retry_at is not null and next_retry_at <= now()
+                               and deleted_at is null order by next_retry_at limit 50") as $d) {
             self::send($d);
             $n++;
         }
@@ -269,8 +268,9 @@ final class Invoicing
 
         return DB::selectOne(
             "insert into sales_documents (company_id, order_id, document_type, series, number, issue_date, related_document_id, customer_document_type, customer_document_number,
-                customer_name, customer_address, taxable_amount, igv_amount, total, lines, provider, sunat_status, status, created_by, updated_by)
-             values (?, ?, ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, 'pending', 'draft', ?, ?) returning *",
+                customer_name, customer_address, taxable_amount, igv_amount, total, lines, provider, status, created_by, updated_by)
+             values (?, ?, ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, 'pending', ?, ?) returning *",
+
             [$o->company_id, $o->id, $type, $s->series, $n, $related, $custType, $encryptedNumber ?? Crypt::encryptString(strtoupper($custNumber)), mb_substr($name, 0, 200), $address,
                 $taxable, $igv, $total, json_encode($lines, JSON_UNESCAPED_UNICODE), $s->provider, $me, $me]);
     }

@@ -122,8 +122,8 @@ class AuditToolsController extends Controller
     {
         $this->can('aui.audit_checklist_items.create');
         $a = $this->audit($id);
-        if (in_array($a->status, ['completed', 'closed', 'cancelled'], true)) {
-            throw new ApiProblem(409, 'conflict', 'No se modifica', 'La auditoría ya está completada o cerrada.');
+        if (in_array($a->status, ['report_pending', 'closed', 'cancelled'], true)) {
+            throw new ApiProblem(409, 'conflict', 'No se modifica', 'La auditoría ya terminó su trabajo de campo o está cerrada.');
         }
         if ($a->standard === 'iso_45001') {
             if (! self::isoTemplate()) {

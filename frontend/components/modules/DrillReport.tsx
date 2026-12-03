@@ -30,7 +30,7 @@ export function DrillReport({ id }: { id: string }) {
 
   return (
     <Sheet company={data.company} title="Informe de simulacro" sub={[data.drill.code, data.drill.title].filter(Boolean).join(" · ")}
-      draft={data.drill.status !== "evaluated" ? "Borrador: el simulacro aún no está evaluado" : null}>
+      draft={!["evaluated", "closed"].includes(data.drill.status) ? "Borrador: el simulacro aún no está evaluado" : null}>
       <Section n={1} title="Datos del simulacro">
         <Facts rows={[
           ["Tipo", TYPE[d.drill_type] ?? d.drill_type],

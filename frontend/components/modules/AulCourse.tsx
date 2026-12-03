@@ -797,7 +797,7 @@ function ExamCard({ lesson, banks, canEdit, onSaved }: { lesson: Lesson; banks: 
 
 function ConfigTab({ d, can, onChanged }: { d: Detail; can: AulCan; onChanged: () => void }) {
   const c = d.course;
-  const locked = c.status === "published" && d.kpis.enrolled > 0;   // RN-AUL-17: escala y nota mínima no cambian con matriculados.
+  const locked = (c.status === "published" || c.status === "closed") && d.kpis.enrolled > 0;   // RN-AUL-17: escala y nota mínima no cambian con matriculados.
   const [f, setF] = useState({
     title: c.title, summary: c.summary ?? "", category: c.category ?? "", hours: c.hours != null ? String(Number(c.hours)) : "", grading_scale_id: c.grading_scale_id ?? "",
     passing_score: c.passing_score != null ? String(Number(c.passing_score)) : "", max_attempts: c.max_attempts != null ? String(c.max_attempts) : "", sequential: c.sequential,

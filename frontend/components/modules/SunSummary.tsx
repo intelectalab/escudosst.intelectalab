@@ -110,13 +110,20 @@ function TopGaps({ gaps, readOnly, onChanged }: { gaps: Gap[]; readOnly: boolean
 type Month = { month: string; id: string; score: number | null; weighted: number | null; very_serious_gaps: number };
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 
+// M-SUN §9: draft → collecting → ready → generated → shared → closed (failed: el armado en segundo plano falló).
 const STATUS: Record<string, [string, Tone]> = {
-  queued: ["En cola", "na"],
-  building: ["Armando", "warn"],
-  ready: ["Completo", "ok"],
-  ready_with_gaps: ["Con brechas", "warn"],
+  draft: ["Borrador", "na"],
+  collecting: ["Recolectando", "warn"],
+  ready: ["Listo", "ok"],
+  generated: ["Generado", "ok"],
+  shared: ["Compartido", "ok"],
+  closed: ["Cerrado", "na"],
   failed: ["Falló", "bad"],
-  archived: ["Archivado", "na"],
+};
+/** Las brechas son un dato del expediente listo (gaps), no un estado: «Listo con brechas» si tiene alguna. */
+const gapCount = (v: unknown): number => {
+  const g = typeof v === "string" ? (() => { try { return JSON.parse(v) as unknown; } catch { return null; } })() : v;
+  return Array.isArray(g) ? g.length : 0;
 };
 
 const dt = (v: unknown) => (v ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(String(v))) : "");
@@ -257,7 +264,8 @@ export function SunSummary({ readOnly }: { readOnly: boolean }) {
           ) : (
             <ul className="divide-y divide-line">
               {recent.map((x) => {
-                const [label, tone] = STATUS[String(x.status ?? "")] ?? [String(x.status ?? "—"), "na" as Tone];
+                const gaps = x.status === "ready" ? gapCount(x.gaps) : 0;
+                const [label, tone] = gaps > 0 ? ["Listo con brechas", "warn" as Tone] : STATUS[String(x.status ?? "")] ?? [String(x.status ?? "—"), "na" as Tone];
                 return (
                   <li key={x.id}>
                     <Link href={recordsHref("SUN", "inspection_dossiers", { open: x.id })} className="flex items-center gap-3 py-2.5 hover:text-brand">

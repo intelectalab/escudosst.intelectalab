@@ -25,7 +25,7 @@ interface ElectronicInvoiceProvider
     /** Emitir nota de crédito ligada al comprobante original ($related). */
     public function issueCreditNote(object $document, object $related, array $issuer): InvoiceResult;
 
-    /** Consultar el estado del comprobante en el proveedor (enviado, aceptado, observado, rechazado o anulado). */
+    /** Consultar el estado del comprobante en el proveedor (enviado, aceptado, rechazado o anulado). */
     public function status(object $document, array $issuer): InvoiceResult;
 
     /**

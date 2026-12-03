@@ -186,13 +186,14 @@ class AddonRules extends RecordRules
                 }
                 $reasons[] = 'Fotocheck no habilitado: '.implode(', ', array_values(array_unique($neutral)));
             }
+            $newStatus = PeopleRules::credentialStatus($live, $cred->expires_on);
             DB::update('update credentials set status = ?, blocking_reasons = ?::jsonb, last_evaluated_at = now() where id = ?',
-                [$live ? 'blocked' : 'active', json_encode($live, JSON_UNESCAPED_UNICODE), $cred->id]);
-            if (($live ? 'blocked' : 'active') !== $cred->status) {
-                \App\Modules\API\Webhooks::queue('credentials', 'update', $cred->id, ['status' => $live ? 'blocked' : 'active']);
+                [$newStatus, json_encode($live, JSON_UNESCAPED_UNICODE), $cred->id]);
+            if ($newStatus !== $cred->status) {
+                \App\Modules\API\Webhooks::queue('credentials', 'update', $cred->id, ['status' => $newStatus]);
             }
             // M-FOT §10: el fotocheck que portería encuentra no habilitado (y antes lo estaba) se avisa en el momento.
-            if ($live && $cred->status === 'active') {
+            if ($newStatus === 'not_enabled' && in_array($cred->status, PeopleRules::CREDENTIAL_ENABLED, true)) {
                 PeopleRules::notifyBlocked($cred->id);
             }
             // RN-FOT-07: el escaneo en portería también queda en el historial de verificaciones del fotocheck (lo graba after()).

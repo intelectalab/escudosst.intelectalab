@@ -62,14 +62,14 @@ final class SectorPacks
     /** Instalación vigente de un paquete en la empresa. */
     public function install(string $packId): ?object
     {
-        return DB::selectOne("select * from company_sector_packs where sector_pack_id = ? and status <> 'uninstalled' and status <> 'removed' and deleted_at is null limit 1", [$packId]);
+        return DB::selectOne("select * from company_sector_packs where sector_pack_id = ? and status <> 'uninstalled' and deleted_at is null limit 1", [$packId]);
     }
 
     /** item_key → registro local, de todas las instalaciones vigentes (RN-PSE-08: un ítem compartido se instala una vez). */
     private function installedMap(): array
     {
         $out = [];
-        foreach (DB::select("select item_map from company_sector_packs where status not in ('uninstalled', 'removed') and deleted_at is null") as $r) {
+        foreach (DB::select("select item_map from company_sector_packs where status <> 'uninstalled' and deleted_at is null") as $r) {
             $out += json_decode($r->item_map ?? '{}', true) ?: [];
         }
 
@@ -282,7 +282,7 @@ final class SectorPacks
         if (! $mode || ($mode->mode === 'enabled' && $mode->company_enabled)) {
             return;
         }
-        foreach (DB::select("select item_map from company_sector_packs where status not in ('uninstalled', 'removed') and deleted_at is null") as $r) {
+        foreach (DB::select("select item_map from company_sector_packs where status <> 'uninstalled' and deleted_at is null") as $r) {
             foreach (json_decode($r->item_map ?? '{}', true) ?: [] as $m) {
                 if (in_array($m['type'] ?? '', $types, true) && in_array($id, $m['ids'] ?? [], true)) {
                     throw new ApiProblem(409, 'conflict', 'Contenido en solo lectura',

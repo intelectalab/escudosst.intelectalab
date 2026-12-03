@@ -16,6 +16,17 @@ class AulRules extends RecordRules
 
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
     {
+        // M-AUL §9: regla de recomendación «draft → active ↔ paused → archived»; la archivada ya no cambia.
+        if ($res['table'] === 'recommendation_rules' && $current) {
+            if ($current->status === 'archived') {
+                $this->invalidTransition('La regla está archivada: ya no se modifica.');
+            }
+            $to = $values['status'] ?? null;
+            $flow = ['draft' => ['active', 'archived'], 'active' => ['paused', 'archived'], 'paused' => ['active', 'archived']];
+            if ($to && $to !== $current->status && ! in_array($to, $flow[$current->status] ?? [], true)) {
+                $this->fail('status', 'Ese cambio de estado no está permitido: una regla en borrador se activa o se archiva; una activa se pausa o se archiva.');
+            }
+        }
         // SCR-AUL-03 / RN-AUL-18: la plantilla de certificado del curso debe estar activa (global de la plataforma o propia de la empresa).
         if ($res['table'] === 'courses' && ! empty($values['certificate_template_id']) && \Illuminate\Support\Str::isUuid((string) $values['certificate_template_id'])
             && ($current?->certificate_template_id ?? null) !== $values['certificate_template_id']
@@ -42,7 +53,7 @@ class AulRules extends RecordRules
 
     private function locked(string $courseId, ?string $status): bool
     {
-        return $status === 'published' && (bool) DB::selectOne("select 1 as ok from course_enrollments where course_id = ? and deleted_at is null and status <> 'cancelled' limit 1", [$courseId]);
+        return in_array($status, ['published', 'closed'], true) && (bool) DB::selectOne("select 1 as ok from course_enrollments where course_id = ? and deleted_at is null and status <> 'cancelled' limit 1", [$courseId]);
     }
 
     private function changes(array $values, object $current, array $fields): bool

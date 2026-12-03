@@ -22,7 +22,7 @@ type Data = { year: number; audits: Audit[]; preparation: { id: string; title: s
 const RESULT: Record<string, [string, string]> = { complies: ["Cumple", "text-ok"], partial: ["Parcial", "text-amber-ink"], fails: ["No cumple", "text-bad"], na: ["No medible", "text-muted"] };
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"];
 const TYPE: Record<string, string> = { internal: "Interna", external: "Externa", legal_mandatory: "Legal obligatoria", certification: "Certificación", client: "De cliente", supplier: "A proveedor" };
-const STATUS: Record<string, string> = { planned: "Planificada", in_progress: "En curso", report_draft: "Informe en borrador", completed: "Completada", closed: "Cerrada", cancelled: "Cancelada" };
+const STATUS: Record<string, string> = { planned: "Planificada", in_progress: "En curso", report_pending: "Informe pendiente", closed: "Cerrada", cancelled: "Cancelada" };
 // Módulos con datos de salud (el auditor nunca los ve) y módulos base que todo acceso conserva (cuenta, avisos, estructura).
 const NOT_OFFERED = ["EMO", "VMD", "DES", "PSI", "VUL", "USR", "NOT", "TEN"];
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");

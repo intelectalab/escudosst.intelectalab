@@ -150,7 +150,7 @@ it('al publicar el RISST deja una entrega pendiente para cada trabajador activo 
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     $r = DB::selectOne("insert into risst_versions (company_id, version_number, title, content_html, status, approved_at) values (?, (select coalesce(max(version_number), 0) + 1 from risst_versions), 'RISST de prueba', '<p>Reglamento</p>', 'approved', now()) returning id", [ANDINAS_ID])->id;
     $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
-    $res = $this->patchJson("/api/v1/records/RIS/risst_versions/{$r}", ['status' => 'current'], $h);
+    $res = $this->patchJson("/api/v1/records/RIS/risst_versions/{$r}", ['status' => 'effective'], $h);
     if ($res->status() === 403) {
         $this->markTestSkipped('RIS no está en el plan de la empresa de prueba.');
     }

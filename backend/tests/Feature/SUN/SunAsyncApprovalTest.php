@@ -47,13 +47,13 @@ it('responde 202 con el enlace de estado y arma el expediente en la cola', funct
     Queue::fake();
     $d = $this->postJson('/api/v1/records/SUN/inspection_dossiers', ['title' => 'Expediente en cola', 'period_from' => '2026-01-01', 'period_to' => '2026-12-31'], $this->h)->assertCreated()->json('data.id');
     $r = $this->postJson("/api/v1/sun/dossiers/{$d}/build", [], $this->h)->assertStatus(202)
-        ->assertJsonPath('data.status', 'queued')->assertJsonPath('data.id', $d);
+        ->assertJsonPath('data.status', 'collecting')->assertJsonPath('data.id', $d);
     expect($r->json('data.status_url'))->toEndWith("/api/v1/sun/dossiers/{$d}/status")
         ->and($r->headers->get('Location'))->toBe($r->json('data.status_url'));
     Queue::assertPushed(BuildDossierJob::class, fn ($j) => $j->dossierId === $d && $j->companyId === ANDINAS_ID);
 
     // Mientras la cola no lo procesa: «Generando…».
-    $this->getJson("/api/v1/sun/dossiers/{$d}/status", $this->h)->assertOk()->assertJsonPath('data.status', 'queued')
+    $this->getJson("/api/v1/sun/dossiers/{$d}/status", $this->h)->assertOk()->assertJsonPath('data.status', 'collecting')
         ->assertJsonPath('data.pending', true)->assertJsonCount(0, 'data.items');
 
     // El trabajador de la cola lo arma fuera de la petición (empresa y usuario fijados por el propio trabajo) y avisa.
@@ -61,7 +61,7 @@ it('responde 202 con el enlace de estado y arma el expediente en la cola', funct
     app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
     (new BuildDossierJob($d, ANDINAS_ID, $uid))->handle();
     $s = $this->getJson("/api/v1/sun/dossiers/{$d}/status", $this->h)->assertOk()->assertJsonPath('data.pending', false);
-    expect($s->json('data.status'))->toBeIn(['ready', 'ready_with_gaps'])
+    expect($s->json('data.status'))->toBe('ready')
         ->and($s->json('data.total'))->toBeGreaterThan(10)
         ->and($s->json('data.built_at'))->not->toBeNull();
     $n = sunAs(fn () => DB::selectOne("select count(*) as n from notifications where event_code = 'sun.dossier_built' and subject_id = ? and recipient_user_id = ?", [$d, $uid])->n);

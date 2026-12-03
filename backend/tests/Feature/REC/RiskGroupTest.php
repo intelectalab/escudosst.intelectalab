@@ -72,7 +72,7 @@ it('la medición pasa por borrador, aprobada y anulada; la campaña no cierra co
         ->assertCreated()->assertJsonPath('data.status', 'draft')->assertJsonPath('data.result', 'exceeds_limit')->json('data.id');
     $file = evidenceFile($this->h);
     $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'in_progress'], $this->h)->assertOk();
-    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'completed'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'results_loaded'], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'closed', 'report_file_id' => $file], $this->h)->assertStatus(422);
     expect($this->getJson('/api/v1/mag/exposed', $this->h)->json('data.workers'))->toBeEmpty();   // en borrador aún no cuenta
     $this->patchJson("/api/v1/records/MAG/measurements/{$m}", ['status' => 'approved'], $this->h)->assertOk();

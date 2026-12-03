@@ -27,7 +27,7 @@ use Illuminate\Support\Str;
 class CauseTreeEditController extends Controller
 {
     /** RN-INV-05: con el informe aprobado (y después) el árbol no cambia; los hallazgos nuevos van como adenda. */
-    public const LOCKED = ['approved', 'actions_in_progress', 'closed'];
+    public const LOCKED = ['approved', 'closed'];
 
     public function __construct(private RecordsService $records) {}
 

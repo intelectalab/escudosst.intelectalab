@@ -40,7 +40,6 @@ const STATUS: Record<string, [string, Tone]> = {
   expired: ["Vencido", "na"],
   exhausted: ["Agotado", "na"],
   revoked: ["Anulado", "bad"],
-  rejected: ["Rechazado", "bad"],
 };
 const ACTION: Record<string, string> = {
   created: "Creado",
@@ -104,7 +103,8 @@ function LinkRow({ l, meta, onChanged }: { l: ShareLink; meta: Meta; onChanged: 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [label, tone] = STATUS[l.status] ?? [l.status, "na" as Tone];
+  // Gerencia rechazó el enlace: queda revocado sin haber sido aprobado (M-SUN §9); el rechazo está en el historial.
+  const [label, tone] = l.status === "revoked" && !l.approved_at ? ["No aprobado", "bad" as Tone] : STATUS[l.status] ?? [l.status, "na" as Tone];
   const act = async (path: string, body?: unknown) => {
     setBusy(true);
     setMsg(null);

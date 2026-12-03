@@ -75,7 +75,7 @@ it('el fotocheck vence con su primer requisito, es uno por tipo y respeta el pue
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::insert("insert into fitness_status (company_id, worker_id, status, valid_from, valid_until, is_current) values (?, ?, 'fit', current_date, current_date + 60, true)", [HUAYLAS_ID, $w]);
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $h)->assertCreated();
-    expect($cred->json('data.status'))->toBe('active')
+    expect($cred->json('data.status'))->toBe('enabled')
         ->and($cred->json('data.expires_on'))->toStartWith(now()->addDays(60)->toDateString());   // RN-FOT-02
 
     // RN-FOT-09: uno vigente por tipo.
@@ -87,7 +87,7 @@ it('el fotocheck vence con su primer requisito, es uno por tipo y respeta el pue
     DB::update('update fitness_status set valid_from = current_date - 400, valid_until = current_date - 1 where worker_id = ?', [$w]);
     app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
     expect(DB::selectOne('select status from fitness_status where worker_id = ?', [$w])->status)->toBe('expired');
-    expect(DB::selectOne('select status from credentials where id = ?', [$cred->json('data.id')])->status)->toBe('blocked');
+    expect(DB::selectOne('select status from credentials where id = ?', [$cred->json('data.id')])->status)->toBe('not_enabled');
 });
 
 it('el certificado exige asistencia firmada con horas mínimas, sin cruces de horario, y se reemite en vez de corregirse', function () {

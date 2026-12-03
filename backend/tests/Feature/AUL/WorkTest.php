@@ -276,9 +276,17 @@ it('edita el mensaje de una sugerida y aprueba en lote', function () {
     expect($r['approved'])->toBe(2)->and($r['skipped'])->toBe([]);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $rows = collect(DB::select('select id, status, message, sent_at from course_recommendations where id = any(?::uuid[])', ['{'.implode(',', $ids).'}']))->keyBy('id');
-    expect($rows[$ids[0]]->status)->toBe('sent')->and($rows[$ids[0]]->message)->toBe('Tu puesto lo requiere este mes')->and($rows[$ids[1]]->sent_at)->not->toBeNull();
-    // Ya aprobadas: no se vuelven a aprobar ni se edita su mensaje.
+    // M-AUL §9: quedan «aprobadas» (sin enviar todavía); no se vuelven a aprobar y su mensaje aún se corrige.
+    expect($rows[$ids[0]]->status)->toBe('approved')->and($rows[$ids[0]]->message)->toBe('Tu puesto lo requiere este mes')->and($rows[$ids[1]]->sent_at)->toBeNull();
     expect($this->postJson('/api/v1/aul/admin/recommendations/approve', ['ids' => [$ids[0]]], $h)->json('data.skipped.0.reason'))->toContain('ya se aprobó');
+    $this->putJson("/api/v1/aul/admin/recommendations/{$ids[0]}/message", ['message' => 'Tu puesto lo exige este mes'], $h)->assertOk();
+    // El envío las publica en el portal («enviadas») y avisa al trabajador; ya enviadas, el mensaje no cambia.
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    app(\App\Modules\AUL\RecommendationDelivery::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    $rows = collect(DB::select('select id, status, message, sent_at from course_recommendations where id = any(?::uuid[])', ['{'.implode(',', $ids).'}']))->keyBy('id');
+    expect($rows[$ids[0]]->status)->toBe('sent')->and($rows[$ids[0]]->message)->toBe('Tu puesto lo exige este mes')->and($rows[$ids[1]]->sent_at)->not->toBeNull()
+        ->and(DB::selectOne("select count(*) as n from notifications where event_code = 'aul.course_recommended' and subject_id = any(?::uuid[])", ['{'.implode(',', $ids).'}'])->n)->toBe(2);
+    DB::select("select set_config('app.company_id', '', false)");
     $this->putJson("/api/v1/aul/admin/recommendations/{$ids[0]}/message", ['message' => 'Otro'], $h)->assertStatus(409);
 });
 
@@ -318,4 +326,24 @@ it('al completar una matrícula crea una sola asistencia acreditada en CAP (RN-A
     $att = DB::select('select a.hours, a.check_in_method, s.training_id from training_attendances a join training_sessions s on s.id = a.session_id where a.worker_id = ? and a.deleted_at is null', [$w]);
     expect($att)->toHaveCount(1)->and($att[0]->training_id)->toBe($training)->and((float) $att[0]->hours)->toBe(2.0)->and($att[0]->check_in_method)->toBe('virtual')
         ->and(DB::selectOne("select count(*) as n from training_certificates where course_enrollment_id = ? and status <> 'voided'", [$e->id])->n)->toBe(1);
+});
+
+it('la regla de recomendación sigue la ficha: borrador → activa ↔ en pausa → archivada, y la archivada no cambia (M-AUL §9)', function () {
+    $h = aulwkH();
+    $body = ['code' => 'R-ST', 'name' => 'Estados', 'rule_type' => 'certificate_expiring', 'audience' => 'workers', 'channels' => ['in_app']];
+    $this->postJson('/api/v1/aul/admin/rules', $body, $h)->assertStatus(201);
+    $rule = DB::selectOne("select id, status, is_active from recommendation_rules where code = 'R-ST'");
+    expect([$rule->status, $rule->is_active])->toBe(['draft', false]);
+    $st = fn () => DB::selectOne('select status, is_active from recommendation_rules where id = ?', [$rule->id]);
+
+    // Borrador no pasa a pausa.
+    $this->patchJson("/api/v1/records/AUL/recommendation_rules/{$rule->id}", ['status' => 'paused'], $h)->assertStatus(422)->assertJsonValidationErrors('status');
+    $this->patchJson("/api/v1/records/AUL/recommendation_rules/{$rule->id}", ['is_active' => true], $h)->assertOk();
+    expect((array) $st())->toBe(['status' => 'active', 'is_active' => true]);
+    $this->patchJson("/api/v1/records/AUL/recommendation_rules/{$rule->id}", ['is_active' => false], $h)->assertOk();
+    expect((array) $st())->toBe(['status' => 'paused', 'is_active' => false]);
+    $this->patchJson("/api/v1/records/AUL/recommendation_rules/{$rule->id}", ['status' => 'archived'], $h)->assertOk();
+    expect((array) $st())->toBe(['status' => 'archived', 'is_active' => false]);
+    $this->patchJson("/api/v1/records/AUL/recommendation_rules/{$rule->id}", ['is_active' => true], $h)->assertStatus(409);
+    $this->putJson("/api/v1/aul/admin/rules/{$rule->id}", $body + ['is_active' => true], $h)->assertStatus(409);
 });

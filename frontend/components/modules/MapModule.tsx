@@ -31,10 +31,10 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
     records
       .list("MAP", "risk_maps", { page: 1 })
       .then((r) => {
-        const rows = r.data.filter((m) => m.status !== "obsolete");
+        const rows = r.data.filter((m) => m.status !== "superseded");
         setMaps(rows);
         const q = new URLSearchParams(window.location.search).get("mapa");
-        const first = rows.find((m) => m.id === q) ?? rows.find((m) => m.status === "current") ?? rows[0];
+        const first = rows.find((m) => m.id === q) ?? rows.find((m) => m.status === "effective") ?? rows[0];
         if (first) {
           setMapId(first.id);
           setSite(String(first.site_id ?? ""));
@@ -42,9 +42,9 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
         // RN-MAP-06: el QR de un afiche obsoleto abre la versión vigente de esa sede y avisa que el afiche ya no está vigente.
         if (q && !rows.some((m) => m.id === q)) {
           records.get("MAP", "risk_maps", q).then(({ data: old }) => {
-            if (old.status !== "obsolete") return;
+            if (old.status !== "superseded") return;
             setOldPoster(String(old.version_number ?? ""));
-            const now = rows.find((m) => String(m.site_id) === String(old.site_id) && m.status === "current");
+            const now = rows.find((m) => String(m.site_id) === String(old.site_id) && m.status === "effective");
             if (now) { setMapId(now.id); setSite(String(now.site_id ?? "")); }
           }).catch(() => undefined);
         }

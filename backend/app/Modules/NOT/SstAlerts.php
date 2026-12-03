@@ -56,7 +56,7 @@ final class SstAlerts
                       where status = 'pending' and deadline_at < now() and deleted_at is null");
         // M-INV RN-INV-04: investigación abierta o en análisis con el plazo vencido → «vencida».
         $db->update("update investigations set status = 'overdue', updated_at = now()
-                      where status in ('open', 'analysis') and due_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
+                      where status in ('open', 'in_analysis') and due_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
         // M-ATS RN-ATS-05: ATS firmado o en ejecución de un día anterior que no se cerró → «no cerrado».
         $db->update("update ats_forms set status = 'not_closed', updated_at = now()
                       where status in ('signed_by_team', 'active') and performed_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
@@ -123,22 +123,22 @@ final class SstAlerts
         $db->update("update emergency_equipment set status = 'out_of_service', updated_at = now() where deleted_at is null and equipment_type = 'fire_extinguisher'
                       and status not in ('out_of_service', 'retired') and manufacture_date is not null and manufacture_date + make_interval(years => ?::int) < current_date", [$life]);
         // EMO periódico (R.M. 312-2011-MINSA): a quien su aptitud vence en 30 días (o no tiene) y su puesto exige EMO,
-        // se le deja una orden «programada» sin fecha para que el área de salud la agende. No se duplica.
+        // se le deja una orden «creada» (sin fecha) para que el área de salud la agende (M-EMO §9: created → scheduled). No se duplica.
         $db->insert(
             "insert into medical_exam_orders (company_id, worker_id, exam_type, position_id, protocol_code, status)
-             select w.company_id, w.id, case when f.id is null then 'pre_employment' else 'periodic' end, w.current_position_id, p.emo_protocol_code, 'scheduled'
+             select w.company_id, w.id, case when f.id is null then 'pre_employment' else 'periodic' end, w.current_position_id, p.emo_protocol_code, 'created'
                from workers w join positions p on p.id = w.current_position_id and p.requires_emo
                left join fitness_status f on f.worker_id = w.id and f.is_current and f.deleted_at is null
               where w.deleted_at is null and w.status = 'active'
                 and (f.id is null or f.valid_until <= current_date + 30)
-                and not exists (select 1 from medical_exam_orders o where o.worker_id = w.id and o.deleted_at is null and o.status in ('scheduled', 'attended', 'results_received'))"
+                and not exists (select 1 from medical_exam_orders o where o.worker_id = w.id and o.deleted_at is null and o.status in ('created', 'scheduled', 'attended', 'result_registered'))"
         );
         // M-EMO RN-EMO-07: la aptitud que llegó a su fecha sin un nuevo examen queda «vencida» (luego se reevalúan los fotochecks).
         $db->update("update fitness_status set status = 'expired', updated_at = now()
                       where is_current and status in ('fit', 'fit_with_restrictions') and valid_until < current_date and deleted_at is null");
         // M-DES RN-DES-05: en licencia mientras dure su descanso; vuelve a activo al terminar.
         \App\Modules\REC\Rules\PeopleRules::syncLeave($db);
-        foreach ($db->select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials where deleted_at is null and status in ('active','blocked')") as $c) {
+        foreach ($db->select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials where deleted_at is null and status in ('issued', 'enabled', 'expiring', 'not_enabled')") as $c) {
             // RN-FOT-02: el fin de vigencia sigue al requisito que vence primero (si se renovó, se extiende hasta la vigencia del tipo).
             \App\Modules\REC\Rules\PeopleRules::refreshCredential($db, $c);
         }
@@ -382,7 +382,7 @@ final class SstAlerts
             ['INV', "select i.id, i.code as ref, '' as name, (select t.user_id from investigation_team t where t.investigation_id = i.id and t.role = 'leader' and t.deleted_at is null limit 1) as owner,
                             (select w.user_id from investigation_team t join workers w on w.id = t.worker_id where t.investigation_id = i.id and t.role = 'leader' and t.deleted_at is null limit 1) as owner2,
                             i.due_on as due, 'inv' as kind from investigations i
-                      where i.deleted_at is null and i.status in ('open', 'analysis', 'committee_review', 'overdue') and i.due_on <= current_date + ".self::days('investigation_notice_days', 3),
+                      where i.deleted_at is null and i.status in ('open', 'in_analysis', 'report_draft', 'overdue') and i.due_on <= current_date + ".self::days('investigation_notice_days', 3),
                 'inv.due', 'high', 'Investigación por vencer', fn ($r) => "La investigación {$r->ref} ".(strtotime($r->due) < strtotime('today') ? 'venció el ' : 'vence el ').date('d/m/Y', strtotime($r->due)).'.', '/m/inv?t=investigations&open=', [], true],
             // M-ACC: evento reportado que sigue sin clasificar (event_triage_hours).
             ['ACC', "select id, code as ref, '' as name, reporter_user_id as owner, reported_at as due, 'triage' as kind from sst_events
@@ -607,10 +607,10 @@ final class SstAlerts
                 'trb.doc_expiring', 'normal', 'Documento del legajo por vencer', fn ($r) => "«{$r->name}» de {$r->ref} vence el ".date('d/m/Y', strtotime($r->due)).'.', '/m/trb?t=worker_documents&open=', ['sst_manager', 'hr'], false],
             // M-AUI §10: auditoría externa legal pendiente (external_audit_notice_days antes de cumplirse external_audit_years) → Jefe SST y gerencia.
             ['AUI', "select a.id, a.code as ref, '' as name, null as owner, (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date as due, 'external' as kind
-                       from (select distinct on (company_id) * from audits where deleted_at is null and audit_type = 'legal_mandatory' and status in ('completed', 'closed')
+                       from (select distinct on (company_id) * from audits where deleted_at is null and audit_type = 'legal_mandatory' and status in ('report_pending', 'closed')
                               order by company_id, coalesce(ends_on, starts_on) desc) a
                       where (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date <= current_date + ".self::days('external_audit_notice_days', 60)."
-                        and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status in ('planned', 'in_progress', 'report_draft'))",
+                        and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status in ('planned', 'in_progress'))",
                 'aui.external_due', 'normal', 'Auditoría externa legal pendiente', fn ($r) => 'Toca la auditoría externa legal del SG-SST antes del '.date('d/m/Y', strtotime($r->due)).': prográmala.', '/m/aui?t=audits&open=', ['sst_manager', 'management'], true],
             // M-SUN §10: autodiagnóstico periódico cada self_diagnostic_days → Jefe SST.
             ['SUN', "select c.id, coalesce(to_char(max(d.diagnostic_on), 'DD/MM/YYYY'), 'nunca') as ref, '' as name, coalesce(max(d.diagnostic_on)::text, 'none') as dk, null as owner, current_date as due, 'self' as kind
@@ -774,7 +774,7 @@ final class SstAlerts
                        from credentials c left join workers w on w.id = c.worker_id
                        left join lateral (select cr.id, co.title from course_recommendations cr join courses co on co.id = cr.course_id
                                            where cr.worker_id = c.worker_id and cr.deleted_at is null and cr.reason_code = 'certificate_expiring'
-                                             and cr.status in ('suggested', 'sent', 'viewed', 'clicked')
+                                             and cr.status in ('suggested', 'approved', 'sent', 'viewed', 'clicked')
                                              and exists (select 1 from credential_requirements q join trainings t on t.id = q.training_id and t.deleted_at is null
                                                           where q.credential_type_id = c.credential_type_id and q.deleted_at is null and q.training_id is not null
                                                             and (q.position_id is null or q.position_id = w.current_position_id)
@@ -782,7 +782,7 @@ final class SstAlerts
                                                                  or exists (select 1 from training_certificates tc where tc.worker_id = c.worker_id and tc.training_id = q.training_id
                                                                               and tc.course_id = cr.course_id and tc.deleted_at is null)))
                                            order by cr.created_at desc limit 1) rec on true
-                      where c.deleted_at is null and c.status = 'active' and c.expires_on between current_date and current_date + ".self::days('credential_expiry_notice_days', 15),
+                      where c.deleted_at is null and c.status in ('enabled', 'expiring') and c.expires_on between current_date and current_date + ".self::days('credential_expiry_notice_days', 15),
                 'fot.expiring', 'low', 'Fotocheck por vencer', fn ($r) => "El fotocheck {$r->ref} vence el ".date('d/m/Y', strtotime($r->due)).'.'.($r->name !== '' ? " Recapacitación recomendada: «{$r->name}»." : ''), '/m/fot?t=credentials&open=', [], false,
                 fn ($r) => 'Tu fotocheck vence el '.date('d/m/Y', strtotime($r->due)).'.'.($r->name !== '' ? " Te recomendamos el curso «{$r->name}»: lo encuentras en Mis capacitaciones." : '')],
             // M-CAP §10: capacitación por vencer → trabajador, jefe del área y Jefe SST (training_expiry_notice_days).
@@ -803,7 +803,7 @@ final class SstAlerts
             ['FOT', "select c.id, c.credential_number as ref, '' as name, (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = w.current_area_id) as owner, c.worker_id as worker, c.last_evaluated_at as due,
                             to_char(c.last_evaluated_at, 'YYYYMMDDHH24MI') as dk, 'blocked' as kind
                        from credentials c left join workers w on w.id = c.worker_id
-                      where c.deleted_at is null and c.status = 'blocked' and c.last_evaluated_at > now() - interval '1 day'",
+                      where c.deleted_at is null and c.status = 'not_enabled' and c.last_evaluated_at > now() - interval '1 day'",
                 'fot.blocked', 'normal', 'Fotocheck no habilitado', fn ($r) => "El fotocheck {$r->ref} quedó no habilitado: revisa sus requisitos.", '/m/fot?t=credentials&open=', ['sst_manager'], false,
                 fn ($r) => 'Tu fotocheck quedó no habilitado: acércate a SST para ver qué requisito falta.'],
             ['ACT', "select id, code as ref, description as name, null as owner, reported_at as due, 'act' as kind from substandard_reports

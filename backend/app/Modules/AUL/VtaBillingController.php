@@ -31,7 +31,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  PUT  /vta/einvoice/series/{id}           {is_active?, next_number?, provider?}
  *  POST /vta/orders/{id}/sales-document     pide el comprobante del pedido pagado al proveedor configurado
  *  POST /vta/sales-documents/manual         implementación manual: registra el comprobante emitido fuera {document_id? | order_id, document_type,
- *                                           related_document_id?, total?, series, number, issue_date, sunat_status, sunat_description?}
+ *                                           related_document_id?, total?, series, number, issue_date, status (sent, accepted, rejected o voided), sunat_description?}
  *  POST /vta/sales-documents/{id}/files     {kind: pdf|xml|cdr, file} archivos del comprobante
  *  POST /vta/sales-documents/{id}/retry     reintento de envío; POST .../status consulta el estado en el proveedor
  *  GET  /vta/sales-documents/{id}/download/{kind}   {file_id} del PDF, XML o CDR (si falta, se descarga del proveedor)
@@ -165,14 +165,14 @@ class VtaBillingController extends Controller
     {
         $this->can('vta.sales_documents.read');
         $docs = DB::select(
-            "select d.id, d.order_id, o.order_number, d.document_type, d.series, d.number, d.issue_date, d.customer_name, d.total, d.provider, d.sunat_status, d.sunat_description,
+            "select d.id, d.order_id, o.order_number, d.document_type, d.series, d.number, d.issue_date, d.customer_name, d.total, d.provider, d.sunat_description,
                     d.status, d.retry_count, d.next_retry_at, d.last_error, d.sent_at, d.accepted_at, d.related_document_id,
                     (d.pdf_file_id is not null) as has_pdf, (d.xml_file_id is not null) as has_xml, (d.cdr_file_id is not null) as has_cdr
                from sales_documents d join orders o on o.id = d.order_id
               where d.deleted_at is null order by d.created_at desc limit 200");
         $missing = DB::select(
             "select o.id, o.order_number, o.paid_at, o.total, o.billing_document_type, coalesce(o.buyer_legal_name, o.buyer_name) as buyer from orders o
-              where o.deleted_at is null and o.status in ('paid', 'partially_refunded', 'refunded')
+              where o.deleted_at is null and o.status in ('paid', 'fulfilled', 'partially_refunded', 'refunded')
                 and not exists (select 1 from sales_documents d where d.order_id = o.id and d.document_type in ('receipt', 'invoice') and d.status <> 'voided' and d.deleted_at is null)
               order by o.paid_at desc limit 100");
 
@@ -180,7 +180,7 @@ class VtaBillingController extends Controller
             'issuer' => Invoicing::issuer(), 'notice' => Invoicing::ACCOUNTANT_NOTICE, 'providers' => Invoicing::providers(),
             'series' => DB::select('select id, document_type, for_document_type, series, next_number, provider, is_active from sales_document_series where deleted_at is null order by document_type, for_document_type, series'),
             'documents' => array_map(fn ($d) => (array) $d + ['type_label' => Invoicing::TYPES[$d->document_type] ?? $d->document_type,
-                'status_label' => Invoicing::STATUS[$d->sunat_status] ?? $d->sunat_status, 'manual' => ! (Invoicing::provider($d->provider)?->automatic() ?? false)], $docs),
+                'status_label' => Invoicing::STATUS[$d->status] ?? $d->status, 'manual' => ! (Invoicing::provider($d->provider)?->automatic() ?? false)], $docs),
             'orders_without_document' => $missing,
         ]]);
     }
@@ -259,16 +259,16 @@ class VtaBillingController extends Controller
             'series' => ['required', 'regex:/^[BFbf][A-Za-z0-9]{3}$/'],
             'number' => ['required', 'integer', 'min:1', 'max:99999999'],
             'issue_date' => ['required', 'date', 'before_or_equal:today'],
-            'sunat_status' => ['required', 'in:sent,accepted,observed,rejected,voided'],
+            'status' => ['required', 'in:sent,accepted,rejected,voided'],
             'sunat_description' => ['nullable', 'string', 'max:300'],
         ], ['series.regex' => 'La serie tiene 4 caracteres y empieza con B o F, por ejemplo B001.', 'number.required' => 'Escribe el número del comprobante.',
-            'sunat_status.required' => 'Indica el estado del comprobante en SUNAT.']);
+            'status.required' => 'Indica el estado del comprobante en SUNAT.']);
         $series = strtoupper($d['series']);
 
         $doc = DB::transaction(function () use ($d, $series) {
             if (! empty($d['document_id'])) {
                 $doc = DB::selectOne('select * from sales_documents where id = ? and deleted_at is null for update', [$d['document_id']]) ?? throw ApiProblem::notFound('El comprobante no existe.');
-                if (in_array($doc->sunat_status, ['accepted', 'observed', 'voided'], true) && $doc->status !== 'draft') {
+                if (in_array($doc->status, ['accepted', 'voided'], true)) {
                     throw new ApiProblem(409, 'conflict', 'Comprobante emitido', 'Este comprobante ya está registrado como emitido.');
                 }
             } else {
@@ -286,9 +286,9 @@ class VtaBillingController extends Controller
             DB::update("update sales_documents set series = ?, number = ?, issue_date = ?, provider = 'manual', last_error = null, next_retry_at = null, updated_by = ?, updated_at = now() where id = ?",
                 [$series, $d['number'], $d['issue_date'], (string) auth()->id(), $doc->id]);
 
-            return Invoicing::apply(Invoicing::find($doc->id), new InvoiceResult($d['sunat_status'], description: $d['sunat_description'] ?? null));
+            return Invoicing::apply(Invoicing::find($doc->id), new InvoiceResult($d['status'], description: $d['sunat_description'] ?? null));
         });
-        $this->audit('sales_documents', $doc->id, ['manual' => true, 'series' => $doc->series, 'number' => $doc->number, 'sunat_status' => $doc->sunat_status]);
+        $this->audit('sales_documents', $doc->id, ['manual' => true, 'series' => $doc->series, 'number' => $doc->number, 'status' => $doc->status]);
 
         return response()->json(['data' => $this->doc($doc)], 201);
     }
@@ -317,7 +317,7 @@ class VtaBillingController extends Controller
     {
         $this->can('vta.sales_documents.generate');
         $doc = DB::selectOne('select * from sales_documents where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('El comprobante no existe.');
-        if (! in_array($doc->sunat_status, ['pending', 'not_sent'], true)) {
+        if ($doc->status !== 'pending') {
             throw new ApiProblem(409, 'conflict', 'Ya enviado', 'Solo se reintenta un comprobante pendiente de envío.');
         }
 
@@ -358,19 +358,19 @@ class VtaBillingController extends Controller
                     (select coalesce(sum(t.amount), 0) from payment_transactions t where t.order_id = o.id and t.kind = 'refund' and t.status = 'succeeded') as gateway_refunded,
                     (select string_agg(case d.document_type when 'receipt' then 'Boleta ' when 'invoice' then 'Factura ' else 'NC ' end || d.series || '-' || d.number, ', ' order by d.created_at)
                        from sales_documents d where d.order_id = o.id and d.deleted_at is null) as documents,
-                    (select d.sunat_status from sales_documents d where d.order_id = o.id and d.document_type in ('receipt', 'invoice') and d.status <> 'voided' and d.deleted_at is null limit 1) as doc_status,
+                    (select d.status from sales_documents d where d.order_id = o.id and d.document_type in ('receipt', 'invoice') and d.status <> 'voided' and d.deleted_at is null limit 1) as doc_status,
                     (select d.total from sales_documents d where d.order_id = o.id and d.document_type in ('receipt', 'invoice') and d.status <> 'voided' and d.deleted_at is null limit 1) as doc_total
                from orders o
               where o.deleted_at is null and (o.paid_at is not null or exists (select 1 from payment_transactions t where t.order_id = o.id))
                 and coalesce(o.paid_at, o.created_at)::date between ? and ?
               order by coalesce(o.paid_at, o.created_at)", [$from, $to]);
-        $st = ['pending' => 'Pendiente', 'paid' => 'Pagado', 'failed' => 'Rechazado', 'voided' => 'Anulado', 'expired' => 'Vencido', 'partially_refunded' => 'Reembolso parcial', 'refunded' => 'Reembolsado'];
+        $st = VtaSales::ORDER_STATUS;
         $out = [['Conciliación de ventas de cursos'], ["Del {$from} al {$to}. Pedidos con la pasarela y con los comprobantes. Montos en soles. Sin datos de tarjeta."], [],
             ['Pedido', 'Fecha de pago', 'Estado', 'Canal', 'Medio o referencia', 'Comprador', 'Total del pedido', 'Cobrado en la pasarela', 'Reembolsado', 'Reembolsado en la pasarela',
                 'Comprobantes', 'Estado del comprobante', 'Total del comprobante', 'Observación']];
         foreach ($rows as $r) {
             $online = $r->payment_gateway_id !== null && $r->manual_payment_method === null;
-            $paid = in_array($r->status, ['paid', 'partially_refunded', 'refunded'], true);
+            $paid = in_array($r->status, VtaSales::SOLD, true);
             $obs = [];
             if ($online && $paid && $r->charged === null) {
                 $obs[] = 'Pagado sin cobro confirmado en la pasarela';
@@ -409,7 +409,7 @@ class VtaBillingController extends Controller
               where a.module_code = 'VTA' and a.entity_type = 'orders' and jsonb_exists(a.changes, 'refund') and (a.occurred_at at time zone 'America/Lima')::date between ? and ?
               order by a.occurred_at", [$from, $to]);
         $notes = DB::select(
-            "select d.issue_date, d.series, d.number, o.order_number, r.series as rel_series, r.number as rel_number, d.customer_name, d.total, d.sunat_status
+            "select d.issue_date, d.series, d.number, o.order_number, r.series as rel_series, r.number as rel_number, d.customer_name, d.total, d.status
                from sales_documents d join orders o on o.id = d.order_id left join sales_documents r on r.id = d.related_document_id
               where d.document_type = 'credit_note' and d.deleted_at is null and d.issue_date between ? and ? order by d.issue_date, d.series, d.number", [$from, $to]);
         $out = [['Reembolsos y notas de crédito'], ["Del {$from} al {$to}. Montos en soles."], [],
@@ -426,7 +426,7 @@ class VtaBillingController extends Controller
         $out[] = ['Fecha', 'Nota de crédito', 'Pedido', 'Comprobante que modifica', 'Cliente', 'Total', 'Estado'];
         foreach ($notes as $n) {
             $out[] = [(string) $n->issue_date, "{$n->series}-{$n->number}", $n->order_number, $n->rel_series ? "{$n->rel_series}-{$n->rel_number}" : '', $n->customer_name, (float) $n->total,
-                Invoicing::STATUS[$n->sunat_status] ?? $n->sunat_status];
+                Invoicing::STATUS[$n->status] ?? $n->status];
         }
 
         return $this->xlsx('Reembolsos', $out, "reembolsos-notas-credito-{$from}-{$to}.xlsx");
@@ -437,7 +437,7 @@ class VtaBillingController extends Controller
     private function newManual(array $d, string $series): object
     {
         $o = DB::selectOne('select * from orders where id = ? and deleted_at is null', [$d['order_id']]) ?? throw ApiProblem::notFound('El pedido no existe.');
-        if (! in_array($o->status, ['paid', 'partially_refunded', 'refunded'], true)) {
+        if (! in_array($o->status, VtaSales::SOLD, true)) {
             $this->fail('order_id', 'Solo se registra el comprobante de un pedido pagado.');
         }
         $type = $d['document_type'];
@@ -456,15 +456,15 @@ class VtaBillingController extends Controller
 
             return DB::selectOne(
                 "insert into sales_documents (company_id, order_id, document_type, series, number, issue_date, related_document_id, customer_document_type, customer_document_number,
-                    customer_name, customer_address, taxable_amount, igv_amount, total, provider, sunat_status, status, created_by, updated_by)
-                 values (?, ?, 'credit_note', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', 'draft', ?, ?) returning *",
+                    customer_name, customer_address, taxable_amount, igv_amount, total, provider, status, created_by, updated_by)
+                 values (?, ?, 'credit_note', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', ?, ?) returning *",
                 [$o->company_id, $o->id, $series, $d['number'], $d['issue_date'], $rel->id, $rel->customer_document_type, $rel->customer_document_number, $rel->customer_name, $rel->customer_address,
                     $taxable, round($total - $taxable, 2), $total, $me, $me]);
         }
         if ($type === 'invoice' && ! $o->buyer_ruc) {
             $this->fail('document_type', 'Para una factura el comprador debe tener RUC.');
         }
-        if (DB::selectOne("select 1 as ok from sales_documents where order_id = ? and document_type in ('receipt', 'invoice') and status <> 'voided' and sunat_status <> 'rejected' and deleted_at is null", [$o->id])) {
+        if (DB::selectOne("select 1 as ok from sales_documents where order_id = ? and document_type in ('receipt', 'invoice') and status not in ('voided', 'rejected') and deleted_at is null", [$o->id])) {
             $this->fail('order_id', 'El pedido ya tiene su comprobante: complétalo en lugar de crear otro.');
         }
         [$ct, $cn, $name] = $type === 'invoice' ? ['RUC', (string) $o->buyer_ruc, (string) $o->buyer_legal_name]
@@ -472,8 +472,8 @@ class VtaBillingController extends Controller
 
         return DB::selectOne(
             "insert into sales_documents (company_id, order_id, document_type, series, number, issue_date, customer_document_type, customer_document_number, customer_name, customer_address,
-                taxable_amount, igv_amount, total, provider, sunat_status, status, created_by, updated_by)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', 'draft', ?, ?) returning *",
+                taxable_amount, igv_amount, total, provider, status, created_by, updated_by)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', ?, ?) returning *",
             [$o->company_id, $o->id, $type, $series, $d['number'], $d['issue_date'], $ct, Crypt::encryptString(strtoupper($cn)), $name, $type === 'invoice' ? $o->buyer_fiscal_address : null,
                 $o->subtotal, $o->igv_total, $o->total, $me, $me]);
     }
@@ -481,8 +481,9 @@ class VtaBillingController extends Controller
     private function doc(object $d): array
     {
         return ['id' => $d->id, 'document_type' => $d->document_type, 'type_label' => Invoicing::TYPES[$d->document_type] ?? $d->document_type, 'series' => $d->series, 'number' => (int) $d->number,
-            'issue_date' => $d->issue_date, 'total' => (float) $d->total, 'provider' => $d->provider, 'sunat_status' => $d->sunat_status,
-            'status_label' => Invoicing::STATUS[$d->sunat_status] ?? $d->sunat_status, 'status' => $d->status, 'retry_count' => (int) $d->retry_count, 'next_retry_at' => $d->next_retry_at,
+            'issue_date' => $d->issue_date, 'total' => (float) $d->total, 'provider' => $d->provider,
+            'status_label' => Invoicing::STATUS[$d->status] ?? $d->status, 'status' => $d->status, 'sunat_description' => $d->sunat_description,
+ 'retry_count' => (int) $d->retry_count, 'next_retry_at' => $d->next_retry_at,
             'last_error' => $d->last_error, 'related_document_id' => $d->related_document_id, 'has_pdf' => (bool) $d->pdf_file_id, 'has_xml' => (bool) $d->xml_file_id, 'has_cdr' => (bool) $d->cdr_file_id];
     }
 

@@ -38,7 +38,7 @@ it('la medición toma el límite vigente, rechaza otra unidad, marca el nivel de
 
     // RN-MAG-05: la campaña se cierra con su informe (M-MAG §9: antes pasa por en curso y resultados cargados).
     $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'in_progress'], $this->h)->assertOk();
-    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'completed'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'results_loaded'], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');
 });
 

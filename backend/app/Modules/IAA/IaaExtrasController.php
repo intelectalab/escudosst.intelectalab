@@ -427,7 +427,7 @@ class IaaExtrasController extends Controller
     private function coursesForBuyer(string $ruc, array $courses, float $started): JsonResponse
     {
         $bought = DB::select("select distinct c.id, c.title, o.buyer_legal_name as name from orders o join order_items i on i.order_id = o.id and i.deleted_at is null join courses c on c.id = i.course_id
-                               where o.buyer_ruc = ? and o.status = 'paid' and o.deleted_at is null", [$ruc]);
+                               where o.buyer_ruc = ? and o.status in ('paid', 'fulfilled', 'partially_refunded') and o.deleted_at is null", [$ruc]);
         $learned = DB::select("select distinct c.id, c.title, l.buyer_company_name as name from external_learners l join course_enrollments e on e.external_learner_id = l.id and e.deleted_at is null
                                  join courses c on c.id = e.course_id where l.buyer_company_ruc = ? and l.deleted_at is null", [$ruc]);
         $known = array_merge($bought, $learned);

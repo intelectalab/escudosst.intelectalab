@@ -19,10 +19,10 @@ class ImprovementRules extends RecordRules
     private const PLAN_FLOW = ['draft' => ['in_review', 'approved'], 'in_review' => ['approved', 'draft'], 'approved' => ['current'], 'current' => ['closed'], 'closed' => []];
 
     /**
-     * M-MAG §9: programada → en curso → resultados cargados → cerrada. En el código: planned → in_progress → completed (resultados
-     * cargados) → report_received (informe recibido, opcional) → closed. No se salta ni se retrocede.
+     * M-MAG §9: planned → in_progress → results_loaded → closed (programada → en curso → resultados cargados → cerrada).
+     * El informe del laboratorio se adjunta con los resultados cargados y se exige para cerrar (RN-MAG-05). No se salta ni se retrocede.
      */
-    private const CAMPAIGN_FLOW = ['planned' => ['in_progress'], 'in_progress' => ['completed'], 'completed' => ['report_received', 'closed'], 'report_received' => ['closed'], 'closed' => []];
+    private const CAMPAIGN_FLOW = ['planned' => ['in_progress'], 'in_progress' => ['results_loaded'], 'results_loaded' => ['closed'], 'closed' => []];
 
     private const MOC_FLOW = [
         'draft' => ['submitted', 'cancelled'], 'submitted' => ['under_review', 'cancelled'], 'under_review' => ['approved', 'rejected'],
@@ -264,16 +264,16 @@ class ImprovementRules extends RecordRules
             $this->fail('report_file_id', 'Adjunta el informe de la auditoría para cerrarla.');
         }
         if ($current && $to && $to !== $current->status) {
-            $flow = ['planned' => ['in_progress', 'cancelled'], 'in_progress' => ['report_draft', 'completed', 'cancelled'], 'report_draft' => ['completed', 'in_progress'],
-                'completed' => ['closed'], 'closed' => [], 'cancelled' => []];
+            $flow = ['planned' => ['in_progress', 'cancelled'], 'in_progress' => ['report_pending', 'cancelled'], 'report_pending' => ['closed', 'in_progress'],
+                'closed' => [], 'cancelled' => []];
             if (! in_array($to, $flow[$current->status] ?? [], true)) {
-                $this->fail('status', in_array($current->status, ['closed', 'cancelled'], true) ? 'La auditoría ya está cerrada.' : 'Ese cambio de estado no está permitido: sigue el orden planificada → en curso → completada → cerrada.');
+                $this->fail('status', in_array($current->status, ['closed', 'cancelled'], true) ? 'La auditoría ya está cerrada.' : 'Ese cambio de estado no está permitido: sigue el orden planificada → en curso → informe pendiente → cerrada.');
             }
         }
-        if ($to === 'completed' && ! $this->value($values, $current, 'conclusions')) {
-            $this->fail('conclusions', 'Escribe las conclusiones de la auditoría para completarla.');
+        if ($to === 'report_pending' && ! $this->value($values, $current, 'conclusions')) {
+            $this->fail('conclusions', 'Escribe las conclusiones de la auditoría para terminar el trabajo de campo.');
         }
-        if ($to === 'completed' && in_array($this->value($values, $current, 'audit_type'), ['legal_mandatory', 'external', 'certification'], true)) {
+        if ($to === 'report_pending' && in_array($this->value($values, $current, 'audit_type'), ['legal_mandatory', 'external', 'certification'], true)) {
             if (! $this->value($values, $current, 'lead_auditor_name')) {
                 $this->fail('lead_auditor_name', 'Indica el auditor líder.');
             }
@@ -513,11 +513,11 @@ class ImprovementRules extends RecordRules
             if (! in_array($to, self::CAMPAIGN_FLOW[$current->status] ?? [], true)) {
                 $this->fail('status', 'La campaña sigue el orden programada → en curso → resultados cargados → cerrada: ese cambio de estado no está permitido.');
             }
-            if ($to === 'completed' && ! DB::selectOne("select 1 as ok from measurements where campaign_id = ? and deleted_at is null and status <> 'voided'", [$current->id])) {
+            if ($to === 'results_loaded' && ! DB::selectOne("select 1 as ok from measurements where campaign_id = ? and deleted_at is null and status <> 'voided'", [$current->id])) {
                 $this->fail('status', 'Registra los resultados (mediciones) de la campaña antes de marcarla con resultados cargados.');
             }
         }
-        if (! in_array($values['status'] ?? null, ['report_received', 'closed'], true) || ! $current) {
+        if (($values['status'] ?? null) !== 'closed' || ! $current) {
             return;
         }
         if (! $this->value($values, $current, 'report_file_id')) {

@@ -117,10 +117,10 @@ class FotReportsController extends Controller
             $obs = json_decode((string) ($c->observations ?? '[]'), true) ?: [];
             $state = match (true) {
                 $c->status === 'revoked' => 'revoked',
-                in_array($c->status, ['blocked', 'expired'], true) || ($c->expires_on && $c->expires_on < $today) => 'not_enabled',
-                $c->status !== 'active' => 'issued',
+                $c->status === 'not_enabled' || ($c->expires_on && $c->expires_on < $today) => 'not_enabled',
+                $c->status === 'issued' => 'issued',
                 $obs !== [] => 'observation',
-                $c->expires_on && $c->expires_on <= $soon => 'expiring',
+                $c->status === 'expiring' || ($c->expires_on && $c->expires_on <= $soon) => 'expiring',
                 default => 'enabled',
             };
             if ($state === 'not_enabled' && $missing === [] && $c->expires_on && $c->expires_on < $today) {

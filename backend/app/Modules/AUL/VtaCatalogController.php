@@ -152,7 +152,7 @@ class VtaCatalogController extends Controller
             $id = DB::selectOne(
                 "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_phone,
                     buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending', now() + make_interval(mins => ?), decode(?, 'hex'), now()) returning id",
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now()) returning id",
                 [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
                     mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
                     $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, $key, VtaSales::ttlMinutes(), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]
@@ -243,7 +243,7 @@ class VtaCatalogController extends Controller
         $o = $ok ? DB::selectOne("{$sql} and c.status = 'published' and o.status = 'published' {$this->onSaleSql()} limit 1", [$slug]) : null;
         if ($o) {
             $o->preview = false;
-        } elseif ($ok && $preview && ($p = DB::selectOne("{$sql} and o.status <> 'archived' limit 1", [$slug])) && VtaOfferPreview::valid($p->id, $preview)) {
+        } elseif ($ok && $preview && ($p = DB::selectOne("{$sql} and o.status <> 'closed' limit 1", [$slug])) && VtaOfferPreview::valid($p->id, $preview)) {
             $o = $p;
             $o->preview = true;
         }
@@ -279,7 +279,7 @@ class VtaCatalogController extends Controller
     private function reservedSql(): string
     {
         return "coalesce((select sum(i.quantity) from order_items i join orders p on p.id = i.order_id
-                           where i.course_offer_id = o.id and i.deleted_at is null and p.status = 'pending' and p.deleted_at is null
+                           where i.course_offer_id = o.id and i.deleted_at is null and p.status = 'pending_payment' and p.deleted_at is null
                              and (p.expires_at is null or p.expires_at > now())), 0)";
     }
 
@@ -309,7 +309,7 @@ class VtaCatalogController extends Controller
     private function orderResponse(object $c, object $order, int $status): JsonResponse
     {
         return response()->json(['data' => [
-            'order_number' => $order->order_number, 'total' => (float) $order->total, 'discount' => (float) ($order->discount_total ?? 0), 'status' => 'pending', 'expires_at' => $order->expires_at,
+            'order_number' => $order->order_number, 'total' => (float) $order->total, 'discount' => (float) ($order->discount_total ?? 0), 'status' => 'pending_payment', 'expires_at' => $order->expires_at,
             'company' => $c->name, 'payment_instructions' => null, 'online_payment' => VtaPaymentController::availability(),
         ]], $status);
     }

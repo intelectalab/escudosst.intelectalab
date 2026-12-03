@@ -73,7 +73,7 @@ it('registra el resultado clínico con re-autenticación, publica solo la aptitu
     expect($show->json('data.exam.diagnoses.0.code'))->toBe('H83.3')
         ->and($show->json('data.exam.results.0.exam'))->toBe('Audiometría')
         ->and($show->json('data.exam.files'))->toHaveCount(1)
-        ->and($show->json('data.order.status'))->toBe('fitness_issued');
+        ->and($show->json('data.order.status'))->toBe('closed');
 
     $hist = $this->getJson("/api/v1/emo/workers/{$w}/history", $m)->assertOk();
     expect($hist->json('data.exams'))->toHaveCount(1)->and($hist->json('data.fitness.status'))->toBe('fit_with_restrictions');

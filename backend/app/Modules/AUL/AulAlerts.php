@@ -29,6 +29,7 @@ use Throwable;
  *  aul.recommendations_pending resumen diario (desde digest_hour) de recomendaciones por aprobar → Jefe SST
  *  vta.order_expiring    pedido por vencer sin pago (order_expiry_notice_minutes) → comprador (correo)
  *  vta.paid_without_enrollment pedido pagado con una línea sin matrícula ni cupos → Jefe SST (administra la venta)
+ *  además archiva las versiones cerradas de cursos sin matrículas en curso (M-AUL §9),
  *  y repasa las matrículas y finalizaciones del último día que llegaron por otra vía (sin repetir avisos).
  * Los avisos de la app no se repiten (dedupe_key con el destinatario); los correos a personas sin cuenta, tampoco
  * (marca en caché con la misma clave). Ningún texto lleva datos médicos ni de pago con tarjeta.
@@ -62,7 +63,8 @@ final class AulAlerts
         $enabled = array_column($db->select("select module_code from feature_flags where mode = 'enabled' and deleted_at is null and module_code in ('AUL', 'VTA')"), 'module_code');
         $n = 0;
         if (in_array('AUL', $enabled, true)) {
-            $recent = fn (string $col, string $status) => array_column($db->select(
+            CourseLifecycle::archiveFinished($db);   // M-AUL §9: la versión cerrada se archiva al terminar sus matrículas
+            $recent =fn (string $col, string $status) => array_column($db->select(
                 "select id from course_enrollments where deleted_at is null and {$col} > now() - interval '1 day' and status {$status}"), 'id');
             $n += self::enrolled($recent('coalesce(enrolled_at, created_at)', "<> 'cancelled'"), $db, $company);
             $n += self::completedMany($recent('completed_at', "= 'completed'"), $db, $company);
@@ -145,7 +147,7 @@ final class AulAlerts
     public static function orderPaid(string $orderId): int
     {
         return self::safely(null, null, function (ConnectionInterface $db, string $company) use ($orderId) {
-            $o = $db->selectOne("select * from orders where id = ? and status = 'paid' and deleted_at is null", [$orderId]);
+            $o = $db->selectOne("select * from orders where id = ? and status in ('paid', 'fulfilled') and deleted_at is null", [$orderId]);
             if (! $o) {
                 return 0;
             }
@@ -330,7 +332,7 @@ final class AulAlerts
             "select o.id, o.order_number, o.buyer_name, o.buyer_legal_name, o.buyer_type, o.buyer_email, o.expires_at,
                     (select string_agg(i.description, ', ') from order_items i where i.order_id = o.id and i.deleted_at is null) as items
                from orders o
-              where o.deleted_at is null and o.status = 'pending' and o.buyer_email is not null
+              where o.deleted_at is null and o.status = 'pending_payment' and o.buyer_email is not null
                 and o.expires_at > now() and o.expires_at <= now() + make_interval(mins => ?::int)", [$minutes]) as $o) {
             $at = Carbon::parse($o->expires_at)->timezone('America/Lima');
             $name = $o->buyer_type === 'company' ? (string) $o->buyer_legal_name : explode(' ', (string) $o->buyer_name)[0];
@@ -347,7 +349,7 @@ final class AulAlerts
     {
         $rows = $db->select(
             "select i.id, o.order_number, i.description, i.item_type from orders o join order_items i on i.order_id = o.id and i.deleted_at is null
-              where o.deleted_at is null and o.status = 'paid'
+              where o.deleted_at is null and o.status in ('paid', 'fulfilled')
                 and ((i.item_type = 'license' and i.course_license_id is null)
                   or (i.item_type <> 'license' and not exists (select 1 from course_enrollments e where e.order_item_id = i.id and e.deleted_at is null)))");
         if (! $rows) {

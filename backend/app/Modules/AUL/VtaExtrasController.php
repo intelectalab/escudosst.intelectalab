@@ -79,14 +79,16 @@ class VtaExtrasController extends Controller
         if (! $order) {
             throw ApiProblem::notFound('El pedido no existe o es de otra empresa.');
         }
-        if ($order->status !== 'paid') {
+        if (! in_array($order->status, ['paid', 'fulfilled'], true)) {   // fulfilled: idempotente, responde «ya entregado»
             throw new ApiProblem(409, 'conflict', 'Pedido sin pago', 'Solo se reintenta la entrega de un pedido pagado.');
+
         }
         $actor = (string) auth()->id();
         $out = [];
         foreach (DB::select('select id from order_items where order_id = ? and deleted_at is null order by created_at', [$order->id]) as $it) {
             $out[] = DB::transaction(fn () => self::deliverItem($order, $it->id, $actor));
         }
+        $fulfilled = VtaSales::fulfill($order->id);   // paid → fulfilled con todas las líneas entregadas
         $enrolled = array_values(array_filter(array_column($out, 'enrollment_id')));
         if ($enrolled) {
             try {
@@ -108,7 +110,9 @@ class VtaExtrasController extends Controller
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
             [$order->company_id, $actor, app(CompanyContext::class)->roleCode, $order->id, json_encode(['retry_delivery' => array_map(fn ($r) => ['item' => $r['item'], 'result' => $r['result']], $out)])]);
 
-        return response()->json(['data' => ['items' => $out, 'created' => count(array_filter($out, fn ($r) => $r['result'] === 'created'))]]);
+        return response()->json(['data' => ['items' => $out, 'created' => count(array_filter($out, fn ($r) => $r['result'] === 'created')),
+            'status' => $fulfilled ? 'fulfilled' : DB::selectOne('select status from orders where id = ?', [$order->id])->status]]);
+
     }
 
     /**

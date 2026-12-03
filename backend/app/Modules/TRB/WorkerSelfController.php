@@ -117,7 +117,7 @@ class WorkerSelfController extends Controller
         $w = WorkerSelf::row();
         $c = DB::selectOne(
             "select c.*, t.name as type_name from credentials c left join credential_types t on t.id = c.credential_type_id
-              where c.worker_id = ? and c.deleted_at is null and c.status <> 'revoked' order by (c.status = 'active') desc, c.issued_at desc nulls last limit 1", [$w->id]);
+              where c.worker_id = ? and c.deleted_at is null and c.status <> 'revoked' order by (c.status in ('enabled', 'expiring')) desc, c.issued_at desc nulls last limit 1", [$w->id]);
         if (! $c) {
             return response()->json(['data' => ['credential' => null, 'enabled' => false, 'reasons' => ['Aún no tienes fotocheck emitido.'],
                 'worker' => $this->holder($w)]]);
@@ -128,8 +128,8 @@ class WorkerSelfController extends Controller
         if ($c->expires_on && $c->expires_on < $today) {
             $reasons[] = 'El fotocheck venció el '.date('d/m/Y', strtotime($c->expires_on)).'.';
         }
-        if (! in_array($c->status, ['active', 'issued'], true)) {
-            $reasons[] = $c->status === 'blocked' ? 'El fotocheck está bloqueado.' : ($c->status === 'draft' ? 'El fotocheck aún no se emite.' : 'El fotocheck no está vigente.');
+        if (! in_array($c->status, ['issued', 'enabled', 'expiring'], true)) {
+            $reasons[] = 'El fotocheck no está habilitado.';
         }
         // Mismo token del QR que el fotocheck impreso (PrintController::credential).
         $token = PeopleRules::credentialToken($c->company_id, $c->credential_number, (int) $c->token_rotation);
@@ -241,12 +241,12 @@ class WorkerSelfController extends Controller
                 'document' => DB::insert("insert into document_acknowledgements (company_id, document_version_id, worker_id, user_id, method, signature_id, acknowledged_at, ip, user_agent, created_by)
                                           values (?, ?, ?, ?, 'app_signature', ?, now(), ?::inet, ?, ?)",
                     [$ctx->companyId, $row->id, $w->id, $uid, $sig, $request->ip(), mb_substr((string) $request->userAgent(), 0, 300), $uid]),
-                'risst' => DB::update("update risst_deliveries set status = 'signed', method = 'app_signature', signature_id = ?, delivered_on = coalesce(delivered_on, ?::date), updated_by = ? where id = ?",
+                'risst' => DB::update("update risst_deliveries set status = 'delivered', method = 'app_signature', signature_id = ?, delivered_on = coalesce(delivered_on, ?::date), updated_by = ? where id = ?",
                     [$sig, WorkerSelf::today(), $uid, $row->id]),
                 'ppe' => DB::update("update ppe_deliveries set signature_id = ?, status = case when status = 'pending_signature' then 'delivered' else status end, updated_by = ? where id = ?", [$sig, $uid, $row->id]),
-                // RN-CH5-01: con la primera firma de un asistente, la charla programada pasa a «realizada».
+                // RN-CH5-01: con la primera firma de un asistente, la charla en borrador se cierra («realizada»).
                 'talk' => DB::update('update talk_attendances set signature_id = ?, updated_by = ? where id = ?', [$sig, $uid, $row->id])
-                    + DB::update("update safety_talks set status = 'held', updated_at = now() where status = 'scheduled' and id = (select safety_talk_id from talk_attendances where id = ?)", [$row->id]),
+                    + DB::update("update safety_talks set status = 'closed', updated_at = now() where status = 'draft' and id = (select safety_talk_id from talk_attendances where id = ?)", [$row->id]),
                 // RN-ATS-02: si el ATS ya estaba firmado o en ejecución, o ya pasó la hora de inicio, queda como firma tardía.
                 // M-IPC SCR-IPC-08: la firma «Lo conozco» queda como firma del trabajador sobre la versión vigente del IPERC.
                 'iperc' => null,
@@ -272,7 +272,7 @@ class WorkerSelfController extends Controller
         $w = WorkerSelf::row();
         $this->module('RIS');
         $v = DB::selectOne("select id, title, version_number, effective_on, content_html, content_outline, file_id from risst_versions
-                             where status = 'current' and deleted_at is null order by version_number desc limit 1");
+                             where status = 'effective' and deleted_at is null order by version_number desc limit 1");
         if (! $v) {
             return response()->json(['data' => null]);
         }
@@ -313,7 +313,7 @@ class WorkerSelfController extends Controller
         $site = DB::selectOne('select current_site_id from workers where id = ?', [$w->id])?->current_site_id;
         $out = [];
         if ($site) {
-            foreach (DB::select("select id from risk_maps where site_id = ? and status in ('approved', 'current') and deleted_at is null order by title, floor_label", [$site]) as $m) {
+            foreach (DB::select("select id from risk_maps where site_id = ? and status in ('approved', 'effective') and deleted_at is null order by title, floor_label", [$site]) as $m) {
                 $out[] = app(\App\Modules\MAP\LegendController::class)($m->id)->getData(true)['data'];
             }
         }

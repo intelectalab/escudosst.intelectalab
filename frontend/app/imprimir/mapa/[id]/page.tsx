@@ -38,7 +38,7 @@ export default function AficheMapa() {
   const { map, markers } = data;
   const types = Object.keys(MARKER_TYPES).map((t) => [t, markers.filter((m) => m.marker_type === t)] as const).filter(([, l]) => l.length > 0);
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/m/map?mapa=${map.id}`;
-  const official = map.status === "current" || map.status === "approved";
+  const official = map.status === "effective" || map.status === "approved";
 
   return (
     <div className="min-h-screen bg-gray-100 p-4 text-[#0b2440] print:bg-white print:p-0">

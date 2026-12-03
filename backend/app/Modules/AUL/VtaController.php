@@ -52,7 +52,7 @@ class VtaController extends Controller
         }
         // RN-VTA-12: el aforo cuenta lo vendido y lo reservado por pedidos pendientes que aún no vencen (también los del catálogo).
         $reserved = (int) DB::selectOne("select coalesce(sum(i.quantity), 0) as n from order_items i join orders p on p.id = i.order_id
-                                          where i.course_offer_id = ? and i.deleted_at is null and p.status = 'pending' and p.deleted_at is null
+                                          where i.course_offer_id = ? and i.deleted_at is null and p.status = 'pending_payment' and p.deleted_at is null
                                             and (p.expires_at is null or p.expires_at > now())", [$o->id])->n;
         if ($o->seats_total && (int) $o->seats_sold + $reserved + $qty > (int) $o->seats_total) {
             $left = max(0, (int) $o->seats_total - (int) $o->seats_sold - $reserved);
@@ -75,7 +75,7 @@ class VtaController extends Controller
             $id = DB::selectOne(
                 "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_ruc, buyer_legal_name,
                     billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, created_by, updated_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'admin', 'pending', now() + make_interval(mins => ?), ?, ?) returning id",
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'admin', 'pending_payment', now() + make_interval(mins => ?), ?, ?) returning id",
                 [$ctx, $number, $learner, $d['buyer_type'], $d['document_type'], $d['document_number'], $name, $d['email'], $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null,
                     $company ? 'invoice' : 'receipt', $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, (string) Str::uuid(), VtaSales::ttlMinutes(), (string) auth()->id(), (string) auth()->id()]
             )->id;
@@ -98,10 +98,10 @@ class VtaController extends Controller
         if (! $order) {
             throw ApiProblem::notFound('El pedido no existe o es de otra empresa.');
         }
-        if ($order->status === 'expired' || ($order->status === 'pending' && $order->expires_at && strtotime($order->expires_at) <= time())) {
+        if ($order->status === 'expired' || ($order->status === 'pending_payment' && $order->expires_at && strtotime($order->expires_at) <= time())) {
             throw new ApiProblem(409, 'conflict', 'Pedido vencido', 'El pedido venció sin pago y liberó sus cupos: crea un pedido nuevo.');
         }
-        if ($order->status !== 'pending') {
+        if ($order->status !== 'pending_payment') {
             throw new ApiProblem(409, 'conflict', 'Pedido cerrado', 'El pedido ya no está pendiente de pago.');
         }
         // RN-VTA-14: la matrícula manual exige medio, referencia y evidencia del pago.
@@ -118,7 +118,7 @@ class VtaController extends Controller
         $labels = ['yape' => 'Yape', 'plin' => 'Plin', 'transfer' => 'Transferencia', 'deposit' => 'Depósito', 'cash' => 'Efectivo'];
         $note = 'Pago manual: '.$labels[$p['method']].(! empty($p['reference']) ? ' · operación '.$p['reference'] : '').' · '.date('d/m/Y', strtotime($p['paid_on'] ?? 'today'))
             .' · registrado por '.(DB::selectOne('select full_name from users where id = ?', [(string) auth()->id()])?->full_name ?? '');
-        if (! empty($p['reference']) && DB::selectOne("select 1 as ok from orders where status = 'paid' and notes ilike ? and deleted_at is null", ['%operación '.$p['reference'].'%'])) {
+        if (! empty($p['reference']) && DB::selectOne("select 1 as ok from orders where status in ('paid', 'fulfilled', 'partially_refunded', 'refunded') and notes ilike ? and deleted_at is null", ['%operación '.$p['reference'].'%'])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Ese número de operación ya se registró en otro pedido.', ['errors' => ['reference' => ['Ese número de operación ya se registró en otro pedido.']]]);
         }
         // Una matrícula vigente por persona y curso (docs/04): se avisa antes de cobrar en lugar de fallar al insertar.
@@ -135,14 +135,14 @@ class VtaController extends Controller
         });
         // RN-VTA-14: la matrícula por pago manual queda en la bitácora con su canal (manual), medio, referencia y evidencia.
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
-            [$order->company_id, (string) auth()->id(), app(CompanyContext::class)->roleCode, $order->id, json_encode(['status' => ['from' => 'pending', 'to' => 'paid'],
+            [$order->company_id, (string) auth()->id(), app(CompanyContext::class)->roleCode, $order->id, json_encode(['status' => ['from' => 'pending_payment', 'to' => 'paid'],
                 'channel' => 'manual', 'method' => $p['method'], 'reference' => $p['reference'] ?? null, 'paid_on' => $p['paid_on'] ?? date('Y-m-d'),
                 'evidence_file_id' => $p['evidence_file_id'], 'total' => (float) $order->total])]);
         // M-AUL §10 y M-VTA §10 (avisos), SCR-VTA-18 (portal) y RN-VTA-17 (comprobante de la empresa vendedora): nunca interrumpen el pago.
         $doc = VtaSales::afterPaid($order);
 
-        return response()->json(['data' => ['status' => 'paid', 'manual' => true, 'delivered' => $result,
-            'document' => $doc['document'] ? ['id' => $doc['document']->id, 'number' => $doc['document']->series.'-'.$doc['document']->number, 'status' => $doc['document']->sunat_status] : null,
+        return response()->json(['data' => ['status' => DB::selectOne('select status from orders where id = ?', [$order->id])->status, 'manual' => true, 'delivered' => $result,
+            'document' => $doc['document'] ? ['id' => $doc['document']->id, 'number' => $doc['document']->series.'-'.$doc['document']->number, 'status' => $doc['document']->status] : null,
             'document_note' => $doc['note']]]);
     }
 

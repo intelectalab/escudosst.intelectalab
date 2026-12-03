@@ -239,7 +239,7 @@ function companyParamForTests(string $companyId, string $key, string $value, str
 function sunBuild(string $dossier, array $body, array $headers): \Illuminate\Testing\TestResponse
 {
     $res = test()->postJson("/api/v1/sun/dossiers/{$dossier}/build", $body, $headers)->assertStatus(202)
-        ->assertJsonPath('data.id', $dossier)->assertJsonPath('data.status', 'queued');
+        ->assertJsonPath('data.id', $dossier)->assertJsonPath('data.status', 'collecting');
     expect($res->headers->get('Location'))->toEndWith("/api/v1/sun/dossiers/{$dossier}/status");
 
     return test()->getJson("/api/v1/sun/dossiers/{$dossier}/status", $headers)->assertOk();

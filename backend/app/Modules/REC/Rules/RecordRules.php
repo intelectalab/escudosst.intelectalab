@@ -127,6 +127,7 @@ abstract class RecordRules
         'courses' => AulRules::class,
         'course_lessons' => AulRules::class,
         'course_enrollments' => AulRules::class,
+        'recommendation_rules' => AulRules::class,
         'payment_gateways' => VtaRules::class,
         'api_clients' => ApiRules::class,
         'webhooks' => ApiRules::class,

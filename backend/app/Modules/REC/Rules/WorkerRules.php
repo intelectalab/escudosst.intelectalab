@@ -44,7 +44,7 @@ class WorkerRules extends RecordRules
                 $on = $values['termination_on'] ?? $current->termination_on ?? now('America/Lima')->toDateString();
                 DB::update('update worker_assignments set ends_on = greatest(starts_on, ?::date) where worker_id = ? and ends_on is null and deleted_at is null', [$on, $id]);
                 DB::update("update memberships set status = 'suspended' where worker_id = ? and status = 'active' and deleted_at is null", [$id]);
-                foreach (DB::select("update credentials set status = 'revoked', revoked_at = now(), revoked_reason = ? where worker_id = ? and status in ('draft', 'issued', 'active', 'blocked') and deleted_at is null returning id",
+                foreach (DB::select("update credentials set status = 'revoked', revoked_at = now(), revoked_reason = ? where worker_id = ? and status in ('issued', 'enabled', 'expiring', 'not_enabled') and deleted_at is null returning id",
                     ['Cese del trabajador', $id]) as $rv) {
                     \App\Modules\API\Webhooks::queue('credentials', 'update', $rv->id, ['status' => 'revoked']);
                 }

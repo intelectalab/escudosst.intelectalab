@@ -133,9 +133,9 @@ export function toLocalInput(v: unknown): string {
 
 /** Tono del chip según el estado (verde vigente, ámbar en curso, rojo vencido, gris cerrado). */
 export function statusTone(value: string): "ok" | "na" | "amber" | "brand" | "bad" {
-  if (/^(active|approved|completed|valid|done|closed_ok|published|in_force|current|fit|compliant|accredited|signed|paid|delivered|executed|met|operational|complete)$/.test(value)) return "ok";
-  if (/^(overdue|expired|rejected|cancelled|failed|unfit|non_compliant|suspended|blocked|terminated|critical|high|very_high|out_of_service|expired_items)$/.test(value)) return "bad";
-  if (/^(in_progress|pending|pending_management|scheduled|draft|under_review|open|planned|on_leave|partial|medium|requested|submitted|observed|incomplete)$/.test(value)) return "amber";
+  if (/^(active|approved|completed|valid|done|closed_ok|published|in_force|current|effective|fit|compliant|accredited|signed|paid|delivered|executed|met|operational|complete|enabled)$/.test(value)) return "ok";
+  if (/^(overdue|expired|rejected|cancelled|failed|unfit|non_compliant|suspended|blocked|terminated|critical|high|very_high|out_of_service|expired_items|not_enabled)$/.test(value)) return "bad";
+  if (/^(in_progress|pending|pending_management|scheduled|draft|under_review|open|planned|on_leave|partial|medium|requested|submitted|observed|incomplete|expiring|result_registered|results_loaded)$/.test(value)) return "amber";
   return "na";
 }
 

@@ -48,7 +48,7 @@ export type Legend = {
   markers: LegendMarker[];
 };
 
-export const MAP_STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobado", current: "Vigente", review_required: "Requiere revisión", obsolete: "Obsoleto" };
+export const MAP_STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobado", effective: "Vigente", review_required: "Requiere revisión", superseded: "Reemplazado" };
 
 /** SCR-MAP-01: mapa de la lista por sede y piso con su semáforo de coherencia con el IPERC. */
 export type MapOverview = {

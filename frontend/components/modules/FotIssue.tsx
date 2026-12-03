@@ -77,7 +77,8 @@ export function FotIssue({ readOnly }: { readOnly: boolean }) {
     setMsg(null);
     try {
       const r = await records.create("FOT", "credentials", { credential_type_id: ev.type.id, worker_id: ev.worker.id });
-      setMsg({ tone: r.data.status === "active" ? "ok" : "warn", text: `Fotocheck ${String(r.data.credential_number ?? "")} emitido${r.data.status === "active" ? "" : " (queda bloqueado hasta cumplir los requisitos)"}.` });
+      const on = r.data.status === "enabled" || r.data.status === "expiring";
+      setMsg({ tone: on ? "ok" : "warn", text: `Fotocheck ${String(r.data.credential_number ?? "")} emitido${on ? "" : " (queda no habilitado hasta cumplir los requisitos)"}.` });
       evaluate();
       loadSummary();
     } catch (e) {
@@ -95,9 +96,9 @@ export function FotIssue({ readOnly }: { readOnly: boolean }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Fotochecks vigentes" value={k ? String(k.active) : "—"} color="text-ok" href={recordsHref("FOT", "credentials", { filters: { status: "active" } })} />
-        <Kpi label="Por vencer (30 días)" value={k ? String(k.expiring) : "—"} color="text-amber-ink" href={recordsHref("FOT", "credentials", { filters: { status: "active" } })} />
-        <Kpi label="No habilitados" value={k ? String(k.not_enabled) : "—"} color="text-bad" href={recordsHref("FOT", "credentials", { filters: { status: "blocked,expired" } })} />
+        <Kpi label="Fotochecks vigentes" value={k ? String(k.active) : "—"} color="text-ok" href={recordsHref("FOT", "credentials", { filters: { status: "enabled,expiring" } })} />
+        <Kpi label="Por vencer (30 días)" value={k ? String(k.expiring) : "—"} color="text-amber-ink" href={recordsHref("FOT", "credentials", { filters: { status: "enabled,expiring" } })} />
+        <Kpi label="No habilitados" value={k ? String(k.not_enabled) : "—"} color="text-bad" href={recordsHref("FOT", "credentials", { filters: { status: "not_enabled" } })} />
         <Kpi label="Verificaciones este mes" value={k ? String(k.verifications_month) : "—"} sub="En portería y campo" />
       </div>
 

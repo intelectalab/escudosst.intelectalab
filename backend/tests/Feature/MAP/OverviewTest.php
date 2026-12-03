@@ -43,7 +43,7 @@ it('lista los mapas con el semáforo de coherencia y devuelve el vigente de la s
 
     // Mapa vigente de la sede (enlace desde inducciones y simulacros).
     expect($this->getJson("/api/v1/map/current?site_id={$site}", $h)->assertOk()->json('data'))->toBeNull();
-    DB::update("update risk_maps set status = 'current' where id = ?", [$map]);
+    DB::update("update risk_maps set status = 'effective' where id = ?", [$map]);
     expect($this->getJson("/api/v1/map/current?site_id={$site}", $h)->assertOk()->json('data.id'))->toBe($map);
 });
 
@@ -67,4 +67,28 @@ it('acepta el plano en PDF y dibuja su primera página como imagen', function ()
     // Una imagen se entrega tal cual.
     $img = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('plano.png', 50, 40), 'module' => 'MAP'], $h)->json('data.id');
     expect($this->get("/api/v1/files/{$img}/preview", $h)->assertOk()->headers->get('Content-Type'))->toBe('image/png');
+});
+
+it('§9: el mapa usa los estados de la ficha (vigente → reemplazado; vigente ↔ requiere revisión)', function () {
+    $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
+    $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'MAP-E'.random_int(100, 999), 'name' => 'Planta Estados'], $h)->json('data.id');
+    $new = function () use ($h, $site) {
+        $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('plano.png', 400, 300), 'module' => 'MAP'], $h)->json('data.id');
+
+        return $this->postJson('/api/v1/records/MAP/risk_maps', ['site_id' => $site, 'title' => 'Nave E', 'plan_file_id' => $file], $h)->assertCreated()->json('data.id');
+    };
+    $first = $new();
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$first}", ['status' => 'approved'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$first}", ['status' => 'current'], $h)->assertStatus(422);
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$first}", ['status' => 'effective'], $h)->assertOk()->assertJsonPath('data.status', 'effective');
+
+    $second = $new();
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$second}", ['status' => 'approved'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$second}", ['status' => 'effective'], $h)->assertOk();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    expect(DB::selectOne('select status from risk_maps where id = ?', [$first])->status)->toBe('superseded');
+
+    DB::update("update risk_maps set status = 'review_required' where id = ?", [$second]);
+    $this->patchJson("/api/v1/records/MAP/risk_maps/{$second}", ['status' => 'effective'], $h)->assertOk()->assertJsonPath('data.status', 'effective');
+    expect($this->getJson("/api/v1/map/current?site_id={$site}", $h)->assertOk()->json('data.id'))->toBe($second);
 });

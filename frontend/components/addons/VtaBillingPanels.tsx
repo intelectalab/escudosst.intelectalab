@@ -103,7 +103,7 @@ export function VtaGatewayPanel() {
 type Series = { id: string; document_type: string; for_document_type: string | null; series: string; next_number: number; provider: string; is_active: boolean };
 type Doc = {
   id: string; order_id: string; order_number: string; document_type: string; type_label: string; series: string; number: number; issue_date: string; customer_name: string; total: number;
-  provider: string; sunat_status: string; status_label: string; sunat_description: string | null; retry_count: number; next_retry_at: string | null; last_error: string | null;
+  provider: string; status: string; status_label: string; sunat_description: string | null; retry_count: number; next_retry_at: string | null; last_error: string | null;
   related_document_id: string | null; has_pdf: boolean; has_xml: boolean; has_cdr: boolean; manual: boolean;
 };
 type InvData = {
@@ -183,9 +183,9 @@ export function VtaInvoicesPanel() {
 
 function DocRow({ doc, onDone, onFail }: { doc: Doc; onDone: (t: string) => void; onFail: (e: unknown) => void }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ series: doc.series, number: String(doc.number), issue_date: limaToday(), sunat_status: "accepted", sunat_description: "" });
-  const pending = ["pending", "not_sent"].includes(doc.sunat_status);
-  const color = doc.sunat_status === "rejected" ? "text-bad" : ["accepted", "observed"].includes(doc.sunat_status) ? "text-ok" : "text-muted";
+  const [f, setF] = useState({ series: doc.series, number: String(doc.number), issue_date: limaToday(), status: "accepted", sunat_description: "" });
+  const pending = doc.status === "pending";
+  const color = doc.status === "rejected" ? "text-bad" : doc.status === "accepted" ? "text-ok" : "text-muted";
   const post = (path: string, body: unknown, text: string) => api(path, { method: "POST", withCompany: true, body }).then(() => onDone(text)).catch(onFail);
   const upload = async (kind: string, file: File) => {
     const body = new FormData();
@@ -219,8 +219,9 @@ function DocRow({ doc, onDone, onFail }: { doc: Doc; onDone: (t: string) => void
           <label>Número<input type="number" min={1} className="input mt-1 !w-24" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></label>
           <label>Fecha de emisión<input type="date" max={limaToday()} className="input mt-1 !w-36" value={f.issue_date} onChange={(e) => setF({ ...f, issue_date: e.target.value })} /></label>
           <label>Estado en SUNAT
-            <select className="input mt-1 !w-44" value={f.sunat_status} onChange={(e) => setF({ ...f, sunat_status: e.target.value })}>
-              <option value="sent">Enviado</option><option value="accepted">Aceptado</option><option value="observed">Aceptado con observaciones</option><option value="rejected">Rechazado</option><option value="voided">Anulado</option>
+            <select className="input mt-1 !w-44" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+              <option value="sent">Enviado</option><option value="accepted">Aceptado (con o sin observaciones)</option><option value="rejected">Rechazado</option><option value="voided">Anulado</option>
+
             </select>
           </label>
           <label>Observación<input className="input mt-1 !w-48" value={f.sunat_description} onChange={(e) => setF({ ...f, sunat_description: e.target.value })} /></label>

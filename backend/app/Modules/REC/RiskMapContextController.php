@@ -44,8 +44,8 @@ class RiskMapContextController extends Controller
         foreach ($equipment as $e) {
             $e->expired = $e->status === 'out_of_service' || collect([$e->next_recharge_on, $e->next_inspection_on, $e->expires_on])->filter()->contains(fn ($d) => substr($d, 0, 10) < $today);
         }
-        $newer = in_array($map->status, ['current', 'review_required'], true) ? null : DB::selectOne(
-            "select id, version_number, title from risk_maps where deleted_at is null and status in ('current', 'review_required') and id <> ?
+        $newer = in_array($map->status, ['effective', 'review_required'], true) ? null : DB::selectOne(
+            "select id, version_number, title from risk_maps where deleted_at is null and status in ('effective', 'review_required') and id <> ?
                 and site_id is not distinct from ?::uuid and area_id is not distinct from ?::uuid and floor_label is not distinct from ? order by version_number desc limit 1",
             [$map->id, $map->site_id, $map->area_id, $map->floor_label]);
 

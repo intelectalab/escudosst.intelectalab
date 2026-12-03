@@ -87,8 +87,10 @@ class EmoScheduleController extends Controller
                 continue;
             }
             try {
-                $records->create($res, array_filter(['worker_id' => $w, 'exam_type' => $d['exam_type'], 'scheduled_at' => $d['scheduled_at'],
-                    'clinic_name' => $d['clinic_name'] ?? null, 'clinic_ruc' => $d['clinic_ruc'] ?? null], fn ($x) => $x !== null));
+                // M-EMO §9 created → scheduled: la orden creada sin fecha (revisión diaria o cese) del mismo tipo se agenda en lugar de duplicarla.
+                $open = DB::selectOne("select id from medical_exam_orders where worker_id = ? and exam_type = ? and status = 'created' and deleted_at is null order by created_at limit 1", [$w, $d['exam_type']]);
+                $fields = array_filter(['scheduled_at' => $d['scheduled_at'], 'clinic_name' => $d['clinic_name'] ?? null, 'clinic_ruc' => $d['clinic_ruc'] ?? null], fn ($x) => $x !== null);
+                $open ? $records->update($res, $open->id, $fields) : $records->create($res, ['worker_id' => $w, 'exam_type' => $d['exam_type']] + $fields);
                 $created++;
             } catch (\Throwable $e) {
                 $skipped[] = "{$name}: ".($e instanceof ApiProblem ? (collect($e->extra['errors'] ?? [])->flatten()->first() ?? ($e->detail ?? $e->title)) : 'no se pudo programar');

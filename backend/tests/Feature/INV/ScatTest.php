@@ -49,7 +49,7 @@ it('guarda el análisis SCAT como causas enlazadas y la NAC se convierte en acci
         ->and($rows['S07']->cause_category)->toBe('unsafe_condition')
         ->and($rows['FT06']->cause_level)->toBe('basic')->and($rows['FT06']->parent_cause_id)->toBe($rows['A09']->id)
         ->and($rows['NAC04-E']->cause_level)->toBe('lack_of_control')->and($rows['NAC04-E']->parent_cause_id)->toBe($rows['FT06']->id);
-    expect(DB::selectOne('select status from investigations where id = ?', [$inv])->status)->toBe('analysis');
+    expect(DB::selectOne('select status from investigations where id = ?', [$inv])->status)->toBe('in_analysis');
 
     // La NAC se convierte en acción correctiva con el flujo existente.
     $user = DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id;

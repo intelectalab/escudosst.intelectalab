@@ -98,7 +98,7 @@ class AulAdminController extends Controller
 
         return response()->json(['data' => [
             'kpis' => [
-                'published' => count($pub), 'drafts' => count($courses) - count($pub),
+                'published' => count($pub), 'drafts' => count(array_filter($courses, fn ($c) => $c->status === 'draft')),
                 'active_enrollments' => array_sum(array_map(fn ($c) => (int) $c->active, $courses)),
                 'passed' => array_sum(array_map(fn ($c) => (int) $c->passed, $courses)),
                 'hours_month' => $hours,
@@ -170,7 +170,14 @@ class AulAdminController extends Controller
     {
         $c = $this->find($id);
         $res = Registry::resource('AUL', 'courses');
+        if (in_array($c->status, ['closed', 'archived'], true)) {
+            throw new ApiProblem(409, 'conflict', $c->status === 'closed' ? 'Curso cerrado' : 'Curso archivado',
+                'Esta versión del curso ya fue reemplazada por una nueva: no se publica ni vuelve a borrador.');
+        }
         if (! $request->boolean('publish', true)) {
+            if ($c->status !== 'published') {
+                throw new ApiProblem(409, 'conflict', 'Curso en borrador', 'El curso ya está en borrador.');
+            }
             if (DB::selectOne("select 1 as ok from course_enrollments where course_id = ? and deleted_at is null and status <> 'cancelled'", [$id])) {
                 throw new ApiProblem(409, 'conflict', 'Curso con matriculados', 'El curso tiene matriculados: no vuelve a borrador. Crea una nueva versión para cambiarlo.');
             }
@@ -198,9 +205,11 @@ class AulAdminController extends Controller
         }
 
         $out = $this->records->update($res, $id, ['status' => 'published', 'published_at' => now()->toIso8601String(), 'published_by' => (string) auth()->id()]);
-        // RN-AUL-17: al publicar la versión nueva, la anterior se archiva (sus matrículas en curso terminan en ella).
+        // RN-AUL-17 / M-AUL §9: al publicar la versión nueva, la anterior se cierra (no recibe matrículas; las que siguen en curso
+        // terminan en ella) y se archiva al terminar sus matrículas (enseguida si no le queda ninguna; si no, en escudo:aul-alerts).
         if ($c->previous_course_id) {
-            DB::update("update courses set status = 'archived', updated_at = now() where id = ? and status = 'published'", [$c->previous_course_id]);
+            DB::update("update courses set status = 'closed', updated_at = now() where id = ? and status = 'published'", [$c->previous_course_id]);
+            CourseLifecycle::archiveFinished(DB::connection(), $c->previous_course_id);
         }
 
         return response()->json(['data' => $out]);
@@ -525,7 +534,7 @@ class AulAdminController extends Controller
     {
         $this->staff();
         $funnel = DB::selectOne(
-            "select count(*) as total, count(*) filter (where status = 'suggested') as suggested, count(*) filter (where sent_at is not null) as sent,
+            "select count(*) as total, count(*) filter (where status = 'suggested') as suggested, count(*) filter (where status = 'approved') as approved, count(*) filter (where sent_at is not null) as sent,
                     count(*) filter (where viewed_at is not null) as viewed, count(*) filter (where clicked_at is not null) as clicked,
                     count(*) filter (where status = 'converted') as converted, count(*) filter (where status = 'dismissed') as dismissed
                from course_recommendations where deleted_at is null");
@@ -539,10 +548,10 @@ class AulAdminController extends Controller
                left join recommendation_rules rr on rr.id = r.rule_id left join users u on u.id = r.recommended_by
               where r.deleted_at is null order by r.status <> 'suggested', r.created_at desc limit 200");
         $rules = DB::select(
-            "select r.id, r.code, r.name, r.rule_type, r.audience, r.channels, r.is_active, r.max_sends_per_person, r.send_period_days, r.last_run_at, r.last_run_count,
+            "select r.id, r.code, r.name, r.rule_type, r.audience, r.channels, r.is_active, r.status, r.max_sends_per_person, r.send_period_days, r.last_run_at, r.last_run_count,
                     r.last_run_status, r.parameters, r.course_ids, r.requires_consent,
                     (select count(*) from course_recommendations x where x.rule_id = r.id and x.deleted_at is null) as sent_total
-               from recommendation_rules r where r.deleted_at is null order by r.is_active desc, r.priority, r.name");
+               from recommendation_rules r where r.deleted_at is null order by r.is_active desc, r.status = 'archived', r.priority, r.name");
         foreach ($rules as $r) {
             $r->channels = is_string($r->channels) ? array_values(array_filter(explode(',', trim($r->channels, '{}')))) : $r->channels;
             $r->course_ids = is_string($r->course_ids) ? array_values(array_filter(explode(',', trim($r->course_ids, '{}')))) : ($r->course_ids ?? []);
@@ -655,7 +664,8 @@ class AulAdminController extends Controller
         if ($r->status !== 'suggested') {
             throw new ApiProblem(409, 'conflict', 'Ya revisada', 'Esta recomendación ya se aprobó o se descartó.');
         }
-        $row = $this->records->update(Registry::resource('AUL', 'course_recommendations'), $id, ['status' => 'sent', 'sent_at' => now()->toIso8601String(), 'recommended_by' => $r->recommended_by ?? (string) auth()->id()]);
+        // M-AUL §9: queda «aprobada»; el envío (escudo:aul-recommendations-deliver) la publica en el portal y la manda por su canal.
+        $row = $this->records->update(Registry::resource('AUL', 'course_recommendations'), $id, ['status' => 'approved', 'recommended_by' => $r->recommended_by ?? (string) auth()->id()]);
 
         return response()->json(['data' => $row]);
     }

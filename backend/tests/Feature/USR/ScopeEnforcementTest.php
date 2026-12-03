@@ -262,12 +262,12 @@ it('fotochecks: resumen, lote, historial y evaluación solo con los trabajadores
     [$ca, $cb] = scpDb(function () use ($wa, $wb) {
         $type = DB::selectOne('select id from credential_types where deleted_at is null order by name limit 1')->id;
         $mk = fn (string $w, string $n) => DB::selectOne("insert into credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, expires_on)
-            values (?, ?, ?, ?, sha256(convert_to(?, 'UTF8')), 'active', current_date + 200) returning id", [ANDINAS_ID, $type, $w, $n, $n])->id;
+            values (?, ?, ?, ?, sha256(convert_to(?, 'UTF8')), 'enabled', current_date + 200) returning id", [ANDINAS_ID, $type, $w, $n, $n])->id;
 
         return [$mk($wa, 'SCP-FOT-A-'.random_int(1000, 9999)), $mk($wb, 'SCP-FOT-B-'.random_int(1000, 9999))];
     });
     $active = fn (?array $sites) => (int) scpDb(fn () => DB::selectOne("select count(*) as n from credentials c left join workers w on w.id = c.worker_id
-        where c.deleted_at is null and c.status = 'active' and (c.expires_on is null or c.expires_on >= current_date)".($sites ? ' and (c.worker_id is null or w.current_site_id = any(?::uuid[]) or (w.current_site_id is null and w.current_area_id is null))' : ''),
+        where c.deleted_at is null and c.status in ('enabled', 'expiring') and (c.expires_on is null or c.expires_on >= current_date)".($sites ? ' and (c.worker_id is null or w.current_site_id = any(?::uuid[]) or (w.current_site_id is null and w.current_area_id is null))' : ''),
         $sites ? ['{'.implode(',', $sites).'}'] : [])->n);
 
     $h = scpScoped();

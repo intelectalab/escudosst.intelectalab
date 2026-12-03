@@ -14,7 +14,7 @@ const parse = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : typeof v
 const errText = (e: unknown) => (e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : "No se pudo guardar.");
 
 export function InvWorkspace({ row, readOnly, onChanged }: { row: RecordRow; readOnly: boolean; onChanged: () => void }) {
-  const locked = readOnly || ["approved", "actions_in_progress", "closed"].includes(String(row.status));
+  const locked = readOnly || ["approved", "closed"].includes(String(row.status));
   const [steps, setSteps] = useState<Step[]>(parse<Step>(row.chronology));
   const [ints, setInts] = useState<Interview[]>(parse<Interview>(row.interviews));
   const [files, setFiles] = useState<string[]>(parse<string>(row.evidence_file_ids));

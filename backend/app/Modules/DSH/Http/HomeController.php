@@ -324,7 +324,7 @@ class HomeController extends Controller
             ['PLA', 'annual_plans', "select id, title as name, 'Plan anual '||year as kind, updated_at from annual_plans where deleted_at is null and status = 'in_review'"],
             ['PAS', 'annual_programs', "select id, title as name, 'Programa anual '||year as kind, updated_at from annual_programs where deleted_at is null and status = 'committee_review'"],
             ['PRE', 'budgets', "select id, title as name, 'Presupuesto '||year as kind, updated_at from budgets where deleted_at is null and status = 'in_review'"],
-            ['RIS', 'risst_versions', "select id, title as name, 'Reglamento interno v'||version_number as kind, updated_at from risst_versions where deleted_at is null and status = 'in_review'"],
+            ['RIS', 'risst_versions', "select id, title as name, 'Reglamento interno v'||version_number as kind, updated_at from risst_versions where deleted_at is null and status = 'submitted'"],
             ['IPC', 'iperc_versions', "select m.id, m.code||' · '||m.title as name, 'Matriz IPERC v'||v.version_number as kind, v.updated_at from iperc_versions v join iperc_matrices m on m.id = v.iperc_matrix_id where v.deleted_at is null and v.status = 'in_review'"],
             ['MAP', 'risk_maps', "select id, title as name, 'Mapa de riesgos' as kind, updated_at from risk_maps where deleted_at is null and status = 'in_review'"],
         ];

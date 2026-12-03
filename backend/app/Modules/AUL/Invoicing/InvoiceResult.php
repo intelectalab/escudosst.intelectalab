@@ -3,12 +3,14 @@
 namespace App\Modules\AUL\Invoicing;
 
 /**
- * Respuesta del proveedor de comprobantes traducida a los estados de sales_documents.sunat_status
- * (pending → sent → accepted / observed / rejected → voided).
+ * Respuesta del proveedor de comprobantes traducida al estado de sales_documents.status (M-VTA §9:
+ * pending → sent → accepted / rejected → voided). Lo aceptado con observaciones se informa como accepted, con la
+ * observación en $description.
  */
 final class InvoiceResult
 {
-    public const STATUSES = ['pending', 'sent', 'accepted', 'observed', 'rejected', 'voided'];
+    public const STATUSES = ['pending', 'sent', 'accepted', 'rejected', 'voided'];
+
 
     public function __construct(
         public readonly string $status,

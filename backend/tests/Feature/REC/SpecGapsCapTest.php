@@ -174,7 +174,7 @@ it('el aviso del fotocheck por vencer enlaza a la recomendación de recapacitaci
     $type = DB::selectOne("insert into credential_types (company_id, code, name) values (?, ?, 'Fotocheck recapacitación') returning id", [HUAYLAS_ID, 'FR'.random_int(1000, 99999)])->id;
     DB::insert("insert into credential_requirements (company_id, credential_type_id, requirement_type, training_id, description) values (?, ?, 'training', ?, 'Trabajo en altura')", [HUAYLAS_ID, $type, $training]);
     $cred = DB::selectOne("insert into credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, valid_from, expires_on)
-                           values (?, ?, ?, ?, decode(md5(random()::text), 'hex'), 'active', current_date - 300, current_date + 5) returning id", [HUAYLAS_ID, $type, $w, 'FR-'.random_int(100000, 999999)])->id;
+                           values (?, ?, ?, ?, decode(md5(random()::text), 'hex'), 'expiring', current_date - 300, current_date + 5) returning id", [HUAYLAS_ID, $type, $w, 'FR-'.random_int(100000, 999999)])->id;
     $me = DB::connection('platform')->selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;
     $rec = fn (string $c, string $reason, string $ago) => DB::selectOne("insert into course_recommendations (company_id, course_id, worker_id, source, recommended_by, target_scope, reason_code, message, channel, status, sent_at, dedupe_key, created_at)
         values (?, ?, ?, 'manual', ?, 'person', ?, 'Recomendado', 'in_app', 'sent', now(), ?, now() - ?::interval) returning id", [HUAYLAS_ID, $c, $w, $me, $reason, 'sc-'.uniqid(), $ago])->id;

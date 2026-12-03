@@ -351,7 +351,7 @@ class DiagnosisController extends Controller
     {
         $min = (int) LegalParams::number('drills_per_year', 1);
         $rows = DB::select(
-            "select s.name, (select count(*) from drills d where d.site_id = s.id and d.deleted_at is null and d.status in ('executed', 'evaluated')
+            "select s.name, (select count(*) from drills d where d.site_id = s.id and d.deleted_at is null and d.status in ('executed', 'evaluated', 'closed')
                                 and extract(year from coalesce(d.executed_at, d.scheduled_at)) = ?) as n
                from sites s where s.deleted_at is null and exists (select 1 from workers w where w.current_site_id = s.id and w.status = 'active' and w.deleted_at is null)
               order by s.name", [$year]);
@@ -431,14 +431,14 @@ class DiagnosisController extends Controller
             return $this->area('Política y RISST', 'POL', 'sst_policies', $p ? 100 : 0,
                 ($p ? 'Política vigente.' : 'No hay una política de SST vigente.')." El RISST es obligatorio desde {$min} trabajadores.");
         }
-        $r = DB::selectOne("select id from risst_versions where status = 'current' and deleted_at is null limit 1");
-        // RN-RIS-06: solo cuenta la entrega hecha (entregada o firmada); quien ingresó hace menos de risst_delivery_grace_days aún está en plazo
+        $r = DB::selectOne("select id from risst_versions where status = 'effective' and deleted_at is null limit 1");
+        // RN-RIS-06: solo cuenta la entrega hecha (con la firma o el cargo firmado); quien ingresó hace menos de risst_delivery_grace_days aún está en plazo
         // y no se cuenta como brecha. Las pendientes fuera de plazo sí.
         $grace = (int) LegalParams::number('risst_delivery_grace_days', 30);
         $d = $r ? DB::selectOne(
             "select count(*) filter (where x.done) as done, count(*) filter (where not x.done and (w.hire_on is null or w.hire_on + ?::int < current_date)) as late
                from workers w
-               left join lateral (select bool_or(d.status = 'signed') as done from risst_deliveries d
+               left join lateral (select bool_or(d.status = 'delivered') as done from risst_deliveries d
                                    where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null) x0 on true
                cross join lateral (select coalesce(x0.done, false) as done) x
               where w.deleted_at is null and w.status = 'active'", [$grace, $r->id]) : null;
@@ -448,7 +448,7 @@ class DiagnosisController extends Controller
         $lateNames = $r && $late ? array_column(DB::select(
             "select w.full_name from workers w
               where w.deleted_at is null and w.status = 'active' and (w.hire_on is null or w.hire_on + ?::int < current_date)
-                and not exists (select 1 from risst_deliveries d where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null and d.status = 'signed')
+                and not exists (select 1 from risst_deliveries d where d.risst_version_id = ? and d.worker_id = w.id and d.deleted_at is null and d.status = 'delivered')
               order by w.full_name", [$grace, $r->id]), 'full_name') : [];
         $due = $deliv + $late;
         $pct = ($p ? 50 : 0) + ($r ? 50 * ($due ? $deliv / $due : 1) : 0);

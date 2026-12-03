@@ -131,7 +131,7 @@ final class ExamEngine
 
     public static function openAttempt(string $enrollmentId, string $lessonId): ?object
     {
-        return DB::selectOne("select * from quiz_attempts where enrollment_id = ? and lesson_id = ? and deleted_at is null and status = 'in_progress' order by attempt_number desc limit 1", [$enrollmentId, $lessonId]);
+        return DB::selectOne("select * from quiz_attempts where enrollment_id = ? and lesson_id = ? and deleted_at is null and status = 'started' order by attempt_number desc limit 1", [$enrollmentId, $lessonId]);
     }
 
     /** Inicia un intento (o devuelve el que está abierto). Respeta el límite de intentos (RN-AUL-15). */
@@ -163,7 +163,7 @@ final class ExamEngine
 
         return DB::selectOne(
             "insert into quiz_attempts (company_id, enrollment_id, lesson_id, source, attempt_number, question_set, started_at, expires_at, answers, status, created_by, updated_by)
-             values (?, ?, ?, 'internal', ?, ?::jsonb, now(), case when ?::int is null then null else now() + make_interval(mins => ?::int) end, '{}'::jsonb, 'in_progress', ?, ?)
+             values (?, ?, ?, 'internal', ?, ?::jsonb, now(), case when ?::int is null then null else now() + make_interval(mins => ?::int) end, '{}'::jsonb, 'started', ?, ?)
              returning *",
             [$e->company_id, $e->id, $lesson->id, $used + 1, json_encode($set), $limit, $limit, $me, $me]
         );
@@ -177,7 +177,7 @@ final class ExamEngine
     /** Guarda respuestas parciales (autoguardado). Un intento enviado o vencido ya no cambia. */
     public static function save(object $attempt, array $answers): void
     {
-        if ($attempt->status !== 'in_progress' || self::expired($attempt)) {
+        if ($attempt->status !== 'started' || self::expired($attempt)) {
             throw new ApiProblem(409, 'conflict', 'Intento cerrado', 'El intento ya se envió o se agotó su tiempo.');
         }
         DB::update('update quiz_attempts set answers = ?::jsonb, updated_at = now() where id = ?', [json_encode(self::clean($attempt, $answers)), $attempt->id]);
@@ -190,7 +190,7 @@ final class ExamEngine
      */
     public static function submit(object $e, object $lesson, object $attempt, ?array $answers): array
     {
-        if ($attempt->status !== 'in_progress') {
+        if ($attempt->status !== 'started') {
             throw new ApiProblem(409, 'conflict', 'Intento enviado', 'Este intento ya se envió: no se modifica (RN-AUL-15).');
         }
         $saved = json_decode($attempt->answers ?? '{}', true) ?: [];

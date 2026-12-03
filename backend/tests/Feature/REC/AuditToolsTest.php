@@ -41,7 +41,7 @@ it('aplica las reglas de auditoría y prepara el checklist y el acceso del audit
     expect(DB::selectOne('select external_auditor_membership_id from audits where id = ?', [$id])->external_auditor_membership_id)->toBe($acc['membership_id']);
     DB::select("select set_config('app.company_id', '', false)");
 
-    foreach (['in_progress', 'completed'] as $st) {
+    foreach (['in_progress', 'report_pending'] as $st) {
         $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => $st, 'conclusions' => 'Cumple en lo sustancial.'], $this->h)->assertOk();
     }
     $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');

@@ -12,7 +12,8 @@ use Throwable;
 
 /**
  * M-AUL §10 «Curso recomendado» (app, correo y WhatsApp) y RN-AUL-28/29/30; M-VTA RN-VTA-22 (campañas). Cada pocos minutos
- * (escudo:aul-recommendations-deliver) envía por correo o WhatsApp las recomendaciones publicadas («enviadas») cuyo canal es
+ * (escudo:aul-recommendations-deliver) publica en el portal las recomendaciones aprobadas (M-AUL §9 approved → sent; al
+ * trabajador le llega el aviso en la app) y envía por correo o WhatsApp las recomendaciones publicadas («enviadas») cuyo canal es
  * correo o WhatsApp; el límite de envíos ya se aplicó al crearlas (las que lo superan nacen solo para el portal). Al enviar:
  *  - Participante externo o representante de una empresa compradora: solo con consentimiento de publicidad vigente
  *    (RN-AUL-29); el mensaje lleva el enlace para darse de baja, que retira ese consentimiento.
@@ -62,6 +63,7 @@ final class RecommendationDelivery
         if (! $db->selectOne("select 1 as ok from feature_flags where module_code = 'AUL' and mode = 'enabled' and deleted_at is null")) {
             return $out;
         }
+        $this->publishApproved($db, $company);
         $rows = $db->select(
             "select r.id, r.course_id, r.course_offer_id, r.worker_id, r.external_learner_id, r.buyer_company_ruc, r.reason_code, r.message, r.channel,
                     c.title as course_title,
@@ -92,6 +94,21 @@ final class RecommendationDelivery
         }
 
         return $out;
+    }
+
+    /** M-AUL §9: las aprobadas pasan a «enviada» (publicadas en el portal); el trabajador recibe el aviso «Curso recomendado» en la app. */
+    private function publishApproved(ConnectionInterface $db, string $company): void
+    {
+        $rows = $db->select("update course_recommendations r set status = 'sent', sent_at = now(), updated_at = now()
+                               from courses c where c.id = r.course_id and r.deleted_at is null and r.status = 'approved'
+                             returning r.id, r.worker_id, r.message, c.title as course_title");
+        foreach ($rows as $r) {
+            if ($r->worker_id) {
+                $db->insert('insert into notifications (company_id, event_code, subject_type, subject_id, recipient_worker_id, title, body, link, priority, dedupe_key)
+                             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing',
+                    [$company, 'aul.course_recommended', 'AUL', $r->id, $r->worker_id, 'Curso recomendado: '.$r->course_title, mb_substr(trim((string) $r->message) ?: "Te recomendamos el curso «{$r->course_title}».", 0, 500), '/m/aul', 'normal', 'aul-rec:'.$r->id]);
+            }
+        }
     }
 
     /** @return array{0: bool, 1: ?string} enviado y, si no, el motivo */

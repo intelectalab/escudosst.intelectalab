@@ -36,10 +36,10 @@ class IsoPseController extends Controller
         'PTR' => ["select count(*) as n from work_permits where deleted_at is null and status = 'closed'", 'permisos de alto riesgo cerrados'],
         'PET' => ["select count(*) as n from procedure_versions where deleted_at is null and status = 'current'", 'procedimientos vigentes'],
         'CTR' => ["select count(*) as n from contractor_accreditations where deleted_at is null and status = 'accredited'", 'contratistas acreditados'],
-        'SIM' => ["select count(*) as n from drills where deleted_at is null and status in ('executed','evaluated')", 'simulacros realizados'],
+        'SIM' => ["select count(*) as n from drills where deleted_at is null and status in ('executed','evaluated','closed')", 'simulacros realizados'],
         'EPP' => ['select count(*) as n from ppe_deliveries where deleted_at is null', 'entregas de EPP'],
         'EST' => ['select count(*) as n from monthly_statistics where deleted_at is null', 'meses con estadísticas'],
-        'AUI' => ["select count(*) as n from audits where deleted_at is null and status in ('completed','closed')", 'auditorías completadas'],
+        'AUI' => ["select count(*) as n from audits where deleted_at is null and status in ('report_pending','closed')", 'auditorías completadas'],
         'MAG' => ['select count(*) as n from measurements where deleted_at is null', 'mediciones de agentes'],
         'RVD' => ["select count(*) as n from management_reviews where deleted_at is null and status in ('completed','closed')", 'revisiones por la dirección'],
         'ACR' => ["select count(*) as n from corrective_actions where deleted_at is null and status = 'verified'", 'acciones verificadas'],
@@ -178,7 +178,7 @@ class IsoPseController extends Controller
         return response()->json(['data' => DB::select(
             "select p.id, p.code, p.name, p.sector, p.description, p.version_number,
                     (select count(*) from sector_pack_items i where i.sector_pack_id = p.id and i.deleted_at is null) as items,
-                    (select c.applied_at from company_sector_packs c where c.sector_pack_id = p.id and c.status = 'active' and c.deleted_at is null limit 1) as applied_at
+                    (select c.applied_at from company_sector_packs c where c.sector_pack_id = p.id and c.status <> 'uninstalled' and c.deleted_at is null limit 1) as applied_at
                from sector_packs p where p.deleted_at is null and p.status = 'published' order by p.name"
         )]);
     }
@@ -190,7 +190,7 @@ class IsoPseController extends Controller
         if (! $p) {
             throw ApiProblem::notFound('El paquete no existe.');
         }
-        if (DB::selectOne("select 1 as ok from company_sector_packs where sector_pack_id = ? and status = 'active' and deleted_at is null", [$id])) {
+        if (DB::selectOne("select 1 as ok from company_sector_packs where sector_pack_id = ? and status <> 'uninstalled' and deleted_at is null", [$id])) {
             throw new ApiProblem(409, 'conflict', 'Ya aplicado', 'Tu empresa ya tiene este paquete.');
         }
         $applied = [];
@@ -211,7 +211,7 @@ class IsoPseController extends Controller
             }
         }
         DB::insert("insert into company_sector_packs (company_id, sector_pack_id, pack_version, applied_at, applied_by, items_applied, status, created_by, updated_by)
-                    values (?, ?, ?, now(), ?, ?::jsonb, 'active', ?, ?)",
+                    values (?, ?, ?, now(), ?, ?::jsonb, 'installed', ?, ?)",
             [app(CompanyContext::class)->companyId, $id, (int) $p->version_number, (string) auth()->id(), json_encode($applied, JSON_UNESCAPED_UNICODE), (string) auth()->id(), (string) auth()->id()]);
 
         return response()->json(['data' => ['pack' => $p->name, 'applied' => $applied]]);

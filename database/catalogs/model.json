@@ -16070,9 +16070,9 @@
     "default": "'draft'",
     "values": [
      "draft",
-     "in_review",
+     "submitted",
      "approved",
-     "current",
+     "effective",
      "obsolete"
     ],
     "ref": null,
@@ -16342,7 +16342,6 @@
     "values": [
      "pending",
      "delivered",
-     "signed",
      "voided"
     ],
     "ref": null,
@@ -20393,9 +20392,9 @@
      "draft",
      "in_review",
      "approved",
-     "current",
+     "effective",
      "review_required",
-     "obsolete"
+     "superseded"
     ],
     "ref": null,
     "encrypted": false,
@@ -21468,8 +21467,7 @@
     "values": [
      "planned",
      "in_progress",
-     "completed",
-     "report_received",
+     "results_loaded",
      "closed"
     ],
     "ref": null,
@@ -26089,10 +26087,10 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'held'",
+    "default": "'draft'",
     "values": [
-     "scheduled",
-     "held",
+     "draft",
+     "closed",
      "cancelled"
     ],
     "ref": null,
@@ -31393,6 +31391,7 @@
      "planned",
      "executed",
      "evaluated",
+     "closed",
      "cancelled"
     ],
     "ref": null,
@@ -34811,6 +34810,7 @@
     "values": [
      "draft",
      "published",
+     "closed",
      "archived"
     ],
     "ref": null,
@@ -36079,12 +36079,11 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'in_progress'",
+    "default": "'started'",
     "values": [
-     "in_progress",
+     "started",
      "submitted",
-     "graded",
-     "expired"
+     "graded"
     ],
     "ref": null,
     "encrypted": false,
@@ -37978,9 +37977,9 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'pending'",
+    "default": "'draft'",
     "values": [
-     "pending",
+     "draft",
      "active",
      "error",
      "disabled"
@@ -38288,6 +38287,22 @@
     "encrypted": false,
     "generated": null,
     "comment": null
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "not_null": true,
+    "default": "'draft'",
+    "values": [
+     "draft",
+     "active",
+     "paused",
+     "archived"
+    ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[AUL] Estado de la regla (M-AUL §9): draft → active ↔ paused → archived; is_active = status active"
    },
    {
     "name": "last_run_at",
@@ -38618,6 +38633,7 @@
     "default": "'suggested'",
     "values": [
      "suggested",
+     "approved",
      "sent",
      "viewed",
      "clicked",
@@ -39377,13 +39393,12 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'draft'",
+    "default": "'issued'",
     "values": [
-     "draft",
      "issued",
-     "active",
-     "blocked",
-     "expired",
+     "enabled",
+     "expiring",
+     "not_enabled",
      "revoked"
     ],
     "ref": null,
@@ -39920,13 +39935,14 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'scheduled'",
+    "default": "'created'",
     "values": [
+     "created",
      "scheduled",
      "attended",
      "no_show",
-     "results_received",
-     "fitness_issued",
+     "result_registered",
+     "closed",
      "cancelled"
     ],
     "ref": null,
@@ -41247,7 +41263,7 @@
      "draft",
      "published",
      "paused",
-     "archived"
+     "closed"
     ],
     "ref": null,
     "encrypted": false,
@@ -41960,13 +41976,15 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'pending'",
+    "default": "'pending_payment'",
     "values": [
-     "pending",
+     "draft",
+     "pending_payment",
      "paid",
-     "failed",
-     "voided",
+     "fulfilled",
      "expired",
+     "cancelled",
+     "failed",
      "partially_refunded",
      "refunded"
     ],
@@ -42116,8 +42134,8 @@
    "buyer_type <> 'company' OR (buyer_ruc IS NOT NULL AND buyer_legal_name IS NOT NULL)",
    "billing_document_type <> 'invoice' OR buyer_ruc IS NOT NULL",
    "buyer_ruc IS NULL OR buyer_ruc ~ '^(10|15|17|20)[0-9]{9}$'",
-   "status <> 'paid' OR paid_at IS NOT NULL",
-   "status <> 'voided' OR void_reason IS NOT NULL"
+   "status NOT IN ('paid', 'fulfilled') OR paid_at IS NOT NULL",
+   "status <> 'cancelled' OR void_reason IS NOT NULL"
   ],
   "uniques": [
    "order_number",
@@ -42731,11 +42749,12 @@
     "not_null": true,
     "default": null,
     "values": [
+     "created",
      "pending",
      "succeeded",
      "failed",
      "refunded",
-     "cancelled"
+     "partially_refunded"
     ],
     "ref": null,
     "encrypted": false,
@@ -43113,7 +43132,7 @@
      "active",
      "exhausted",
      "expired",
-     "voided"
+     "refunded"
     ],
     "ref": null,
     "encrypted": false,
@@ -43278,8 +43297,9 @@
     "default": "'assigned'",
     "values": [
      "assigned",
-     "consumed",
-     "revoked"
+     "started",
+     "completed",
+     "released"
     ],
     "ref": null,
     "encrypted": false,
@@ -43365,7 +43385,7 @@
    }
   ],
   "checks": [
-   "status <> 'revoked' OR (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL)"
+   "status <> 'released' OR (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL)"
   ],
   "uniques": [
    "course_license_id, external_learner_id"
@@ -43612,25 +43632,6 @@
     "comment": null
    },
    {
-    "name": "sunat_status",
-    "type": "text",
-    "not_null": true,
-    "default": "'pending'",
-    "values": [
-     "pending",
-     "sent",
-     "accepted",
-     "observed",
-     "rejected",
-     "voided",
-     "not_sent"
-    ],
-    "ref": null,
-    "encrypted": false,
-    "generated": null,
-    "comment": null
-   },
-   {
     "name": "sunat_response_code",
     "type": "text",
     "not_null": false,
@@ -43722,10 +43723,12 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'draft'",
+    "default": "'pending'",
     "values": [
-     "draft",
-     "issued",
+     "pending",
+     "sent",
+     "accepted",
+     "rejected",
      "voided"
     ],
     "ref": null,
@@ -45219,10 +45222,9 @@
     "default": "'open'",
     "values": [
      "open",
-     "analysis",
-     "committee_review",
+     "in_analysis",
+     "report_draft",
      "approved",
-     "actions_in_progress",
      "closed",
      "overdue"
     ],
@@ -46590,8 +46592,7 @@
     "values": [
      "planned",
      "in_progress",
-     "report_draft",
-     "completed",
+     "report_pending",
      "closed",
      "cancelled"
     ],
@@ -51278,14 +51279,15 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'queued'",
+    "default": "'draft'",
     "values": [
-     "queued",
-     "building",
+     "draft",
+     "collecting",
      "ready",
-     "ready_with_gaps",
-     "failed",
-     "archived"
+     "generated",
+     "shared",
+     "closed",
+     "failed"
     ],
     "ref": null,
     "encrypted": false,
@@ -51863,12 +51865,13 @@
     "name": "status",
     "type": "text",
     "not_null": true,
-    "default": "'active'",
+    "default": "'pending_approval'",
     "values": [
+     "pending_approval",
      "active",
      "expired",
-     "exhausted",
-     "revoked"
+     "revoked",
+     "exhausted"
     ],
     "ref": null,
     "encrypted": false,

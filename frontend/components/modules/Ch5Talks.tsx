@@ -259,7 +259,7 @@ export function Ch5Talks({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
 
 type CalTalk = { id: string; topic: string; area: string | null; site: string | null; speaker: string | null; shift: string | null; status: string; attendees: number; signed: number };
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre", "noviembre", "diciembre"];
-const STATUS: Record<string, string> = { scheduled: "Programada", held: "Realizada", cancelled: "Anulada" };
+const STATUS: Record<string, string> = { draft: "Borrador", closed: "Realizada", cancelled: "Anulada" };
 
 /** SCR-CH5-01: calendario del mes con las charlas de cada día (tema, área, expositor y asistencia firmada). */
 function TalkCalendar({ reload }: { reload: number }) {

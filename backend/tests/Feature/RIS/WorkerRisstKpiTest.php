@@ -24,11 +24,11 @@ function risAs(callable $fn): mixed
 function risVersion(): string
 {
     return risAs(function () {
-        DB::update("update risst_versions set status = 'obsolete' where status = 'current'");
+        DB::update("update risst_versions set status = 'obsolete' where status = 'effective'");
         $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from risst_versions')->n;
 
         return DB::selectOne("insert into risst_versions (company_id, version_number, title, status, effective_on, content_html, content_outline)
-                               values (?, ?, 'Reglamento interno', 'current', current_date, ?, ?::jsonb) returning id",
+                               values (?, ?, 'Reglamento interno', 'effective', current_date, ?, ?::jsonb) returning id",
             [HUAYLAS_ID, $n, '<h2>Disposiciones generales</h2><p>Objetivos</p><h2>Preparación ante emergencias</h2><p>Brigadas</p>', json_encode(['emergencies'])])->id;
     });
 }
@@ -50,7 +50,7 @@ it('muestra el RISST vigente al trabajador y «Recibí el RISST» firma su entre
 
     $this->postJson('/api/v1/me/worker/sign', ['kind' => 'risst', 'id' => $del, 'pin' => '736251', 'read_confirmed' => true], $wh)->assertOk()->assertJsonPath('data.status', 'signed');
     $d = risAs(fn () => DB::selectOne('select status, method, signature_id from risst_deliveries where id = ?', [$del]));
-    expect($d->status)->toBe('signed')->and($d->method)->toBe('app_signature')->and($d->signature_id)->not->toBeNull();
+    expect($d->status)->toBe('delivered')->and($d->method)->toBe('app_signature')->and($d->signature_id)->not->toBeNull();
     expect($this->getJson('/api/v1/me/worker/risst', $wh)->json('data.delivery.signed'))->toBeTrue();
 });
 
@@ -60,13 +60,13 @@ it('calcula el KPI «% RISST entregado» con las entregas firmadas de la versió
     [$active, $signed] = risAs(function () use ($ver) {
         $active = (int) DB::selectOne("select count(*) as n from workers where deleted_at is null and status = 'active'")->n;
         $w = DB::selectOne("select id from workers where deleted_at is null and status = 'active' limit 1")->id;
-        DB::update("update risst_deliveries set status = 'signed', method = 'physical_signed' where risst_version_id = ? and worker_id = ?", [$ver, $w]);
+        DB::update("update risst_deliveries set status = 'delivered', method = 'physical_signed' where risst_version_id = ? and worker_id = ?", [$ver, $w]);
         if (! DB::selectOne('select 1 as ok from risst_deliveries where risst_version_id = ? and worker_id = ?', [$ver, $w])) {
-            DB::insert("insert into risst_deliveries (company_id, risst_version_id, worker_id, status, method) values (?, ?, ?, 'signed', 'physical_signed')", [HUAYLAS_ID, $ver, $w]);
+            DB::insert("insert into risst_deliveries (company_id, risst_version_id, worker_id, status, method) values (?, ?, ?, 'delivered', 'physical_signed')", [HUAYLAS_ID, $ver, $w]);
         }
 
         return [$active, (int) DB::selectOne("select count(distinct worker_id) as n from risst_deliveries d join workers w on w.id = d.worker_id and w.status = 'active' and w.deleted_at is null
-                                               where d.risst_version_id = ? and d.status = 'signed' and d.deleted_at is null", [$ver])->n];
+                                               where d.risst_version_id = ? and d.status = 'delivered' and d.deleted_at is null", [$ver])->n];
     });
     $k = risAs(fn () => collect(app(KpiService::class)->overview((int) date('Y'), null))->firstWhere('code', 'risst_delivered'));
     expect($k)->not->toBeNull()->and($k['numerator'])->toBe($signed)->and($k['denominator'])->toBe($active)->and($k['color'])->toBeNull();

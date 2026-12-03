@@ -72,7 +72,7 @@ class VtaConversionController extends Controller
         $from = $p['from'] ?? now('America/Lima')->startOfMonth()->toDateString();
         $to = $p['to'] ?? now('America/Lima')->toDateString();
         $period = "r.deleted_at is null and (coalesce(r.sent_at, r.created_at) at time zone 'America/Lima')::date between ?::date and ?::date";
-        $sold = "case when o.status in ('paid', 'partially_refunded', 'refunded') then o.total - o.refunded_total else 0 end";
+        $sold = "case when o.status in ('paid', 'fulfilled', 'partially_refunded', 'refunded') then o.total - o.refunded_total else 0 end";
         $source = ['rule' => 'Regla', 'manual' => 'Manual', 'ai' => 'Asistente (IA)'];
 
         $orders = DB::select(

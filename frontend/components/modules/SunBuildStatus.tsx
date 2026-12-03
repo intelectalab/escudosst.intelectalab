@@ -1,7 +1,7 @@
 "use client";
 
 // Generación del expediente SUNAFIL en segundo plano (docs/08 §12): POST /sun/dossiers/{id}/build responde 202 y el estado
-// (en cola → generando → listo / con brechas / falló) se consulta con GET /sun/dossiers/{id}/status hasta que termina.
+// (M-SUN §9: borrador → recolectando evidencias → listo, con las brechas como dato; o falló) se consulta con GET /sun/dossiers/{id}/status hasta que termina.
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 export type DossierItemRow = { code: string; title: string; module: string; table: string | null; id: string | null; status: string; gap: string | null; worker_id?: string | null };
 export type DossierStatus = {
   id: string;
-  status: "queued" | "building" | "ready" | "ready_with_gaps" | "failed" | "archived";
+  status: "draft" | "collecting" | "ready" | "generated" | "shared" | "closed" | "failed";
   pending: boolean;
   error_message: string | null;
   built_at: string | null;

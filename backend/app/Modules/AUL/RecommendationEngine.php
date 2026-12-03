@@ -35,7 +35,7 @@ final class RecommendationEngine
 {
     public const SUPPORTED = ['certificate_expiring', 'matrix_gap', 'complementary', 'learning_path_next', 'inspection_finding', 'incident_related', 'similar_buyers'];
 
-    private const ACTIVE = ['suggested', 'sent', 'viewed', 'clicked'];
+    private const ACTIVE = ['suggested', 'approved', 'sent', 'viewed', 'clicked'];
 
     public function __construct(private AccountsService $accounts) {}
 
@@ -64,7 +64,7 @@ final class RecommendationEngine
             return 0;
         }
         // Las que pasaron su fecha de vigencia quedan vencidas.
-        $db->update("update course_recommendations set status = 'expired', updated_at = now() where deleted_at is null and expires_at < now() and status in ('suggested', 'sent', 'viewed', 'clicked')");
+        $db->update("update course_recommendations set status = 'expired', updated_at = now() where deleted_at is null and expires_at < now() and status in ('suggested', 'approved', 'sent', 'viewed', 'clicked')");
         $n = 0;
         foreach ($db->select('select * from recommendation_rules where deleted_at is null and is_active order by priority, created_at') as $rule) {
             $n += $this->runRule($db, $company, $rule, false)['created'];
@@ -110,7 +110,7 @@ final class RecommendationEngine
             $valid = ! $c['recert'] && $db->selectOne("select 1 as ok from training_certificates where course_id = ? and {$col} = ? and deleted_at is null and status = 'validated' and (expires_on is null or expires_on > current_date)", [$c['course_id'], $person]);
             $key = "rule:{$rule->id}:{$col}:{$person}:course:{$c['course_id']}:{$c['reason_code']}".($c['key_extra'] ?? '');
             $dup = $db->selectOne("select 1 as ok from course_recommendations where dedupe_key = ? and deleted_at is null
-                                    and (status in ('suggested', 'sent', 'viewed', 'clicked', 'converted') or (status = 'dismissed' and dismissed_at > now() - make_interval(days => ?::int)))", [$key, $cooldown]);
+                                    and (status in ('suggested', 'approved', 'sent', 'viewed', 'clicked', 'converted') or (status = 'dismissed' and dismissed_at > now() - make_interval(days => ?::int)))", [$key, $cooldown]);
             if ($busy || $valid || $dup) {
                 $out['skipped']++;
 

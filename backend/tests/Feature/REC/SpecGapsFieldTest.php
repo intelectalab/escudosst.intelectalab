@@ -31,7 +31,7 @@ function sgCert(string $worker, string $training): void
 it('el expediente SUNAFIL incluye charlas, simulacros, brigadas y equipos de emergencia, y por trabajador sus charlas y simulacros', function () {
     $worker = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '71717101', 'first_name' => 'Rosa', 'paternal_last_name' => 'Expediente'], $this->h)->assertCreated()->json('data.id');
     sgCtx();
-    $talk = DB::selectOne("insert into safety_talks (company_id, topic, talk_on, site_id, status) values (?, 'Orden y limpieza', current_date, ?, 'held') returning id", [HUAYLAS_ID, $this->site])->id;
+    $talk = DB::selectOne("insert into safety_talks (company_id, topic, talk_on, site_id, status) values (?, 'Orden y limpieza', current_date, ?, 'closed') returning id", [HUAYLAS_ID, $this->site])->id;
     DB::insert("insert into talk_attendances (company_id, safety_talk_id, worker_id, method) values (?, ?, ?, 'list')", [HUAYLAS_ID, $talk, $worker]);
     $drill = DB::selectOne("insert into drills (company_id, title, drill_type, site_id, executed_at, status) values (?, 'Sismo', 'earthquake', ?, now(), 'executed') returning id", [HUAYLAS_ID, $this->site])->id;
     DB::insert('insert into drill_participants (company_id, drill_id, worker_id) values (?, ?, ?)', [HUAYLAS_ID, $drill, $worker]);

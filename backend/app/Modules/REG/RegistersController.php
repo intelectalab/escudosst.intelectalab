@@ -625,13 +625,13 @@ class RegistersController extends Controller
                       where a.deleted_at is null and (s.starts_at at time zone 'America/Lima')::date between ? and ?".$sf('s.site_id')."
                      union all
                      select d.code, d.title, 'drill', d.executed_at, d.external_entity, null, null, null, true from drills d
-                      where d.deleted_at is null and d.status in ('executed','evaluated') and (d.executed_at at time zone 'America/Lima')::date between ? and ?".$sf('d.site_id')
+                      where d.deleted_at is null and d.status in ('executed','evaluated','closed') and (d.executed_at at time zone 'America/Lima')::date between ? and ?".$sf('d.site_id')
                     // M-CH5 RN-CH5-07: si la empresa lo configura, las charlas realizadas entran como sensibilización con su duración.
                     .(\App\Core\Support\LegalParams::flag('talks_count_as_training', false) ? "
                      union all
                      select null, k.topic, 'talk', coalesce(k.started_at, k.talk_on::timestamptz), coalesce(su.full_name, sw.full_name), w.full_name, w.document_last4,
                             round(coalesce(k.duration_minutes, 0) / 60.0, 2), true
-                       from talk_attendances t join safety_talks k on k.id = t.safety_talk_id and k.status = 'held' and k.deleted_at is null
+                       from talk_attendances t join safety_talks k on k.id = t.safety_talk_id and k.status = 'closed' and k.deleted_at is null
                        left join workers w on w.id = t.worker_id left join users su on su.id = k.speaker_user_id left join workers sw on sw.id = k.speaker_worker_id
                       where t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan') and k.talk_on between ? and ?".$sf('k.site_id') : '')."
                      order by 4", \App\Core\Support\LegalParams::flag('talks_count_as_training', false) ? [...$range, ...$range, ...$range] : [...$range, ...$range]);

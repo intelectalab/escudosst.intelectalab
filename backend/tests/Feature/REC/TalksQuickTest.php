@@ -36,7 +36,7 @@ it('registra la charla con los trabajadores del área y calcula la cobertura del
     expect($r['attendees'])->toBe(2);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     // RN-CH5-01: con la lista queda programada; pasa a realizada con la primera firma.
-    expect(DB::selectOne('select status from safety_talks where id = ?', [$r['id']])->status)->toBe('scheduled');
+    expect(DB::selectOne('select status from safety_talks where id = ?', [$r['id']])->status)->toBe('draft');
     DB::select("select set_config('app.company_id', '', false)");
 
     // §12: la lista sola no cuenta como asistencia; cuenta con la firma del trabajador o su marca por QR.
@@ -82,7 +82,7 @@ it('sugiere temas del banco según los peligros significativos del IPERC del ár
         ->assertCreated()->json('data.id');
     // El trabajador firmó desde su app: la charla quedó realizada.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update safety_talks set status = 'held' where id = ?", [$q]);
+    DB::update("update safety_talks set status = 'closed' where id = ?", [$q]);
     DB::update("update talk_attendances set method = 'qr_scan' where safety_talk_id = ?", [$q]);
     DB::select("select set_config('app.company_id', '', false)");
     $reg = fn () => collect($this->getJson('/api/v1/reg/training/preview?from=2031-06-01&to=2031-06-30&limit=500', $this->h)->assertOk()->json('data.rows'))->flatten()->implode(' ');

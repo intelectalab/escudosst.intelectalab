@@ -3,13 +3,15 @@
 namespace App\Modules\AUL\Payments;
 
 /**
- * Respuesta de la pasarela sobre un cargo o reembolso, ya traducida a los estados de payment_transactions
- * (pending, succeeded, failed, refunded, cancelled). $raw es la respuesta sin datos de tarjeta; $orderRef es el id del
+ * Respuesta de la pasarela sobre un cargo o reembolso, ya traducida a los estados de payment_transactions (M-VTA §9:
+ * created → pending → succeeded / failed; succeeded → refunded / partially_refunded). Un cargo que la pasarela cancela o
+ * anula se informa como failed. $raw es la respuesta sin datos de tarjeta; $orderRef es el id del
  * pedido que se envió a la pasarela como referencia (para ubicarlo desde el webhook).
  */
 final class GatewayResult
 {
-    public const STATUSES = ['pending', 'succeeded', 'failed', 'refunded', 'cancelled'];
+    public const STATUSES = ['created', 'pending', 'succeeded', 'failed', 'refunded', 'partially_refunded'];
+
 
     public function __construct(
         public readonly string $id,

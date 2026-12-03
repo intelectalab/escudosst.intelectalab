@@ -32,14 +32,14 @@ class EventRules extends RecordRules
     private const AFFECTED = "('injured','affected','ill')";
 
     private const INV_FLOW = [
-        'open' => ['analysis', 'committee_review', 'approved'],
-        'analysis' => ['committee_review', 'approved', 'open'],
-        'committee_review' => ['approved', 'analysis'],
-        'approved' => ['actions_in_progress', 'closed'],
-        'actions_in_progress' => ['closed'],
+        'open' => ['in_analysis', 'report_draft', 'approved'],
+        'in_analysis' => ['report_draft', 'approved', 'open'],
+        'report_draft' => ['approved', 'in_analysis'],
+        // Aprobada, sus acciones siguen en curso; se cierra sola cuando todas se verifican (AcrRules) o a mano.
+        'approved' => ['closed'],
         'closed' => [],
         // RN-INV-04: «vencida» la pone el sistema al pasar el plazo; desde ahí se sigue el trabajo normal.
-        'overdue' => ['analysis', 'committee_review', 'approved'],
+        'overdue' => ['in_analysis', 'report_draft', 'approved'],
     ];
 
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
@@ -85,7 +85,7 @@ class EventRules extends RecordRules
         if ($st === 'closed') {
             $this->invalidTransition('La investigación está cerrada: no se agregan ni cambian sus causas ni su equipo.');
         }
-        if (in_array($st, ['approved', 'actions_in_progress'], true)) {
+        if ($st === 'approved') {
             $this->invalidTransition('El informe de la investigación está aprobado: no se cambian sus causas ni su equipo. Si hace falta, agrega una adenda.');
         }
     }
@@ -418,7 +418,7 @@ class EventRules extends RecordRules
             }
         }
         // RN-INV-05: aprobado el informe, su contenido no cambia; las precisiones van como adenda (se agregan, no se reemplazan).
-        if ($current && in_array($current->status, ['approved', 'actions_in_progress', 'closed'], true)) {
+        if ($current && in_array($current->status, ['approved', 'closed'], true)) {
             $locked = array_diff(array_keys($values), ['status', 'addenda']);
             if ($locked !== []) {
                 $this->invalidTransition('El informe de la investigación está aprobado: no se modifica. Agrega una adenda con la precisión.');

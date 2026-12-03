@@ -22,12 +22,15 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *                                          requires_approval?}; el enlace se muestra una sola vez. Con aprobación queda «pendiente» y
  *                                          los días corren desde que gerencia lo aprueba
  *  POST /sun/share-links/{id}/approve      gerencia (o el administrador de la cuenta) lo aprueba; no quien lo pidió
- *  POST /sun/share-links/{id}/reject       gerencia lo rechaza {reason?}
+ *  POST /sun/share-links/{id}/reject       gerencia lo rechaza {reason?}: queda revocado (M-SUN §9 no tiene «rechazado»); el
+ *                                          rechazo y su motivo quedan en el historial de accesos
  *  POST /sun/share-links/{id}/revoke       lo anula al momento
  *  GET  /public/sun/{company}/{token}            el inspector ve el índice (sin sesión); cuenta la visita, respeta vencimiento y máximo
  *  GET  /public/sun/{company}/{token}/download   el inspector descarga el ZIP si el enlace lo permite; cuenta la descarga
  *  GET  /public/sun/{company}/{token}/items/{item}               visor (SCR-SUN-07): copia congelada del ítem y sus documentos
  *  GET  /public/sun/{company}/{token}/items/{item}/files/{file}  abre un documento del ítem; RN-SUN-09: queda el documento visto
+ * Estados del enlace (M-SUN §9): pending_approval → active → expired / revoked / exhausted. Al aprobarse el primer enlace, el
+ * expediente pasa a «compartido» (shared).
  * En la base solo queda el hash del token. Cada acceso (y cada intento rechazado) queda en dossier_share_accesses.
  */
 class ShareLinkController extends Controller
@@ -73,7 +76,7 @@ class ShareLinkController extends Controller
     {
         $this->can('sun.dossier_share_links.share');
         $d = $this->dossier($dossier);
-        if (! in_array($d->status, ['ready', 'ready_with_gaps'], true)) {
+        if (! in_array($d->status, ['ready', 'generated', 'shared'], true)) {
             throw new ApiProblem(409, 'conflict', 'Arma el expediente', 'Primero arma el expediente: se comparte lo que ya está revisado.');
         }
         $max = (int) LegalParams::number('dossier_share_max_days', 15);
@@ -132,6 +135,8 @@ class ShareLinkController extends Controller
         }
         DB::update("update dossier_share_links set status = 'active', approved_by = ?, approved_at = now(), expires_at = now() + make_interval(days => ?::int), updated_by = ? where id = ?",
             [$me, (int) ($l->valid_days ?: 1), $me, $id]);
+        // M-SUN §9 «generated → shared»: el expediente queda compartido con el inspector.
+        DB::update("update inspection_dossiers set status = 'shared', updated_by = ? where id = (select dossier_id from dossier_share_links where id = ?) and status in ('ready', 'generated')", [$me, $id]);
         $this->log($id, 'approved', null, $me);
         $accounts->audit($me, 'sun_share_link_approved', 'dossier_share_links', $id, []);
 
@@ -143,11 +148,11 @@ class ShareLinkController extends Controller
         $this->pending($id);
         $me = (string) auth()->id();
         $reason = mb_substr(trim((string) $request->input('reason')), 0, 300) ?: null;
-        DB::update("update dossier_share_links set status = 'rejected', updated_by = ? where id = ?", [$me, $id]);
+        DB::update("update dossier_share_links set status = 'revoked', revoked_at = now(), revoked_by = ?, updated_by = ? where id = ?", [$me, $me, $id]);
         $this->log($id, 'rejected', $reason, $me);
         $accounts->audit($me, 'sun_share_link_rejected', 'dossier_share_links', $id, ['reason' => $reason]);
 
-        return response()->json(['data' => ['status' => 'rejected']]);
+        return response()->json(['data' => ['status' => 'revoked']]);
     }
 
     public function revoke(string $id, AccountsService $accounts): JsonResponse
@@ -265,8 +270,9 @@ class ShareLinkController extends Controller
                 $l->status = 'expired';
             }
             if ($l->status !== 'active') {
-                $why = ['expired' => 'El enlace venció.', 'exhausted' => 'El enlace llegó a su número máximo de visitas.', 'revoked' => 'La empresa anuló este enlace.',
-                    'pending_approval' => 'El enlace aún no está aprobado por la empresa.', 'rejected' => 'La empresa no aprobó este enlace.'][$l->status] ?? 'El enlace ya no está disponible.';
+                $why = ['expired' => 'El enlace venció.', 'exhausted' => 'El enlace llegó a su número máximo de visitas.',
+                    'revoked' => $l->approved_at === null ? 'La empresa no aprobó este enlace.' : 'La empresa anuló este enlace.',
+                    'pending_approval' => 'El enlace aún no está aprobado por la empresa.'][$l->status] ?? 'El enlace ya no está disponible.';
                 $this->log($l->id, 'denied', $why, null, $ip, $ua, $company);
 
                 return new ApiProblem(410, 'gone', 'Enlace no disponible', $why.' Pide uno nuevo a la empresa.');

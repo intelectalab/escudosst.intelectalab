@@ -121,7 +121,7 @@ class TalksController extends Controller
                 // Asistencia por lista: la registra quien da la charla; cada trabajador puede firmarla después desde su app.
                 $records->create($attRes, ['safety_talk_id' => $talk['id'], 'worker_id' => $w, 'method' => 'list', 'attended_at' => now()->toIso8601String()]);
             }
-            // RN-CH5-01: queda programada hasta que firme al menos un asistente; con la primera firma pasa sola a «realizada».
+            // RN-CH5-01: queda en borrador hasta que firme al menos un asistente; con la primera firma se cierra sola («realizada»).
 
             return $talk['id'];
         });
@@ -224,7 +224,7 @@ class TalksController extends Controller
         return response()->json(['data' => ['date' => $date, 'work_shift_id' => $shift ?: null, 'shifts' => $shifts, 'areas' => array_values(array_filter($rows, fn ($r) => $r->workers > 0))]]);
     }
 
-    private const STATUS = ['scheduled' => 'Programada', 'held' => 'Realizada', 'cancelled' => 'Anulada'];
+    private const STATUS = ['draft' => 'Borrador', 'closed' => 'Realizada', 'cancelled' => 'Anulada'];
 
     /** SCR-CH5-01: calendario del mes con las charlas de cada día. */
     public function calendar(Request $request): JsonResponse
@@ -367,8 +367,8 @@ class TalksController extends Controller
         $sig = DB::transaction(function () use ($request, $a) {
             $sig = \App\Modules\FIR\AssistedSignature::sign($request, 'talk_attendances', $a->id, $a->worker_id, 'attendee');
             DB::update("update talk_attendances set signature_id = ?, method = 'signature', updated_by = ?, updated_at = now() where id = ?", [$sig, (string) auth()->id(), $a->id]);
-            // RN-CH5-01: con la primera firma de un asistente, la charla programada pasa a «realizada».
-            DB::update("update safety_talks set status = 'held', updated_at = now() where status = 'scheduled' and id = (select safety_talk_id from talk_attendances where id = ?)", [$a->id]);
+            // RN-CH5-01: con la primera firma de un asistente, la charla en borrador se cierra («realizada»).
+            DB::update("update safety_talks set status = 'closed', updated_at = now() where status = 'draft' and id = (select safety_talk_id from talk_attendances where id = ?)", [$a->id]);
 
             return $sig;
         });

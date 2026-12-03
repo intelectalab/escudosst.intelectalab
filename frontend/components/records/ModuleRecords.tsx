@@ -437,8 +437,8 @@ export function ResourcePanel({
 
 function Cell({ f, row, table }: { f: RecordField; row: RecordRow; table?: string }) {
   const v = row[f.name];
-  // M-FOT RN-FOT-13: fotocheck activo con requisitos dentro de su periodo de gracia.
-  if (table === "credentials" && f.name === "status" && v === "active" && Array.isArray(row.observations) && row.observations.length > 0)
+  // M-FOT RN-FOT-13: fotocheck habilitado con requisitos dentro de su periodo de gracia.
+  if (table === "credentials" && f.name === "status" && v === "enabled" && Array.isArray(row.observations) && row.observations.length > 0)
     return <Chip tone="amber">Habilitado con observación</Chip>;
   if (f.type === "enum" && v) return <Chip tone={f.name === "status" ? statusTone(String(v)) : "na"}>{displayValue(f, row)}</Chip>;
   // M-EQE SCR-EQE-01: semáforo de vigencia en las fechas de recarga, prueba, inspección y mantenimiento.

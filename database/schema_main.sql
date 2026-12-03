@@ -1928,7 +1928,7 @@ CREATE TABLE IF NOT EXISTS risst_versions (
   content_html text,
   file_id uuid,
   change_summary text,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'approved', 'current', 'obsolete')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'effective', 'obsolete')),
   prepared_by uuid,
   committee_meeting_id uuid,
   approved_by uuid,
@@ -1957,7 +1957,7 @@ CREATE TABLE IF NOT EXISTS risst_deliveries (
   signature_id uuid,
   acknowledgement_file_id uuid,
   delivered_by uuid,
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'signed', 'voided')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'voided')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -2434,7 +2434,7 @@ CREATE TABLE IF NOT EXISTS risk_maps (
   plan_file_id uuid NOT NULL,
   image_width integer,
   image_height integer,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'approved', 'current', 'review_required', 'obsolete')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'approved', 'effective', 'review_required', 'superseded')),
   approved_by uuid,
   approved_at timestamptz,
   effective_on date,
@@ -2558,7 +2558,7 @@ CREATE TABLE IF NOT EXISTS monitoring_campaigns (
   program_activity_id uuid,
   responsible_user_id uuid,
   report_file_id uuid,
-  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'completed', 'report_received', 'closed')),
+  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'results_loaded', 'closed')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -3111,7 +3111,7 @@ CREATE TABLE IF NOT EXISTS safety_talks (
   photo_file_id uuid,
   latitude numeric(9,6),
   longitude numeric(9,6),
-  status text NOT NULL DEFAULT 'held' CHECK (status IN ('scheduled', 'held', 'cancelled')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'closed', 'cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -3727,7 +3727,7 @@ CREATE TABLE IF NOT EXISTS drills (
   external_entity text,
   program_activity_id uuid,
   report_file_id uuid,
-  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'executed', 'evaluated', 'cancelled')),
+  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'executed', 'evaluated', 'closed', 'cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -4143,7 +4143,7 @@ CREATE TABLE IF NOT EXISTS courses (
   is_mandatory_induction boolean NOT NULL DEFAULT false,
   published_at timestamptz,
   published_by uuid,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed', 'archived')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -4315,7 +4315,7 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
   graded_by uuid,
   graded_at timestamptz,
   feedback text,
-  status text NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'submitted', 'graded', 'expired')),
+  status text NOT NULL DEFAULT 'started' CHECK (status IN ('started', 'submitted', 'graded')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -4563,7 +4563,7 @@ CREATE TABLE IF NOT EXISTS lms_connections (
   sync_grades boolean NOT NULL DEFAULT true,
   sso_enabled boolean NOT NULL DEFAULT false,
   settings jsonb NOT NULL DEFAULT '{}'::jsonb,
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'error', 'disabled')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'error', 'disabled')),
   last_tested_at timestamptz,
   last_sync_at timestamptz,
   last_sync_status text CHECK (last_sync_status IN ('ok', 'partial', 'failed')),
@@ -4599,6 +4599,7 @@ CREATE TABLE IF NOT EXISTS recommendation_rules (
   requires_consent boolean NOT NULL DEFAULT true,
   priority smallint NOT NULL DEFAULT 100,
   is_active boolean NOT NULL DEFAULT false,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'paused', 'archived')),
   last_run_at timestamptz,
   last_run_status text CHECK (last_run_status IN ('ok', 'partial', 'failed')),
   last_run_count integer,
@@ -4639,7 +4640,7 @@ CREATE TABLE IF NOT EXISTS course_recommendations (
   message text,
   ai_suggestion_id uuid,
   channel text CHECK (channel IN ('in_app', 'email', 'whatsapp')),
-  status text NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'sent', 'viewed', 'clicked', 'converted', 'dismissed', 'expired')),
+  status text NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'approved', 'sent', 'viewed', 'clicked', 'converted', 'dismissed', 'expired')),
   sent_at timestamptz,
   viewed_at timestamptz,
   clicked_at timestamptz,
@@ -4746,7 +4747,7 @@ CREATE TABLE IF NOT EXISTS credentials (
   issued_by uuid,
   valid_from date,
   expires_on date,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'active', 'blocked', 'expired', 'revoked')),
+  status text NOT NULL DEFAULT 'issued' CHECK (status IN ('issued', 'enabled', 'expiring', 'not_enabled', 'revoked')),
   blocking_reasons jsonb,
   last_evaluated_at timestamptz,
   revoked_at timestamptz,
@@ -4808,7 +4809,7 @@ CREATE TABLE IF NOT EXISTS medical_exam_orders (
   clinic_ruc char(11),
   scheduled_at timestamptz,
   attended_at timestamptz,
-  status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'attended', 'no_show', 'results_received', 'fitness_issued', 'cancelled')),
+  status text NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'scheduled', 'attended', 'no_show', 'result_registered', 'closed', 'cancelled')),
   cancel_reason text,
   requested_by uuid,
   order_file_id uuid,
@@ -4970,7 +4971,7 @@ CREATE TABLE IF NOT EXISTS course_offers (
   min_company_seats integer,
   is_public boolean NOT NULL DEFAULT false,
   published_at timestamptz,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'paused', 'archived')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'paused', 'closed')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -5061,7 +5062,7 @@ CREATE TABLE IF NOT EXISTS orders (
   total numeric(12,2) NOT NULL DEFAULT 0,
   idempotency_key text NOT NULL,
   source text NOT NULL DEFAULT 'public_catalog' CHECK (source IN ('public_catalog', 'admin', 'api')),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'voided', 'refunded')),
+  status text NOT NULL DEFAULT 'pending_payment' CHECK (status IN ('draft', 'pending_payment', 'paid', 'fulfilled', 'expired', 'cancelled', 'failed', 'partially_refunded', 'refunded')),
   expires_at timestamptz,
   paid_at timestamptz,
   voided_at timestamptz,
@@ -5089,8 +5090,8 @@ CREATE TABLE IF NOT EXISTS orders (
   CONSTRAINT ck_orders_5 CHECK (buyer_type <> 'company' OR (buyer_ruc IS NOT NULL AND buyer_legal_name IS NOT NULL)),
   CONSTRAINT ck_orders_6 CHECK (billing_document_type <> 'invoice' OR buyer_ruc IS NOT NULL),
   CONSTRAINT ck_orders_7 CHECK (buyer_ruc IS NULL OR buyer_ruc ~ '^(10|15|17|20)[0-9]{9}$'),
-  CONSTRAINT ck_orders_8 CHECK (status <> 'paid' OR paid_at IS NOT NULL),
-  CONSTRAINT ck_orders_9 CHECK (status <> 'voided' OR void_reason IS NOT NULL)
+  CONSTRAINT ck_orders_8 CHECK (status NOT IN ('paid', 'fulfilled') OR paid_at IS NOT NULL),
+  CONSTRAINT ck_orders_9 CHECK (status <> 'cancelled' OR void_reason IS NOT NULL)
 );
 COMMENT ON TABLE orders IS '[VTA] Pedido de compra de cursos (persona o empresa compradora con RUC), totales con IGV e idempotencia';
 COMMENT ON COLUMN orders.terms_accepted_at IS '[VTA] Aceptación de los términos de la compra en el carrito (SCR-VTA-16, RN-VTA-19)';
@@ -5180,7 +5181,7 @@ CREATE TABLE IF NOT EXISTS payment_transactions (
   external_id text NOT NULL,
   provider_reference text,
   kind text NOT NULL DEFAULT 'charge' CHECK (kind IN ('charge', 'refund', 'chargeback')),
-  status text NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed', 'refunded', 'cancelled')),
+  status text NOT NULL CHECK (status IN ('created', 'pending', 'succeeded', 'failed', 'refunded', 'partially_refunded')),
   amount numeric(12,2) NOT NULL,
   currency char(3) NOT NULL DEFAULT 'PEN',
   method text CHECK (method IN ('card', 'yape', 'plin', 'pagoefectivo', 'transfer', 'other')),
@@ -5229,7 +5230,7 @@ CREATE TABLE IF NOT EXISTS course_licenses (
   seats_used integer NOT NULL DEFAULT 0,
   access_days integer,
   expires_at timestamptz,
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'exhausted', 'expired', 'voided')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'exhausted', 'expired', 'refunded')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -5254,7 +5255,7 @@ CREATE TABLE IF NOT EXISTS license_assignments (
   assigned_by uuid,
   assigned_at timestamptz NOT NULL DEFAULT now(),
   enrollment_id uuid,
-  status text NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned', 'consumed', 'revoked')),
+  status text NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned', 'started', 'completed', 'released')),
   revoked_at timestamptz,
   revoke_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -5264,7 +5265,7 @@ CREATE TABLE IF NOT EXISTS license_assignments (
   deleted_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_license_assignments_company_id_id UNIQUE (company_id, id),
-  CONSTRAINT ck_license_assignments_1 CHECK (status <> 'revoked' OR (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL))
+  CONSTRAINT ck_license_assignments_1 CHECK (status <> 'released' OR (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL))
 );
 COMMENT ON TABLE license_assignments IS '[VTA] Asignación de un cupo de licencia a un participante externo (genera su matrícula)';
 
@@ -5290,7 +5291,6 @@ CREATE TABLE IF NOT EXISTS sales_documents (
   lines jsonb NOT NULL DEFAULT '[]'::jsonb,
   provider text,
   provider_document_id text,
-  sunat_status text NOT NULL DEFAULT 'pending' CHECK (sunat_status IN ('pending', 'sent', 'accepted', 'observed', 'rejected', 'voided', 'not_sent')),
   sunat_response_code text,
   sunat_description text,
   sent_at timestamptz,
@@ -5299,7 +5299,7 @@ CREATE TABLE IF NOT EXISTS sales_documents (
   xml_file_id uuid,
   cdr_file_id uuid,
   pdf_file_id uuid,
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'voided')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'accepted', 'rejected', 'voided')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -5475,7 +5475,7 @@ CREATE TABLE IF NOT EXISTS investigations (
   approved_at timestamptz,
   ai_assisted boolean NOT NULL DEFAULT false,
   ai_suggestion_id uuid,
-  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'analysis', 'committee_review', 'approved', 'actions_in_progress', 'closed', 'overdue')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_analysis', 'report_draft', 'approved', 'closed', 'overdue')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -5628,7 +5628,7 @@ CREATE TABLE IF NOT EXISTS audits (
   external_auditor_membership_id uuid,
   report_file_id uuid,
   conclusions text,
-  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'report_draft', 'completed', 'closed', 'cancelled')),
+  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'report_pending', 'closed', 'cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -6175,7 +6175,7 @@ CREATE TABLE IF NOT EXISTS inspection_dossiers (
   site_id uuid,
   scope_modules text[],
   scope jsonb,
-  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'building', 'ready', 'ready_with_gaps', 'failed', 'archived')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'collecting', 'ready', 'generated', 'shared', 'closed', 'failed')),
   gaps jsonb,
   built_at timestamptz,
   zip_file_id uuid,
@@ -6246,7 +6246,7 @@ CREATE TABLE IF NOT EXISTS dossier_share_links (
   view_count integer NOT NULL DEFAULT 0,
   allow_download boolean NOT NULL DEFAULT false,
   password_hash text,
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('pending_approval', 'active', 'expired', 'exhausted', 'revoked', 'rejected')),
+  status text NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('pending_approval', 'active', 'expired', 'revoked', 'exhausted')),
   revoked_at timestamptz,
   revoked_by uuid,
   last_accessed_at timestamptz,
@@ -6566,7 +6566,7 @@ CREATE TABLE IF NOT EXISTS company_sector_packs (
   applied_at timestamptz,
   applied_by uuid,
   items_applied jsonb,
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('installed', 'update_available', 'updated', 'uninstalled', 'active', 'removed')),
+  status text NOT NULL DEFAULT 'installed' CHECK (status IN ('installed', 'update_available', 'updated', 'uninstalled')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -8629,7 +8629,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_annual_plans_1 ON annual_plans (company_id,
 CREATE UNIQUE INDEX IF NOT EXISTS uq_annual_programs_1 ON annual_programs (company_id, year) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_training_programs_1 ON training_programs (company_id, year) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_risst_versions_1 ON risst_versions (company_id, version_number) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_risst_versions_2 ON risst_versions (company_id, status) WHERE (status = 'current') AND deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_risst_versions_2 ON risst_versions (company_id, status) WHERE (status = 'effective') AND deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_risst_deliveries_1 ON risst_deliveries (company_id, risst_version_id, worker_id) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_risst_deliveries_idempotency ON risst_deliveries (company_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_committee_members_1 ON committee_members (company_id, committee_id, worker_id) WHERE (status = 'active') AND deleted_at IS NULL;
@@ -8751,7 +8751,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_gateways_2 ON payment_gateways (com
 CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_transactions_1 ON payment_transactions (payment_gateway_id, external_id);
 CREATE INDEX IF NOT EXISTS idx_payment_transactions_1 ON payment_transactions (company_id, order_id, received_at);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_course_licenses_1 ON course_licenses (company_id, license_code) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_license_assignments_1 ON license_assignments (company_id, course_license_id, external_learner_id) WHERE (status <> 'revoked') AND deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_license_assignments_1 ON license_assignments (company_id, course_license_id, external_learner_id) WHERE (status <> 'released') AND deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_documents_1 ON sales_documents (company_id, document_type, series, number) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sst_events_1 ON sst_events (company_id, code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_sst_events_1 ON sst_events (company_id, event_type, occurred_at);
@@ -11937,7 +11937,7 @@ BEGIN
   IF cr.id IS NULL THEN
     RETURN jsonb_build_object('result', 'invalid');
   END IF;
-  v_result := CASE cr.status WHEN 'active' THEN 'enabled' WHEN 'revoked' THEN 'revoked' WHEN 'expired' THEN 'expired'
+  v_result := CASE cr.status WHEN 'enabled' THEN 'enabled' WHEN 'expiring' THEN 'enabled' WHEN 'revoked' THEN 'revoked'
                              ELSE 'not_enabled' END;
   IF v_result = 'enabled' AND cr.expires_on IS NOT NULL AND cr.expires_on < (now() AT TIME ZONE 'America/Lima')::date THEN
     v_result := 'expired';
@@ -11957,6 +11957,27 @@ BEGIN
   VALUES (cr.company_id, cr.id, p_channel, v_result, out, p_ip_hash, p_user_agent);
   RETURN out;
 END $$;
+
+-- M-FOT §9: en bases migradas la función anterior traducía 'active'; este disparador deja correcta la bitácora (aquí no cambia nada).
+CREATE OR REPLACE FUNCTION public.trg_credential_verifications_result() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_status text;
+  v_expires date;
+BEGIN
+  IF NEW.result = 'not_enabled' THEN
+    SELECT status, expires_on INTO v_status, v_expires FROM credentials WHERE id = NEW.credential_id;
+    IF v_status IN ('enabled', 'expiring') THEN
+      NEW.result := CASE WHEN v_expires IS NOT NULL AND v_expires < (now() AT TIME ZONE 'America/Lima')::date THEN 'expired' ELSE 'enabled' END;
+      IF NEW.response_snapshot IS NOT NULL THEN
+        NEW.response_snapshot := jsonb_set(NEW.response_snapshot, '{result}', to_jsonb(NEW.result)) || jsonb_build_object('blocking_reasons', '[]'::jsonb);
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_credential_verifications_result ON public.credential_verifications;
+CREATE TRIGGER trg_credential_verifications_result BEFORE INSERT ON public.credential_verifications
+  FOR EACH ROW EXECUTE FUNCTION public.trg_credential_verifications_result();
 
 -- Reporte por QR: datos mínimos del punto (sede/área) para mostrar el formulario público.
 CREATE OR REPLACE FUNCTION public.public_report_point(p_token text) RETURNS jsonb
@@ -17498,7 +17519,7 @@ ALTER TABLE event_notifications ADD CONSTRAINT ck_event_notifications_authority 
 ALTER TABLE measurements ADD CONSTRAINT measurements_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text, 'voided'::text])));
 ALTER TABLE orders ADD CONSTRAINT ck_orders_manual_method CHECK (((manual_payment_method IS NULL) OR (manual_payment_method = ANY (ARRAY['yape'::text, 'plin'::text, 'transfer'::text, 'deposit'::text, 'cash'::text, 'other'::text]))));
 ALTER TABLE orders ADD CONSTRAINT ck_orders_refunded_total CHECK (((refunded_total >= (0)::numeric) AND (refunded_total <= total)));
-ALTER TABLE orders ADD CONSTRAINT ck_orders_status CHECK ((status = ANY (ARRAY['pending'::text, 'paid'::text, 'failed'::text, 'voided'::text, 'expired'::text, 'partially_refunded'::text, 'refunded'::text])));
+ALTER TABLE orders ADD CONSTRAINT ck_orders_status CHECK ((status = ANY (ARRAY['draft'::text, 'pending_payment'::text, 'paid'::text, 'fulfilled'::text, 'expired'::text, 'cancelled'::text, 'failed'::text, 'partially_refunded'::text, 'refunded'::text])));
 ALTER TABLE position_training_requirements ADD CONSTRAINT position_training_requirements_effective_check CHECK (((effective_to IS NULL) OR (effective_from IS NULL) OR (effective_to >= (effective_from - 1))));
 ALTER TABLE program_activities ADD CONSTRAINT ck_program_activities_auto_execution_rule CHECK ((auto_execution_rule = ANY (ARRAY['manual'::text, 'on_source_record'::text])));
 ALTER TABLE risst_deliveries ADD CONSTRAINT risst_deliveries_who_check CHECK (((worker_id IS NOT NULL) OR (contractor_worker_id IS NOT NULL)));
@@ -17681,6 +17702,8 @@ ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS retry_count integer NOT NUL
 ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS next_retry_at timestamptz;
 ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS last_error text;
 COMMENT ON COLUMN sales_documents.next_retry_at IS '[VTA] siguiente reintento automático tras un error de envío al proveedor';
+COMMENT ON COLUMN recommendation_rules.status IS '[AUL] Estado de la regla (M-AUL §9): draft → active ↔ paused → archived; is_active = status active';
+COMMENT ON COLUMN sales_documents.status IS '[VTA] Estado del comprobante (M-VTA §9): pending → sent → accepted / rejected → voided; según la respuesta del proveedor o lo que registra la empresa con el proveedor manual';
 CREATE TABLE IF NOT EXISTS sales_document_series (
   id uuid NOT NULL DEFAULT uuidv7(),
   company_id uuid NOT NULL REFERENCES companies (id),
@@ -17895,3 +17918,22 @@ BEGIN
     EXECUTE format('ALTER FUNCTION %s OWNER TO escudo_owner', r.f);
   END LOOP;
 END $$;
+
+-- M-AUL §9: regla «draft → active ↔ paused → archived»; is_active sigue a status (el motor usa is_active).
+CREATE OR REPLACE FUNCTION public.trg_recommendation_rules_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status = 'draft' AND NEW.is_active THEN
+      NEW.status := 'active';
+    END IF;
+  ELSIF NEW.status IS DISTINCT FROM OLD.status THEN
+    NULL;
+  ELSIF NEW.is_active IS DISTINCT FROM OLD.is_active THEN
+    NEW.status := CASE WHEN NEW.is_active THEN 'active' WHEN OLD.status = 'draft' THEN 'draft' ELSE 'paused' END;
+  END IF;
+  NEW.is_active := NEW.status = 'active';
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_recommendation_rules_status ON public.recommendation_rules;
+CREATE TRIGGER trg_recommendation_rules_status BEFORE INSERT OR UPDATE ON public.recommendation_rules
+  FOR EACH ROW EXECUTE FUNCTION public.trg_recommendation_rules_status();

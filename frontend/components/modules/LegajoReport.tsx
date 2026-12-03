@@ -24,9 +24,9 @@ type Legajo = {
 const W_STATUS: Record<string, string> = { active: "Activo", on_leave: "En licencia", terminated: "Cesado", suspended: "Suspendido" };
 const CERT: Record<string, string> = { validated: "Válido", pending_validation: "Por validar", expired: "Vencido" };
 const FIT: Record<string, string> = { fit: "Apto", fit_with_restrictions: "Apto con restricciones", unfit: "No apto", pending: "Pendiente", expired: "Vencido" };
-const CRED: Record<string, string> = { active: "Habilitado", blocked: "No habilitado", expired: "Vencido", revoked: "Revocado", draft: "Borrador", issued: "Emitido" };
+const CRED: Record<string, string> = { issued: "Emitido", enabled: "Habilitado", expiring: "Por vencer", not_enabled: "No habilitado", revoked: "Revocado" };
 const DOCST: Record<string, string> = { valid: "Vigente", expiring: "Por vencer", expired: "Vencido", replaced: "Reemplazado" };
-const RIS: Record<string, string> = { signed: "Firmado", delivered: "Entregado", pending: "Pendiente" };
+const RIS: Record<string, string> = { delivered: "Entregado", pending: "Pendiente de firma" };
 
 function Rows<T>({ head, rows, render, empty }: { head: string[]; rows: T[]; render: (r: T) => React.ReactNode[]; empty: string }) {
   if (!rows.length) return <p className="text-sm text-gray-600">{empty}</p>;

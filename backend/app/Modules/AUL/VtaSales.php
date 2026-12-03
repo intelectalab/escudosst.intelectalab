@@ -17,6 +17,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class VtaSales
 {
+    /** Estados del pedido (M-VTA §9) con su nombre para reportes y pantallas. */
+    public const ORDER_STATUS = ['draft' => 'Borrador', 'pending_payment' => 'Pendiente de pago', 'paid' => 'Pagado', 'fulfilled' => 'Entregado', 'expired' => 'Vencido',
+        'cancelled' => 'Anulado', 'failed' => 'Pago rechazado', 'partially_refunded' => 'Reembolso parcial', 'refunded' => 'Reembolsado'];
+
+    /** Pedidos cobrados: pagados, entregados o con reembolso. */
+    public const SOLD = ['paid', 'fulfilled', 'partially_refunded', 'refunded'];
+
+
     /** @return array{coupon_id: ?string, discount: float} */
     public static function coupon(?string $code, object $offer, float $gross, string $email, ?string $document): array
     {
@@ -43,7 +51,7 @@ final class VtaSales
         }
         if ($c->max_redemptions_per_buyer !== null) {
             $used = (int) DB::selectOne(
-                "select count(*) as n from orders where coupon_id = ? and deleted_at is null and status in ('paid', 'partially_refunded')
+                "select count(*) as n from orders where coupon_id = ? and deleted_at is null and status in ('paid', 'fulfilled', 'partially_refunded')
                     and (lower(buyer_email) = lower(?) or (?::text is not null and buyer_document_number = ?::text))",
                 [$c->id, $email, $document, $document]
             )->n;
@@ -113,10 +121,58 @@ final class VtaSales
         }
     }
 
-    /** Pedidos pendientes cuyo plazo venció: pasan a «vencido» y liberan el aforo (RN-VTA-12). */
+    /**
+     * Revisión periódica de los estados de la ficha (M-VTA §9), con la empresa como contexto:
+     *  - pedido pending_payment cuyo plazo venció → expired y libera el aforo (RN-VTA-12); devuelve cuántos vencieron;
+     *  - oferta published o paused → closed al vencer sale_ends_at o agotarse el aforo;
+     *  - cupos active → expired al pasar su fecha límite de asignación;
+     *  - asignación de cupo assigned → started → completed según la matrícula que generó.
+     */
     public static function expire(\Illuminate\Database\ConnectionInterface $db): int
     {
-        return $db->update("update orders set status = 'expired', updated_at = now() where status = 'pending' and expires_at is not null and expires_at <= now() and deleted_at is null");
+        $n = $db->update("update orders set status = 'expired', updated_at = now() where status = 'pending_payment' and expires_at is not null and expires_at <= now() and deleted_at is null");
+        self::closeOffers($db);
+        $db->update("update course_licenses set status = 'expired', updated_at = now() where status = 'active' and expires_at is not null and expires_at <= now() and deleted_at is null");
+        self::syncAssignments($db);
+
+        return $n;
+    }
+
+    /** Oferta published o paused → closed al vencer sale_ends_at o agotarse el aforo (M-VTA §9). */
+    public static function closeOffers(\Illuminate\Database\ConnectionInterface $db, ?string $offerId = null): int
+    {
+        return $db->update("update course_offers set status = 'closed', updated_at = now()
+                             where status in ('published', 'paused') and deleted_at is null and (?::uuid is null or id = ?::uuid)
+                               and ((sale_ends_at is not null and sale_ends_at <= now()) or (seats_total is not null and seats_sold >= seats_total))", [$offerId, $offerId]);
+    }
+
+    /**
+     * Asignación de cupo assigned → started (el asignado inició el curso) → completed (lo terminó), según su matrícula
+     * (M-VTA §9). Una asignación liberada no cambia.
+     */
+    public static function syncAssignments(\Illuminate\Database\ConnectionInterface $db, ?string $licenseId = null): int
+    {
+        $n = $db->update("update license_assignments a set status = 'completed', updated_at = now() from course_enrollments e
+                           where e.id = a.enrollment_id and a.status in ('assigned', 'started') and a.deleted_at is null and e.completed_at is not null
+                             and (?::uuid is null or a.course_license_id = ?::uuid)", [$licenseId, $licenseId]);
+
+        return $n + $db->update("update license_assignments a set status = 'started', updated_at = now() from course_enrollments e
+                                  where e.id = a.enrollment_id and a.status = 'assigned' and a.deleted_at is null
+                                    and (e.started_at is not null or coalesce(e.progress_pct, 0) > 0)
+                                    and (?::uuid is null or a.course_license_id = ?::uuid)", [$licenseId, $licenseId]);
+    }
+
+    /**
+     * Pedido paid → fulfilled cuando todas sus líneas generaron matrícula o cupos (M-VTA §9). Devuelve true si quedó
+     * entregado.
+     */
+    public static function fulfill(string $orderId): bool
+    {
+        return DB::update("update orders o set status = 'fulfilled', updated_at = now() where o.id = ? and o.status = 'paid'
+                             and not exists (select 1 from order_items i where i.order_id = o.id and i.deleted_at is null
+                                               and ((i.item_type = 'license' and i.course_license_id is null)
+                                                 or (i.item_type <> 'license' and not exists (select 1 from course_enrollments e where e.order_item_id = i.id and e.deleted_at is null))))",
+            [$orderId]) > 0;
     }
 
     /**
@@ -168,6 +224,10 @@ final class VtaSales
                 $out[] = ['type' => 'failed', 'item' => $it->id];
             }
         }
+        foreach (array_unique(array_column(DB::select('select course_offer_id from order_items where order_id = ? and deleted_at is null', [$order->id]), 'course_offer_id')) as $offer) {
+            self::closeOffers(DB::connection(), $offer);   // aforo agotado → closed
+        }
+        self::fulfill($order->id);
 
         return $out;
     }

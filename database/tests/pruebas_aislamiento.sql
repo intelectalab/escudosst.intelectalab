@@ -95,7 +95,7 @@ INSERT INTO fitness_status (company_id, worker_id, status, valid_from, valid_unt
 VALUES ('00000000-0000-7000-8000-0000000000a1', '00000000-0000-7000-8000-0000000000a4', 'fit', current_date, current_date + 365);
 INSERT INTO credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, expires_on)
 SELECT '00000000-0000-7000-8000-0000000000a1', id, '00000000-0000-7000-8000-0000000000a4', 'ALFA-0001',
-       sha256(convert_to('token-alfa-qr', 'UTF8')), 'active', current_date + 365 FROM credential_types;
+       sha256(convert_to('token-alfa-qr', 'UTF8')), 'enabled', current_date + 365 FROM credential_types;
 INSERT INTO sst_events (company_id, code, event_type, occurred_at, site_id, description)
 SELECT '00000000-0000-7000-8000-0000000000a1', 'EV-0001', 'incident', now() - interval '2 hours', id, 'Caída de herramienta desde andamio' FROM sites;
 INSERT INTO report_points (company_id, code, name, site_id, token_hash)

@@ -27,6 +27,35 @@ class DocsFieldRules extends RecordRules
 
     private const VFLOW = ['draft' => ['in_review', 'approved'], 'in_review' => ['approved', 'draft'], 'approved' => ['current', 'draft'], 'current' => ['obsolete', 'review_required'], 'review_required' => ['current', 'obsolete'], 'obsolete' => []];
 
+    /**
+     * Nombres de estado de la ficha (§9) por tabla, sobre el ciclo común de VFLOW (nombre común => nombre guardado):
+     * M-RIS «draft → submitted → approved → effective → obsolete»; M-MAP «… → effective → superseded; effective ↔ review_required».
+     */
+    private const STATE_NAMES = [
+        'risst_versions' => ['in_review' => 'submitted', 'current' => 'effective'],
+        'risk_maps' => ['current' => 'effective', 'obsolete' => 'superseded'],
+    ];
+
+    /** Nombre guardado en la tabla para un estado del ciclo común. */
+    public static function stateName(string $t, string $common): string
+    {
+        return self::STATE_NAMES[$t][$common] ?? $common;
+    }
+
+    /** Estado del ciclo común para un nombre guardado en la tabla. */
+    private static function commonState(string $t, ?string $stored): ?string
+    {
+        if ($stored === null) {
+            return null;
+        }
+        $k = array_search($stored, self::STATE_NAMES[$t] ?? [], true);
+        if ($k === false && isset(self::STATE_NAMES[$t][$stored])) {
+            return '?'.$stored;   // nombre común que esta tabla no usa: no es un estado válido
+        }
+
+        return $k === false ? $stored : $k;
+    }
+
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
     {
         $t = $res['table'];
@@ -171,7 +200,7 @@ class DocsFieldRules extends RecordRules
 
             return;
         }
-        if (isset(self::VERSIONED[$t]) && ($values['status'] ?? null) === 'current' && $current?->status !== 'review_required') {
+        if (isset(self::VERSIONED[$t]) && self::commonState($t, $values['status'] ?? null) === 'current' && $current?->status !== 'review_required') {
             [$col, $parent] = self::VERSIONED[$t];
             $row = DB::selectOne("select * from \"{$t}\" where id = ?", [$id]);
             if ($parent) {
@@ -215,8 +244,11 @@ class DocsFieldRules extends RecordRules
                     null, null, 'high', $e->site_id, $e->area_id);
             }
         }
-        if ($t === 'drills' && ($values['status'] ?? null) === 'evaluated') {
+        // RN-SIM-07: al cerrarse, el simulacro vinculado al PASST marca su actividad como ejecutada.
+        if ($t === 'drills' && ($values['status'] ?? null) === 'closed') {
             $this->programExecution('drills', $id, 'SIM');
+        }
+        if ($t === 'drills' && ($values['status'] ?? null) === 'evaluated') {
             // RN-SIM-06: un simulacro con observaciones (por mejorar o no satisfactorio) abre su acción correctiva.
             $d = DB::selectOne('select company_id, title, result, evaluation, site_id from drills where id = ?', [$id]);
             if (in_array($d->result, ['needs_improvement', 'unsatisfactory'], true)
@@ -266,7 +298,7 @@ class DocsFieldRules extends RecordRules
     public static function emoOrderExecuted(string $orderId): void
     {
         $st = DB::selectOne('select status from medical_exam_orders where id = ? and deleted_at is null', [$orderId])?->status;
-        if (in_array($st, ['attended', 'results_received', 'fitness_issued'], true)) {
+        if (in_array($st, ['attended', 'result_registered', 'closed'], true)) {
             self::programExecutionFor('medical_exam_orders', $orderId, 'EMO');
         }
     }
@@ -348,14 +380,16 @@ class DocsFieldRules extends RecordRules
 
             return;
         }
-        if (in_array($current->status, ['current', 'review_required', 'obsolete'], true) && array_diff(array_keys($values), ['status']) !== []) {
+        // Se razona con el ciclo común (VFLOW); cada tabla guarda los nombres de su ficha (STATE_NAMES).
+        $from = self::commonState($t, $current->status);
+        if (in_array($from, ['current', 'review_required', 'obsolete'], true) && array_diff(array_keys($values), ['status']) !== []) {
             $this->invalidTransition('La versión ya está vigente u obsoleta: su contenido no cambia. Crea una nueva versión.');
         }
-        $to = $values['status'] ?? null;
-        if (! $to || $to === $current->status) {
+        $to = self::commonState($t, $values['status'] ?? null);
+        if (! $to || $to === $from) {
             return;
         }
-        if (! in_array($to, self::VFLOW[$current->status] ?? [], true)) {
+        if (! in_array($to, self::VFLOW[$from] ?? [], true)) {
             $this->fail('status', 'Ese cambio de estado no está permitido.');
         }
         $hasSteps = $t === 'procedure_versions' && (json_decode((string) ($current->steps ?? '[]'), true) ?: []) !== [];
@@ -428,10 +462,10 @@ class DocsFieldRules extends RecordRules
             $extra['approved_by'] = ['?', [(string) auth()->id()]];
             $extra['approved_at'] = ['now()', []];
         }
-        if ($to === 'current' && $current->status !== 'review_required') {
-            // Una sola vigente: la anterior pasa a obsoleta antes de publicar esta.
-            DB::update("update \"{$t}\" set status = 'obsolete'".($t === 'risk_maps' ? '' : ', obsoleted_at = now()')." where id <> ? and status in ('current', 'review_required')".($col ? " and {$col} = ?" : ''),
-                $col ? [$current->id, $current->{$col}] : [$current->id]);
+        if ($to === 'current' && $from !== 'review_required') {
+            // Una sola vigente: la anterior pasa a obsoleta (en el mapa, «reemplazada») antes de publicar esta.
+            DB::update("update \"{$t}\" set status = ?".($t === 'risk_maps' ? '' : ', obsoleted_at = now()')." where id <> ? and status in (?, 'review_required')".($col ? " and {$col} = ?" : ''),
+                array_merge([self::stateName($t, 'obsolete'), $current->id, self::stateName($t, 'current')], $col ? [$current->{$col}] : []));
             $values['effective_on'] = $this->value($values, $current, 'effective_on') ?? date('Y-m-d');
             if ($t === 'sst_policies') {
                 $extra['published_at'] = ['now()', []];
@@ -498,17 +532,20 @@ class DocsFieldRules extends RecordRules
     private function talk(array &$values, ?object $current): void
     {
         if ($current === null) {
-            if (($values['status'] ?? 'scheduled') === 'held') {
-                $values['status'] = 'scheduled';   // se marca «realizada» después de registrar la asistencia
+            if (($values['status'] ?? 'draft') === 'closed') {
+                $values['status'] = 'draft';   // se cierra («realizada») después de registrar la asistencia
             }
-            $values['status'] ??= 'scheduled';
+            $values['status'] ??= 'draft';
         }
         // RN-CH5-04: una charla realizada no se modifica (su asistencia es evidencia de capacitación).
-        if ($current && $current->status === 'held' && $values !== []) {
+        if ($current && $current->status === 'closed' && $values !== []) {
             $this->invalidTransition('La charla ya se realizó: no se modifica. Si hubo un error, registra una nueva charla.');
         }
         // RN-CH5-01: se marca «realizada» con al menos un asistente que firmó (o que marcó su asistencia escaneando el QR él mismo).
-        if (($values['status'] ?? null) === 'held' && $current
+        if ($current && $current->status === 'cancelled' && $values !== []) {
+            $this->invalidTransition('La charla está anulada: no se modifica.');
+        }
+        if (($values['status'] ?? null) === 'closed' && $current
             && ! DB::selectOne("select 1 as ok from talk_attendances where safety_talk_id = ? and deleted_at is null and (signature_id is not null or method = 'qr_scan')", [$current->id])) {
             $this->fail('status', DB::selectOne('select 1 as ok from talk_attendances where safety_talk_id = ? and deleted_at is null', [$current->id])
                 ? 'Ningún asistente firmó todavía: registra al menos una firma antes de marcar la charla como realizada.'
@@ -521,8 +558,8 @@ class DocsFieldRules extends RecordRules
     {
         $talk = $this->value($values, $current, 'safety_talk_id');
         $st = $talk ? DB::selectOne('select status from safety_talks where id = ?', [$talk])?->status : null;
-        if (in_array($st, ['held', 'cancelled'], true)) {
-            $this->invalidTransition($st === 'held' ? 'La charla ya se realizó: su asistencia no se modifica.' : 'La charla está cancelada.');
+        if (in_array($st, ['closed', 'cancelled'], true)) {
+            $this->invalidTransition($st === 'closed' ? 'La charla ya se realizó: su asistencia no se modifica.' : 'La charla está cancelada.');
         }
     }
 
@@ -654,24 +691,34 @@ class DocsFieldRules extends RecordRules
                 $values['code'] = sprintf('SIM-%s-%04d', date('Y'), $n++);
             } while (DB::selectOne('select 1 as ok from drills where code = ? and deleted_at is null', [$values['code']]));
         }
-        // RN-SIM-05: evaluado (o cancelado) el simulacro ya no se edita.
-        if ($current && in_array($current->status, ['evaluated', 'cancelled'], true) && $values !== []) {
-            $this->invalidTransition($current->status === 'evaluated' ? 'El simulacro ya fue evaluado: no se modifica.' : 'El simulacro está cancelado.');
+        // RN-SIM-05: cerrado (o cancelado) el simulacro ya no se edita; evaluado, solo falta adjuntar el informe y cerrarlo.
+        if ($current && in_array($current->status, ['closed', 'cancelled'], true) && $values !== []) {
+            $this->invalidTransition($current->status === 'closed' ? 'El simulacro ya está cerrado: no se modifica.' : 'El simulacro está cancelado.');
+        }
+        if ($current && $current->status === 'evaluated' && array_diff(array_keys($values), ['status', 'report_file_id']) !== []) {
+            $this->invalidTransition('El simulacro ya fue evaluado: solo se adjunta su informe y se cierra.');
         }
         $to = $values['status'] ?? null;
+        // M-SIM §9: planned → executed → evaluated → closed; planned → cancelled.
+        if ($current && $to && $to !== $current->status) {
+            $flow = ['planned' => ['executed', 'cancelled'], 'executed' => ['evaluated'], 'evaluated' => ['closed']];
+            if (! in_array($to, $flow[$current->status] ?? [], true)) {
+                $this->fail('status', $current->status === 'planned' ? 'Primero registra la ejecución del simulacro.' : 'Ese cambio de estado no está permitido: sigue el orden planificado → ejecutado → evaluado → cerrado.');
+            }
+        }
         if ($to === 'executed') {
             $values['executed_at'] = $this->value($values, $current, 'executed_at') ?? now()->toIso8601String();
         }
-        if ($to === 'evaluated') {
+        if (in_array($to, ['evaluated', 'closed'], true)) {
             if (! $this->value($values, $current, 'executed_at')) {
                 $this->fail('executed_at', 'Registra cuándo se ejecutó el simulacro.');
             }
             if (! $this->value($values, $current, 'result')) {
                 $this->fail('result', 'Para evaluar el simulacro indica el resultado.');
             }
-            if (! $this->value($values, $current, 'report_file_id')) {
-                $this->fail('report_file_id', 'Para evaluar el simulacro adjunta su informe: qué salió bien, qué falló y qué se mejora.');
-            }
+        }
+        if ($to === 'closed' && ! $this->value($values, $current, 'report_file_id')) {
+            $this->fail('report_file_id', 'Para cerrar el simulacro adjunta su informe: qué salió bien, qué falló y qué se mejora.');
         }
     }
 
@@ -755,7 +802,7 @@ class DocsFieldRules extends RecordRules
     private function delivery(array &$values, ?object $current): void
     {
         $version = $this->value($values, $current, 'risst_version_id');
-        if (DB::selectOne('select status from risst_versions where id = ?', [$version])?->status !== 'current') {
+        if (DB::selectOne('select status from risst_versions where id = ?', [$version])?->status !== 'effective') {
             $this->fail('risst_version_id', 'Solo se entrega la versión vigente del RISST.');
         }
         if (! $current && ! $this->value($values, $current, 'worker_id') && ! $this->value($values, $current, 'contractor_worker_id')) {
@@ -765,8 +812,8 @@ class DocsFieldRules extends RecordRules
         if (! $current && ($worker = $this->value($values, $current, 'worker_id'))) {
             DB::update("update risst_deliveries set deleted_at = now() where risst_version_id = ? and worker_id = ? and status = 'pending' and deleted_at is null", [$version, $worker]);
         }
-        // RN-RIS-07: una entrega firmada no cambia; un error se anula con motivo y se hace una nueva entrega.
-        if ($current && in_array($current->status, ['signed', 'voided'], true)) {
+        // RN-RIS-07: una entrega firmada («entregado») no cambia; un error se anula con motivo y se hace una nueva entrega.
+        if ($current && in_array($current->status, ['delivered', 'voided'], true)) {
             if ($current->status === 'voided' || array_diff(array_keys($values), ['status', 'void_reason']) !== [] || ($values['status'] ?? null) !== 'voided') {
                 $this->invalidTransition($current->status === 'voided' ? 'La entrega está anulada.' : 'La entrega ya está firmada: no se modifica. Si hubo un error, anúlala con el motivo y registra otra.');
             }
@@ -783,11 +830,9 @@ class DocsFieldRules extends RecordRules
             $this->fail('acknowledgement_file_id', 'Adjunta el cargo de entrega firmado por el trabajador (escaneado o foto).');
         }
         $values['delivered_on'] = $this->value($values, $current, 'delivered_on') ?? date('Y-m-d');
-        $values['status'] = $this->value($values, $current, 'status') ?? 'delivered';
-        // RN-RIS-05: solo cuenta como entregada con la firma del trabajador o el cargo firmado adjunto; sin eso queda «entregada, falta firma».
-        if ($values['status'] === 'delivered' && ($this->value($values, $current, 'acknowledgement_file_id') || $this->value($values, $current, 'signature_id'))) {
-            $values['status'] = 'signed';
-        }
+        // RN-RIS-05 (M-RIS §9 «pending → delivered»): solo queda «entregado» con la firma del trabajador o el cargo firmado adjunto;
+        // sin eso sigue pendiente de firma (con su medio y fecha de entrega).
+        $values['status'] = $this->value($values, $current, 'acknowledgement_file_id') || $this->value($values, $current, 'signature_id') ? 'delivered' : 'pending';
     }
 
     private function ack(array &$values): void

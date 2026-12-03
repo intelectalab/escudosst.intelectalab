@@ -91,6 +91,9 @@ it('el simulacro evaluado vinculado al PASST registra su ejecución sola', funct
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'executed'], $h)->assertOk();
     $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated', 'result' => 'satisfactory', 'report_file_id' => $report], $h)->assertOk();
+    // RN-SIM-07: la actividad del PASST se marca ejecutada al cerrarse el simulacro, no antes.
+    expect(collect($this->getJson('/api/v1/pas/pending-validation', $h)->json('data'))->firstWhere('source_module', 'SIM'))->toBeNull();
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed'], $h)->assertOk();
 
     // RN-PAS-05: la ejecución automática queda pendiente de validar; validada, cuenta.
     $this->getJson("/api/v1/records/PAS/program_activities/{$act}", $h)->assertJsonPath('data.progress_pct', 0);

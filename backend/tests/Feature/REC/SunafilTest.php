@@ -14,7 +14,7 @@ it('arma el expediente con lo incluido y lo que falta', function () {
     expect($res->json('data.total'))->toBeGreaterThanOrEqual(14)->and($res->json('data.gaps'))->toBeGreaterThan(0);
     $titles = collect($res->json('data.items'))->pluck('title')->implode(' | ');
     expect($titles)->toContain('Política de SST vigente')->toContain('Matrices IPERC');
-    $this->getJson("/api/v1/records/SUN/inspection_dossiers/{$d}", $h)->assertJsonPath('data.status', 'ready_with_gaps');
+    $this->getJson("/api/v1/records/SUN/inspection_dossiers/{$d}", $h)->assertJsonPath('data.status', 'ready');   // M-SUN §9: las brechas son un dato (gaps), no un estado
     expect($this->getJson("/api/v1/records/SUN/dossier_items?f[dossier_id]={$d}&per_page=100", $h)->json('meta.total'))->toBe($res->json('data.total'));
     // Volver a armarlo no duplica.
     sunBuild($d, [], $h);

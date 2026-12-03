@@ -11,6 +11,8 @@ type Sig = { signer_name: string; signed_at: string; method: string; image: stri
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
 const DOC_STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobado", current: "Vigente", obsolete: "Obsoleto", closed: "Cerrado",
   committee_review: "Revisión del comité", in_execution: "En ejecución", in_progress: "En curso", completed: "Completado", archived: "Archivado" };
+/** M-RIS §9: el reglamento guarda «submitted» y «effective». */
+const RIS_STATUS: Record<string, string> = { ...DOC_STATUS, submitted: "Enviado a aprobación", effective: "Vigente" };
 const RESULT: Record<string, string> = { compliant: "Cumple", partial: "Parcial", non_compliant: "No cumple", not_applicable: "No aplica", not_evaluated: "Sin evaluar" };
 const meetingText = (m: { number: number | null; held_at: string | null; scheduled_at: string | null } | null) =>
   m ? `Sesión N.° ${m.number ?? "—"} del ${fmtD(m.held_at ?? m.scheduled_at)}` : "—";
@@ -96,8 +98,8 @@ export function RisstReport({ id }: { id: string }) {
   const r = d.risst;
   const m = d.meeting;
   return (
-    <Sheet company={d.company} title={r.title || "Reglamento Interno de Seguridad y Salud en el Trabajo"} sub={`Versión ${r.version_number} · ${DOC_STATUS[r.status] ?? r.status}`}
-      draft={["current", "approved", "obsolete"].includes(r.status) ? null : "BORRADOR · el reglamento aún no está aprobado"}>
+    <Sheet company={d.company} title={r.title || "Reglamento Interno de Seguridad y Salud en el Trabajo"} sub={`Versión ${r.version_number} · ${RIS_STATUS[r.status] ?? r.status}`}
+      draft={["effective", "approved", "obsolete"].includes(r.status) ? null : "BORRADOR · el reglamento aún no está aprobado"}>
       <Section n={1} title="Texto del reglamento">
         {r.content_html ? <div className="prose max-w-none text-sm" dangerouslySetInnerHTML={{ __html: safeHtml(r.content_html) }} />
           : <p className="text-sm text-gray-600">{r.file_id ? "El texto está en el documento adjunto a esta versión." : "Sin texto."}</p>}

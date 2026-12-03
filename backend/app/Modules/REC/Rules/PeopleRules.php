@@ -167,12 +167,12 @@ class PeopleRules extends RecordRules
             $f = DB::selectOne('select worker_id, medical_exam_order_id from fitness_status where id = ?', [$id]);
             DB::update('update fitness_status set is_current = false where worker_id = ? and id <> ? and is_current', [$f->worker_id, $id]);
             if ($f->medical_exam_order_id) {
-                DB::update("update medical_exam_orders set status = 'fitness_issued' where id = ? and status <> 'cancelled'", [$f->medical_exam_order_id]);
+                DB::update("update medical_exam_orders set status = 'closed' where id = ? and status <> 'cancelled'", [$f->medical_exam_order_id]);
                 DocsFieldRules::emoOrderExecuted((string) $f->medical_exam_order_id);
             }
         }
         // M-PAS RN-PAS-05: el examen realizado ejecuta la actividad del programa con regla automática de EMO.
-        if ($res['table'] === 'medical_exam_orders' && in_array($values['status'] ?? null, ['attended', 'results_received', 'fitness_issued'], true)) {
+        if ($res['table'] === 'medical_exam_orders' && in_array($values['status'] ?? null, ['attended', 'result_registered', 'closed'], true)) {
             DocsFieldRules::emoOrderExecuted($id);
         }
         // M-PTR §10: aprobación pendiente (a quien tiene el rol del primer paso) y permiso suspendido (al solicitante y SST).
@@ -264,24 +264,35 @@ class PeopleRules extends RecordRules
 
     private function examOrder(string $op, array &$values, ?object $current, array &$extra): void
     {
+        // M-EMO §9: created → scheduled → attended → result_registered → closed; scheduled → no_show → scheduled; created → cancelled.
+        // La orden nace «creada» y pasa a «programada» al ponerle la fecha de la cita (también al reagendar la inasistencia).
+        $sched = $this->value($values, $current, 'scheduled_at');
         if ($op === 'create') {
-            $values['status'] ??= 'scheduled';
+            if (in_array($values['status'] ?? null, [null, '', 'created'], true)) {
+                $values['status'] = $sched ? 'scheduled' : 'created';
+            }
             $extra['requested_by'] = ['?', [(string) auth()->id()]];
+        } elseif ($current && in_array($current->status, ['created', 'no_show'], true) && ! empty($values['scheduled_at']) && ($values['status'] ?? $current->status) === $current->status
+            && ($current->status === 'created' || strtotime((string) $values['scheduled_at']) !== strtotime((string) $current->scheduled_at))) {
+            $values['status'] = 'scheduled';
         }
         $to = $values['status'] ?? null;
         if ($current && $to && $to !== $current->status) {
-            $flow = ['scheduled' => ['attended', 'no_show', 'cancelled'], 'no_show' => ['scheduled', 'cancelled'], 'attended' => ['results_received', 'fitness_issued', 'cancelled'],
-                'results_received' => ['fitness_issued'], 'fitness_issued' => [], 'cancelled' => []];
+            // Se conserva la anulación de la orden ya programada, inasistida o atendida (la ficha solo nombra created → cancelled).
+            $flow = ['created' => ['scheduled', 'cancelled'], 'scheduled' => ['attended', 'no_show', 'cancelled'], 'no_show' => ['scheduled', 'cancelled'],
+                'attended' => ['result_registered', 'closed', 'cancelled'], 'result_registered' => ['closed'], 'closed' => [], 'cancelled' => []];
             if (! in_array($to, $flow[$current->status] ?? [], true)) {
                 $this->fail('status', 'Ese cambio de estado no está permitido para la orden de examen.');
             }
+        }
+        if ($to === 'scheduled' && $to !== $current?->status && ! $sched) {
+            $this->fail('scheduled_at', 'Indica la fecha de la cita para programar el examen.');
         }
         if ($to === 'cancelled' && ! $this->value($values, $current, 'cancel_reason')) {
             $this->fail('cancel_reason', 'Indica el motivo de la anulación.');
         }
         if ($to === 'attended') {
             $at = $this->value($values, $current, 'attended_at') ?? now()->toIso8601String();
-            $sched = $this->value($values, $current, 'scheduled_at');
             if ($sched && strtotime($sched) > time() + 12 * 3600) {
                 $this->fail('status', 'El examen está programado para el '.date('d/m/Y', strtotime($sched)).': márcalo como atendido ese día.');
             }
@@ -474,7 +485,7 @@ class PeopleRules extends RecordRules
         if ($op === 'create') {
             // RN-FOT-09: varias credenciales de tipos distintos, pero una sola vigente por tipo.
             if (DB::selectOne("select 1 as ok from credentials where credential_type_id = ? and (worker_id = ? or contractor_worker_id = ?)
-                                 and status in ('draft', 'issued', 'active', 'blocked') and deleted_at is null", [$type, $worker, $cworker])) {
+                                 and status in ('issued', 'enabled', 'expiring', 'not_enabled') and deleted_at is null", [$type, $worker, $cworker])) {
                 $this->fail('credential_type_id', 'El trabajador ya tiene un fotocheck vigente de este tipo: revoca el anterior antes de emitir otro.');
             }
             $n = (int) DB::selectOne('select count(*) + 1 as n from credentials')->n;
@@ -502,21 +513,42 @@ class PeopleRules extends RecordRules
         if ($current && in_array($current->status, ['revoked'], true)) {
             $this->invalidTransition('El fotocheck está revocado.');
         }
-        // Evaluación de requisitos (RN-FOT): activo si cumple todos los bloqueantes; si no, bloqueado con motivos.
+        // Evaluación de requisitos (RN-FOT): habilitado (o por vencer) si cumple todos los bloqueantes; si no, no habilitado con motivos.
         // RN-FOT-02: vence con el primero de sus requisitos que venza (sin pasar la vigencia del tipo), salvo fecha indicada a mano.
         $expires = $explicitExpiry ? $values['expires_on'] : self::credentialExpiry($type, $this->value($values, $current, 'valid_from'), $worker, $cworker);
         $values['expires_on'] = $expires;
         $ev = self::credentialEvaluation($type, $worker, $cworker, $expires);
         $reasons = array_column($ev['reasons'], 'text');
-        $values['status'] = $reasons ? 'blocked' : 'active';
+        $values['status'] = self::credentialStatus($reasons, $expires);
         $values['blocking_reasons'] = $reasons;
         $extra['last_evaluated_at'] = ['now()', []];
         // SCR-FOT-02 y RN-FOT-13: requisito que vence primero y requisitos en periodo de gracia («habilitado con observación»).
         $extra['first_expiring_requirement'] = ['?', [$ev['first']]];
         $extra['observations'] = ['?::jsonb', [$ev['observations'] ? json_encode($ev['observations'], JSON_UNESCAPED_UNICODE) : null]];
-        if ($current && $current->status === 'active' && $values['status'] === 'blocked') {
+        if ($current && in_array($current->status, self::CREDENTIAL_ENABLED, true) && $values['status'] === 'not_enabled') {
             $this->blockedNow = true;
         }
+    }
+
+    /** Estados del fotocheck que cuentan como habilitado (M-FOT §9: enabled y expiring, «por vencer»). */
+    public const CREDENTIAL_ENABLED = ['enabled', 'expiring'];
+
+    /** Estados que la evaluación de requisitos recalcula (todos menos revoked). */
+    public const CREDENTIAL_LIVE = ['issued', 'enabled', 'expiring', 'not_enabled'];
+
+    /**
+     * M-FOT §9: issued → enabled ↔ not_enabled; enabled → expiring → not_enabled. Con requisitos bloqueantes pendientes o ya
+     * vencido queda not_enabled; si vence dentro de credential_expiry_notice_days (M-FOT §10), expiring; si no, enabled.
+     */
+    public static function credentialStatus(array $reasons, ?string $expiresOn): string
+    {
+        $today = now('America/Lima')->toDateString();
+        if ($reasons || ($expiresOn && substr($expiresOn, 0, 10) < $today)) {
+            return 'not_enabled';
+        }
+        $soon = now('America/Lima')->addDays((int) \App\Core\Support\LegalParams::number('credential_expiry_notice_days', 15))->toDateString();
+
+        return $expiresOn && substr($expiresOn, 0, 10) <= $soon ? 'expiring' : 'enabled';
     }
 
     /** El fotocheck que se acaba de guardar pasó de habilitado a no habilitado (aviso inmediato en after()). */
@@ -541,7 +573,7 @@ class PeopleRules extends RecordRules
         $expires = self::credentialExpiry($c->credential_type_id, $c->valid_from, $c->worker_id, $c->contractor_worker_id);
         $ev = self::credentialEvaluation($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
         $reasons = array_column($ev['reasons'], 'text');
-        $status = $reasons ? 'blocked' : 'active';
+        $status = self::credentialStatus($reasons, $expires);
         $db->update('update credentials set status = ?, expires_on = ?, blocking_reasons = ?::jsonb, first_expiring_requirement = ?, observations = ?::jsonb, last_evaluated_at = '
             .($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
             [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $ev['first'], $ev['observations'] ? json_encode($ev['observations'], JSON_UNESCAPED_UNICODE) : null, $c->id]);
@@ -549,7 +581,7 @@ class PeopleRules extends RecordRules
             \App\Modules\API\Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
         }
         // M-FOT §10: «pasa a no habilitado» se avisa en el momento (no solo en la revisión diaria).
-        if ($c->status === 'active' && $status === 'blocked') {
+        if (in_array($c->status, self::CREDENTIAL_ENABLED, true) && $status === 'not_enabled') {
             self::notifyBlocked($c->id);
         }
     }
@@ -567,7 +599,7 @@ class PeopleRules extends RecordRules
             return;
         }
         $rows = DB::select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials
-                             where deleted_at is null and status in ('active', 'blocked')
+                             where deleted_at is null and status in ('issued', 'enabled', 'expiring', 'not_enabled')
                                and (worker_id = any(?::uuid[]) or contractor_worker_id = any(?::uuid[]) or credential_type_id = ?)",
             ['{'.implode(',', $workerIds).'}', '{'.implode(',', $contractorWorkerIds).'}', $typeId]);
         foreach ($rows as $c) {
@@ -596,7 +628,7 @@ class PeopleRules extends RecordRules
         try {
             $c = DB::selectOne("select c.id, c.credential_number, c.worker_id, to_char(c.last_evaluated_at, 'YYYYMMDDHH24MI') as dk,
                                        (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = w.current_area_id) as lead
-                                  from credentials c left join workers w on w.id = c.worker_id where c.id = ? and c.status = 'blocked'", [$credentialId]);
+                                  from credentials c left join workers w on w.id = c.worker_id where c.id = ? and c.status = 'not_enabled'", [$credentialId]);
             if (! $c) {
                 return;
             }

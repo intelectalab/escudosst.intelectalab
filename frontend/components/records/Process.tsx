@@ -85,6 +85,8 @@ export function lockedReason(table: string, row: RecordRow): string | null {
   if (table === "committee_meetings" && st === "minutes_signed") return "Acta firmada: la sesión no se modifica.";
   if (table === "ppe_deliveries") return ["delivered", "pending_signature"].includes(st) ? null : "Entrega cerrada: queda como registro.";
   if ((table === "annual_programs" || table === "training_programs") && st === "closed") return "Programa cerrado.";
+  if (table === "risst_versions" && ["effective", "obsolete"].includes(st))
+    return st === "effective" ? "Versión vigente: no se edita. Para cambiarla, crea una nueva versión." : "Versión obsoleta: queda como historial.";
   if (["sst_policies", "risst_versions", "procedure_versions", "document_versions"].includes(table) && ["current", "obsolete"].includes(st))
     return st === "current" ? "Versión vigente: no se edita. Para cambiarla, crea una nueva versión." : "Versión obsoleta: queda como historial.";
   if (table === "ats_forms" && ["closed", "cancelled"].includes(st)) return "ATS cerrado.";
@@ -249,8 +251,9 @@ function RecordActionsInner({
   );
   if (res.table === "questions") return <QuestionOptions row={row} canEdit={res.can.update} onChanged={onChanged} />;
   if (res.table === "course_enrollments") return <Link href={`/aula/${row.id}`} className="inline-block rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-brand hover:border-brand">Abrir el curso de esta matrícula</Link>;
-  if (res.table === "orders" && row.status === "pending") return <PayOrder id={row.id} label={`Pedido ${String(row.order_number ?? "")}`} onChanged={onChanged} />;
-  if (res.table === "orders" && ["paid", "partially_refunded"].includes(String(row.status))) return <RefundOrder row={row} onChanged={onChanged} />;
+  if (res.table === "orders" && row.status === "pending_payment") return <PayOrder id={row.id} label={`Pedido ${String(row.order_number ?? "")}`} onChanged={onChanged} />;
+  if (res.table === "orders" && ["paid", "fulfilled", "partially_refunded"].includes(String(row.status))) return
+ <RefundOrder row={row} onChanged={onChanged} />;
   if (res.table === "course_licenses") return <LicenseSeats row={row} />;
   if (res.table === "external_learners") return <LearnerExport row={row} />;
   if (res.table === "dossier_share_links") return <ShareLinkRevoke row={row} onChanged={onChanged} />;
@@ -1205,16 +1208,31 @@ const VERSION_STEPS: Step[] = [
   { from: ["approved"], label: "Poner vigente", body: { status: "current" }, primary: true },
 ];
 
+/** Los mismos pasos con los nombres de estado de la ficha de cada tabla (p. ej. M-RIS: in_review → submitted, current → effective). */
+function renamedSteps(names: Record<string, string>): Step[] {
+  const n = (s: string) => names[s] ?? s;
+  return VERSION_STEPS.map((x) => ({ ...x, from: x.from.map(n), body: { ...x.body, status: n(String(x.body.status)) } }));
+}
+
 /** Por tabla: el texto que explica el ciclo y los botones disponibles en cada estado. */
 const STEPS: Record<string, { help: string; steps: Step[] }> = {
   sst_policies: {
     help: "Borrador → revisión → aprobada por gerencia con el código que llega a su correo (queda su firma) → vigente. Al ponerla vigente, la anterior queda obsoleta.",
     steps: VERSION_STEPS.map((x) => (x.body.status === "approved" ? { ...x, label: "Aprobar con código", ask: "policy_otp" } : x)),
   },
-  risst_versions: { help: "Con Comité, la aprobación pide la sesión. Al ponerla vigente se entrega a los trabajadores desde «Entregas».", steps: VERSION_STEPS },
+  risst_versions: {
+    help: "Con Comité, la aprobación pide la sesión. Al ponerla vigente se entrega a los trabajadores desde «Entregas».",
+    steps: renamedSteps({ in_review: "submitted", current: "effective" }).map((x) => (x.body.status === "submitted" ? { ...x, label: "Enviar a aprobación" } : x)),
+  },
   procedure_versions: { help: "La versión vigente queda como la actual del procedimiento.", steps: VERSION_STEPS },
   document_versions: { help: "La versión vigente queda como la actual del documento; los trabajadores toman conocimiento de ella.", steps: VERSION_STEPS },
-  risk_maps: { help: "Una versión vigente por sede: al poner vigente la nueva, la anterior queda obsoleta.", steps: VERSION_STEPS },
+  risk_maps: {
+    help: "Una versión vigente por sede: al poner vigente la nueva, la anterior queda reemplazada. Si cambia el IPERC de la sede, el mapa vigente pasa a «requiere revisión» hasta que lo revises.",
+    steps: [
+      ...renamedSteps({ current: "effective" }),
+      { from: ["review_required"], label: "Revisado: sigue vigente", body: { status: "effective" }, primary: true },
+    ],
+  },
   signature_requests: {
     help: "Solo la persona a quien se pidió la firma puede firmar o rechazar (con motivo).",
     steps: [
@@ -1232,7 +1250,7 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
   },
   safety_talks: {
     help: "Registra la asistencia en «Asistencias» y luego márcala como realizada.",
-    steps: [{ from: ["scheduled"], label: "Marcar realizada", body: { status: "held" }, primary: true }],
+    steps: [{ from: ["draft"], label: "Marcar realizada", body: { status: "closed" }, primary: true }],
   },
   ats_forms: {
     help: "Completa los pasos (peligros y controles) y los participantes; cada participante firma (fecha de firma) y luego firmas el ATS, inicias el trabajo y lo cierras.",
@@ -1243,8 +1261,8 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   risst_deliveries: {
-    help: "La entrega física se respalda con el cargo firmado escaneado. Una entrega firmada no se modifica: si hubo un error, anúlala con el motivo y registra otra.",
-    steps: [{ from: ["delivered", "signed", "pending"], label: "Anular entrega", body: { status: "voided" }, ask: "void_reason" }],
+    help: "Queda «entregado» con la firma del trabajador en la app o con el cargo firmado escaneado; sin eso sigue pendiente. Una entrega hecha no se modifica: si hubo un error, anúlala con el motivo y registra otra.",
+    steps: [{ from: ["delivered", "pending"], label: "Anular entrega", body: { status: "voided" }, ask: "void_reason" }],
   },
   behavior_observations: {
     help: "Registra los comportamientos observados (seguro o en riesgo): los conteos se calculan solos. Enviada ya no se edita; la revisa otra persona.",
@@ -1255,21 +1273,23 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   drills: {
-    help: "Planificado → ejecutado → evaluado (con resultado e informe adjunto en el campo «Informe»). Evaluado ya no se modifica. Si está vinculado a una actividad del PASST, su ejecución se registra sola.",
+    help: "Planificado → ejecutado → evaluado (con resultado; lo observado abre su acción correctiva) → cerrado (con el informe adjunto en el campo «Informe»). Evaluado solo admite adjuntar el informe; cerrado ya no se modifica. Si está vinculado a una actividad del PASST, su ejecución se registra sola al cerrarlo.",
     steps: [
       { from: ["planned"], label: "Marcar ejecutado", body: { status: "executed" }, primary: true },
+      { from: ["planned"], label: "Cancelar", body: { status: "cancelled" } },
       { from: ["executed"], label: "Evaluar: satisfactorio", body: { status: "evaluated", result: "satisfactory" }, primary: true },
       { from: ["executed"], label: "Evaluar: por mejorar", body: { status: "evaluated", result: "needs_improvement" } },
+      { from: ["evaluated"], label: "Cerrar simulacro", body: { status: "closed" }, primary: true },
     ],
   },
   investigations: {
-    help: "Arma el equipo (con su líder), registra las causas inmediatas y básicas y las conclusiones; pásala al comité, apruébala y ciérrala cuando sus acciones estén verificadas.",
+    help: "Arma el equipo (con su líder), registra las causas inmediatas y básicas y las conclusiones; pasa el informe a borrador para su revisión, apruébalo y la investigación se cierra sola cuando todas sus acciones estén verificadas.",
     steps: [
-      { from: ["open"], label: "Empezar el análisis", body: { status: "analysis" } },
-      { from: ["open", "analysis"], label: "Enviar al comité", body: { status: "committee_review" } },
-      { from: ["open", "analysis", "committee_review"], label: "Aprobar investigación", body: { status: "approved" }, primary: true },
-      { from: ["approved"], label: "Acciones en curso", body: { status: "actions_in_progress" } },
-      { from: ["approved", "actions_in_progress"], label: "Cerrar investigación", body: { status: "closed" } },
+      { from: ["open", "overdue"], label: "Empezar el análisis", body: { status: "in_analysis" } },
+      { from: ["open", "in_analysis", "overdue"], label: "Pasar a informe en borrador", body: { status: "report_draft" } },
+      { from: ["report_draft"], label: "Volver al análisis", body: { status: "in_analysis" } },
+      { from: ["open", "in_analysis", "report_draft", "overdue"], label: "Aprobar investigación", body: { status: "approved" }, primary: true },
+      { from: ["approved"], label: "Cerrar investigación", body: { status: "closed" } },
     ],
   },
   sst_events: {
@@ -1290,11 +1310,12 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   audits: {
-    help: "Registra los hallazgos y sus acciones; complétala con conclusiones (y el registro MTPE del auditor si es la auditoría obligatoria) y ciérrala cuando las no conformidades tengan su acción verificada.",
+    help: "Registra los hallazgos y sus acciones; al terminar el trabajo de campo escribe las conclusiones (y el registro MTPE del auditor si es la auditoría obligatoria): queda con el informe pendiente. Ciérrala con el informe adjunto cuando las no conformidades tengan su acción verificada.",
     steps: [
       { from: ["planned"], label: "Iniciar auditoría", body: { status: "in_progress" }, primary: true },
-      { from: ["in_progress", "report_draft"], label: "Completar", body: { status: "completed" }, primary: true },
-      { from: ["completed"], label: "Cerrar", body: { status: "closed" } },
+      { from: ["in_progress"], label: "Terminar trabajo de campo", body: { status: "report_pending" }, primary: true },
+      { from: ["report_pending"], label: "Volver a en curso", body: { status: "in_progress" } },
+      { from: ["report_pending"], label: "Cerrar con el informe", body: { status: "closed" }, primary: true },
     ],
   },
   psychosocial_surveys: {
@@ -1370,20 +1391,20 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   credentials: {
-    help: "Se evalúa contra los requisitos de su tipo (aptitud médica, capacitación, SCTR, acreditación): activo si cumple todo, bloqueado con los motivos si falta algo.",
+    help: "Se evalúa contra los requisitos de su tipo (aptitud médica, capacitación, SCTR, acreditación): habilitado si cumple todo (por vencer cuando se acerca su vencimiento), no habilitado con los motivos si falta algo.",
     steps: [
-      { from: ["draft", "issued", "active", "blocked", "expired"], label: "Reevaluar requisitos", body: {}, primary: true },
-      { from: ["draft", "issued", "active", "blocked"], label: "Revocar", body: { status: "revoked" }, ask: "revoked_reason" },
+      { from: ["issued", "enabled", "expiring", "not_enabled"], label: "Reevaluar requisitos", body: {}, primary: true },
+      { from: ["issued", "enabled", "expiring", "not_enabled"], label: "Revocar", body: { status: "revoked" }, ask: "revoked_reason" },
     ],
   },
   medical_exam_orders: {
-    help: "Programado → atendido → resultados recibidos → aptitud emitida (al registrar la aptitud del trabajador).",
+    help: "Creada → programada (al editar la orden y poner la fecha de la cita) → atendido → resultado registrado → cerrada (al registrar la aptitud del trabajador).",
     steps: [
       { from: ["scheduled"], label: "Marcar atendido", body: { status: "attended" }, primary: true },
-      { from: ["attended"], label: "Resultados recibidos", body: { status: "results_received" } },
+      { from: ["attended"], label: "Resultado registrado", body: { status: "result_registered" } },
       { from: ["scheduled"], label: "No asistió", body: { status: "no_show" } },
       { from: ["no_show"], label: "Reprogramar", body: { status: "scheduled" } },
-      { from: ["scheduled", "no_show", "attended"], label: "Anular", body: { status: "cancelled" }, ask: "cancel_reason" },
+      { from: ["created", "scheduled", "no_show", "attended"], label: "Anular", body: { status: "cancelled" }, ask: "cancel_reason" },
     ],
   },
   committees: {
@@ -1449,7 +1470,7 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
         {table === "credentials" && Array.isArray(row.blocking_reasons) && row.blocking_reasons.length > 0 && (
           <p className="rounded-lg bg-bad-soft px-3 py-2 text-bad">Bloqueado por: {(row.blocking_reasons as string[]).join(", ")}.</p>
         )}
-        {table === "credentials" && row.status === "active" && Array.isArray(row.observations) && row.observations.length > 0 && (
+        {table === "credentials" && row.status === "enabled" && Array.isArray(row.observations) && row.observations.length > 0 && (
           <p className="rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">Habilitado con observación: {(row.observations as string[]).join("; ")}.</p>
         )}
         {canEdit && options.length > 0 && (
@@ -1521,7 +1542,10 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   const several = (scope?.worker_ids?.length ?? 0) > 1;
   const savedWorker = scope?.worker_id ?? "";
   const [worker, setWorker] = useState<string>(savedWorker);
-  const canShare = ["ready", "ready_with_gaps"].includes(String(row.status)) || items !== null;
+  // M-SUN §9: draft → collecting → ready → generated → shared → closed. Un expediente cerrado se consulta, ya no se arma ni se comparte.
+  const closed = row.status === "closed";
+  const built = ["ready", "generated", "shared", "closed"].includes(String(row.status)) || items !== null;
+  const canShare = built && !closed;
   // SCR-SUN-04: ítems guardados (con su id) para excluir con motivo y reordenar; se conservan al volver a armar.
   // RN-SUN-05: cada armado es una versión congelada; la anterior queda en el historial.
   const [versions, setVersions] = useState<{ version: number; built_at: string | null; built_by: string | null; items: number; gaps: number; current: boolean }[]>([]);
@@ -1530,7 +1554,7 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
     return api<{ data: (DossierItem & { id: string; item_id?: string; source_id: string | null })[] }>(`/sun/dossiers/${row.id}/items`, { withCompany: true })
       .then((r) => setItems(r.data.map((x) => ({ ...x, item_id: x.id, id: x.source_id ?? "" })) as DossierItem[])).catch(() => undefined);
   };
-  useEffect(() => { if (["ready", "ready_with_gaps"].includes(String(row.status))) void loadItems(); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (["ready", "generated", "shared", "closed"].includes(String(row.status))) void loadItems(); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const exclude = async (it: DossierItem & { item_id?: string }) => {
     const excluded = it.status !== "excluded";
     const reason = excluded ? window.prompt("Motivo para excluir este ítem del expediente") : null;
@@ -1578,7 +1602,7 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   };
   // Si se abrió mientras la cola lo arma, espera a que termine (uno recién registrado, sin armado pedido, no espera nada).
   useEffect(() => {
-    if (!(row.status === "building" || (row.status === "queued" && row.requested_by))) return;
+    if (row.status !== "collecting") return;
     setBusy(true);
     setMsg("Generando… el expediente se arma en segundo plano.");
     waitDossier(row.id).then(finish).catch(() => setMsg(null)).finally(() => setBusy(false));
@@ -1586,11 +1610,11 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   return (
     <section className="space-y-3 rounded-xl border border-line p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>Revisa con los datos reales de la empresa si cada documento y registro clave existe y está vigente en el periodo.</span>
+        <span>{closed ? "Expediente cerrado: puedes consultarlo y descargarlo, pero ya no se vuelve a armar." : "Revisa con los datos reales de la empresa si cada documento y registro clave existe y está vigente en el periodo."}</span>
         <span className="flex gap-2">
-          {canShare && <Button variant="secondary" icon="download" onClick={() => downloadFile(`/sun/dossiers/${row.id}/zip`, `expediente-${row.id}.zip`).catch((e: ApiError) => setMsg(e.detail ?? e.title))}>Descargar ZIP</Button>}
-          {canShare && <a href={`/imprimir/expediente/${row.id}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-lg border border-line px-4 font-semibold hover:border-brand">PDF único</a>}
-          <Button variant="primary" loading={busy} onClick={build}>{busy ? "Generando…" : items ? "Volver a armar" : "Armar expediente"}</Button>
+          {built && <Button variant="secondary" icon="download" onClick={() => downloadFile(`/sun/dossiers/${row.id}/zip`, `expediente-${row.id}.zip`).then(onChanged).catch((e: ApiError) => setMsg(e.detail ?? e.title))}>Descargar ZIP</Button>}
+          {built && <a href={`/imprimir/expediente/${row.id}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-lg border border-line px-4 font-semibold hover:border-brand">PDF único</a>}
+          {!closed && <Button variant="primary" loading={busy} onClick={build}>{busy ? "Generando…" : items ? "Volver a armar (nueva versión)" : "Armar expediente"}</Button>}
         </span>
       </div>
       <div className="max-w-md">

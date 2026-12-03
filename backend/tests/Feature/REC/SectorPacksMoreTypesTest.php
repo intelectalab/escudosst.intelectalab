@@ -55,7 +55,7 @@ it('instala criterios IPERC como alternativos, indicadores y valores legales «p
 
 it('con el complemento apagado el contenido instalado queda en solo lectura', function () {
     $this->postJson("/api/v1/pse/packs/{$this->pack}/install", ['items' => [$this->items['risk_criteria']]], $this->h)->assertCreated();
-    $map = json_decode(DB::selectOne("select item_map from company_sector_packs where sector_pack_id = ? and status not in ('uninstalled', 'removed') and deleted_at is null", [$this->pack])->item_map, true);
+    $map = json_decode(DB::selectOne("select item_map from company_sector_packs where sector_pack_id = ? and status <> 'uninstalled' and deleted_at is null", [$this->pack])->item_map, true);
     $id = collect($map)->firstWhere('type', 'risk_criteria')['ids'][0];
 
     DB::update("update feature_flags set mode = 'locked' where company_id = ? and module_code = 'PSE'", [HUAYLAS_ID]);

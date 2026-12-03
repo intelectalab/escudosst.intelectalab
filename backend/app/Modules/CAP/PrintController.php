@@ -143,6 +143,13 @@ class PrintController extends Controller
         $r = DB::selectOne("select public_verify_credential(?, ?, decode(?, 'hex'), ?) as r",
             [strtoupper($token), 'public_qr', hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), mb_substr((string) $request->userAgent(), 0, 300)]);
         $data = json_decode($r->r, true);
+        // M-FOT §9: el fotocheck se guarda «enabled» o «expiring» (habilitado). La función pública (SECURITY DEFINER, del rol
+        // escudo_definer, que las migraciones no pueden reemplazar) aún reconoce el nombre anterior: aquí se lee el estado real
+        // dentro de la empresa del fotocheck. La bitácora de verificaciones la corrige trg_credential_verifications_result.
+        if (($data['result'] ?? '') === 'not_enabled' && ! empty($data['name'])
+            && ($st = self::credentialExtras($token, $data)) && in_array($st['status'], ['enabled', 'expiring'], true)) {
+            $data['result'] = ($st['expires_on'] && $st['expires_on'] < now('America/Lima')->toDateString()) ? 'expired' : 'enabled';
+        }
         // RN-FOT-06 / criterio 4: un token inexistente y uno revocado dan la MISMA respuesta (no se puede enumerar ni saber si existió),
         // y el intento con token inexistente queda registrado (la tabla de verificaciones exige un fotocheck, así que va a la bitácora técnica).
         if (in_array($data['result'] ?? 'invalid', ['invalid', 'revoked'], true)) {
@@ -188,7 +195,7 @@ class PrintController extends Controller
     /**
      * Tipo y foto del fotocheck a partir del token del QR. El token es la huella de empresa + número (PeopleRules::credentialToken),
      * así que se confirma la empresa comparando la huella antes de usar nada de ella.
-     * @return array{type: ?string, photo: ?object}|null
+     * @return array{type: ?string, photo: ?object, status: string, expires_on: ?string}|null
      */
     private static function credentialExtras(string $token, ?array $verified): ?array
     {
@@ -198,7 +205,7 @@ class PrintController extends Controller
         foreach ($find as $c) {
             $out = DB::transaction(function () use ($c, $token) {
                 \App\Core\Tenancy\DbContext::setCompany($c->id);
-                $cr = DB::selectOne("select c.credential_number, c.token_rotation, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
+                $cr = DB::selectOne("select c.credential_number, c.token_rotation, c.status, c.expires_on, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
                                        left join workers w on w.id = c.worker_id
                                       where c.deleted_at is null and c.token_hash = sha256(convert_to(?, 'UTF8'))", [$token]);
                 if (! $cr || \App\Modules\REC\Rules\PeopleRules::credentialToken($c->id, $cr->credential_number, (int) $cr->token_rotation) !== $token) {
@@ -207,7 +214,7 @@ class PrintController extends Controller
                 $photo = $cr->shows_photo && $cr->photo_file_id
                     ? DB::selectOne('select bucket, object_key, mime_type from files where id = ? and deleted_at is null and not is_medical', [$cr->photo_file_id]) : null;
 
-                return ['type' => $cr->type, 'photo' => $photo];
+                return ['type' => $cr->type, 'photo' => $photo, 'status' => $cr->status, 'expires_on' => $cr->expires_on];
             });
             if ($out) {
                 return $out;

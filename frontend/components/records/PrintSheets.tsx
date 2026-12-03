@@ -163,7 +163,7 @@ export function CredentialCard({ id, toolbar = false, mode = "sheet" }: { id: st
     );
   return (
     <>
-      {toolbar && <Toolbar hint={c.status === "active" ? "Imprime en tarjeta (54 × 86 mm): anverso y reverso." : "Atención: el fotocheck no está activo; el QR dirá que no está habilitado."} />}
+      {toolbar && <Toolbar hint={c.status === "enabled" || c.status === "expiring" ? "Imprime en tarjeta (54 × 86 mm): anverso y reverso." : "Atención: el fotocheck no está habilitado; el QR dirá que no está habilitado."} />}
       <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardFront c={c} photo={photo} /></div>
       <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardBack c={c} /></div>
     </>

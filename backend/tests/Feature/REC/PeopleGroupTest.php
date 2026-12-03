@@ -91,7 +91,7 @@ it('el fotocheck evalúa EPP y documentos, muestra la matriz por puesto, registr
 
     $m = $this->getJson("/api/v1/fot/matrix?credential_type_id={$type}", $this->h)->assertOk()->json('data');
     expect($m['general'])->toHaveCount(1)->and(collect($m['positions'])->firstWhere('id', $pos)['total'])->toBe(2);
-    $cred = pgAs(fn () => DB::selectOne("insert into credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, issued_at) values (?, ?, ?, 'FOT-PG-1', decode(md5('fotpg'), 'hex'), 'active', now()) returning id", [HUAYLAS_ID, $type, $w])->id);
+    $cred = pgAs(fn () => DB::selectOne("insert into credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, issued_at) values (?, ?, ?, 'FOT-PG-1', decode(md5('fotpg'), 'hex'), 'enabled', now()) returning id", [HUAYLAS_ID, $type, $w])->id);
     $this->postJson("/api/v1/fot/credentials/{$cred}/verifications", [], $this->h)->assertCreated()->assertJsonPath('data.result', 'enabled');
     expect($this->getJson("/api/v1/fot/credentials/{$cred}/verifications", $this->h)->assertOk()->json('data'))->toHaveCount(1);
     expect($this->getJson("/api/v1/fot/credentials/batch?credential_type_id={$type}", $this->h)->assertOk()->json('data'))->toBe([$cred]);

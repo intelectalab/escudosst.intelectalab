@@ -74,6 +74,7 @@ class DossierPrint extends Controller
                 'frozen_at' => $it->frozen_at,
             ];
         }
+        DossierBuilder::markGenerated($d->id);
 
         return response()->json(['data' => [
             'company' => ['name' => $company->name, 'legal_name' => $company->legal_name, 'ruc' => trim((string) $company->ruc)],

@@ -35,7 +35,8 @@ final class ManualInvoiceProvider implements ElectronicInvoiceProvider
     /** El estado es el que registró la empresa al cargar el comprobante. */
     public function status(object $document, array $issuer): InvoiceResult
     {
-        return new InvoiceResult($document->sunat_status === 'not_sent' ? 'pending' : $document->sunat_status, $document->provider_document_id,
+        return new InvoiceResult($document->status, $document->provider_document_id,
+
             $document->sunat_response_code, $document->sunat_description, $document->hash_code);
     }
 

@@ -13,14 +13,17 @@ use Illuminate\Support\Str;
 /**
  * POST /sun/dossiers/{id}/build — arma el expediente para una inspección (M-SUN): revisa con los datos reales de la
  * empresa si cada documento o registro clave existe y está vigente en el periodo, y deja una fila por punto
- * (incluido / falta / vencido) con el registro de origen para abrirlo. El expediente queda «listo» o «listo con brechas».
+ * (incluido / falta / vencido) con el registro de origen para abrirlo. El expediente queda «listo» (ready) y sus brechas quedan
+ * como dato en gaps (RN-SUN-11: ningún faltante se oculta).
  * Con {worker_ids: [...]} (o {worker_id}) agrega el expediente de cada trabajador inspeccionado (inducción,
  * capacitaciones, aptitud, EPP, RISST, IPERC de su puesto y fotocheck), como lo pide SUNAFIL cuando inspecciona a una o
  * varias personas (SCR-SUN-03/04): una sección por trabajador después de los puntos de la empresa.
  *
  * docs/08 §12: la generación corre en segundo plano (BuildDossierJob). La petición valida y guarda los trabajadores, deja el
- * expediente «en cola» y responde 202 {id, status, status_url} con la cabecera Location; el estado (queued → building →
- * ready / ready_with_gaps / failed) se consulta con GET /sun/dossiers/{id}/status y al terminar llega un aviso.
+ * expediente «recolectando evidencias» y responde 202 {id, status, status_url} con la cabecera Location; el estado (M-SUN §9:
+ * draft → collecting → ready; failed si el armado en segundo plano falla) se consulta con GET /sun/dossiers/{id}/status y al
+ * terminar llega un aviso. Volver a armar un expediente generado o compartido abre una versión nueva (§9 «generated → draft»):
+ * el recolector la toma al momento. Un expediente cerrado ya no se arma.
  */
 class DossierBuilder extends Controller
 {
@@ -30,11 +33,23 @@ class DossierBuilder extends Controller
     /** Estados que cuentan como brecha (la constancia de aptitud sin aprobar del médico tampoco entra, RN-SUN-07). */
     public const GAP_STATUSES = ['missing', 'expired', 'pending_approval'];
 
+    /** Estados del expediente ya armado (M-SUN §9): listo, generado (PDF/ZIP), compartido con el inspector o cerrado. */
+    public const BUILT = ['ready', 'generated', 'shared', 'closed'];
+
+    /** SCR-SUN-05 y §9 «ready → generated»: al generar el PDF único o el ZIP de un expediente listo, queda generado. */
+    public static function markGenerated(string $dossier): void
+    {
+        DB::update("update inspection_dossiers set status = 'generated', updated_by = ? where id = ? and status = 'ready'", [(string) auth()->id() ?: null, $dossier]);
+    }
+
     public function __invoke(Request $request, string $dossier): JsonResponse
     {
         $d = Str::isUuid($dossier) ? DB::selectOne('select * from inspection_dossiers where id = ? and deleted_at is null', [$dossier]) : null;
         if (! $d) {
             throw ApiProblem::notFound('El expediente no existe o es de otra empresa.');
+        }
+        if ($d->status === 'closed') {
+            throw new ApiProblem(409, 'conflict', 'Expediente cerrado', 'El expediente está cerrado: ya no se vuelve a armar.');
         }
         // Trabajadores del expediente: los que se envían ahora (worker_ids, o worker_id) o los que quedaron guardados;
         // una lista vacía o «null» explícito los quita.
@@ -58,12 +73,12 @@ class DossierBuilder extends Controller
         $scope['worker_ids'] = $ids;
         $scope['worker_id'] = $ids[0] ?? null;
         $uid = (string) auth()->id();
-        DB::update("update inspection_dossiers set scope = ?::jsonb, requested_by = coalesce(requested_by, ?), status = 'queued', error_message = null, updated_by = ? where id = ?",
+        DB::update("update inspection_dossiers set scope = ?::jsonb, requested_by = coalesce(requested_by, ?), status = 'collecting', error_message = null, updated_by = ? where id = ?",
             [json_encode($scope), $uid, $uid, $dossier]);
         BuildDossierJob::dispatch($dossier, (string) $d->company_id, $uid)->afterCommit();
         $url = url("/api/v1/sun/dossiers/{$dossier}/status");
 
-        return response()->json(['data' => ['id' => $dossier, 'status' => 'queued', 'status_url' => $url]], 202)->header('Location', $url);
+        return response()->json(['data' => ['id' => $dossier, 'status' => 'collecting', 'status_url' => $url]], 202)->header('Location', $url);
     }
 
     /**
@@ -80,16 +95,15 @@ class DossierBuilder extends Controller
         $ids = array_values(array_filter((array) ($scope['worker_ids'] ?? array_filter([$scope['worker_id'] ?? null])), fn ($x) => is_string($x) && Str::isUuid($x)));
         $names = $ids ? array_column(DB::select('select id, full_name from workers where id = any(?::uuid[])', ['{'.implode(',', $ids).'}']), 'full_name', 'id') : [];
         $workers = array_values(array_map(fn ($x) => ['id' => $x, 'name' => $names[$x]], array_filter($ids, fn ($x) => isset($names[$x]))));
-        $done = in_array($d->status, ['ready', 'ready_with_gaps'], true);
+        $done = in_array($d->status, self::BUILT, true);
         $items = $done ? DB::select(
             "select section_code as code, title, trim(source_module) as module, source_type as \"table\", source_id as id, status, gap_description as gap, worker_id
                from dossier_items where dossier_id = ? and deleted_at is null and source_type is distinct from 'manual' order by sort_order", [$dossier]) : [];
 
         return response()->json(['data' => [
             'id' => $d->id, 'status' => $d->status, 'built_at' => $d->built_at, 'error_message' => $d->error_message, 'version' => (int) $d->version_number,
-            // Un expediente recién registrado queda «en cola» por omisión, pero nadie pidió armarlo todavía (requested_by
-            // se fija al pedir el armado): no está pendiente y la pantalla no debe quedarse en «Generando…».
-            'pending' => $d->status === 'building' || ($d->status === 'queued' && $d->requested_by !== null),
+            // Un expediente recién registrado queda en borrador (draft): nadie pidió armarlo y la pantalla no espera nada.
+            'pending' => $d->status === 'collecting',
             'items' => $items, 'total' => count($items),
             'gaps' => count(array_filter($items, fn ($i) => in_array($i->status, self::GAP_STATUSES, true))),
             'worker' => $workers[0] ?? null, 'workers' => $workers,
@@ -127,9 +141,9 @@ class DossierBuilder extends Controller
         $add('01', 'Política de SST vigente', 'POL', 'sst_policies', $p?->id, $p ? 'included' : 'missing', $p ? null : 'No hay una política vigente.');
 
         $risstMin = (int) LegalParams::number('risst_threshold_workers', 20);
-        $r = $one("select id from risst_versions where status = 'current' and deleted_at is null limit 1");
+        $r = $one("select id from risst_versions where status = 'effective' and deleted_at is null limit 1");
         if ($workers >= $risstMin) {
-            $deliv = $r ? (int) $one("select count(*) as n from risst_deliveries where risst_version_id = ? and status = 'signed' and deleted_at is null", [$r->id])->n : 0;
+            $deliv = $r ? (int) $one("select count(*) as n from risst_deliveries where risst_version_id = ? and status = 'delivered' and deleted_at is null", [$r->id])->n : 0;
             $add('02', "Reglamento Interno de SST vigente y entregado ({$deliv} de {$workers} trabajadores)", 'RIS', 'risst_versions', $r?->id,
                 ! $r ? 'missing' : ($deliv < $workers ? 'missing' : 'included'), ! $r ? 'No hay RISST vigente.' : ($deliv < $workers ? 'Falta entregar el RISST a '.($workers - $deliv).' trabajador(es).' : null));
         } else {
@@ -256,7 +270,7 @@ class DossierBuilder extends Controller
         $mag = $one("select count(*) as n, count(*) filter (where result = 'exceeds_limit') as over from measurements where deleted_at is null and status = 'approved' and measured_at::date between ? and ?", [$from, $to]);
         $add('23', "Monitoreo de agentes ocupacionales ({$mag->n} mediciones".((int) $mag->over > 0 ? ", {$mag->over} sobre el límite" : '').')', 'MAG', 'measurements', null,
             (int) $mag->n > 0 ? 'included' : 'missing', (int) $mag->n > 0 ? null : 'No hay mediciones aprobadas en el periodo.');
-        $map = $one("select id from risk_maps where deleted_at is null and status = 'current' order by approved_at desc nulls last limit 1");
+        $map = $one("select id from risk_maps where deleted_at is null and status = 'effective' order by approved_at desc nulls last limit 1");
         $add('24', 'Mapa de riesgos vigente', 'MAP', 'risk_maps', $map?->id, $map ? 'included' : 'missing', $map ? null : 'No hay un mapa de riesgos vigente.');
 
         // M-MRL §12: matriz de requisitos legales con su evaluación al día.
@@ -271,27 +285,27 @@ class DossierBuilder extends Controller
             $act > 0 ? null : 'No hay reportes de los trabajadores en el periodo.');
 
         // M-AUI §11 y M-RVD §11: auditoría del sistema y revisión por la dirección.
-        $aud = $one("select id from audits where deleted_at is null and status in ('completed', 'closed') and coalesce(ends_on, starts_on) >= (?::date - interval '2 years') order by coalesce(ends_on, starts_on) desc limit 1", [$to]);
+        $aud = $one("select id from audits where deleted_at is null and status in ('report_pending', 'closed') and coalesce(ends_on, starts_on) >= (?::date - interval '2 years') order by coalesce(ends_on, starts_on) desc limit 1", [$to]);
         $add('27', 'Auditoría del sistema de gestión de SST (últimos 2 años)', 'AUI', 'audits', $aud?->id, $aud ? 'included' : 'missing', $aud ? null : 'No hay una auditoría completada en los últimos 2 años.');
         $rvd = $one("select id from management_reviews where deleted_at is null and status in ('completed', 'closed') and (year = ? or review_on between ? and ?) order by review_on desc nulls last limit 1", [$year, $from, $to]);
         $add('28', "Revisión del sistema por la dirección {$year}", 'RVD', 'management_reviews', $rvd?->id, $rvd ? 'included' : 'missing', $rvd ? null : "No hay revisión por la dirección de {$year}.");
 
         // M-CH5 §11: charlas de 5 minutos realizadas en el periodo con asistencia firmada (no son obligatorias: sin charlas no es brecha).
         $ch5 = $one("select count(*) as n, count(*) filter (where exists (select 1 from talk_attendances a where a.safety_talk_id = t.id and a.deleted_at is null and a.signature_id is not null)) as signed,
-                            (select count(*) from talk_attendances a join safety_talks x on x.id = a.safety_talk_id where a.deleted_at is null and x.deleted_at is null and x.status = 'held'
+                            (select count(*) from talk_attendances a join safety_talks x on x.id = a.safety_talk_id where a.deleted_at is null and x.deleted_at is null and x.status = 'closed'
                                 and x.talk_on between ? and ?) as att
-                       from safety_talks t where t.deleted_at is null and t.status = 'held' and t.talk_on between ? and ?", [$from, $to, $from, $to]);
+                       from safety_talks t where t.deleted_at is null and t.status = 'closed' and t.talk_on between ? and ?", [$from, $to, $from, $to]);
         $add('29', "Charlas de 5 minutos del periodo ({$ch5->n} charlas, {$ch5->att} asistencias)", 'CH5', 'safety_talks', null,
             (int) $ch5->n === 0 ? 'not_applicable' : ((int) $ch5->signed === (int) $ch5->n ? 'included' : 'missing'),
             (int) $ch5->n === 0 ? 'No hubo charlas registradas en el periodo.' : ((int) $ch5->signed === (int) $ch5->n ? null : ((int) $ch5->n - (int) $ch5->signed).' charla(s) sin asistencia firmada.'));
 
         // M-SIM §11 y RN-SIM-02: simulacros ejecutados en el año por cada sede con trabajadores (mínimo drills_per_year).
         $drMin = (int) LegalParams::number('drills_per_year', 1);
-        $drSites = DB::select("select s.name, (select count(*) from drills d where d.site_id = s.id and d.deleted_at is null and d.status in ('executed', 'evaluated')
+        $drSites = DB::select("select s.name, (select count(*) from drills d where d.site_id = s.id and d.deleted_at is null and d.status in ('executed', 'evaluated', 'closed')
                                     and extract(year from coalesce(d.executed_at, d.scheduled_at) at time zone 'America/Lima') = ?) as n
                                  from sites s where s.deleted_at is null and exists (select 1 from workers w where w.current_site_id = s.id and w.status = 'active' and w.deleted_at is null)
                                 order by s.name", [$year]);
-        $drTotal = (int) $one("select count(*) as n from drills where deleted_at is null and status in ('executed', 'evaluated') and (coalesce(executed_at, scheduled_at) at time zone 'America/Lima')::date between ? and ?", [$from, $to])->n;
+        $drTotal = (int) $one("select count(*) as n from drills where deleted_at is null and status in ('executed', 'evaluated', 'closed') and (coalesce(executed_at, scheduled_at) at time zone 'America/Lima')::date between ? and ?", [$from, $to])->n;
         $drLate = array_values(array_filter($drSites, fn ($s) => (int) $s->n < $drMin));
         $add('30', "Simulacros ejecutados ({$drTotal} en el periodo; mínimo {$drMin} por sede al año)", 'SIM', 'drills', null,
             ! $drSites ? 'not_applicable' : ($drLate ? 'missing' : 'included'),
@@ -343,7 +357,7 @@ class DossierBuilder extends Controller
                 ! $fit ? 'No tiene aptitud médica registrada.' : ($fit->valid_until && $fit->valid_until < date('Y-m-d') ? 'La aptitud médica venció.' : null), $w);
             $ppe = (int) $one("select count(*) as n from ppe_deliveries where worker_id = ? and deleted_at is null and status <> 'pending_signature' and signature_id is not null and (delivered_at at time zone 'America/Lima')::date <= ?", [$w, $to])->n;
             $add('W4', "{$n}: entregas de EPP ({$ppe})", 'EPP', 'ppe_deliveries', null, $ppe > 0 ? 'included' : 'missing', $ppe > 0 ? null : 'No registra entregas de EPP.', $w);
-            $ris = $one("select id from risst_deliveries where worker_id = ? and status = 'signed' and deleted_at is null limit 1", [$w]);
+            $ris = $one("select id from risst_deliveries where worker_id = ? and status = 'delivered' and deleted_at is null limit 1", [$w]);
             $add('W5', "{$n}: entrega del RISST", 'RIS', 'risst_deliveries', $ris?->id, $ris ? 'included' : ($workers >= $risstMin ? 'missing' : 'not_applicable'),
                 $ris || $workers < $risstMin ? null : 'No consta la entrega del RISST.', $w);
             // M-SUN: el IPERC que corresponde es el del puesto que tuvo en cada tramo del periodo (historial de asignaciones);
@@ -364,7 +378,7 @@ class DossierBuilder extends Controller
             }
             $cr = $one("select id, status from credentials where worker_id = ? and deleted_at is null and status <> 'revoked' order by issued_at desc nulls last limit 1", [$w]);
             if ($cr) {
-                $add('W7', "{$n}: fotocheck SST", 'FOT', 'credentials', $cr->id, $cr->status === 'active' ? 'included' : 'expired', $cr->status === 'active' ? null : 'El fotocheck está bloqueado o vencido.', $w);
+                $add('W7', "{$n}: fotocheck SST", 'FOT', 'credentials', $cr->id, in_array($cr->status, ['enabled', 'expiring'], true) ? 'included' : 'expired', in_array($cr->status, ['enabled', 'expiring'], true) ? null : 'El fotocheck no está habilitado.', $w);
             }
             // M-PTR §11: permisos de trabajo de alto riesgo del periodo en los que participó (líder ejecutante o cuadrilla, incluido el vigía).
             $pw = (int) $one("select count(*) as n from work_permits where deleted_at is null and status in ('active', 'closed', 'expired', 'suspended') and valid_from::date between ? and ?
@@ -374,11 +388,11 @@ class DossierBuilder extends Controller
                 $pw > 0 ? null : 'No participó en trabajos de alto riesgo con permiso en el periodo.', $w);
             // M-SUN §9 (paso 2) y M-CH5/M-SIM §11: charlas y simulacros en los que participó en el periodo (firmados o marcados presentes).
             $tk = (int) $one("select count(distinct a.safety_talk_id) as n from talk_attendances a join safety_talks t on t.id = a.safety_talk_id
-                                where a.worker_id = ? and a.deleted_at is null and t.deleted_at is null and t.status = 'held' and t.talk_on between ? and ?", [$w, $from, $to])->n;
+                                where a.worker_id = ? and a.deleted_at is null and t.deleted_at is null and t.status = 'closed' and t.talk_on between ? and ?", [$w, $from, $to])->n;
             $add('W9', "{$n}: charlas de 5 minutos en que participó ({$tk})", 'CH5', 'talk_attendances', null, $tk > 0 ? 'included' : 'not_applicable',
                 $tk > 0 ? null : 'No registra charlas en el periodo.', $w);
             $dp = (int) $one("select count(distinct p.drill_id) as n from drill_participants p join drills d on d.id = p.drill_id
-                                where p.worker_id = ? and p.attended and p.deleted_at is null and d.deleted_at is null and d.status in ('executed', 'evaluated')
+                                where p.worker_id = ? and p.attended and p.deleted_at is null and d.deleted_at is null and d.status in ('executed', 'evaluated', 'closed')
                                   and (coalesce(d.executed_at, d.scheduled_at) at time zone 'America/Lima')::date between ? and ?", [$w, $from, $to])->n;
             $add('W10', "{$n}: simulacros en que participó ({$dp})", 'SIM', 'drill_participants', null, $dp > 0 ? 'included' : 'not_applicable',
                 $dp > 0 ? null : 'No registra participación en simulacros en el periodo.', $w);
@@ -444,21 +458,20 @@ class DossierBuilder extends Controller
         // Lo excluido con motivo no cuenta como brecha (sigue en el índice con su motivo).
         $gaps = array_values(array_filter($items, fn ($i) => in_array($i['status'], self::GAP_STATUSES, true)
             && ! (($prev[$i['code'].'|'.$i['worker_id']] ?? null)?->status === 'excluded')));
-        DB::update('update inspection_dossiers set status = ?, gaps = ?::jsonb, built_at = now() where id = ?',
-            [$gaps ? 'ready_with_gaps' : 'ready', json_encode(array_map(fn ($g) => ['code' => $g['code'], 'title' => $g['title'], 'gap' => $g['gap']], $gaps), JSON_UNESCAPED_UNICODE), $dossier]);
+        DB::update("update inspection_dossiers set status = 'ready', gaps = ?::jsonb, built_at = now() where id = ?",
+            [json_encode(array_map(fn ($g) => ['code' => $g['code'], 'title' => $g['title'], 'gap' => $g['gap']], $gaps), JSON_UNESCAPED_UNICODE), $dossier]);
 
         $items = array_map(fn ($i) => array_diff_key($i, ['medical' => 1, 'approved_by' => 1, 'approved_at' => 1]), $items);
 
         return ['items' => $items, 'gaps' => count($gaps), 'total' => count($items), 'version' => $version];
     }
 
-    /** Recalcula las brechas y el estado del expediente después de revisar un ítem (sin volver a armarlo). */
+    /** Recalcula las brechas del expediente después de revisar un ítem (sin volver a armarlo); el estado no cambia. */
     public static function refreshGaps(string $dossier): void
     {
         $gaps = DB::select("select section_code as code, title, gap_description as gap from dossier_items where dossier_id = ? and deleted_at is null
                               and status = any(?::text[]) order by sort_order", [$dossier, '{'.implode(',', self::GAP_STATUSES).'}']);
-        DB::update("update inspection_dossiers set status = case when status in ('ready', 'ready_with_gaps') then ? else status end, gaps = ?::jsonb where id = ?",
-            [$gaps ? 'ready_with_gaps' : 'ready', json_encode($gaps, JSON_UNESCAPED_UNICODE), $dossier]);
+        DB::update('update inspection_dossiers set gaps = ?::jsonb where id = ?', [json_encode($gaps, JSON_UNESCAPED_UNICODE), $dossier]);
     }
 
     /**

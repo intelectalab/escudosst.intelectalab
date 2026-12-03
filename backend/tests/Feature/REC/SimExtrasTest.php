@@ -27,7 +27,7 @@ it('cuenta personas por zona segura con los puntos de reunión del mapa vigente 
         $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'assembly_point', 'x_pct' => $x, 'y_pct' => 50, 'label' => $label], $this->h)->assertCreated();
     }
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update risk_maps set status = 'current' where id = ?", [$map]);
+    DB::update("update risk_maps set status = 'effective' where id = ?", [$map]);
     DB::select("select set_config('app.company_id', '', false)");
 
     $drill = $this->postJson('/api/v1/records/SIM/drills', ['title' => 'Sismo zonas', 'drill_type' => 'earthquake', 'site_id' => $site, 'scheduled_at' => '2031-05-10T10:00:00-05:00'], $this->h)

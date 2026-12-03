@@ -12,7 +12,7 @@ export default function WorkerHomePage() {
   const { home } = useWorker();
   const { modules: m, summary: s, worker: w } = home;
   const cred = s.credential;
-  const enabled = cred?.status === "active" && (!cred.expires_on || cred.expires_on >= new Date().toISOString().slice(0, 10));
+  const enabled = (cred?.status === "enabled" || cred?.status === "expiring") && (!cred.expires_on || cred.expires_on >= new Date().toISOString().slice(0, 10));
   const e = s.election;
 
   return (

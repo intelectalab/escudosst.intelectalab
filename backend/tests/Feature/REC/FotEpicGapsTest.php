@@ -60,7 +60,7 @@ it('dice «Examen médico ocupacional pendiente», la fecha en que venció la ca
     [$w, $type, $training] = fgSetup($this);
     fgCert($training, $w, '2026-10-01');
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $this->h)->assertCreated()->json('data');
-    expect($cred['status'])->toBe('blocked')
+    expect($cred['status'])->toBe('not_enabled')
         ->and($cred['blocking_reasons'])->toContain('Trabajo en altura (vencida el 01/10/2026)')
         ->and($cred['blocking_reasons'])->toContain('Examen médico ocupacional pendiente')
         ->and(json_encode($cred['blocking_reasons'], JSON_UNESCAPED_UNICODE))->not->toContain('Aptitud');
@@ -81,7 +81,7 @@ it('dice «Examen médico ocupacional pendiente», la fecha en que venció la ca
     fotgAs(fn () => DB::insert("insert into fitness_status (company_id, worker_id, status, valid_from, valid_until, is_current) values (?, ?, 'fit', current_date, ?, true)", [HUAYLAS_ID, $w, $exam]));
     fotgAs(fn () => PeopleRules::refreshCredentialsFor([$w]));
     $row = fotgAs(fn () => DB::selectOne('select status, expires_on, first_expiring_requirement from credentials where id = ?', [$cred['id']]));
-    expect($row->status)->toBe('active')->and($row->expires_on)->toBe($exam)
+    expect($row->status)->toBe('enabled')->and($row->expires_on)->toBe($exam)
         ->and($row->first_expiring_requirement)->toBe('Examen médico ocupacional · vence el '.date('d/m/Y', strtotime($exam)));
     $list = $this->getJson('/api/v1/records/FOT/credentials?f[worker_id]='.$w, $this->h)->assertOk()->json('data.0');
     expect($list['first_expiring_requirement'])->toContain('vence el');
@@ -92,7 +92,7 @@ it('avisa en el momento cuando el fotocheck pasa a no habilitado (al trabajador,
     fgCert($training, $w, now()->addDays(200)->toDateString());
     fotgAs(fn () => DB::insert("insert into fitness_status (company_id, worker_id, status, valid_from, valid_until, is_current) values (?, ?, 'fit', current_date, current_date + 100, true)", [HUAYLAS_ID, $w]));
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $this->h)->assertCreated()->json('data');
-    expect($cred['status'])->toBe('active');
+    expect($cred['status'])->toBe('enabled');
 
     // Vence la aptitud: la reevaluación por evento lo bloquea y avisa sin esperar la revisión diaria.
     fotgAs(fn () => DB::update('update fitness_status set valid_from = current_date - 10, valid_until = current_date - 1 where worker_id = ?', [$w]));
@@ -113,7 +113,7 @@ it('queda «habilitado con observación» mientras dura la gracia del requisito 
     fotgAs(fn () => DB::insert("insert into fitness_status (company_id, worker_id, status, valid_from, valid_until, is_current) values (?, ?, 'fit', current_date, current_date + 100, true)", [HUAYLAS_ID, $w]));
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $this->h)->assertCreated()->json('data');
     $end = date('d/m/Y', strtotime(now('America/Lima')->toDateString().' +30 days'));
-    expect($cred['status'])->toBe('active')->and($cred['observations'])->toBe(["Trabajo en altura: periodo de gracia hasta el {$end}"]);
+    expect($cred['status'])->toBe('enabled')->and($cred['observations'])->toBe(["Trabajo en altura: periodo de gracia hasta el {$end}"]);
     $v = $this->postJson("/api/v1/fot/credentials/{$cred['id']}/verifications", [], $this->h)->assertCreated()->json('data');
     expect($v['result'])->toBe('enabled')->and($v['label'])->toBe('Habilitado con observación')->and($v['observations'])->toHaveCount(1);
     // La página pública sigue diciendo solo HABILITADO (SCR-FOT-06).

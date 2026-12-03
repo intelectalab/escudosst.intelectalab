@@ -41,7 +41,7 @@ it('un reporte no se cierra sin revisarlo y una charla nace programada', functio
     $this->patchJson("/api/v1/records/ACT/substandard_reports/{$r}", ['status' => 'closed'], $h)->assertOk();
 
     $t = $this->postJson('/api/v1/records/CH5/safety_talks', ['topic' => 'RF Orden y limpieza', 'talk_on' => now()->toDateString()], $h)->assertCreated();
-    expect($t->json('data.status'))->toBe('scheduled');
+    expect($t->json('data.status'))->toBe('draft');
 });
 
 it('una acción anulada libera su origen para asignarle otra', function () {

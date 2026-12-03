@@ -88,7 +88,7 @@ it('la solicitud de compra deja un pedido pendiente que la empresa paga con «Re
 
     $key = (string) Str::uuid();
     $o = $this->postJson($url, buyer(['idempotency_key' => $key, 'marketing_consent' => true]))->assertCreated()->json('data');
-    expect($o['total'])->toEqual(118)->and($o['status'])->toBe('pending')->and($o['payment_instructions'])->toBeNull();
+    expect($o['total'])->toEqual(118)->and($o['status'])->toBe('pending_payment')->and($o['payment_instructions'])->toBeNull();
     // Reintento con la misma clave: el mismo pedido, no otro.
     $this->postJson($url, buyer(['idempotency_key' => $key]))->assertOk()->assertJsonPath('data.order_number', $o['order_number']);
 
@@ -98,7 +98,7 @@ it('la solicitud de compra deja un pedido pendiente que la empresa paga con «Re
 
         return DB::selectOne('select o.id, o.source, o.status, l.marketing_consent from orders o join external_learners l on l.id = o.external_learner_id where o.order_number = ?', [$o['order_number']]);
     });
-    expect($row->source)->toBe('public_catalog')->and($row->status)->toBe('pending')->and($row->marketing_consent)->toBeTrue();
+    expect($row->source)->toBe('public_catalog')->and($row->status)->toBe('pending_payment')->and($row->marketing_consent)->toBeTrue();
     $this->postJson("/api/v1/vta/orders/{$row->id}/pay", ['method' => 'yape', 'reference' => 'PC-0099887', 'evidence_file_id' => evidenceFile($h, 'VTA')], $h)->assertOk()->assertJsonPath('data.delivered.0.type', 'enrollment');
 });
 

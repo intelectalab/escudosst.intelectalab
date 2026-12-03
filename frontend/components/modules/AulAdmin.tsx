@@ -41,7 +41,7 @@ type Overview = {
   courses: CourseCard[]; can: AulCan; time_by: { area: TimeRow[]; position: TimeRow[] }; due_soon: { id: string; code: string; title: string; pending: number; first_due: string }[];
 };
 
-export const COURSE_STATUS: Record<string, [string, ChipTone]> = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], archived: ["Archivado", "na"] };
+export const COURSE_STATUS: Record<string, [string, ChipTone]> = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], closed: ["Cerrado", "na"], archived: ["Archivado", "na"] };
 export const ENROLL_STATUS: Record<string, [string, ChipTone]> = {
   enrolled: ["Sin iniciar", "na"], in_progress: ["En curso", "amber"], completed: ["Aprobado", "ok"], failed: ["Desaprobado", "bad"], expired: ["Vencido", "bad"], cancelled: ["De baja", "na"],
 };

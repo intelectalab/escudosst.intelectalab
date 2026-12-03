@@ -49,7 +49,7 @@ it('el fotocheck toma los temas obligatorios de la matriz del cargo y se reeval�
     $type = $this->postJson('/api/v1/records/FOT/credential_types', ['code' => 'FOT-MAT'.random_int(10, 99), 'name' => 'Fotocheck por matriz', 'validity_months' => 12,
         'applies_to' => 'workers', 'use_position_matrix' => true], $this->h)->assertCreated()->json('data.id');
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $this->h)->assertCreated()->json('data');
-    expect($cred['status'])->toBe('blocked')->and(json_encode($cred['blocking_reasons'], JSON_UNESCAPED_UNICODE))->toContain('Trabajo en altura matriz');
+    expect($cred['status'])->toBe('not_enabled')->and(json_encode($cred['blocking_reasons'], JSON_UNESCAPED_UNICODE))->toContain('Trabajo en altura matriz');
 
     // Con el certificado vigente, la reevaluación lo habilita sin esperar la revisión diaria.
     $me = pdAs(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id);
@@ -57,12 +57,12 @@ it('el fotocheck toma los temas obligatorios de la matriz del cargo y se reeval�
         values (?, ?, ?, ?, ?, 'Mateo Matriz', 'Trabajo en altura matriz', current_date, 'validated', ?, now()) returning id",
         [HUAYLAS_ID, $training, $w, 'MAT-'.date('Y').'-'.random_int(100000, 999999), strtoupper(substr(sha1((string) random_int(1, PHP_INT_MAX)), 0, 20)), $me])->id);
     pdAs(fn () => PeopleRules::refreshCredentialsFor([$w]));
-    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('active');
+    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('enabled');
 
     // Al anular el certificado (RN-CAP-10) se vuelve a bloquear en el mismo momento.
     pdAs(fn () => DB::update("update training_certificates set status = 'voided', voided_by = ?, voided_at = now(), void_reason = 'Prueba' where id = ?", [$me, $cert]));
     pdAs(fn () => PeopleRules::refreshCredentialsFor([$w]));
-    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('blocked');
+    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('not_enabled');
 
     // La verificación pública muestra el tipo de fotocheck (RN-FOT-05) y no muestra motivos.
     $token = PeopleRules::credentialToken(HUAYLAS_ID, $cred['credential_number']);
@@ -80,11 +80,11 @@ it('un cambio de la matriz del cargo reevalúa el fotocheck desde el registro (e
     $type = $this->postJson('/api/v1/records/FOT/credential_types', ['code' => 'FOT-EV'.random_int(10, 99), 'name' => 'Fotocheck evento', 'validity_months' => 12,
         'applies_to' => 'workers', 'use_position_matrix' => true], $this->h)->assertCreated()->json('data.id');
     $cred = $this->postJson('/api/v1/records/FOT/credentials', ['credential_type_id' => $type, 'worker_id' => $w], $this->h)->assertCreated()->json('data');
-    expect($cred['status'])->toBe('active');   // la matriz del cargo aún no exige nada
+    expect($cred['status'])->toBe('enabled');   // la matriz del cargo aún no exige nada
 
     $this->postJson('/api/v1/records/CAP/position_training_requirements', ['position_id' => $pos, 'training_id' => $training, 'requirement_level' => 'mandatory', 'is_active' => true], $this->h)
         ->assertCreated();
-    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('blocked');
+    expect(pdAs(fn () => DB::selectOne('select status from credentials where id = ?', [$cred['id']])->status))->toBe('not_enabled');
 });
 
 it('los resultados psicosociales en Excel solo existen después del cierre', function () {

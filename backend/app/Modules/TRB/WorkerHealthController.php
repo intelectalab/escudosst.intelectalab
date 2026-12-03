@@ -38,7 +38,7 @@ class WorkerHealthController extends Controller
         $next = DB::selectOne("select exam_type, scheduled_at, clinic_name, status from medical_exam_orders where worker_id = ? and deleted_at is null and status = 'scheduled'
                                 order by scheduled_at nulls last limit 1", [$w->id]);
         $last = DB::selectOne("select exam_type, coalesce(attended_at, scheduled_at) as at from medical_exam_orders where worker_id = ? and deleted_at is null
-                                and status in ('attended', 'results_received', 'fitness_issued') order by coalesce(attended_at, scheduled_at) desc nulls last limit 1", [$w->id]);
+                                and status in ('attended', 'result_registered', 'closed') order by coalesce(attended_at, scheduled_at) desc nulls last limit 1", [$w->id]);
 
         return response()->json(['data' => ['fitness' => $fit, 'next_exam' => $next, 'last_exam' => $last, 'reauth_minutes' => $this->ttl()]]);
     }

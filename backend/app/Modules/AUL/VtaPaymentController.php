@@ -44,7 +44,7 @@ class VtaPaymentController extends Controller
 
         return $this->inCatalog($catalog, function () use ($number, $key) {
             $o = $this->order($number, $key);
-            if ($o->status === 'pending' && Gateways::lastCharge($o->id)) {
+            if ($o->status === 'pending_payment' && Gateways::lastCharge($o->id)) {
                 Gateways::query($o);   // confirmación por consulta a la pasarela (RN-VTA-08)
                 $o = DB::selectOne('select * from orders where id = ?', [$o->id]);
             }
@@ -60,10 +60,10 @@ class VtaPaymentController extends Controller
 
         return $this->inCatalog($catalog, function () use ($d, $number) {
             $o = DB::selectOne('select * from orders where id = ? for update', [$this->order($number, $d['key'])->id]);
-            if ($o->status === 'expired' || ($o->status === 'pending' && $o->expires_at && strtotime($o->expires_at) <= time())) {
+            if ($o->status === 'expired' || ($o->status === 'pending_payment' && $o->expires_at && strtotime($o->expires_at) <= time())) {
                 throw new ApiProblem(409, 'conflict', 'Pedido vencido', 'El pedido venció sin pago y liberó sus cupos: haz un pedido nuevo.');
             }
-            if (! in_array($o->status, ['pending', 'failed'], true)) {
+            if (! in_array($o->status, ['pending_payment', 'failed'], true)) {
                 throw new ApiProblem(409, 'conflict', 'Pedido cerrado', 'Este pedido ya no está pendiente de pago.');
             }
             $g = Gateways::active() ?? throw new ApiProblem(409, 'conflict', 'Pago en línea no disponible', 'El pago en línea aún no está disponible: la empresa te indicará cómo pagar.');
@@ -173,9 +173,10 @@ class VtaPaymentController extends Controller
     private function state(object $o): array
     {
         $state = match ($o->status) {
-            'paid', 'partially_refunded', 'refunded' => 'paid',
+            'paid', 'fulfilled', 'partially_refunded', 'refunded' => 'paid',
             'failed' => 'rejected',
-            'expired', 'voided' => 'closed',
+            'expired', 'cancelled' => 'closed',
+
             default => Gateways::lastCharge($o->id) ? 'pending_confirmation' : 'awaiting_payment',
         };
         $online = self::availability();

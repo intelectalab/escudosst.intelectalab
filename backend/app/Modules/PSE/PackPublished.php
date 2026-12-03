@@ -40,7 +40,7 @@ final class PackPublished
     {
         $rows = $db->select(
             "update company_sector_packs set update_available = true, status = 'update_available', updated_at = now()
-              where sector_pack_id = ? and deleted_at is null and uninstalled_at is null and status not in ('uninstalled', 'removed')
+              where sector_pack_id = ? and deleted_at is null and uninstalled_at is null and status <> 'uninstalled'
                 and coalesce(installed_version, pack_version, 0) < ? returning id", [$p->id, (int) $p->version_number]);
         if (! $rows) {
             return 0;

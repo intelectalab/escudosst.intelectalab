@@ -37,9 +37,8 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
     { label: "Derogados", table: "legal_requirements", filters: { status: "repealed" }, color: "orange" },
   ],
   RIS: [
-    { label: "Cargos firmados", table: "risst_deliveries", filters: { status: "signed" }, color: "ok" },
-    { label: "Entregados sin firma", table: "risst_deliveries", filters: { status: "delivered" }, color: "amber" },
-    { label: "Pendientes", table: "risst_deliveries", filters: { status: "pending" }, color: "bad" },
+    { label: "Cargos firmados", table: "risst_deliveries", filters: { status: "delivered" }, color: "ok" },
+    { label: "Pendientes de firma", table: "risst_deliveries", filters: { status: "pending" }, color: "bad" },
     { label: "Trabajadores activos", table: "workers", filters: { status: "active,on_leave" }, color: "brand" },
   ],
   MAG: [
@@ -62,8 +61,8 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
   ],
   CH5: [
     { label: "Charlas del mes", table: "safety_talks", filters: { talk_on__gte: "monthStart" }, color: "brand" },
-    { label: "Realizadas", table: "safety_talks", filters: { status: "held" }, color: "ok" },
-    { label: "Programadas", table: "safety_talks", filters: { status: "scheduled" }, color: "amber" },
+    { label: "Realizadas", table: "safety_talks", filters: { status: "closed" }, color: "ok" },
+    { label: "Sin firmas", table: "safety_talks", filters: { status: "draft" }, color: "amber" },
     { label: "Asistentes registrados", table: "talk_attendances", color: "teal" },
   ],
   ATS: [
@@ -110,7 +109,7 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
   ],
   SIM: [
     { label: "Programados", table: "drills", filters: { status: "planned" }, color: "brand" },
-    { label: "Ejecutados", table: "drills", filters: { status: "executed,evaluated" }, color: "ok" },
+    { label: "Ejecutados", table: "drills", filters: { status: "executed,evaluated,closed" }, color: "ok" },
     { label: "Brigadas", table: "brigades", color: "teal" },
     { label: "Brigadistas", table: "brigade_members", color: "orange" },
   ],
@@ -133,9 +132,9 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
     { label: "Cerrados", table: "sst_events", filters: { status: "closed" }, color: "ok" },
   ],
   INV: [
-    { label: "Abiertas", table: "investigations", filters: { status: "open,analysis,committee_review" }, color: "amber" },
-    { label: "Vencidas", table: "investigations", filters: { status: "open,analysis,committee_review", due_on__lt: "today" }, color: "bad" },
-    { label: "Con acciones en curso", table: "investigations", filters: { status: "approved,actions_in_progress" }, color: "brand" },
+    { label: "Abiertas", table: "investigations", filters: { status: "open,in_analysis,report_draft" }, color: "amber" },
+    { label: "Vencidas", table: "investigations", filters: { status: "open,in_analysis,report_draft", due_on__lt: "today" }, color: "bad" },
+    { label: "Con acciones en curso", table: "investigations", filters: { status: "approved" }, color: "brand" },
     { label: "Cerradas", table: "investigations", filters: { status: "closed" }, color: "ok" },
   ],
   ACR: [
@@ -170,13 +169,14 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
   ],
   AUI: [
     { label: "Programadas", table: "audits", filters: { status: "planned" }, color: "brand" },
-    { label: "En curso", table: "audits", filters: { status: "in_progress,report_draft" }, color: "amber" },
+    { label: "En curso", table: "audits", filters: { status: "in_progress,report_pending" }, color: "amber" },
     { label: "Completadas", table: "audits", filters: { status: "completed,closed" }, color: "ok" },
     { label: "Hallazgos registrados", table: "audit_findings", color: "orange" },
   ],
   VTA: [
-    { label: "Pedidos pagados", table: "orders", filters: { status: "paid" }, color: "ok" },
-    { label: "Pendientes de pago", table: "orders", filters: { status: "pending" }, color: "amber" },
+    { label: "Pedidos pagados", table: "orders", filters: { status: "paid,fulfilled" }, color: "ok" },
+    { label: "Pendientes de pago", table: "orders", filters: { status: "pending_payment" }, color: "amber" },
+
     { label: "Cursos a la venta", table: "course_offers", color: "brand" },
     { label: "Cupos de empresas", table: "course_licenses", color: "teal" },
   ],

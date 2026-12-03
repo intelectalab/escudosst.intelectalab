@@ -34,7 +34,10 @@ class DossierZip extends Controller
             throw new ApiProblem(409, 'conflict', 'Arma el expediente', 'Primero arma el expediente.');
         }
 
-        return response()->download(self::pack($d, app(CompanyContext::class)->companyId), 'expediente-'.Str::slug($d->title).'.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend(true);
+        $file = self::pack($d, app(CompanyContext::class)->companyId);
+        DossierBuilder::markGenerated($d->id);
+
+        return response()->download($file, 'expediente-'.Str::slug($d->title).'.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend(true);
     }
 
     /** Arma el ZIP del expediente en un archivo temporal y devuelve su ruta (también lo usa la descarga del inspector). */

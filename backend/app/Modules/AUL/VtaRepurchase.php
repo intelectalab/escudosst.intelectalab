@@ -37,7 +37,7 @@ final class VtaRepurchase
                     (select o.id from course_offers o where o.course_id = tc.course_id and o.deleted_at is null and o.status = 'published' and o.allows_company_purchase
                       order by o.created_at desc limit 1) as offer_id
                from training_certificates tc
-               join license_assignments a on a.external_learner_id = tc.external_learner_id and a.deleted_at is null and a.status <> 'revoked'
+               join license_assignments a on a.external_learner_id = tc.external_learner_id and a.deleted_at is null and a.status <> 'released'
                join course_licenses l on l.id = a.course_license_id and l.course_id = tc.course_id and l.deleted_at is null
                join courses c on c.id = tc.course_id and c.deleted_at is null and c.status = 'published'
               where tc.deleted_at is null and tc.status = 'validated' and tc.external_learner_id is not null and tc.expires_on is not null
@@ -50,7 +50,7 @@ final class VtaRepurchase
             $out['reached']++;
             $key = "rule:{$rule->id}:buyer:{$r->buyer_ruc}:course:{$r->course_id}:license_repurchase:{$r->first_on}";
             $dup = $db->selectOne("select 1 as ok from course_recommendations where dedupe_key = ? and deleted_at is null
-                                    and (status in ('suggested', 'sent', 'viewed', 'clicked', 'converted') or (status = 'dismissed' and dismissed_at > now() - make_interval(days => ?::int)))", [$key, $cooldown]);
+                                    and (status in ('suggested', 'approved', 'sent', 'viewed', 'clicked', 'converted') or (status = 'dismissed' and dismissed_at > now() - make_interval(days => ?::int)))", [$key, $cooldown]);
             if (! $r->offer_id || $dup) {
                 $out['skipped']++;   // sin oferta para empresas no hay qué recomprar
 

@@ -134,7 +134,7 @@ class ClientReportController extends Controller
         $d = "(%s at time zone 'America/Lima')::date between ?::date and ?::date";
         $q = [
             ['inspections_done', 'Inspecciones realizadas', 'select count(*) as n from inspections where deleted_at is null and status in (\'completed\', \'closed\') and '.sprintf($d, 'completed_at')],
-            ['talks_held', 'Charlas de 5 minutos', "select count(*) as n from safety_talks where deleted_at is null and status = 'held' and talk_on between ?::date and ?::date"],
+            ['talks_held', 'Charlas de 5 minutos', "select count(*) as n from safety_talks where deleted_at is null and status = 'closed' and talk_on between ?::date and ?::date"],
             ['trainings_held', 'Capacitaciones dictadas', "select count(*) as n from training_sessions where deleted_at is null and status = 'held' and ".sprintf($d, 'starts_at')],
             ['committee_meetings', 'Reuniones del comité realizadas', "select count(*) as n from committee_meetings where deleted_at is null and status in ('held', 'minutes_draft', 'minutes_signed') and ".sprintf($d, 'held_at')],
             ['accidents', 'Accidentes', "select count(*) as n from sst_events where deleted_at is null and status <> 'discarded' and event_type in ('fatal_accident', 'disabling_accident', 'minor_accident') and ".sprintf($d, 'occurred_at')],

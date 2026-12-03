@@ -56,7 +56,7 @@ it('pide la firma a cada integrante, se firma por M-FIR y el informe la muestra;
 
     // La firma cubre el contenido del informe: sigue íntegra cuando la investigación avanza de estado.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update investigations set status = 'analysis' where id = ?", [$inv]);
+    DB::update("update investigations set status = 'in_analysis' where id = ?", [$inv]);
     $this->getJson("/api/v1/fir/verify/investigations/{$inv}", $h)->assertOk()->assertJsonPath('data.0.result', 'intact');
 });
 

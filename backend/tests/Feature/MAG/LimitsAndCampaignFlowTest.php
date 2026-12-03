@@ -38,10 +38,10 @@ it('la campaña sigue el orden programada → en curso → resultados cargados �
     $patch = fn (array $b) => $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", $b, $this->h);
 
     // No se salta estados.
-    $patch(['status' => 'completed'])->assertStatus(422)->assertJsonValidationErrors('status');
+    $patch(['status' => 'results_loaded'])->assertStatus(422)->assertJsonValidationErrors('status');
     $patch(['status' => 'in_progress'])->assertOk();
     // Resultados cargados exige al menos una medición.
-    $patch(['status' => 'completed'])->assertStatus(422)->assertJsonValidationErrors('status');
+    $patch(['status' => 'results_loaded'])->assertStatus(422)->assertJsonValidationErrors('status');
     $agent = collect($this->getJson('/api/v1/records/MAG/measurements/options/agent_type_id', $this->h)->json('data'))->first()['id'];
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'MAGF-'.random_int(100, 999), 'name' => 'Sede orden'], $this->h)->json('data.id');
     $point = $this->postJson('/api/v1/records/MAG/monitoring_points', ['site_id' => $site, 'agent_type_id' => $agent, 'code' => 'F-'.random_int(100, 999), 'name' => 'Punto orden'], $this->h)
@@ -49,7 +49,7 @@ it('la campaña sigue el orden programada → en curso → resultados cargados �
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::insert("insert into measurements (company_id, campaign_id, monitoring_point_id, agent_type_id, measured_at, value, unit, result, status) values (?, ?, ?, ?, now(), 1, 'u', 'not_evaluable', 'approved')",
         [HUAYLAS_ID, $camp, $point, $agent]);
-    $patch(['status' => 'completed'])->assertOk();
+    $patch(['status' => 'results_loaded'])->assertOk();
     // No se retrocede.
     $patch(['status' => 'planned'])->assertStatus(422)->assertJsonValidationErrors('status');
     $patch(['status' => 'closed', 'report_file_id' => evidenceFile($this->h)])->assertOk();

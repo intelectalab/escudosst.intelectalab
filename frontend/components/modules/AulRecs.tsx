@@ -20,13 +20,15 @@ import { errorText } from "./Wizard";
 import { AulCrumbs, type CourseCard } from "./AulAdmin";
 import { ReportButton } from "./CtrExtras";
 
-type Funnel = { total: number; suggested: number; sent: number; viewed: number; clicked: number; converted: number; dismissed: number };
+type Funnel = { total: number; suggested: number; approved: number; sent: number; viewed: number; clicked: number; converted: number; dismissed: number };
 type Item = {
   id: string; status: string; source: string; target_scope: string; message: string | null; channel: string | null; sent_at: string | null; created_at: string; dismiss_reason: string | null;
   course_code: string; course_title: string; recipient: string | null; position: string | null; area: string | null; rule_name: string | null; recommended_by: string | null;
 };
+const RULE_STATUS: Record<string, string> = { draft: "Borrador", active: "Activa", paused: "En pausa", archived: "Archivada" };
+
 type Rule = {
-  id: string; code: string; name: string; rule_type: string; audience: string; channels: string[]; is_active: boolean; max_sends_per_person: number; send_period_days: number;
+  id: string; code: string; name: string; rule_type: string; audience: string; channels: string[]; is_active: boolean; status: "draft" | "active" | "paused" | "archived"; max_sends_per_person: number; send_period_days: number;
   last_run_at: string | null; last_run_status: string | null; last_run_count: number | null; sent_total: number; course_ids: string[]; requires_consent: boolean;
   parameters: { lead_days?: number; lookback_days?: number; requires_approval?: boolean; position_ids?: string[]; after_course_ids?: string[]; match_by?: string[] };
 };
@@ -38,7 +40,7 @@ type Data = { funnel: Funnel; breakdown: Record<Dim, FunnelRow[]>; items: Item[]
 const DIMS: [Dim, string][] = [["source", "Fuente"], ["rule", "Regla"], ["course", "Curso"], ["channel", "Canal"], ["area", "Área"], ["buyer_company", "Empresa compradora"]];
 
 const STATUS: Record<string, [string, ChipTone]> = {
-  suggested: ["Por aprobar", "amber"], sent: ["Enviada", "brand"], viewed: ["Vista", "brand"], clicked: ["Clic", "brand"], converted: ["Convertida", "ok"], dismissed: ["Descartada", "na"], expired: ["Vencida", "na"],
+  suggested: ["Por aprobar", "amber"], approved: ["Aprobada, por enviar", "amber"], sent: ["Enviada", "brand"], viewed: ["Vista", "brand"], clicked: ["Clic", "brand"], converted: ["Convertida", "ok"], dismissed: ["Descartada", "na"], expired: ["Vencida", "na"],
 };
 const SOURCE: Record<string, string> = { rule: "Regla", manual: "Manual", ai: "Asistente" };
 const RULE_TYPE: Record<string, string> = {
@@ -70,6 +72,11 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
     api<{ data: RunResult }>(`/aul/admin/rules/${r.id}/run`, { method: "POST", withCompany: true, body: { dry_run: dry } })
       .then((x) => { setRun({ rule: r, dry, res: x.data }); if (!dry) load(); }).catch((e) => setError(errorText(e)));
   const toggleRule = (r: Rule, on: boolean) => records.update("AUL", "recommendation_rules", r.id, { is_active: on }).then(load).catch((e) => setError(errorText(e)));
+  // M-AUL §9: la regla archivada deja de recomendar y ya no se modifica.
+  const archiveRule = (r: Rule) => {
+    if (!window.confirm(`¿Archivar la regla «${r.name}»? Deja de recomendar y ya no se puede editar.`)) return;
+    records.update("AUL", "recommendation_rules", r.id, { status: "archived" }).then(load).catch((e) => setError(errorText(e)));
+  };
   const f = d?.funnel;
   const pending = (d?.items ?? []).filter((i) => i.status === "suggested");
   const chosen = pending.filter((i) => sel[i.id]).map((i) => i.id);
@@ -109,7 +116,7 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
       {!d || !f ? <div className="h-32 animate-pulse rounded-xl bg-surface" /> : (
         <>
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Kpi label="Por aprobar" value={String(f.suggested)} color="text-amber-ink" />
+            <Kpi label="Por aprobar" value={String(f.suggested)} color="text-amber-ink" sub={f.approved ? `${f.approved} aprobada(s) por enviar` : undefined} />
             <Kpi label="Enviadas" value={String(f.sent)} />
             <Kpi label="Vistas" value={String(f.viewed)} />
             <Kpi label="Con clic" value={String(f.clicked)} />
@@ -153,7 +160,7 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
                           <td className="px-3 py-2 text-xs">{fmtDate(i.sent_at ?? i.created_at)}</td>
                           <td className="px-3 py-2 text-right">
                             {!readOnly && i.status === "suggested" && <Button size="sm" variant="primary" onClick={() => act(i.id, "approve")}>Aprobar</Button>}
-                            {!readOnly && i.status === "suggested" && <Button size="sm" variant="ghost" onClick={() => setEditing(i)}>Editar mensaje</Button>}
+                            {!readOnly && (i.status === "suggested" || i.status === "approved") && <Button size="sm" variant="ghost" onClick={() => setEditing(i)}>Editar mensaje</Button>}
                             {!readOnly && !["converted", "dismissed", "expired"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => act(i.id, "dismiss")}>Descartar</Button>}
                           </td>
                         </tr>
@@ -168,8 +175,8 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
               {d.rules.map((r) => (
                 <li key={r.id} className="space-y-2 rounded-xl border border-line bg-surface p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <span><span className="font-mono text-[11px] text-muted">{r.code}</span><b className="block">{r.name}</b></span>
-                    <Switch checked={r.is_active} disabled={readOnly} onChange={(v) => toggleRule(r, v)} label={r.is_active ? "Pausar regla" : "Activar regla"} />
+                    <span><span className="font-mono text-[11px] text-muted">{r.code} · {RULE_STATUS[r.status] ?? r.status}</span><b className="block">{r.name}</b></span>
+                    <Switch checked={r.is_active} disabled={readOnly || r.status === "archived"} onChange={(v) => toggleRule(r, v)} label={r.is_active ? "Pausar regla" : "Activar regla"} />
                   </div>
                   <p className="text-sm">{RULE_TYPE[r.rule_type] ?? r.rule_type} · {AUDIENCE[r.audience] ?? r.audience}</p>
                   <p className="text-xs text-muted">
@@ -178,9 +185,10 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
                     {r.parameters?.requires_approval ? " · requiere aprobación" : ""}
                   </p>
                   {!SUPPORTED.includes(r.rule_type) && <p className="text-xs text-amber-ink">Este tipo de regla aún no se evalúa automáticamente.</p>}
-                  {!readOnly && (
+                  {!readOnly && r.status !== "archived" && (
                     <div className="flex flex-wrap gap-2 pt-1">
                       <Button size="sm" icon="pen" onClick={() => setNewRule(r)}>Editar</Button>
+                      <Button size="sm" variant="ghost" icon="box" onClick={() => archiveRule(r)}>Archivar</Button>
                       <Button size="sm" icon="eye" onClick={() => runRule(r, true)}>Vista previa</Button>
                       <Button size="sm" variant="primary" icon="refresh" onClick={() => runRule(r, false)}>Ejecutar ahora</Button>
                     </div>

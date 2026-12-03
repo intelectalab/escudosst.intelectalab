@@ -31,7 +31,7 @@ final class ExitExam
         $me = auth()->id() !== null ? (string) auth()->id() : null;
         $id = DB::selectOne(
             "insert into medical_exam_orders (company_id, worker_id, exam_type, position_id, protocol_code, status, requested_by, created_by, updated_by)
-             values (?, ?, 'exit', ?, ?, 'scheduled', ?, ?, ?) returning id",
+             values (?, ?, 'exit', ?, ?, 'created', ?, ?, ?) returning id",
             [$w->company_id, $workerId, $w->current_position_id, $protocol, $me, $me, $me])->id;
 
         $to = DB::select(

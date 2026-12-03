@@ -27,7 +27,7 @@ type Report = {
 
 const METHOD: Record<string, string> = { cause_tree: "Árbol de causas", scat: "SCAT (técnica sistemática de análisis de causas)", five_whys: "5 porqués", fishbone: "Espina de pescado (Ishikawa)", other: "Otro" };
 const EVENT: Record<string, string> = { fatal_accident: "Accidente mortal", disabling_accident: "Accidente incapacitante", minor_accident: "Accidente leve", dangerous_incident: "Incidente peligroso", incident: "Incidente", occupational_disease: "Enfermedad ocupacional" };
-const STATUS: Record<string, string> = { open: "Abierta", analysis: "En análisis", committee_review: "En revisión del comité", approved: "Aprobada", actions_in_progress: "Acciones en curso", closed: "Cerrada" };
+const STATUS: Record<string, string> = { open: "Abierta", in_analysis: "En análisis", report_draft: "Informe en borrador", approved: "Aprobada", closed: "Cerrada", overdue: "Vencida" };
 const ROLE: Record<string, string> = { leader: "Líder", member: "Integrante", committee_representative: "Representante del comité", worker_representative: "Representante de los trabajadores", expert: "Especialista", witness: "Testigo" };
 const LEVELS: [string, string, string][] = [
   ["immediate", "Causas inmediatas", "Causa inmediata"], ["basic", "Causas básicas", "Causa básica"], ["root", "Causas raíz", "Causa raíz"],
@@ -92,7 +92,7 @@ export function InvReportSheet({ id }: { id: string }) {
   if (error) return <p className="p-8">{error}</p>;
   if (!data) return <p className="p-8">Preparando el informe…</p>;
   const { investigation: inv, event: ev } = data;
-  const draft = !["approved", "actions_in_progress", "closed"].includes(inv.status);
+  const draft = !["approved", "closed"].includes(inv.status);
   const levelOne = (lv: string) => LEVELS.find((l) => l[0] === lv)?.[2] ?? lv;
 
   const node = (c: Cause, depth: number): React.ReactNode => (

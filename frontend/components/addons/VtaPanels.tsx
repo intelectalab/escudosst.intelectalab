@@ -232,8 +232,8 @@ export function LicenseSeats({ row }: { row: RecordRow }) {
       {d.assignments.length > 0 && (
         <ul className="divide-y divide-line">{d.assignments.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-            <span>{a.first_name} {a.last_name} · ***{a.document_last4} · {a.status === "revoked" ? "Liberado" : a.passed ? "Aprobado" : `Avance ${Math.round(Number(a.progress_pct ?? 0))} %`}</span>
-            {a.status !== "revoked" && a.enrollment_status === "enrolled" && Number(a.progress_pct ?? 0) === 0 && (
+            <span>{a.first_name} {a.last_name} · ***{a.document_last4} · {a.status === "released" ? "Liberado" : a.passed ? "Aprobado" : a.status === "completed" ? "Completado" : `Avance ${Math.round(Number(a.progress_pct ?? 0))} %`}</span>
+            {a.status === "assigned" && a.enrollment_status === "enrolled" && Number(a.progress_pct ?? 0) === 0 && (
               <button type="button" className="text-xs text-muted underline" onClick={() => release(a.id)}>Liberar</button>
             )}
           </li>
@@ -516,7 +516,11 @@ type Portal = {
   orders: { id: string; order_number: string; created_at: string; status: string; total: number; refunded_total: number; items: string | null }[];
   licenses: { id: string; license_code: string; title: string; seats_purchased: number; seats_used: number; expires_at: string | null; status: string }[];
 };
-const ORDER_ST: Record<string, string> = { pending: "Pendiente de pago", paid: "Pagado", failed: "Rechazado", voided: "Anulado", expired: "Vencido", partially_refunded: "Reembolso parcial", refunded: "Reembolsado" };
+const ORDER_ST: Record<string, string> = {
+  draft: "Borrador", pending_payment: "Pendiente de pago", paid: "Pagado", fulfilled: "Entregado", expired: "Vencido", cancelled: "Anulado", failed: "Pago rechazado",
+  partially_refunded: "Reembolso parcial", refunded: "Reembolsado",
+};
+
 
 /** SCR-VTA-18/19: portal del participante externo: certificados, pedidos, datos y consentimientos, y cupos si representa a una empresa. */
 export function VtaPortal() {

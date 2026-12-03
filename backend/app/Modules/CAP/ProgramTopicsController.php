@@ -70,7 +70,7 @@ final class ProgramTopicsController
         $sector = DB::select(
             "select i.item_key, i.payload, p.name from company_sector_packs c join sector_packs p on p.id = c.sector_pack_id
                join sector_pack_items i on i.sector_pack_id = p.id and i.item_type = 'training_topic' and i.deleted_at is null
-              where c.deleted_at is null and c.uninstalled_at is null and c.status not in ('uninstalled', 'removed') order by p.name, i.item_key");
+              where c.deleted_at is null and c.uninstalled_at is null and c.status <> 'uninstalled' order by p.name, i.item_key");
         foreach ($sector as $s) {
             $pl = json_decode((string) $s->payload, true) ?: [];
             $topic = trim((string) ($pl['topic'] ?? ''));

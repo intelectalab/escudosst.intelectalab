@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { errorText } from "./Wizard";
 
 type Conn = {
-  id: string; base_url: string; status: "pending" | "active" | "error" | "disabled"; sync_enrollments: boolean; sync_grades: boolean; token_set: string | null;
+  id: string; base_url: string; status: "draft" | "active" | "error" | "disabled"; sync_enrollments: boolean; sync_grades: boolean; token_set: string | null;
   last_tested_at: string | null; last_sync_at: string | null; last_sync_status: "ok" | "partial" | "failed" | null; last_error: string | null; site_name: string | null;
 };
 type MCourse = { id: string; code: string; title: string; status: string; external_course_id: string | null; enrolled: number; synced: number };
@@ -24,7 +24,7 @@ type Sync = { at: string; actor: string | null; direction: "push" | "pull" | nul
 const SYNC_STATUS: Record<string, [string, ChipTone]> = { ok: ["Correcta", "ok"], partial: ["Parcial", "amber"], failed: ["Falló", "bad"] };
 
 const STATUS: Record<Conn["status"], [string, ChipTone]> = {
-  pending: ["Sin probar", "amber"], active: ["Conectado", "ok"], error: ["Con errores", "bad"], disabled: ["Desactivado", "na"],
+  draft: ["Sin probar", "amber"], active: ["Conectado", "ok"], error: ["Con errores", "bad"], disabled: ["Desactivado", "na"],
 };
 const when = (v: string | null) => (v ? new Date(v).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" }) : "nunca");
 

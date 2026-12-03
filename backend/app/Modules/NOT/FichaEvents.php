@@ -31,7 +31,7 @@ final class FichaEvents
                 'workers', 'worker_assignments' => self::worker($op, $table, $id, $values, $current),
                 'document_versions' => self::entered($values, $current, 'current') && AckCampaigns::documentPublished($id) >= 0,
                 'sst_policies' => self::policy($id, $values, $current),
-                'risst_versions' => self::entered($values, $current, 'current') && AckCampaigns::risstPublished($id) >= 0,
+                'risst_versions' => self::entered($values, $current, 'effective') && AckCampaigns::risstPublished($id) >= 0,
                 'budgets' => self::entered($values, $current, 'in_review') && self::toRoles(['management'], 'pre.submitted', 'PRE', $id, 'Presupuesto por aprobar',
                     'select title as name from budgets where id = ?', '/m/pre?t=budgets&open='),
                 'risk_maps' => self::entered($values, $current, 'in_review') && self::submitted($id, 'map.submitted', 'MAP', 'Mapa de riesgos por aprobar',
@@ -290,9 +290,9 @@ final class FichaEvents
                 Notify::workers($workers, 'ipc.position_updated', 'IPC', $m->id, 'IPERC de tu puesto actualizado',
                     "Se aprobó la versión {$m->version_number} de la matriz de riesgos de tu puesto ({$m->code}).", '/mi', 'normal', 'ipc.position_updated:'.$versionId);
             }
-            foreach (DB::select("select id, title from risk_maps where deleted_at is null and status = 'current'
+            foreach (DB::select("select id, title from risk_maps where deleted_at is null and status = 'effective'
                                   and ((?::uuid is not null and area_id = ?::uuid) or (?::uuid is not null and site_id = ?::uuid))", [$m->area_id, $m->area_id, $m->site_id, $m->site_id]) as $map) {
-                DB::update("update risk_maps set status = 'review_required', review_reason = ? where id = ? and status = 'current'", ["Se aprobó una nueva versión del IPERC {$m->code}", $map->id]);
+                DB::update("update risk_maps set status = 'review_required', review_reason = ? where id = ? and status = 'effective'", ["Se aprobó una nueva versión del IPERC {$m->code}", $map->id]);
                 Notify::users(Notify::roles(['sst_manager'], 'risk_maps', $map->id), 'map.review_needed', 'MAP', $map->id, 'Mapa de riesgos por revisar',
                     "Cambió la matriz IPERC {$m->code}: revisa el mapa «{$map->title}».", '/m/map?t=risk_maps&open='.$map->id, 'normal', 'map.review_needed:'.$map->id.':'.$versionId);
             }

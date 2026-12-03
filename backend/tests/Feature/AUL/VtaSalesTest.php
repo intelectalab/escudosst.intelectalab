@@ -253,7 +253,7 @@ it('no matricula de nuevo a quien ya tiene una matrícula vigente del curso: res
     // El segundo pedido no se cobra: la persona ya está matriculada (antes chocaba con el índice único y daba 500).
     $this->postJson("/api/v1/vta/orders/{$b['id']}/pay", ['method' => 'yape', 'reference' => 'DU-0002', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)
         ->assertStatus(409)->assertJsonPath('title', 'Matrícula vigente');
-    expect(vtaQuery('select status from orders where id = ?', [$b['id']])[0]->status)->toBe('pending');
+    expect(vtaQuery('select status from orders where id = ?', [$b['id']])[0]->status)->toBe('pending_payment');
     $this->postJson('/api/v1/vta/sell', $person, $this->h)->assertStatus(409);
 
     $o = $this->postJson('/api/v1/vta/sell', ['course_offer_id' => $this->offer, 'buyer_type' => 'company', 'document_type' => 'RUC', 'document_number' => '20575757571',

@@ -62,7 +62,7 @@ class MoodleController extends Controller
             $this->fail('token', 'Pega el token del servicio web de Moodle.');
         }
         $url = rtrim(trim($d['base_url']), '/');
-        $status = ($d['enabled'] ?? true) ? ($c && $c->status === 'active' && $token === '' && $c->base_url === $url ? 'active' : 'pending') : 'disabled';
+        $status = ($d['enabled'] ?? true) ? ($c && $c->status === 'active' && $token === '' && $c->base_url === $url ? 'active' : 'draft') : 'disabled';
         $me = (string) auth()->id();
         if ($c) {
             DB::update('update lms_connections set base_url = ?, token_enc = coalesce(?, token_enc), sync_enrollments = ?, sync_grades = ?, status = ?, updated_at = now(), updated_by = ? where id = ?',

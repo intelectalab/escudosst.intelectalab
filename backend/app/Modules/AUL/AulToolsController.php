@@ -554,6 +554,9 @@ class AulToolsController extends Controller
         if (! $r) {
             throw ApiProblem::notFound('La regla no existe o es de otra empresa.');
         }
+        if ($r->status === 'archived') {
+            throw new ApiProblem(409, 'conflict', 'Regla archivada', 'La regla está archivada: ya no se modifica.');
+        }
         $v = $this->ruleRules($request, $r);
         DB::update('update recommendation_rules set code = ?, name = ?, description = ?, rule_type = ?, parameters = ?::jsonb, audience = ?, course_ids = ?::uuid[], channels = ?::text[],
                       max_sends_per_person = ?, send_period_days = ?, requires_consent = ?, priority = ?, is_active = ?, updated_by = ?, updated_at = now() where id = ?',

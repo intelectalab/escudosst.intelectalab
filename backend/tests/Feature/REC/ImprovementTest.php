@@ -47,9 +47,9 @@ it('cierra la auditoría solo con sus hallazgos atendidos', function () {
     // Planificada → en curso → completada (con conclusiones) → cerrada (sin hallazgos pendientes).
     $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'closed'], $h)->assertStatus(422);
     $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'in_progress'], $h)->assertOk();
-    $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'completed'], $h)->assertStatus(422);
+    $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'report_pending'], $h)->assertStatus(422);
     $this->patchJson("/api/v1/records/AUI/audit_findings/{$f}", ['status' => 'resolved'], $h)->assertStatus(422);
-    $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'completed', 'conclusions' => 'Sistema implementado con observaciones'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'report_pending', 'conclusions' => 'Sistema implementado con observaciones'], $h)->assertOk();
     $this->patchJson("/api/v1/records/AUI/audits/{$id}", ['status' => 'closed'], $h)->assertStatus(422);
     $me = collect($this->getJson('/api/v1/records/ACR/corrective_actions/options/responsible_user_id', $h)->json('data'))->first()['id'];
     $this->postJson("/api/v1/acr/from/audit_findings/{$f}", ['title' => 'Completar registros', 'responsible_user_id' => $me, 'due_on' => now()->addDays(10)->toDateString()], $h)

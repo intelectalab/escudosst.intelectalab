@@ -60,7 +60,7 @@ class FotToolsController extends Controller
         $result = match (true) {
             $c->status === 'revoked' => 'revoked',
             $c->expires_on && $c->expires_on < $today => 'expired',
-            in_array($c->status, ['active', 'issued'], true) && $ev['reasons'] === [] => 'enabled',
+            in_array($c->status, ['issued', 'enabled', 'expiring'], true) && $ev['reasons'] === [] => 'enabled',
             default => 'not_enabled',
         };
         // Lo que ve el supervisor: requisitos que faltan, sin términos médicos (RN-FOT-04), con la fecha en que venció
@@ -115,7 +115,7 @@ class FotToolsController extends Controller
         $this->can('fot.credentials.read');
         $f = array_filter(['credential_type_id' => $request->query('credential_type_id'), 'site_id' => $request->query('site_id'), 'area_id' => $request->query('area_id')], fn ($v) => Str::isUuid((string) $v));
         Scope::assertSite($f['site_id'] ?? null);
-        $sql = "select c.id from credentials c left join workers w on w.id = c.worker_id where c.deleted_at is null and c.status in ('active', 'issued')".Scope::andWorker('c.worker_id');
+        $sql = "select c.id from credentials c left join workers w on w.id = c.worker_id where c.deleted_at is null and c.status in ('issued', 'enabled', 'expiring')".Scope::andWorker('c.worker_id');
         $bind = [];
         if (isset($f['credential_type_id'])) {
             $sql .= ' and c.credential_type_id = ?';

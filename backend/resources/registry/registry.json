@@ -5468,15 +5468,15 @@
        "label": "Borrador"
       },
       {
-       "value": "in_review",
-       "label": "En revisión"
+       "value": "submitted",
+       "label": "Enviado a aprobación"
       },
       {
        "value": "approved",
        "label": "Aprobado"
       },
       {
-       "value": "current",
+       "value": "effective",
        "label": "Vigente"
       },
       {
@@ -5627,10 +5627,6 @@
       {
        "value": "delivered",
        "label": "Entregado"
-      },
-      {
-       "value": "signed",
-       "label": "Firmado"
       },
       {
        "value": "voided",
@@ -7729,7 +7725,7 @@
        "label": "Aprobado"
       },
       {
-       "value": "current",
+       "value": "effective",
        "label": "Vigente"
       },
       {
@@ -7737,8 +7733,8 @@
        "label": "Requiere revisión"
       },
       {
-       "value": "obsolete",
-       "label": "Obsoleto"
+       "value": "superseded",
+       "label": "Reemplazado"
       }
      ],
      "default": "draft",
@@ -8205,12 +8201,8 @@
        "label": "En curso"
       },
       {
-       "value": "completed",
-       "label": "Completado"
-      },
-      {
-       "value": "report_received",
-       "label": "Informe recibido"
+       "value": "results_loaded",
+       "label": "Resultados cargados"
       },
       {
        "value": "closed",
@@ -10702,11 +10694,11 @@
      "type": "enum",
      "options": [
       {
-       "value": "scheduled",
-       "label": "Programado"
+       "value": "draft",
+       "label": "Borrador"
       },
       {
-       "value": "held",
+       "value": "closed",
        "label": "Realizada"
       },
       {
@@ -10714,7 +10706,7 @@
        "label": "Cancelado"
       }
      ],
-     "default": "held",
+     "default": "draft",
      "list": true
     }
    ]
@@ -13154,6 +13146,10 @@
        "label": "Evaluado"
       },
       {
+       "value": "closed",
+       "label": "Cerrado"
+      },
+      {
        "value": "cancelled",
        "label": "Cancelado"
       }
@@ -14932,6 +14928,10 @@
        "label": "Publicado"
       },
       {
+       "value": "closed",
+       "label": "Cerrado"
+      },
+      {
        "value": "archived",
        "label": "Archivado"
       }
@@ -15597,7 +15597,7 @@
      "type": "enum",
      "options": [
       {
-       "value": "in_progress",
+       "value": "started",
        "label": "En curso"
       },
       {
@@ -15607,13 +15607,9 @@
       {
        "value": "graded",
        "label": "Calificado"
-      },
-      {
-       "value": "expired",
-       "label": "Vencido"
       }
      ],
-     "default": "in_progress",
+     "default": "started",
      "list": true
     }
    ]
@@ -16519,8 +16515,8 @@
      "type": "enum",
      "options": [
       {
-       "value": "pending",
-       "label": "Pendiente"
+       "value": "draft",
+       "label": "Sin probar"
       },
       {
        "value": "active",
@@ -16535,7 +16531,7 @@
        "label": "Deshabilitado"
       }
      ],
-     "default": "pending",
+     "default": "draft",
      "list": true
     },
     {
@@ -16580,7 +16576,7 @@
     "code",
     "name",
     "last_run_at",
-    "rule_type"
+    "status"
    ],
    "module": "AUL",
    "tab": "Reglas de recomendación",
@@ -16656,8 +16652,7 @@
        "label": "Manual"
       }
      ],
-     "required": true,
-     "list": true
+     "required": true
     },
     {
      "name": "parameters",
@@ -16720,6 +16715,31 @@
      "label": "Activo",
      "type": "bool",
      "default": false
+    },
+    {
+     "name": "status",
+     "label": "Estado",
+     "type": "enum",
+     "options": [
+      {
+       "value": "draft",
+       "label": "Borrador"
+      },
+      {
+       "value": "active",
+       "label": "Activo"
+      },
+      {
+       "value": "paused",
+       "label": "Pausado"
+      },
+      {
+       "value": "archived",
+       "label": "Archivado"
+      }
+     ],
+     "default": "draft",
+     "list": true
     },
     {
      "name": "last_run_at",
@@ -16926,6 +16946,10 @@
       {
        "value": "suggested",
        "label": "Sugerido"
+      },
+      {
+       "value": "approved",
+       "label": "Aprobado, por enviar"
       },
       {
        "value": "sent",
@@ -17321,31 +17345,27 @@
      "type": "enum",
      "options": [
       {
-       "value": "draft",
-       "label": "Borrador"
-      },
-      {
        "value": "issued",
        "label": "Emitido"
       },
       {
-       "value": "active",
-       "label": "Activo"
+       "value": "enabled",
+       "label": "Habilitado"
       },
       {
-       "value": "blocked",
-       "label": "Bloqueado"
+       "value": "expiring",
+       "label": "Por vencer"
       },
       {
-       "value": "expired",
-       "label": "Vencido"
+       "value": "not_enabled",
+       "label": "No habilitado"
       },
       {
        "value": "revoked",
        "label": "Revocado"
       }
      ],
-     "default": "draft",
+     "default": "issued",
      "list": true
     },
     {
@@ -17630,6 +17650,10 @@
      "type": "enum",
      "options": [
       {
+       "value": "created",
+       "label": "Creado"
+      },
+      {
        "value": "scheduled",
        "label": "Programado"
       },
@@ -17642,19 +17666,19 @@
        "label": "No asistió"
       },
       {
-       "value": "results_received",
-       "label": "Resultados recibidos"
+       "value": "result_registered",
+       "label": "Resultado registrado"
       },
       {
-       "value": "fitness_issued",
-       "label": "Aptitud emitida"
+       "value": "closed",
+       "label": "Cerrado"
       },
       {
        "value": "cancelled",
        "label": "Cancelado"
       }
      ],
-     "default": "scheduled",
+     "default": "created",
      "list": true
     },
     {
@@ -18406,15 +18430,15 @@
       },
       {
        "value": "published",
-       "label": "Publicado"
+       "label": "Publicada"
       },
       {
        "value": "paused",
-       "label": "Pausado"
+       "label": "Pausada"
       },
       {
-       "value": "archived",
-       "label": "Archivado"
+       "value": "closed",
+       "label": "Cerrada"
       }
      ],
      "default": "draft",
@@ -18837,24 +18861,32 @@
      "type": "enum",
      "options": [
       {
-       "value": "pending",
-       "label": "Pendiente"
+       "value": "draft",
+       "label": "Borrador"
+      },
+      {
+       "value": "pending_payment",
+       "label": "Pendiente de pago"
       },
       {
        "value": "paid",
        "label": "Pagado"
       },
       {
-       "value": "failed",
-       "label": "Fallido"
-      },
-      {
-       "value": "voided",
-       "label": "Anulado"
+       "value": "fulfilled",
+       "label": "Entregado"
       },
       {
        "value": "expired",
        "label": "Vencido"
+      },
+      {
+       "value": "cancelled",
+       "label": "Anulado"
+      },
+      {
+       "value": "failed",
+       "label": "Pago rechazado"
       },
       {
        "value": "partially_refunded",
@@ -18865,7 +18897,7 @@
        "label": "Reembolsado"
       }
      ],
-     "default": "pending",
+     "default": "pending_payment",
      "list": true
     },
     {
@@ -19282,8 +19314,8 @@
        "label": "Vencido"
       },
       {
-       "value": "voided",
-       "label": "Anulado"
+       "value": "refunded",
+       "label": "Reembolsado"
       }
      ],
      "default": "active",
@@ -19360,12 +19392,16 @@
        "label": "Asignado"
       },
       {
-       "value": "consumed",
-       "label": "Consumido"
+       "value": "started",
+       "label": "Iniciado"
       },
       {
-       "value": "revoked",
-       "label": "Revocado"
+       "value": "completed",
+       "label": "Completado"
+      },
+      {
+       "value": "released",
+       "label": "Liberado"
       }
      ],
      "default": "assigned",
@@ -19560,42 +19596,6 @@
      "type": "text"
     },
     {
-     "name": "sunat_status",
-     "label": "Estado SUNAT",
-     "type": "enum",
-     "options": [
-      {
-       "value": "pending",
-       "label": "Pendiente"
-      },
-      {
-       "value": "sent",
-       "label": "Enviado"
-      },
-      {
-       "value": "accepted",
-       "label": "Aceptado"
-      },
-      {
-       "value": "observed",
-       "label": "Observado"
-      },
-      {
-       "value": "rejected",
-       "label": "Rechazado"
-      },
-      {
-       "value": "voided",
-       "label": "Anulado"
-      },
-      {
-       "value": "not_sent",
-       "label": "No enviado"
-      }
-     ],
-     "default": "pending"
-    },
-    {
      "name": "sunat_response_code",
      "label": "Código de respuesta SUNAT",
      "type": "text"
@@ -19641,19 +19641,27 @@
      "type": "enum",
      "options": [
       {
-       "value": "draft",
-       "label": "Borrador"
+       "value": "pending",
+       "label": "Pendiente"
       },
       {
-       "value": "issued",
-       "label": "Emitido"
+       "value": "sent",
+       "label": "Enviado"
+      },
+      {
+       "value": "accepted",
+       "label": "Aceptado"
+      },
+      {
+       "value": "rejected",
+       "label": "Rechazado"
       },
       {
        "value": "voided",
        "label": "Anulado"
       }
      ],
-     "default": "draft",
+     "default": "pending",
      "list": true
     }
    ]
@@ -20513,20 +20521,16 @@
        "label": "Abierto"
       },
       {
-       "value": "analysis",
+       "value": "in_analysis",
        "label": "En análisis"
       },
       {
-       "value": "committee_review",
-       "label": "Revisión del comité"
+       "value": "report_draft",
+       "label": "Informe en borrador"
       },
       {
        "value": "approved",
        "label": "Aprobado"
-      },
-      {
-       "value": "actions_in_progress",
-       "label": "Acciones en curso"
       },
       {
        "value": "closed",
@@ -21372,12 +21376,8 @@
        "label": "En curso"
       },
       {
-       "value": "report_draft",
-       "label": "Informe en borrador"
-      },
-      {
-       "value": "completed",
-       "label": "Completado"
+       "value": "report_pending",
+       "label": "Informe pendiente"
       },
       {
        "value": "closed",
@@ -23972,31 +23972,35 @@
      "type": "enum",
      "options": [
       {
-       "value": "queued",
-       "label": "En cola"
+       "value": "draft",
+       "label": "Borrador"
       },
       {
-       "value": "building",
-       "label": "En elaboración"
+       "value": "collecting",
+       "label": "Recolectando evidencias"
       },
       {
        "value": "ready",
        "label": "Listo"
       },
       {
-       "value": "ready_with_gaps",
-       "label": "Listo con brechas"
+       "value": "generated",
+       "label": "Generado"
+      },
+      {
+       "value": "shared",
+       "label": "Compartido"
+      },
+      {
+       "value": "closed",
+       "label": "Cerrado"
       },
       {
        "value": "failed",
        "label": "Fallido"
-      },
-      {
-       "value": "archived",
-       "label": "Archivado"
       }
      ],
-     "default": "queued",
+     "default": "draft",
      "list": true
     },
     {
@@ -24269,6 +24273,10 @@
      "type": "enum",
      "options": [
       {
+       "value": "pending_approval",
+       "label": "Pendiente de aprobación"
+      },
+      {
        "value": "active",
        "label": "Activo"
       },
@@ -24277,15 +24285,15 @@
        "label": "Vencido"
       },
       {
-       "value": "exhausted",
-       "label": "Agotado"
-      },
-      {
        "value": "revoked",
        "label": "Revocado"
+      },
+      {
+       "value": "exhausted",
+       "label": "Agotado"
       }
      ],
-     "default": "active",
+     "default": "pending_approval",
      "list": true
     },
     {

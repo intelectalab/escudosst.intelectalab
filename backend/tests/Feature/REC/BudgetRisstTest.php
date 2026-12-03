@@ -79,16 +79,16 @@ it('exige que las líneas sumen el total, deja la aprobación a gerencia y reasi
 
 it('no envía el RISST sin las secciones del art. 74 y muestra entregados, en plazo y fuera de plazo', function () {
     $v = $this->postJson('/api/v1/records/RIS/risst_versions', ['title' => 'RISST 2039', 'content_html' => '<p>Reglamento</p>'], $this->h)->assertCreated()->json('data.id');
-    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['content_outline' => ['Objetivos y alcance', 'Liderazgo'], 'status' => 'in_review'], $this->h)
+    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['content_outline' => ['Objetivos y alcance', 'Liderazgo'], 'status' => 'submitted'], $this->h)
         ->assertStatus(422)->assertJsonValidationErrors('content_outline');
     $all = $this->getJson('/api/v1/ris/overview', $this->h)->assertOk()->json('data.sections');
     expect($all)->toContain('Preparación y respuesta a emergencias');
-    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['content_outline' => $all, 'status' => 'in_review'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['content_outline' => $all, 'status' => 'submitted'], $this->h)->assertOk();
 
     // Con un RISST vigente: un trabajador antiguo sin cargo está fuera de plazo; uno recién ingresado, en plazo.
     brAs(function () use ($v) {
-        DB::update("update risst_versions set status = 'obsolete' where status = 'current' and id <> ?", [$v]);
-        DB::update("update risst_versions set status = 'current', effective_on = current_date where id = ?", [$v]);
+        DB::update("update risst_versions set status = 'obsolete' where status = 'effective' and id <> ?", [$v]);
+        DB::update("update risst_versions set status = 'effective', effective_on = current_date where id = ?", [$v]);
     });
     $workers = brAs(fn () => [
         DB::selectOne("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status, hire_on)
@@ -105,10 +105,10 @@ it('no envía el RISST sin las secciones del art. 74 y muestra entregados, en pl
         ->assertStatus(422)->assertJsonValidationErrors('acknowledgement_file_id');
     // RN-RIS-05: entregada en persona sin firma ni cargo, sigue pendiente; con la firma del trabajador queda entregada.
     $d = $this->postJson('/api/v1/records/RIS/risst_deliveries', ['risst_version_id' => $v, 'worker_id' => $workers[0]->id, 'method' => 'in_person'], $this->h)
-        ->assertCreated()->assertJsonPath('data.status', 'delivered')->json('data.id');
+        ->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
     $o = $this->getJson('/api/v1/ris/overview', $this->h)->json('data');
     expect(collect($o['workers'])->firstWhere('id', $workers[0]->id)['state'])->toBe('late');
-    brAs(fn () => DB::update("update risst_deliveries set status = 'signed' where id = ?", [$d]));
+    brAs(fn () => DB::update("update risst_deliveries set status = 'delivered' where id = ?", [$d]));
     $o = $this->getJson('/api/v1/ris/overview', $this->h)->json('data');
     expect(collect($o['workers'])->firstWhere('id', $workers[0]->id)['state'])->toBe('delivered');
     $this->get('/api/v1/ris/deliveries.xlsx', $this->h)->assertOk();

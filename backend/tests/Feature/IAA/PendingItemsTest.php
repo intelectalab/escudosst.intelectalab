@@ -199,7 +199,7 @@ it('§12: sugiere pasos de ATS con peligros y controles y marca las secciones de
     expect($o->status())->toBe(201, $o->getContent());
     expect($o->json('data.missing'))->toBe([])->and($o->json('data.suggestion.payload.content_outline'))->toHaveCount(count($all));
     $this->postJson('/api/v1/iaa/suggestions/'.$o->json('data.suggestion.id').'/accept', [], $this->h)->assertOk();
-    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['status' => 'in_review'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/RIS/risst_versions/{$v}", ['status' => 'submitted'], $this->h)->assertOk();
 
     $empty = $this->postJson('/api/v1/records/RIS/risst_versions', ['title' => 'RISST corto', 'content_html' => '<p>Texto breve sin secciones del reglamento.</p>'], $this->h)->assertCreated()->json('data.id');
     expect($this->postJson('/api/v1/iaa/risst/outline', ['risst_version_id' => $empty], $this->h)->assertCreated()->json('data.missing'))->not->toBeEmpty();

@@ -111,7 +111,7 @@ class AulWorkController extends Controller
             "select c.id, c.code, c.title, c.status,
                     (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status <> 'cancelled') as enrolled,
                     (select count(*) from quiz_attempts q join course_enrollments e on e.id = q.enrollment_id where e.course_id = c.id and q.deleted_at is null and q.status = 'submitted') as to_grade
-               from courses c where c.deleted_at is null and c.company_id is not null and c.status = 'published'"
+               from courses c where c.deleted_at is null and c.company_id is not null and c.status in ('published', 'closed')"
                 .($trainer ? ' and exists (select 1 from trainer_permissions tp where tp.course_id = c.id and tp.trainer_user_id = ? and tp.deleted_at is null)' : '').' order by c.code',
             $trainer ? [$me] : []);
         $ids = array_column($courses, 'id');
@@ -229,8 +229,8 @@ class AulWorkController extends Controller
         if (! $r) {
             throw ApiProblem::notFound('La recomendación no existe o es de otra empresa.');
         }
-        if ($r->status !== 'suggested') {
-            throw new ApiProblem(409, 'conflict', 'Ya revisada', 'Solo se edita el mensaje de una recomendación por aprobar.');
+        if (! in_array($r->status, ['suggested', 'approved'], true)) {
+            throw new ApiProblem(409, 'conflict', 'Ya enviada', 'Solo se edita el mensaje de una recomendación por aprobar o aprobada que aún no se envía.');
         }
 
         return response()->json(['data' => $this->records->update(Registry::resource('AUL', 'course_recommendations'), $id, ['message' => trim($d['message'])])]);
@@ -245,7 +245,7 @@ class AulWorkController extends Controller
         $skipped = [];
         foreach (array_values(array_unique($d['ids'])) as $id) {
             try {
-                DB::transaction(fn () => $admin->approve($id));   // cada una igual que «Aprobar» (publica y avisa)
+                DB::transaction(fn () => $admin->approve($id));   // cada una igual que «Aprobar» (queda aprobada; el envío la publica y avisa)
                 $ok++;
             } catch (ApiProblem $e) {
                 $skipped[] = ['id' => $id, 'reason' => $e->detail ?? $e->getMessage()];
@@ -374,7 +374,7 @@ class AulWorkController extends Controller
     private function status(string $course, array $p): array
     {
         if ($p['kind'] === 'buyer') {
-            $bought = (bool) DB::selectOne("select 1 as ok from course_licenses where buyer_ruc = ? and course_id = ? and deleted_at is null and status <> 'voided'", [$p['id'], $course]);
+            $bought = (bool) DB::selectOne("select 1 as ok from course_licenses where buyer_ruc = ? and course_id = ? and deleted_at is null and status <> 'refunded'", [$p['id'], $course]);
 
             return [false, $bought];
         }
@@ -383,7 +383,7 @@ class AulWorkController extends Controller
                                             and (expires_on is null or expires_on > current_date)", [$course, $p['id']]);
         $busy = (bool) DB::selectOne("select 1 as ok from course_enrollments where course_id = ? and {$col} = ? and deleted_at is null and status <> 'cancelled'", [$course, $p['id']]);
         if (! $busy && $p['kind'] === 'learner') {
-            $busy = (bool) DB::selectOne("select 1 as ok from order_items i join orders o on o.id = i.order_id where i.course_id = ? and o.external_learner_id = ? and o.status = 'paid'
+            $busy = (bool) DB::selectOne("select 1 as ok from order_items i join orders o on o.id = i.order_id where i.course_id = ? and o.external_learner_id = ? and o.status in ('paid', 'fulfilled')
                                             and i.deleted_at is null and o.deleted_at is null", [$course, $p['id']]);
         }
 

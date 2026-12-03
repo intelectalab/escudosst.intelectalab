@@ -160,14 +160,14 @@ class EmoClinicalController extends Controller
         $this->audit('medical_exam', $examId, $o->worker_id, $created ? 'create' : 'update', $reauth, null);
 
         // Base principal: la orden apunta al resultado y, con aptitud, se publica solo estado + vigencia + restricción laboral (RN-EMO-02).
-        DB::update("update medical_exam_orders set medical_exam_ref = ?, status = case when status in ('scheduled', 'attended') then 'results_received' else status end,
+        DB::update("update medical_exam_orders set medical_exam_ref = ?, status = case when status in ('created', 'scheduled', 'attended') then 'result_registered' else status end,
                            attended_at = coalesce(attended_at, ?::date), updated_by = ? where id = ?", [$examId, $d['exam_on'], $this->uid(), $o->id]);
         if ($publish) {
             DB::update('update fitness_status set is_current = false, updated_by = ? where worker_id = ? and is_current and deleted_at is null', [$this->uid(), $o->worker_id]);
             DB::insert('insert into fitness_status (company_id, worker_id, medical_exam_order_id, status, valid_from, valid_until, work_restrictions, issued_by, issued_at, is_current, created_by, updated_by)
                         values (?, ?, ?, ?, ?, ?, ?, ?, now(), true, ?, ?)',
                 [$this->company(), $o->worker_id, $o->id, $fitness, $d['exam_on'], $validUntil, $restrictions, $this->uid(), $this->uid(), $this->uid()]);
-            DB::update("update medical_exam_orders set status = 'fitness_issued' where id = ?", [$o->id]);
+            DB::update("update medical_exam_orders set status = 'closed' where id = ?", [$o->id]);
         }
         // M-PAS RN-PAS-05: el examen realizado ejecuta la actividad del programa con regla automática de EMO (solo la orden, sin datos clínicos).
         \App\Modules\REC\Rules\DocsFieldRules::emoOrderExecuted((string) $o->id);

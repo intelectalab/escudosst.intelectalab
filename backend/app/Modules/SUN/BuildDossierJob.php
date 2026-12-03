@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Generación del expediente SUNAFIL en segundo plano (docs/08 §12): queued → building → ready / ready_with_gaps / failed.
+ * Generación del expediente SUNAFIL en segundo plano (docs/08 §12; M-SUN §9): collecting → ready (las brechas quedan en gaps)
+ * o failed si el armado falla (fallo técnico que la ficha no nombra; desde ahí se vuelve a armar).
  * Corre con la empresa y el usuario que la pidieron fijados en la conexión (RLS) y al terminar avisa a quien la pidió.
  * Si falla, el expediente queda «failed» con el motivo en error_message (se puede volver a armar).
  */
@@ -36,7 +37,7 @@ class BuildDossierJob implements ShouldQueue
             app()->instance(CompanyContext::class, new CompanyContext($this->companyId, '', 'sst_manager', '', ''));
         }
         try {
-            $this->inContext(fn () => DB::update("update inspection_dossiers set status = 'building', error_message = null where id = ? and status in ('queued', 'building', 'failed')", [$this->dossierId]));
+            $this->inContext(fn () => DB::update("update inspection_dossiers set status = 'collecting', error_message = null where id = ? and status in ('collecting', 'failed')", [$this->dossierId]));
             try {
                 $res = $this->inContext(fn () => DossierBuilder::build($this->dossierId, $this->userId));
             } catch (\Throwable $e) {

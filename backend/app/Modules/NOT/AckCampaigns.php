@@ -93,7 +93,7 @@ final class AckCampaigns
             if ($pol) {
                 self::askWorkers($pol->document_version_id, [$workerId], 'Política SST pendiente de cargo', "Lee y firma el cargo de la política de seguridad y salud en el trabajo: «{$pol->title}».");
             }
-            $r = DB::selectOne("select id, company_id, title, version_number from risst_versions where status = 'current' and deleted_at is null limit 1");
+            $r = DB::selectOne("select id, company_id, title, version_number from risst_versions where status = 'effective' and deleted_at is null limit 1");
             if ($r) {
                 self::risstFor($r, [$workerId]);
             }
@@ -158,8 +158,8 @@ final class AckCampaigns
             $late = $db->selectOne(
                 "select v.id, count(w.id) as n from risst_versions v
                    join workers w on w.status = 'active' and w.deleted_at is null and coalesce(w.hire_on, w.created_at::date) <= current_date - ?::int
-                  where v.status = 'current' and v.deleted_at is null
-                    and not exists (select 1 from risst_deliveries d where d.worker_id = w.id and d.risst_version_id = v.id and d.status = 'signed' and d.deleted_at is null)
+                  where v.status = 'effective' and v.deleted_at is null
+                    and not exists (select 1 from risst_deliveries d where d.worker_id = w.id and d.risst_version_id = v.id and d.status = 'delivered' and d.deleted_at is null)
                   group by v.id",
                 [$grace]
             );

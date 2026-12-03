@@ -94,7 +94,7 @@ class AcrRules extends RecordRules
         DB::update("update management_review_outputs set status = 'done' where corrective_action_id = ? and status in ('open','in_progress')", [$id]);
         // M-INV criterio 5: la investigación se cierra sola cuando todas las acciones de sus causas están verificadas.
         DB::update(
-            "update investigations i set status = 'closed', updated_at = now() where i.status in ('approved', 'actions_in_progress')
+            "update investigations i set status = 'closed', updated_at = now() where i.status = 'approved'
                 and i.id in (select investigation_id from investigation_causes where corrective_action_id = ?)
                 and not exists (select 1 from investigation_causes c join corrective_actions a on a.id = c.corrective_action_id
                                  where c.investigation_id = i.id and c.deleted_at is null and a.status not in ('verified', 'cancelled'))",

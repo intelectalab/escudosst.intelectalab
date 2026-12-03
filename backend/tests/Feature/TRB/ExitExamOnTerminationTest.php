@@ -49,7 +49,7 @@ it('genera la orden de EMO de retiro al cesar desde la ficha y avisa al área de
     $this->patchJson("/api/v1/records/TRB/workers/{$w}", ['status' => 'terminated', 'termination_on' => '2026-11-05', 'termination_reason' => 'Fin de contrato'], $h)->assertOk();
     $orders = exitOrders($w);
     expect($orders)->toHaveCount(1)
-        ->and($orders[0]->status)->toBe('scheduled')
+        ->and($orders[0]->status)->toBe('created')
         ->and($orders[0]->scheduled_at)->toBeNull();
 
     $n = DB::selectOne("select recipient_user_id, title, body, link, dedupe_key from notifications where event_code = 'emo.exit_order_created' and subject_id = ?", [$orders[0]->id]);
@@ -73,7 +73,7 @@ it('genera la orden de retiro con la carga masiva «Cesar» y no la duplica si y
     $b = exitWorker($this, $h, '63636363');
     // B ya tiene una orden de retiro abierta.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::insert("insert into medical_exam_orders (company_id, worker_id, exam_type, status) values (?, ?, 'exit', 'scheduled')", [HUAYLAS_ID, $b]);
+    DB::insert("insert into medical_exam_orders (company_id, worker_id, exam_type, status) values (?, ?, 'exit', 'created')", [HUAYLAS_ID, $b]);
 
     $head = ['Tipo de documento', 'Número de documento', 'Nombres', 'Apellido paterno', 'Apellido materno', 'Fecha de nacimiento', 'Sexo', 'Celular', 'Correo',
         'Fecha de ingreso', 'Tipo de vínculo', 'Sede', 'Área', 'Puesto', 'Código de empleado', 'Fecha de cese', 'Motivo de cese'];

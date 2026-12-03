@@ -30,6 +30,7 @@ function sunToken(string $url): array
 
 it('arma el PDF único con índice y folios correlativos', function () {
     $d = $this->postJson('/api/v1/records/SUN/inspection_dossiers', ['title' => 'Sin armar', 'period_from' => '2026-01-01', 'period_to' => '2026-12-31'], sunH())->json('data.id');
+    $this->getJson("/api/v1/records/SUN/inspection_dossiers/{$d}", sunH())->assertJsonPath('data.status', 'draft');   // M-SUN §9
     $this->getJson("/api/v1/sun/dossiers/{$d}/print", sunH())->assertStatus(409);
 
     $d = sunBuiltDossier();
@@ -43,6 +44,8 @@ it('arma el PDF único con índice y folios correlativos', function () {
         ->and($p->json('data.company.ruc'))->not->toBe('');
     // Ningún folio se repite.
     expect(collect($items)->pluck('folio')->unique()->count())->toBe(count($items));
+    // M-SUN §9 «ready → generated»: generar el PDF único deja el expediente generado.
+    $this->getJson("/api/v1/records/SUN/inspection_dossiers/{$d}", sunH())->assertJsonPath('data.status', 'generated');
 });
 
 it('limita vistas y descargas del enlace y guarda el historial de accesos', function () {
@@ -96,6 +99,8 @@ it('todo enlace queda por aprobar y no funciona hasta que gerencia lo aprueba', 
     $this->postJson("/api/v1/sun/share-links/{$s['id']}/approve", [], sunH())->assertOk()->assertJsonPath('data.status', 'active');
     $this->postJson("/api/v1/sun/share-links/{$s['id']}/approve", [], sunH())->assertStatus(409);
     $this->getJson("/api/v1/public/sun/{$company}/{$token}")->assertOk();
+    // M-SUN §9: con el enlace aprobado, el expediente queda compartido.
+    expect(DB::selectOne('select status from inspection_dossiers where id = ?', [$d])->status)->toBe('shared');
 
     $l = collect($this->getJson("/api/v1/sun/dossiers/{$d}/share-links", sunH())->assertOk()->json('data'))->firstWhere('id', $s['id']);
     expect($l['status'])->toBe('active')->and($l['approved_at'])->not->toBeNull()
@@ -110,7 +115,14 @@ it('gerencia puede rechazar un enlace pendiente y el inspector no entra', functi
     DB::update("update memberships set role_id = (select id from roles where code = 'management' and account_id is null) where user_id = ? and company_id = ?", [$uid, ANDINAS_ID]);
     DB::update('update dossier_share_links set created_by = null where id = ?', [$s['id']]);
     $GLOBALS['sus_tokens'] = [];
-    $this->postJson("/api/v1/sun/share-links/{$s['id']}/reject", ['reason' => 'No corresponde aún'], sunH())->assertOk()->assertJsonPath('data.status', 'rejected');
+    $this->postJson("/api/v1/sun/share-links/{$s['id']}/reject", ['reason' => 'No corresponde aún'], sunH())->assertOk()->assertJsonPath('data.status', 'revoked');   // M-SUN §9: el rechazo deja el enlace revocado
     [$company, $token] = sunToken($s['url']);
     $this->getJson("/api/v1/public/sun/{$company}/{$token}")->assertStatus(410)->assertJsonPath('detail', 'La empresa no aprobó este enlace. Pide uno nuevo a la empresa.');
+});
+
+it('un expediente cerrado ya no se vuelve a armar (M-SUN §9)', function () {
+    $d = sunBuiltDossier();
+    $this->patchJson("/api/v1/records/SUN/inspection_dossiers/{$d}", ['status' => 'closed'], sunH())->assertOk()->assertJsonPath('data.status', 'closed');
+    $this->postJson("/api/v1/sun/dossiers/{$d}/build", [], sunH())->assertStatus(409);
+    $this->getJson("/api/v1/sun/dossiers/{$d}/status", sunH())->assertOk()->assertJsonPath('data.status', 'closed')->assertJsonPath('data.pending', false);
 });

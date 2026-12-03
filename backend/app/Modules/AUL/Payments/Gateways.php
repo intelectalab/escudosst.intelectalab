@@ -83,7 +83,7 @@ final class Gateways
         $attempt = (int) DB::selectOne("select count(distinct idempotency_key) as n from payment_transactions where order_id = ? and kind = 'charge'", [$order->id])->n + 1;
         $key = "{$order->id}:{$attempt}";
         if ($order->status === 'failed') {   // failed → pending_payment (reintento)
-            DB::update("update orders set status = 'pending', updated_at = now() where id = ? and status = 'failed'", [$order->id]);
+            DB::update("update orders set status = 'pending_payment', updated_at = now() where id = ? and status = 'failed'", [$order->id]);
         }
         DB::update('update orders set payment_gateway_id = ?, updated_at = now() where id = ?', [$gw->id, $order->id]);
         $r = self::driver($gw->provider)->createCharge($gw, self::secrets($gw), [
@@ -127,14 +127,14 @@ final class Gateways
             return 'recorded';
         }
         $o = DB::selectOne('select * from orders where id = ? for update', [$order->id]);
-        if ($r->status === 'succeeded' && in_array($o->status, ['pending', 'failed', 'expired'], true)) {
+        if ($r->status === 'succeeded' && in_array($o->status, ['pending_payment', 'failed', 'expired'], true)) {
             DB::update("update orders set status = 'paid', paid_at = now(), payment_gateway_id = ?, updated_at = now() where id = ?", [$gw->id, $o->id]);
             VtaSales::deliver($o, null, true);
             VtaSales::afterPaid($o);
 
             return 'applied';
         }
-        if (in_array($r->status, ['failed', 'cancelled'], true) && $o->status === 'pending') {
+        if ($r->status === 'failed' && $o->status === 'pending_payment') {
             DB::update("update orders set status = 'failed', updated_at = now() where id = ?", [$o->id]);
             self::rejectedMail($o, $r->message);
 
@@ -160,8 +160,24 @@ final class Gateways
         $key = "refund:{$order->id}:{$n}";
         $r = $driver->refund($gw, self::secrets($gw), (string) $charge->provider_reference, $amount, $key, $reason);
         self::record($gw, $order, $r, 'api_response', $r->id.':'.$r->status, false, $key);
+        if ($r->status === 'succeeded') {
+            self::chargeRefunded($gw, $order, $charge);
+        }
 
         return $r;
+    }
+
+    /**
+     * M-VTA §9: el cobro pasa de succeeded a partially_refunded o refunded por sus transacciones de reembolso. La tabla es
+     * inalterable, así que el nuevo estado del cobro queda como un evento más del mismo cargo (único por pasarela e id externo).
+     */
+    private static function chargeRefunded(object $gw, object $order, object $charge): void
+    {
+        $refunded = (float) DB::selectOne("select coalesce(sum(amount), 0) as s from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$order->id])->s;
+        $state = $refunded + 0.005 >= (float) $charge->amount ? 'refunded' : 'partially_refunded';
+        $n = (int) DB::selectOne("select count(*) as n from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$order->id])->n;
+        self::record($gw, $order, new GatewayResult((string) $charge->provider_reference, $state, (float) $charge->amount, 'charge', $order->id, $charge->method,
+            raw: ['refunded_total' => round($refunded, 2)]), 'api_response', $charge->provider_reference.':'.$state.':'.$n, false, $charge->idempotency_key);
     }
 
     /** Pedidos pendientes sin webhook pasado vta_reconcile_after_minutes: se consultan a la pasarela (RN-VTA-09). */
@@ -170,7 +186,8 @@ final class Gateways
         $after = max(1, (int) LegalParams::number('vta_reconcile_after_minutes', 30));
         $n = 0;
         foreach (DB::select(
-            "select o.* from orders o where o.deleted_at is null and o.status = 'pending' and o.payment_gateway_id is not null
+            "select o.* from orders o where o.deleted_at is null and o.status = 'pending_payment' and o.payment_gateway_id is not null
+
                 and exists (select 1 from payment_transactions t where t.order_id = o.id and t.kind = 'charge')
                 and not exists (select 1 from payment_transactions t where t.order_id = o.id and t.source = 'webhook' and t.received_at > now() - make_interval(mins => ?))
                 and (select max(t.received_at) from payment_transactions t where t.order_id = o.id) <= now() - make_interval(mins => ?)

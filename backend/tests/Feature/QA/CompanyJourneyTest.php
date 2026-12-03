@@ -393,7 +393,7 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
         'results' => [['exam' => 'Espirometría', 'result' => 'Normal']], 'diagnoses' => [['code' => 'Z00.0', 'description' => 'Examen médico general']],
         'recommendations' => 'Continuar con EPP respiratorio', 'fitness_result' => 'fit', 'fitness_valid_until' => now()->addYear()->toDateString()], $med)
         ->qaStatus(201)->assertJsonPath('data.fitness_published', true);
-    expect($this->getJson("/api/v1/records/EMO/medical_exam_orders/{$order}", $doc)->json('data.status'))->toBe('fitness_issued');
+    expect($this->getJson("/api/v1/records/EMO/medical_exam_orders/{$order}", $doc)->json('data.status'))->toBe('closed');
     expect($this->getJson("/api/v1/records/EMO/fitness_status?f[worker_id]={$rosa}", $a)->qaStatus(200)->json('meta.total'))->toBe(1);
 
     // ------------------------------------------------------------ 14. Fotocheck: evaluación de requisitos

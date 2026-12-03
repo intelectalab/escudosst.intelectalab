@@ -31,9 +31,9 @@ class VtaReportsController extends Controller
         $this->can('vta.orders.export');
         $rows = DB::select(
             "select coalesce(nullif(l.buyer_legal_name, ''), 'Sin razón social') as buyer, l.buyer_ruc, c.title as course, l.license_code, l.seats_purchased, l.expires_at, l.status,
-                    (select count(*) from license_assignments a where a.course_license_id = l.id and a.deleted_at is null and a.status <> 'revoked') as assigned,
+                    (select count(*) from license_assignments a where a.course_license_id = l.id and a.deleted_at is null and a.status <> 'released') as assigned,
                     (select count(*) from license_assignments a join course_enrollments e on e.id = a.enrollment_id
-                      where a.course_license_id = l.id and a.deleted_at is null and a.status <> 'revoked' and e.status = 'completed') as completed
+                      where a.course_license_id = l.id and a.deleted_at is null and a.status <> 'released' and e.status = 'completed') as completed
                from course_licenses l join courses c on c.id = l.course_id
               where l.deleted_at is null order by buyer, l.buyer_ruc, c.title");
         $out = [['CUPOS POR EMPRESA COMPRADORA'], ['Generado: '.now('America/Lima')->format('d/m/Y H:i')], [],

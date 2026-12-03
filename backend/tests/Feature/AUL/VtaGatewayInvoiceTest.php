@@ -222,13 +222,13 @@ it('confirma solo por webhook firmado, rechaza firmas inválidas y aplica el mis
     $this->postJson("{$base}/pay", ['key' => $k, 'token' => 'tok_fake_paid'])->assertOk()->assertJsonPath('data.charge_status', 'pending');
     $this->getJson("{$base}?key={$k}")->assertJsonPath('data.state', 'pending_confirmation')->assertJsonPath('data.can_simulate', true);
     $order = giQuery('select id, status from orders where order_number = ?', [$n])[0];
-    expect($order->status)->toBe('pending')->and(giQuery('select count(*) as n from course_enrollments e join order_items i on i.id = e.order_item_id where i.order_id = ?', [$order->id])[0]->n)->toBe(0);
+    expect($order->status)->toBe('pending_payment')->and(giQuery('select count(*) as n from course_enrollments e join order_items i on i.id = e.order_item_id where i.order_id = ?', [$order->id])[0]->n)->toBe(0);
 
     // Firma inválida: 401, queda en la bitácora y el pedido no cambia.
     $charge = giQuery("select provider_reference from payment_transactions where order_id = ? and kind = 'charge' limit 1", [$order->id])[0]->provider_reference;
     $body = json_encode(['id' => 'evt_gi_1', 'type' => 'charge.succeeded', 'data' => ['charge_id' => $charge, 'status' => 'succeeded', 'amount' => 118, 'order_id' => $order->id, 'kind' => 'charge']]);
     $this->call('POST', "/api/v1/webhooks/payments/{$g->id}", [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_FAKE_SIGNATURE' => 'firma-falsa'], $body)->assertStatus(401);
-    expect(giQuery('select status from orders where id = ?', [$order->id])[0]->status)->toBe('pending')
+    expect(giQuery('select status from orders where id = ?', [$order->id])[0]->status)->toBe('pending_payment')
         ->and(giQuery("select count(*) as n from audit_logs where action = 'webhook_invalid_signature' and entity_id = ?", [$g->id])[0]->n)->toBe(1);
 
     // Firma válida, tres veces el mismo evento: una sola matrícula, un solo comprobante y una sola confirmación exitosa.
@@ -245,11 +245,12 @@ it('confirma solo por webhook firmado, rechaza firmas inválidas y aplica el mis
                          (select count(*) from payment_transactions t where t.order_id = o.id and t.status = 'succeeded' and t.source <> 'api_response') as ok,
                          (select invalid_signature_count from payment_gateways where id = ?) as invalid
                     from orders o where o.id = ?", [$g->id, $order->id])[0];
-    expect($r->status)->toBe('paid')->and($r->enr)->toBe(1)->and($r->docs)->toBe(1)->and($r->ok)->toBe(1)->and($r->invalid)->toBe(0);
+    // M-VTA §9: pagado y con su matrícula creada → fulfilled (entregado).
+    expect($r->status)->toBe('fulfilled')->and($r->enr)->toBe(1)->and($r->docs)->toBe(1)->and($r->ok)->toBe(1)->and($r->invalid)->toBe(0);
     $this->getJson("{$base}?key={$k}")->assertJsonPath('data.state', 'paid');
     // Boleta con la serie B de la empresa vendedora, pendiente de cargar a mano (implementación manual).
-    $doc = giQuery('select document_type, series, number, provider, sunat_status from sales_documents where order_id = ?', [$order->id])[0];
-    expect([$doc->document_type, $doc->series, $doc->number, $doc->provider, $doc->sunat_status])->toBe(['receipt', 'B001', 1, 'manual', 'pending']);
+    $doc = giQuery('select document_type, series, number, provider, status from sales_documents where order_id = ?', [$order->id])[0];
+    expect([$doc->document_type, $doc->series, $doc->number, $doc->provider, $doc->status])->toBe(['receipt', 'B001', 1, 'manual', 'pending']);
     // RN-VTA-03: ninguna carga útil guardada lleva datos de tarjeta.
     expect(giQuery("select count(*) as n from payment_transactions where order_id = ? and payload::text ~* '(card_number|cvv|4111)'", [$order->id])[0]->n)->toBe(0);
 });
@@ -287,7 +288,7 @@ it('el pago pendiente se confirma con el aviso del simulador y la conciliación 
 
         return Gateways::reconcile();
     });
-    expect($done)->toBe(1)->and(giQuery('select status from orders where order_number = ?', [$n2])[0]->status)->toBe('paid');
+    expect($done)->toBe(1)->and(giQuery('select status from orders where order_number = ?', [$n2])[0]->status)->toBe('fulfilled');
 });
 
 it('reembolsa en la pasarela, emite la nota de crédito ligada y lo muestra en conciliación y reembolsos (RN-VTA-17/18, SCR-VTA-07/20)', function () {
@@ -304,6 +305,9 @@ it('reembolsa en la pasarela, emite la nota de crédito ligada y lo muestra en c
                     where d.order_id = ? and d.document_type = 'credit_note'", [$id])[0];
     expect($cn->series)->toBe('B001')->and((float) $cn->total)->toBe(118.0)->and((float) $cn->taxable_amount)->toBe(100.0)->and((float) $cn->igv_amount)->toBe(18.0);
     expect(giQuery("select count(*) as n from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$id])[0]->n)->toBe(1);
+    // M-VTA §9: el cobro pasa de succeeded a refunded por su transacción de reembolso; el pedido queda refunded.
+    expect(giQuery("select count(*) as n from payment_transactions where order_id = ? and kind = 'charge' and status = 'refunded'", [$id])[0]->n)->toBe(1)
+        ->and(giQuery('select status from orders where id = ?', [$id])[0]->status)->toBe('refunded');
 
     foreach (['reconciliation', 'refunds'] as $rep) {
         $x = $this->get("/api/v1/vta/{$rep}.xlsx", $this->h)->assertOk();
@@ -350,12 +354,12 @@ it('implementación manual: el pago manual deja la factura pendiente, se carga c
     $this->postJson('/api/v1/vta/einvoice/series', ['document_type' => 'invoice', 'series' => 'B002'], $this->h)->assertStatus(422)->assertJsonValidationErrors('series');
     giSeries($this);
     $doc = $this->postJson("/api/v1/vta/orders/{$o['id']}/sales-document", [], $this->h)->assertCreated()->json('data');
-    expect([$doc['type_label'], $doc['series'], $doc['number'], $doc['sunat_status']])->toBe(['Factura', 'F001', 1, 'pending']);
+    expect([$doc['type_label'], $doc['series'], $doc['number'], $doc['status']])->toBe(['Factura', 'F001', 1, 'pending']);
     $issuer = $this->getJson('/api/v1/vta/einvoice', $this->h)->json('data');
     expect($issuer['issuer']['ruc'])->toBe(trim(giQuery('select ruc from companies where id = ?', [HUAYLAS_ID])[0]->ruc))->and($issuer['notice'])->toContain('contador');
 
     // Se emitió fuera con otro número: se registra, se suben PDF, XML y CDR y se descarga.
-    $this->postJson('/api/v1/vta/sales-documents/manual', ['document_id' => $doc['id'], 'series' => 'F001', 'number' => 57, 'issue_date' => date('Y-m-d'), 'sunat_status' => 'accepted'], $this->h)
+    $this->postJson('/api/v1/vta/sales-documents/manual', ['document_id' => $doc['id'], 'series' => 'F001', 'number' => 57, 'issue_date' => date('Y-m-d'), 'status' => 'accepted'], $this->h)
         ->assertCreated()->assertJsonPath('data.status_label', 'Aceptado');
     $dir = sys_get_temp_dir();
     file_put_contents("{$dir}/gi.pdf", "%PDF-1.4\n%fin");
@@ -371,7 +375,7 @@ it('implementación manual: el pago manual deja la factura pendiente, se carga c
     $r = $this->postJson("/api/v1/vta/orders/{$o['id']}/refund", ['amount' => 59, 'reason' => 'Se redujo la cantidad', 'seats' => 1], $this->h)->assertOk()->json('data');
     expect($r['gateway'])->toBe('manual')->and($r['credit_note']['number'])->toBe('FC01-1');
     $this->postJson('/api/v1/vta/sales-documents/manual', ['document_id' => $r['credit_note']['id'], 'series' => 'FC01', 'number' => 3, 'issue_date' => date('Y-m-d'),
-        'sunat_status' => 'rejected', 'sunat_description' => 'Fecha fuera de plazo'], $this->h)->assertCreated();
+        'status' => 'rejected', 'sunat_description' => 'Fecha fuera de plazo'], $this->h)->assertCreated();
     expect(giQuery("select count(*) as n from notifications where event_code = 'vta.document_rejected' and subject_id = ?", [$r['credit_note']['id']])[0]->n)->toBeGreaterThan(0);
 });
 
@@ -382,14 +386,15 @@ it('un proveedor automático reintenta ante un error de envío, guarda sus archi
     $o = $this->postJson('/api/v1/vta/sell', ['course_offer_id' => $this->offer, 'buyer_type' => 'person', 'document_type' => 'DNI', 'document_number' => '74747474',
         'first_name' => 'Iván', 'last_name' => 'Soto', 'email' => 'ivan.gi@example.com'], $this->h)->assertCreated()->json('data');
     $d = $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'yape', 'reference' => 'GI-0002', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertOk()->json('data.document');
-    $row = giQuery('select sunat_status, retry_count, last_error, next_retry_at from sales_documents where id = ?', [$d['id']])[0];
-    expect($row->sunat_status)->toBe('pending')->and($row->retry_count)->toBe(1)->and($row->last_error)->toContain('Tiempo de espera')->and($row->next_retry_at)->not->toBeNull();
+    $row = giQuery('select status, retry_count, last_error, next_retry_at from sales_documents where id = ?', [$d['id']])[0];
+    expect($row->status)->toBe('pending')->and($row->retry_count)->toBe(1)->and($row->last_error)->toContain('Tiempo de espera')->and($row->next_retry_at)->not->toBeNull();
 
-    $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/retry", [], $this->h)->assertOk()->assertJsonPath('data.sunat_status', 'accepted')
+    $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/retry", [], $this->h)->assertOk()->assertJsonPath('data.status', 'accepted')
         ->assertJsonPath('data.has_pdf', true)->assertJsonPath('data.has_xml', true);
     $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/retry", [], $this->h)->assertStatus(409);
     // Un estado anterior no retrocede.
-    $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/status", [], $this->h)->assertOk()->assertJsonPath('data.sunat_status', 'accepted');
+    $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/status", [], $this->h)->assertOk()->assertJsonPath('data.status', 'accepted');
+
 
     $c = $this->postJson('/api/v1/vta/sell', ['course_offer_id' => $this->offer, 'buyer_type' => 'company', 'document_type' => 'RUC', 'document_number' => '20545454541',
         'legal_name' => 'Constructora Sur SAC', 'ruc' => '20545454541', 'email' => 'compras2.gi@example.com', 'seats' => 1], $this->h)->assertCreated()->json('data');

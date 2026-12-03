@@ -228,7 +228,7 @@ it('pone las charlas y los ATS por firmar en sus pendientes y los firma con el P
     $w = wappWorker('77227722', 'Luis');
     $s = wappActivate('77227722', wappIssue($w)['code'], '628417');
     [$att, $part] = wappAs(HUAYLAS_ID, function () use ($w) {
-        $talk = DB::selectOne("insert into safety_talks (company_id, topic, content, talk_on, status) values (?, 'Uso de arnés', 'Revisa tu arnés antes de subir.', current_date, 'held') returning id", [HUAYLAS_ID])->id;
+        $talk = DB::selectOne("insert into safety_talks (company_id, topic, content, talk_on, status) values (?, 'Uso de arnés', 'Revisa tu arnés antes de subir.', current_date, 'closed') returning id", [HUAYLAS_ID])->id;
         $att = DB::selectOne("insert into talk_attendances (company_id, safety_talk_id, worker_id, attended_at, method) values (?, ?, ?, now(), 'signature') returning id", [HUAYLAS_ID, $talk, $w])->id;
         $site = DB::selectOne('select id from sites where company_id = ? order by is_main desc limit 1', [HUAYLAS_ID])->id;
         $form = DB::selectOne("insert into ats_forms (company_id, code, task, site_id, performed_on, status) values (?, 'ATS-WAPP', 'Cambio de luminaria', ?, current_date, 'draft') returning id", [HUAYLAS_ID, $site])->id;
@@ -334,10 +334,10 @@ it('el trabajador ve el mapa de riesgos vigente de su sede y su plano, no los de
         $file = $f();
         $m = fn ($siteId, $status, $fileId) => DB::selectOne("insert into risk_maps (company_id, site_id, title, version_number, status, plan_file_id) values (?, ?, ?, 1, ?, ?) returning id",
             [HUAYLAS_ID, $siteId, 'Mapa '.$status, $status, $fileId])->id;
-        $cur = $m($site, 'current', $file);
+        $cur = $m($site, 'effective', $file);
         $draftFile = $f();
         $m($site, 'draft', $draftFile);
-        $m($other, 'current', $f());
+        $m($other, 'effective', $f());
 
         return [$cur, $file, $draftFile];
     });

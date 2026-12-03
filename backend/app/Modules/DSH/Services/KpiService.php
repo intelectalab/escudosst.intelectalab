@@ -88,8 +88,8 @@ final class KpiService
                 ['fitness_status', ['is_current' => 'true', 'valid_until__gte' => 'today', 'valid_until__lte' => $soon]]],
             ['EPP', 'amber', 'EPP entregados que vencen en 30 días', "select count(*) as n from ppe_deliveries where deleted_at is null and status = 'delivered' and expires_on between ? and ?".$site('site_id'), [$this->today, $soon],
                 ['ppe_deliveries', $f(['status' => 'delivered', 'expires_on__gte' => 'today', 'expires_on__lte' => $soon])]],
-            ['FOT', 'amber', 'fotochecks que vencen en 30 días', "select count(*) as n from credentials where deleted_at is null and status = 'active' and expires_on between ? and ?", [$this->today, $soon],
-                ['credentials', ['status' => 'active', 'expires_on__gte' => 'today', 'expires_on__lte' => $soon]]],
+            ['FOT', 'amber', 'fotochecks que vencen en 30 días', "select count(*) as n from credentials where deleted_at is null and status in ('enabled', 'expiring') and expires_on between ? and ?", [$this->today, $soon],
+                ['credentials', ['status' => 'enabled,expiring', 'expires_on__gte' => 'today', 'expires_on__lte' => $soon]]],
             ['ACT', 'amber', 'reportes de actos o condiciones sin revisar', "select count(*) as n from substandard_reports where deleted_at is null and status = 'received'".$site('site_id', 'area_id'), [],
                 ['substandard_reports', $f(['status' => 'received'])]],
             ['SCT', 'bad', 'pólizas SCTR vencidas', "select count(*) as n from sctr_policies where deleted_at is null and status = 'active' and ends_on < ?", [$this->today],
@@ -143,8 +143,8 @@ final class KpiService
             'events_notified_on_time' => ['ACC', 'event_notifications', $period('deadline_at')],
             'frequency_index', 'severity_index', 'accident_rate' => ['ACC', 'sst_events', ['event_type' => 'disabling_accident,fatal_accident'] + $period('occurred_at') + $site],
             'substandard_reports' => ['ACT', 'substandard_reports', $period('reported_at') + $site],
-            'credentials_enabled' => ['FOT', 'credentials', ['status' => 'active']],
-            'risst_delivered' => ['RIS', 'risst_deliveries', ['status' => 'signed']],
+            'credentials_enabled' => ['FOT', 'credentials', ['status' => 'enabled,expiring']],
+            'risst_delivered' => ['RIS', 'risst_deliveries', ['status' => 'delivered']],
             'safe_behavior' => ['OBS', 'behavior_observation_items', ['result' => 'safe,at_risk']],
             default => [null, null, []],
         };
@@ -238,16 +238,16 @@ final class KpiService
                    join behavior_observations o on o.id = i.observation_id and o.deleted_at is null and o.status <> 'draft'
                   where i.deleted_at is null and i.result in ('safe', 'at_risk') and o.observed_on between ? and ?".$this->siteSql('o.site_id').$this->areaSql('o.area_id'), [$this->from, $this->to],
                 'comportamientos seguros de los observados en el año'),
-            'risst_delivered_pct' => DB::selectOne("select 1 as ok from risst_versions where status = 'current' and deleted_at is null limit 1")
+            'risst_delivered_pct' => DB::selectOne("select 1 as ok from risst_versions where status = 'effective' and deleted_at is null limit 1")
                 ? $this->ratio(
-                    "select count(*) filter (where exists (select 1 from risst_deliveries d join risst_versions v on v.id = d.risst_version_id and v.status = 'current' and v.deleted_at is null
-                                                            where d.worker_id = w.id and d.deleted_at is null and d.status = 'signed')) as num, count(*) as den
+                    "select count(*) filter (where exists (select 1 from risst_deliveries d join risst_versions v on v.id = d.risst_version_id and v.status = 'effective' and v.deleted_at is null
+                                                            where d.worker_id = w.id and d.deleted_at is null and d.status = 'delivered')) as num, count(*) as den
                        from workers w where w.deleted_at is null and w.status = 'active'".$this->siteSql('w.current_site_id').$this->areaSql('w.current_area_id'), [],
                     'trabajadores activos con la entrega del RISST vigente firmada')
                 : ['value' => null, 'numerator' => null, 'denominator' => null, 'label' => 'No aplica', 'basis' => 'No hay un RISST vigente.'],
             'credentials_enabled_pct' => $this->ratio(
-                "select count(*) filter (where status = 'active' and (expires_on is null or expires_on >= ?)) as num, count(*) as den from credentials
-                  where deleted_at is null and status in ('issued','active','blocked','expired')", [$this->today],
+                "select count(*) filter (where status in ('enabled', 'expiring') and (expires_on is null or expires_on >= ?)) as num, count(*) as den from credentials
+                  where deleted_at is null and status in ('issued', 'enabled', 'expiring', 'not_enabled')", [$this->today],
                 'fotochecks habilitados para ingresar'),
             default => ['value' => null, 'numerator' => null, 'denominator' => null, 'label' => 'No aplica', 'basis' => 'Fórmula aún no disponible.'],
         };

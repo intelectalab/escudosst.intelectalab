@@ -35,8 +35,8 @@ class DrillRunController extends Controller
         $this->can('sim.drills.update');
         $this->can('sim.drill_participants.create');
         $d = $this->drill($id);
-        if (in_array($d->status, ['evaluated', 'cancelled'], true)) {
-            throw new ApiProblem(409, 'conflict', 'No se modifica', $d->status === 'evaluated' ? 'El simulacro ya fue evaluado: no se modifica.' : 'El simulacro está cancelado.');
+        if (in_array($d->status, ['evaluated', 'closed', 'cancelled'], true)) {
+            throw new ApiProblem(409, 'conflict', 'No se modifica', $d->status === 'cancelled' ? 'El simulacro está cancelado.' : 'El simulacro ya fue evaluado: no se modifica.');
         }
         $v = $request->validate([
             'alarm_time' => ['required', 'date'],
@@ -181,10 +181,10 @@ class DrillRunController extends Controller
     {
         $target = $d->site_id ? DB::selectOne('select evacuation_target_seconds from sites where id = ?', [$d->site_id])?->evacuation_target_seconds : null;
         // M-MAP §11: zonas seguras = puntos de reunión del mapa de riesgos vigente de la sede (el mismo que se abre desde aquí).
-        $map = $d->site_id ? DB::selectOne("select id from risk_maps where deleted_at is null and status in ('current', 'review_required') and site_id = ?
+        $map = $d->site_id ? DB::selectOne("select id from risk_maps where deleted_at is null and status in ('effective', 'review_required') and site_id = ?
                                               order by (floor_label is null) desc, version_number desc limit 1", [$d->site_id]) : null;
         $zones = $map ? array_map(fn ($z) => $z->label, DB::select("select distinct coalesce(nullif(trim(label), ''), 'Punto de reunión') as label from risk_map_markers k
-                                              join risk_maps m on m.id = k.risk_map_id where m.site_id = ? and m.deleted_at is null and m.status in ('current', 'review_required')
+                                              join risk_maps m on m.id = k.risk_map_id where m.site_id = ? and m.deleted_at is null and m.status in ('effective', 'review_required')
                                                and k.marker_type = 'assembly_point' and k.deleted_at is null order by 1", [$d->site_id])) : [];
         $workers = $d->site_id ? DB::select(
             "select w.id, w.full_name, '****' || w.document_last4 as document, a.name as area, p.attended, p.role

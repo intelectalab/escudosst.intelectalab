@@ -96,12 +96,17 @@ it('el brigadista necesita la capacitación de brigada vigente (RN-SIM-03) y se 
     expect(collect(DB::select($check[1]))->pluck('id')->all())->toContain($m);
 });
 
-it('el simulacro se evalúa con su informe, ya evaluado no cambia y da origen a una acción', function () {
+it('el simulacro se evalúa, se cierra con su informe, cerrado no cambia y da origen a una acción', function () {
     $d = $this->postJson('/api/v1/records/SIM/drills', ['title' => 'Simulacro de sismo', 'drill_type' => 'earthquake', 'site_id' => $this->site], $this->h)->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('status');
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'executed'], $this->h)->assertOk();
-    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated', 'result' => 'needs_improvement'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated'], $this->h)->assertStatus(422)->assertJsonValidationErrors('result');
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated', 'result' => 'needs_improvement'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['title' => 'Otro'], $this->h)->assertStatus(409);
+    // RN-SIM-05: solo se cierra con su informe; cerrado queda inmutable.
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');
     $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
-    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated', 'result' => 'needs_improvement', 'report_file_id' => $report], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed', 'report_file_id' => $report], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['title' => 'Otro'], $this->h)->assertStatus(409);
     $me = DB::connection('platform')->selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;
     // RN-SIM-06: evaluado «por mejorar», la acción ya se abrió sola; no se duplica a mano.

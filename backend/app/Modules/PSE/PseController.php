@@ -32,7 +32,7 @@ class PseController extends Controller
                     (select count(*) from sector_pack_items i where i.sector_pack_id = p.id and i.deleted_at is null) as items,
                     c.status as install_status, c.applied_at, c.installed_version, c.update_available
                from sector_packs p
-               left join lateral (select * from company_sector_packs c where c.sector_pack_id = p.id and c.status not in ('uninstalled', 'removed') and c.deleted_at is null limit 1) c on true
+               left join lateral (select * from company_sector_packs c where c.sector_pack_id = p.id and c.status <> 'uninstalled' and c.deleted_at is null limit 1) c on true
               where p.deleted_at is null and p.status = 'published' order by p.name"
         )]);
     }

@@ -31,7 +31,7 @@ class VtaSalesController extends Controller
     {
         $this->can('vta.orders.update');
         $o = $this->order($id);
-        if (! in_array($o->status, ['paid', 'partially_refunded'], true)) {
+        if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
             throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
         }
         $left = round((float) $o->total - (float) $o->refunded_total, 2);
@@ -50,7 +50,7 @@ class VtaSalesController extends Controller
         // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
         // pasarela no está integrada), se registra el reembolso manual.
         $gw = \App\Modules\AUL\Payments\Gateways::refund($o, $amount, trim($d['reason']));
-        if ($gw && in_array($gw->status, ['failed', 'cancelled'], true)) {
+        if ($gw && $gw->status === 'failed') {
             throw new ApiProblem(409, 'conflict', 'Reembolso rechazado', 'La pasarela rechazó el reembolso'.($gw->message ? ": {$gw->message}" : '.').' No se cambió el pedido.');
         }
 
@@ -72,8 +72,8 @@ class VtaSalesController extends Controller
                         \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor(array_column($who, 'worker_id'), array_column($who, 'contractor_worker_id'));
                     }
                     if ($it->course_license_id) {
-                        DB::update("update license_assignments set status = 'revoked', revoked_at = now(), revoke_reason = ?, updated_at = now() where course_license_id = ? and status <> 'revoked'", [$why, $it->course_license_id]);
-                        DB::update("update course_licenses set status = 'voided', updated_at = now() where id = ?", [$it->course_license_id]);
+                        DB::update("update license_assignments set status = 'released', revoked_at = now(), revoke_reason = ?, updated_at = now() where course_license_id = ? and status <> 'released'", [$why, $it->course_license_id]);
+                        DB::update("update course_licenses set status = 'refunded', updated_at = now() where id = ?", [$it->course_license_id]);
                     }
                     DB::update('update order_items set refunded_quantity = quantity, updated_at = now() where id = ?', [$it->id]);
                     DB::update('update course_offers set seats_sold = greatest(seats_sold - ?, 0), updated_at = now() where id = ?', [$it->quantity, $it->course_offer_id]);
@@ -117,7 +117,7 @@ class VtaSalesController extends Controller
         }
 
         return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => $amount, 'gateway' => $gw ? 'refunded' : 'manual',
-            'credit_note' => $cn['document'] ? ['id' => $cn['document']->id, 'number' => $cn['document']->series.'-'.$cn['document']->number, 'status' => $cn['document']->sunat_status] : null,
+            'credit_note' => $cn['document'] ? ['id' => $cn['document']->id, 'number' => $cn['document']->series.'-'.$cn['document']->number, 'status' => $cn['document']->status] : null,
             'credit_note_note' => $cn['note']]]);
     }
 
@@ -125,6 +125,7 @@ class VtaSalesController extends Controller
     {
         $this->can('vta.license_assignments.read');
         $lic = $this->license($id);
+        VtaSales::syncAssignments(DB::connection(), $lic->id);   // assigned → started → completed según la matrícula
         $rows = DB::select(
             "select a.id, a.status, a.assigned_at, a.revoked_at, a.revoke_reason, l.first_name, l.last_name, l.email, l.document_last4,
                     e.status as enrollment_status, e.progress_pct, e.final_score, e.passed, e.certificate_id
@@ -230,7 +231,7 @@ class VtaSalesController extends Controller
             }
             $seen[$key] = true;
             if (! $err && DB::selectOne("select 1 as ok from license_assignments a join external_learners l on l.id = a.external_learner_id
-                                          where a.course_license_id = ? and a.status <> 'revoked' and a.deleted_at is null and l.document_number_hash = decode(?, 'hex')",
+                                          where a.course_license_id = ? and a.status <> 'released' and a.deleted_at is null and l.document_number_hash = decode(?, 'hex')",
                 [$lic->id, hash_hmac('sha256', strtoupper($d['document_number']), (string) config('app.key'))])) {
                 $err[] = 'Esta persona ya tiene un cupo de esta compra.';
             }
@@ -262,8 +263,8 @@ class VtaSalesController extends Controller
     /** Asigna un cupo a una persona: participante, asignación, matrícula, contador de cupos, cuenta y aviso (RN-VTA-15). */
     private function assignOne(object $lic, array $d): array
     {
-        if ($lic->status === 'voided' || $lic->status === 'expired' || ($lic->expires_at && strtotime($lic->expires_at) <= time())) {
-            throw new ApiProblem(409, 'conflict', 'Cupos no disponibles', 'Estos cupos ya no se pueden asignar (vencidos o anulados).');
+        if ($lic->status === 'refunded' || $lic->status === 'expired' || ($lic->expires_at && strtotime($lic->expires_at) <= time())) {
+            throw new ApiProblem(409, 'conflict', 'Cupos no disponibles', 'Estos cupos ya no se pueden asignar (vencidos o reembolsados).');
         }
         if ((int) $lic->seats_used >= (int) $lic->seats_purchased) {
             throw new ApiProblem(409, 'conflict', 'Sin cupos', "Ya se asignaron los {$lic->seats_purchased} cupos comprados.");
@@ -271,7 +272,7 @@ class VtaSalesController extends Controller
         $me = (string) auth()->id();
         $res = DB::transaction(function () use ($lic, $d, $me) {
             $learner = VtaSales::learner($lic->company_id, $d, $me, $lic->buyer_ruc, $lic->buyer_legal_name);
-            if (DB::selectOne("select 1 as ok from license_assignments where course_license_id = ? and external_learner_id = ? and status <> 'revoked' and deleted_at is null", [$lic->id, $learner])) {
+            if (DB::selectOne("select 1 as ok from license_assignments where course_license_id = ? and external_learner_id = ? and status <> 'released' and deleted_at is null", [$lic->id, $learner])) {
                 throw new ApiProblem(409, 'conflict', 'Ya asignado', 'Esa persona ya tiene un cupo de esta compra.');
             }
             VtaSales::assertNoActiveEnrollment($learner, $lic->course_id);
@@ -308,14 +309,14 @@ class VtaSalesController extends Controller
             throw ApiProblem::notFound('El cupo asignado no existe.');
         }
         $this->license($a->course_license_id);   // el representante solo libera cupos de su compra
-        if ($a->status === 'revoked') {
+        if ($a->status === 'released') {
             throw new ApiProblem(409, 'conflict', 'Ya liberado', 'Este cupo ya se liberó.');
         }
-        if ($a->started_at || (float) $a->progress_pct > 0 || ($a->enr_status && $a->enr_status !== 'enrolled')) {
+        if (in_array($a->status, ['started', 'completed'], true) || $a->started_at || (float) $a->progress_pct > 0 || ($a->enr_status && $a->enr_status !== 'enrolled')) {
             throw new ApiProblem(409, 'conflict', 'Curso iniciado', 'No se puede liberar: la persona ya inició el curso.');
         }
         DB::transaction(function () use ($a, $d) {
-            DB::update("update license_assignments set status = 'revoked', revoked_at = now(), revoke_reason = ?, updated_at = now(), updated_by = ? where id = ?", [$d['reason'], (string) auth()->id(), $a->id]);
+            DB::update("update license_assignments set status = 'released', revoked_at = now(), revoke_reason = ?, updated_at = now(), updated_by = ? where id = ?", [$d['reason'], (string) auth()->id(), $a->id]);
             if ($a->enrollment_id) {
                 DB::update("update course_enrollments set status = 'cancelled', updated_at = now() where id = ?", [$a->enrollment_id]);
             }
@@ -330,23 +331,23 @@ class VtaSalesController extends Controller
         $this->can('vta.orders.read');
         [$from, $to] = $this->period($request);
         $k = DB::selectOne(
-            "select coalesce(sum(total - refunded_total) filter (where status in ('paid', 'partially_refunded', 'refunded')), 0) as sales,
-                    count(*) filter (where status in ('paid', 'partially_refunded')) as paid,
-                    count(*) filter (where status = 'pending' and (expires_at is null or expires_at > now())) as pending,
+            "select coalesce(sum(total - refunded_total) filter (where status in ('paid', 'fulfilled', 'partially_refunded', 'refunded')), 0) as sales,
+                    count(*) filter (where status in ('paid', 'fulfilled', 'partially_refunded')) as paid,
+                    count(*) filter (where status = 'pending_payment' and (expires_at is null or expires_at > now())) as pending,
                     count(*) filter (where status in ('refunded', 'partially_refunded')) as refunded,
                     count(*) filter (where status = 'expired') as expired,
                     coalesce(sum(refunded_total), 0) as refunded_amount,
-                    count(*) filter (where status in ('paid', 'partially_refunded') and coupon_id is not null) as with_coupon
+                    count(*) filter (where status in ('paid', 'fulfilled', 'partially_refunded') and coupon_id is not null) as with_coupon
                from orders where deleted_at is null and created_at::date between ? and ?", [$from, $to]);
         $paid = (int) $k->paid;
         $seats = DB::selectOne("select coalesce(sum(l.seats_purchased), 0) as sold, coalesce(sum(l.seats_used), 0) as used from course_licenses l
                                   join order_items i on i.id = l.order_item_id join orders o on o.id = i.order_id
-                                 where l.deleted_at is null and l.status <> 'voided' and o.created_at::date between ? and ?", [$from, $to]);
+                                 where l.deleted_at is null and l.status <> 'refunded' and o.created_at::date between ? and ?", [$from, $to]);
         $top = DB::select("select i.description as title, sum(i.quantity - i.refunded_quantity) as units, sum(i.total) as amount from order_items i join orders o on o.id = i.order_id
-                            where o.deleted_at is null and o.status in ('paid', 'partially_refunded') and o.created_at::date between ? and ?
+                            where o.deleted_at is null and o.status in ('paid', 'fulfilled', 'partially_refunded') and o.created_at::date between ? and ?
                             group by i.description order by amount desc limit 5", [$from, $to]);
         $coupons = DB::select("select c.code, count(o.id) as uses, sum(o.discount_total) as discount from orders o join coupons c on c.id = o.coupon_id
-                                where o.deleted_at is null and o.status in ('paid', 'partially_refunded') and o.created_at::date between ? and ? group by c.code order by uses desc limit 5", [$from, $to]);
+                                where o.deleted_at is null and o.status in ('paid', 'fulfilled', 'partially_refunded') and o.created_at::date between ? and ? group by c.code order by uses desc limit 5", [$from, $to]);
 
         return response()->json(['data' => [
             'from' => $from, 'to' => $to, 'currency' => 'PEN',
@@ -367,7 +368,8 @@ class VtaSalesController extends Controller
                from orders o left join coupons c on c.id = o.coupon_id left join order_items i on i.order_id = o.id and i.deleted_at is null
               where o.deleted_at is null and o.created_at::date between ? and ?
               group by o.id, c.code order by o.created_at", [$from, $to]);
-        $st = ['pending' => 'Pendiente', 'paid' => 'Pagado', 'failed' => 'Rechazado', 'voided' => 'Anulado', 'expired' => 'Vencido', 'partially_refunded' => 'Reembolso parcial', 'refunded' => 'Reembolsado'];
+        $st = VtaSales::ORDER_STATUS;
+
         $ch = ['public_catalog' => 'En línea (catálogo)', 'admin' => 'Registrado por la empresa', 'api' => 'API'];
         $pm = ['yape' => 'Yape', 'plin' => 'Plin', 'transfer' => 'Transferencia', 'deposit' => 'Depósito', 'cash' => 'Efectivo', 'other' => 'Otro'];
         $out = [['Reporte de ventas de cursos'], ["Del {$from} al {$to}. Montos en soles. Sin datos de tarjeta."], [],

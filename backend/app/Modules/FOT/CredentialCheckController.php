@@ -32,9 +32,9 @@ class CredentialCheckController extends Controller
     {
         $today = DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         $k = DB::selectOne(
-            "select count(*) filter (where status = 'active' and (expires_on is null or expires_on >= ?::date)) as active,
-                    count(*) filter (where status = 'active' and expires_on between ?::date and ?::date + 30) as expiring,
-                    count(*) filter (where status in ('blocked','expired') or (status = 'active' and expires_on < ?::date)) as not_enabled
+            "select count(*) filter (where status in ('enabled', 'expiring') and (expires_on is null or expires_on >= ?::date)) as active,
+                    count(*) filter (where status in ('enabled', 'expiring') and expires_on between ?::date and ?::date + 30) as expiring,
+                    count(*) filter (where status = 'not_enabled' or (status in ('enabled', 'expiring') and expires_on < ?::date)) as not_enabled
                from credentials c where deleted_at is null".\App\Core\Auth\Scope::andWorker('c.worker_id'), [$today, $today, $today, $today]);
         $ver = (int) DB::selectOne(
             "select count(*) as n from credential_verifications v join credentials c on c.id = v.credential_id

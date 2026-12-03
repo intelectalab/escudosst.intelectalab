@@ -47,7 +47,7 @@ class RisstToolsController extends Controller
             }
             $r->content_outline = is_array($o) ? $o : [];
         }
-        $cur = collect($rows)->first(fn ($r) => $r->status === 'current');
+        $cur = collect($rows)->first(fn ($r) => $r->status === 'effective');
         $grace = (int) LegalParams::number('risst_delivery_grace_days', 30);
         $workers = [];
         $stats = null;
@@ -58,7 +58,7 @@ class RisstToolsController extends Controller
             $stats = ['active' => count($workers), 'delivered' => $done, 'late' => count(array_filter($workers, fn ($w) => $w->state === 'late')),
                 'pct' => $workers ? (int) round($done * 100 / count($workers)) : null];
             $contractors = DB::select(
-                "select c.legal_name, count(cw.id) as workers, count(d.id) filter (where d.status = 'signed') as delivered
+                "select c.legal_name, count(cw.id) as workers, count(d.id) filter (where d.status = 'delivered') as delivered
                    from contractors c join contractor_workers cw on cw.contractor_id = c.id and cw.deleted_at is null and cw.status = 'active'
                    left join risst_deliveries d on d.contractor_worker_id = cw.id and d.risst_version_id = ? and d.deleted_at is null
                   where c.deleted_at is null group by c.id, c.legal_name order by c.legal_name", [$cur->id]);
@@ -74,7 +74,7 @@ class RisstToolsController extends Controller
             'workers' => $workers,
             'contractors' => $contractors,
             'grace_days' => $grace,
-            'drafts' => array_values(array_filter($rows, fn ($r) => in_array($r->status, ['draft', 'in_review', 'approved'], true))),
+            'drafts' => array_values(array_filter($rows, fn ($r) => in_array($r->status, ['draft', 'submitted', 'approved'], true))),
             'sections' => LegalParams::list('ris_risst_sections'),
             'can_deliver' => in_array('ris.risst_deliveries.create', Permissions::effective(), true),
         ]]);
@@ -83,7 +83,7 @@ class RisstToolsController extends Controller
     public function deliverAll(): JsonResponse
     {
         $this->can('ris.risst_deliveries.create', 'Tu rol no registra entregas del RISST.');
-        $cur = DB::selectOne("select id from risst_versions where status = 'current' and deleted_at is null limit 1")
+        $cur = DB::selectOne("select id from risst_versions where status = 'effective' and deleted_at is null limit 1")
             ?? throw new ApiProblem(409, 'conflict', 'Sin RISST vigente', 'Publica primero una versión vigente del RISST.');
         $n = AckCampaigns::risstPublished($cur->id);
 
@@ -100,7 +100,7 @@ class RisstToolsController extends Controller
                from risst_deliveries d join risst_versions v on v.id = d.risst_version_id
                left join workers w on w.id = d.worker_id left join contractor_workers cw on cw.id = d.contractor_worker_id left join contractors ct on ct.id = cw.contractor_id
               where d.deleted_at is null order by v.version_number desc, name");
-        $st = ['pending' => 'Pendiente', 'delivered' => 'Entregado, falta firma', 'signed' => 'Firmado', 'voided' => 'Anulado'];
+        $st = ['pending' => 'Pendiente', 'delivered' => 'Entregado', 'voided' => 'Anulado'];
         $out = [['RELACIÓN DE CARGOS DE ENTREGA DEL RISST'], ["{$c->legal_name} · RUC ".trim((string) $c->ruc)], ['Generado: '.now('America/Lima')->format('d/m/Y H:i').' · '.count($rows).' fila(s)'], [],
             ['Versión', 'Título', 'Trabajador', 'Documento', 'Contratista', 'Estado', 'Medio', 'Fecha de entrega', 'Evidencia', 'Motivo de anulación']];
         foreach ($rows as $r) {
@@ -117,7 +117,7 @@ class RisstToolsController extends Controller
     public function portal(): JsonResponse
     {
         $c = ContractorStatus::requirePortalContractor();
-        $cur = DB::selectOne("select id, version_number, title, effective_on, file_id from risst_versions where status = 'current' and deleted_at is null limit 1");
+        $cur = DB::selectOne("select id, version_number, title, effective_on, file_id from risst_versions where status = 'effective' and deleted_at is null limit 1");
         $workers = $cur ? DB::select(
             "select cw.id, trim(concat_ws(' ', cw.first_name, cw.paternal_last_name, cw.maternal_last_name)) as name, '••••'||cw.document_last4 as document_number, d.status, d.delivered_on
                from contractor_workers cw left join risst_deliveries d on d.contractor_worker_id = cw.id and d.risst_version_id = ? and d.deleted_at is null and d.status <> 'voided'
@@ -131,7 +131,7 @@ class RisstToolsController extends Controller
     {
         ContractorStatus::requirePortalContractor();
         $cur = DB::selectOne("select v.title, v.version_number, f.bucket, f.object_key, f.original_name, f.mime_type from risst_versions v join files f on f.id = v.file_id and f.deleted_at is null
-                               where v.status = 'current' and v.deleted_at is null limit 1");
+                               where v.status = 'effective' and v.deleted_at is null limit 1");
         if (! $cur || ! Storage::disk($cur->bucket)->exists($cur->object_key)) {
             throw ApiProblem::notFound('El RISST vigente no tiene documento adjunto.');
         }
@@ -151,7 +151,7 @@ class RisstToolsController extends Controller
         if (! DB::selectOne('select 1 as ok from contractor_workers where id = ? and contractor_id = ? and deleted_at is null', [$d['contractor_worker_id'], $c->id])) {
             throw ApiProblem::notFound('Ese trabajador no es de tu empresa.');
         }
-        $cur = DB::selectOne("select id from risst_versions where status = 'current' and deleted_at is null limit 1")
+        $cur = DB::selectOne("select id from risst_versions where status = 'effective' and deleted_at is null limit 1")
             ?? throw new ApiProblem(409, 'conflict', 'Sin RISST vigente', 'La empresa principal no tiene un RISST vigente.');
         if (DB::selectOne("select 1 as ok from risst_deliveries where risst_version_id = ? and contractor_worker_id = ? and deleted_at is null and status <> 'voided'", [$cur->id, $d['contractor_worker_id']])) {
             throw new ApiProblem(409, 'conflict', 'Ya registrado', 'Ese trabajador ya tiene su cargo del RISST vigente.');
@@ -169,11 +169,11 @@ class RisstToolsController extends Controller
             "select w.id, w.full_name as name, '••••'||w.document_last4 as document_number, w.hire_on, s.name as site, d.id as delivery_id, d.status, d.method, d.delivered_on
                from workers w left join sites s on s.id = w.current_site_id
                left join lateral (select id, status, method, delivered_on from risst_deliveries x where x.risst_version_id = ? and x.worker_id = w.id and x.deleted_at is null and x.status <> 'voided'
-                                   order by (x.status = 'signed') desc, x.created_at desc limit 1) d on true
+                                   order by (x.status = 'delivered') desc, x.created_at desc limit 1) d on true
               where w.deleted_at is null and w.status = 'active' order by w.full_name", [$version]);
         $today = now('America/Lima')->format('Y-m-d');
         foreach ($rows as $r) {
-            $r->state = $r->status === 'signed' ? 'delivered'
+            $r->state = $r->status === 'delivered' ? 'delivered'
                 : ($r->hire_on && date('Y-m-d', strtotime($r->hire_on." +{$grace} days")) >= $today ? 'in_grace' : 'late');
         }
 

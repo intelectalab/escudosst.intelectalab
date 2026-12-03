@@ -16,7 +16,7 @@ type W = { id: string; name: string; document_number: string; hire_on: string | 
   state: "delivered" | "in_grace" | "late" };
 type Data = { current: Ver | null; stats: { active: number; delivered: number; late: number; pct: number | null } | null; workers: W[];
   contractors: { legal_name: string; workers: number; delivered: number }[]; grace_days: number; drafts: Ver[]; sections: string[]; can_deliver: boolean; required?: boolean };
-const STATUS: Record<string, string> = { draft: "Borrador", in_review: "Enviada a aprobación", approved: "Aprobada", current: "Vigente", obsolete: "Obsoleta" };
+const STATUS: Record<string, string> = { draft: "Borrador", submitted: "Enviada a aprobación", approved: "Aprobada", effective: "Vigente", obsolete: "Obsoleta" };
 const STATE: Record<W["state"], [string, string]> = { delivered: ["Entregado", "text-ok"], in_grace: ["Pendiente (en plazo)", "text-amber-ink"], late: ["Pendiente (fuera de plazo)", "text-bad"] };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 
