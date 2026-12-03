@@ -312,7 +312,9 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
   const per = months === 1 ? "mes" : months === 12 ? "año" : `cada ${months} meses`;
   const amountHint =
     price == null
-      ? "El plan aún no tiene precio: escribe el monto acordado."
+      ? sub.addons_count
+        ? "Falta el precio del plan o de un complemento («Por definir»): escribe el monto acordado."
+        : "El plan aún no tiene precio: escribe el monto acordado."
       : `Precio: ${formatMoney(price)} ${months === 1 || months === 12 ? "por " : ""}${per}${sub.addons_count ? " (incluye complementos)" : ""}.${amountTouched ? "" : " Puedes cambiarlo."}`;
   const blocked = ["read_only", "trial_expired", "past_due"].includes(sub.status);
 

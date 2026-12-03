@@ -3,6 +3,7 @@
 // SCR-SUS-03 · Detalle de la cuenta y sus suscripciones (docs/modulos/M-SUS.md §6):
 // empresas con plan, complementos, módulos resultantes y administradores; línea de tiempo de cambios.
 
+import { AUDIT_ACTIONS } from "@/lib/audit";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AddAddonModal, ChangePlanModal, ReactivateModal, RegisterPaymentModal, RemoveAddonModal, SuspendModal } from "@/components/sus/SubscriptionActions";
@@ -460,7 +461,8 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
       ) : (
         <ol className="relative space-y-4 before:absolute before:inset-y-1 before:left-[15px] before:w-px before:bg-line">
           {events.map((e) => {
-            const meta = ACTION[e.action] ?? { label: e.action, icon: "file" };
+            // Acciones sin texto propio aquí (p. ej. accesos de soporte): el nombre de la bitácora de auditoría.
+            const meta = ACTION[e.action] ?? AUDIT_ACTIONS[e.action] ?? { label: e.action, icon: "file" };
             return (
               <li key={e.id} className="relative flex gap-3">
                 <span className="relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-brand">
