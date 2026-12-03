@@ -1,6 +1,7 @@
 // Registros de los módulos SST (motor común del backend: /records/{módulo}/{tabla}).
 // El backend describe cada tabla (campos, tipos, opciones y permisos) y esta app arma la pantalla.
 
+import { htmlToText } from "@/lib/richText";
 import { api } from "./api";
 import { createOrQueue, offlineOptions, updateOrQueue } from "./offline";
 
@@ -92,6 +93,8 @@ export function displayValue(f: RecordField, row: RecordRow): string {
   if (isReserved(row, f.name)) return "Reservado";
   const v = row[f.name];
   if (v === null || v === undefined || v === "") return "—";
+  // Texto con formato (editor tipo Word): en listas y búsquedas se muestra sin etiquetas.
+  if (f.type === "longtext" && f.name.endsWith("_html")) return htmlToText(String(v)) || "—";
   switch (f.type) {
     case "enum":
       return f.options?.find((o) => o.value === v)?.label ?? String(v);

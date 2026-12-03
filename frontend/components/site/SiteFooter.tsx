@@ -1,5 +1,6 @@
 // Pie del sitio (docs/07 §1.5, corrección 10): contacto, enlaces, políticas, Libro de Reclamaciones,
 // otros productos y datos legales de GRUPO DE SOLUCIONES CREATIVAS SAC.
+// El final del pie deja espacio a los botones flotantes (WhatsApp y chat) para que no tapen el texto legal.
 
 import Link from "next/link";
 import { CookiePrefsLink } from "@/components/site/CookieBanner";
@@ -42,6 +43,9 @@ const LINK_GROUPS: { title: string; links: [string, string][] }[] = [
       ["/partners", "Programa de partners"],
       ["/confianza", "Centro de confianza"],
       ["/estado", "Estado del servicio"],
+      ["/demo?tipo=contacto", "Contacto"],
+      ["/demo", "Agenda una demo"],
+      ["/prueba-gratis", "Prueba gratis"],
     ],
   },
 ];
@@ -108,8 +112,11 @@ export function SiteFooter({ site }: { site: SiteData }) {
           ...g,
           links: [
             ...g.links,
+            ...((g.title === "Producto" && site.optional?.consultancies ? [["/consultoras", "Para consultoras"]] : []) as [string, string][]),
             ...((g.title === "Producto" && site.optional?.comparison ? [["/comparativa", "EscudoSST vs Excel y papel"]] : []) as [string, string][]),
             ...((g.title === "Recursos" && site.optional?.savings_calculator ? [["/herramientas/calculadora-ahorro", "Calculadora de ahorro"]] : []) as [string, string][]),
+            // El blog vive en WordPress (M-WEB): se enlaza solo si el dueño puso su dirección.
+            ...((g.title === "Recursos" && s.blog_url ? [[s.blog_url, "Blog"]] : []) as [string, string][]),
           ],
         })).map((g) => (
           <div key={g.title}>
@@ -117,9 +124,15 @@ export function SiteFooter({ site }: { site: SiteData }) {
             <ul className="space-y-2 text-sm">
               {g.links.map(([href, label]) => (
                 <li key={href}>
-                  <Link href={href} className="text-white/85 hover:text-white hover:underline">
-                    {label}
-                  </Link>
+                  {href.startsWith("http") ? (
+                    <a href={href} target="_blank" rel="noopener" className="text-white/85 hover:text-white hover:underline">
+                      {label}
+                    </a>
+                  ) : (
+                    <Link href={href} className="text-white/85 hover:text-white hover:underline">
+                      {label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -172,7 +185,7 @@ export function SiteFooter({ site }: { site: SiteData }) {
       )}
 
       <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-[1360px] flex-col gap-1 px-4 py-5 text-xs text-white/75 sm:flex-row sm:justify-between lg:px-8">
+        <div className="mx-auto flex max-w-[1360px] flex-col gap-1 px-4 pb-40 pt-5 text-xs text-white/75 sm:flex-row sm:justify-between sm:pb-5 sm:pr-28 lg:px-8 lg:pr-32">
           <span>
             © {year} {s.legal_name} · RUC {s.ruc}
             {s.legal_address ? ` · ${s.legal_address}` : ""}

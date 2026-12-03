@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Http\Controllers\Concerns\SitePanelHelpers;
@@ -30,7 +31,19 @@ class ProductUpdatesController extends Controller
     {
         $r = json_decode($this->db()->selectOne('select public_product_updates(50, false) as r')->r, true);
 
-        return response()->json(['data' => $r['updates'], 'categories' => self::CATEGORIES])->header('Cache-Control', 'public, max-age=60');
+        return response()->json(['data' => self::excerpts($r['updates']), 'categories' => self::CATEGORIES])->header('Cache-Control', 'public, max-age=60');
+    }
+
+    /** Resúmenes en texto plano (el cuerpo puede venir del editor tipo Word, con HTML). */
+    private static function excerpts(array $rows): array
+    {
+        return array_map(function ($u) {
+            if (isset($u['excerpt'])) {
+                $u['excerpt'] = RichText::excerpt((string) $u['excerpt'], 200);
+            }
+
+            return $u;
+        }, $rows);
     }
 
     public function publicShow(string $slug): JsonResponse
@@ -40,6 +53,7 @@ class ProductUpdatesController extends Controller
             throw ApiProblem::notFound('La novedad no existe.');
         }
         unset($r['result']);
+        $r['body'] = \App\Core\Support\RichText::forDisplay($r['body'] ?? null);
 
         return response()->json(['data' => $r])->header('Cache-Control', 'public, max-age=60');
     }
@@ -48,7 +62,7 @@ class ProductUpdatesController extends Controller
     {
         $r = json_decode($this->db()->selectOne('select public_product_updates(20, true) as r')->r, true);
 
-        return response()->json(['data' => $r['updates'], 'categories' => self::CATEGORIES]);
+        return response()->json(['data' => self::excerpts($r['updates']), 'categories' => self::CATEGORIES]);
     }
 
     public function index(): JsonResponse
@@ -123,7 +137,7 @@ class ProductUpdatesController extends Controller
         $d = $request->validate([
             'title' => ['required', 'string', 'min:5', 'max:120'],
             'slug' => ['nullable', 'string', 'max:80', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/'],
-            'body' => ['required', 'string', 'min:20', 'max:5000'],
+            'body' => ['required', 'string', 'max:40000'],
             'category' => ['required', 'in:'.implode(',', array_keys(self::CATEGORIES))],
             'modules' => ['array', 'max:20'],
             'modules.*' => ['string', 'max:10'],
@@ -139,7 +153,7 @@ class ProductUpdatesController extends Controller
         $this->assertAllowedText('body', $d['title'], $d['body']);
 
         return [
-            'title' => trim($d['title']), 'slug' => $slug, 'body' => trim($d['body']), 'category' => $d['category'],
+            'title' => trim($d['title']), 'slug' => $slug, 'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 5000, fn ($m) => $this->fail('body', $m)), 'category' => $d['category'],
             'modules_json' => json_encode($mods), 'notify_subscribers' => (bool) ($d['notify_subscribers'] ?? false),
             'show_in_app' => (bool) ($d['show_in_app'] ?? true),
         ];

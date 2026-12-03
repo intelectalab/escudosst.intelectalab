@@ -1,8 +1,12 @@
-// Cuerpo de un artículo de ayuda: subtítulos, párrafos y listas, sin HTML.
+// Cuerpo de un artículo de ayuda o de una edición del boletín. Si se escribió con el editor tipo Word es HTML
+// (limpio desde la API); si es texto simple de antes, se arma aquí: subtítulos, párrafos y listas.
 
 import { parseHelpBody } from "@/lib/help";
+import { HtmlContent } from "@/components/ui/HtmlContent";
+import { isHtml } from "@/lib/richText";
 
 export function HelpBody({ body, compact = false }: { body: string; compact?: boolean }) {
+  if (isHtml(body)) return <HtmlContent html={body} className={compact ? "text-[14px]" : "text-[16px] text-[var(--site-text)]"} />;
   return (
     <div className={compact ? "space-y-3 text-[14px] leading-relaxed" : "space-y-4 text-[16px] leading-relaxed text-[var(--site-text)]"}>
       {parseHelpBody(body).map((n, i) =>

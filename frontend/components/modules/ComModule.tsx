@@ -4,6 +4,7 @@
 // próxima reunión con «Enviar convocatoria» y acuerdos pendientes), «Elección electrónica» (ComElection) y
 // «Reuniones y actas» (acta con asistencia y quórum, firmas y «Descargar PDF»). Va encima de los registros del módulo.
 
+import { RichTextView } from "@/components/ui/RichTextEditor";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import type { PermissionsResponse } from "@/lib/types";
@@ -28,7 +29,7 @@ type Current = {
 type Minutes = {
   company: { name: string; legal_name: string; ruc: string };
   committee: { name: string; committee_type: string };
-  meeting: { id: string; number: number | null; meeting_type: string; scheduled_at: string | null; held_at: string | null; location: string | null; quorum_reached: boolean | null; status: string; agenda: string | null; minutes_text: string | null; has_minutes_file: boolean };
+  meeting: { id: string; number: number | null; meeting_type: string; scheduled_at: string | null; held_at: string | null; location: string | null; quorum_reached: boolean | null; status: string; agenda: string | null; minutes_text: string | null; minutes_html?: string | null; has_minutes_file: boolean };
   members: { id: string; name: string; role: string; representation: string; member_type: string; present: boolean }[];
   agreements: { number: number | null; description: string; due_on: string | null; status: string; responsible: string | null }[];
   signatures: { id: string; signer_name: string; signed_at: string; method: string; image: string | null }[];
@@ -239,7 +240,7 @@ export function MinutesPaper({ d }: { d: Minutes }) {
         {m.status === "scheduled" ? "(reunión programada)." : m.quorum_reached ? `con quórum de ${present.length} de ${d.members.length} miembros.` : `sin quórum (${present.length} de ${d.members.length} miembros): no se adoptan acuerdos.`}
       </p>
       {m.agenda && <p><b>Agenda:</b> {m.agenda}</p>}
-      {m.minutes_text && <div><b>Desarrollo:</b><p className="whitespace-pre-line">{m.minutes_text}</p></div>}
+      {m.minutes_text && <div><b>Desarrollo:</b>{m.minutes_html ? <RichTextView value={m.minutes_html} className="mt-1" /> : <p className="whitespace-pre-line">{m.minutes_text}</p>}</div>}
       {d.agreements.length > 0 && (
         <div>
           <b>Acuerdos:</b>

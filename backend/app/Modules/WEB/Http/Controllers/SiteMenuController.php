@@ -23,13 +23,16 @@ class SiteMenuController extends Controller
     public const DEFAULT = [
         ['label' => 'Cómo funciona', 'url' => '/como-funciona', 'visible' => true],
         ['label' => 'Planes', 'url' => '/planes', 'visible' => true],
+        ['label' => 'Sectores', 'url' => '/sectores', 'visible' => true],
+        ['label' => 'Consultoras', 'url' => '/consultoras', 'visible' => true],
+        ['label' => 'Recursos', 'url' => '/recursos', 'visible' => true],
         ['label' => 'Contacto', 'url' => '/demo?tipo=contacto', 'visible' => true],
     ];
 
     /** Páginas fijas del sitio (las demás salen de la base). Igual que frontend/lib/seo.ts. */
     public const FIXED = [
         '/' => 'Portada', '/producto' => 'Producto y módulos', '/como-funciona' => 'Cómo funciona', '/planes' => 'Planes',
-        '/complementos' => 'Complementos', '/sectores' => 'Sectores', '/casos' => 'Casos de éxito', '/recursos' => 'Recursos gratis', '/herramientas/calculadora-multas' => 'Calculadora de multas SUNAFIL', '/herramientas/autodiagnostico' => 'Autodiagnóstico Ley 29783',
+        '/complementos' => 'Complementos', '/sectores' => 'Sectores', '/integraciones' => 'Integraciones', '/novedades' => 'Novedades del producto', '/webinars' => 'Webinars', '/casos' => 'Casos de éxito', '/recursos' => 'Recursos gratis', '/herramientas/calculadora-multas' => 'Calculadora de multas SUNAFIL', '/herramientas/autodiagnostico' => 'Autodiagnóstico Ley 29783',
         '/preguntas-frecuentes' => 'Preguntas frecuentes', '/ayuda' => 'Centro de ayuda', '/partners' => 'Programa de partners', '/boletin' => 'Boletín normativo SST', '/confianza' => 'Centro de confianza', '/estado' => 'Estado del servicio', '/demo' => 'Agendar demo o contacto', '/demo/agendar' => 'Elegir horario de demo', '/prueba-gratis' => 'Prueba gratis',
         '/libro-de-reclamaciones' => 'Libro de Reclamaciones',
     ];

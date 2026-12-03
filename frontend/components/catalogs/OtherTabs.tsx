@@ -9,6 +9,7 @@ import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar"
 import { FormField, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { api, ApiError } from "@/lib/api";
 import { SECTORS } from "@/lib/accounts";
 import { dateOnly, HAZARD_FAMILIES, type Hazard, type Holiday, type LegalNorm, NORM_STATUS, NORM_TYPES, type NormRequirement, PACK_ITEM_TYPES, PACK_STATUS, type SectorPack, type PackItemPayload } from "@/lib/catalogs";
@@ -593,9 +594,6 @@ function HazardModal({ hazard, onClose, onDone }: { hazard: Hazard | null; onClo
 type PackItem = SectorPack["items"][number];
 const EDITABLE_ITEMS = ["pets_model", "record_format", "document_template", "sunafil_obligation"];
 const SEVERITY: [string, string][] = [["minor", "Leve"], ["serious", "Grave"], ["very_serious", "Muy grave"]];
-const toLines = (html?: string | null) => (html ?? "").replace(/<\/p>\s*<p>/g, "\n").replace(/<br\s*\/?>/g, "\n").replace(/<[^>]+>/g, "").trim();
-const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const toHtml = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join("");
 
 /**
  * M-PSE: «PETS modelo» y «formato de registro» del paquete. El contenido lo define el especialista; al instalarse quedan como
@@ -606,7 +604,7 @@ function PackItemModal({ pack, type, item, onClose, onDone }: { pack: SectorPack
   const [form, setForm] = useState({
     code: item?.code ?? "",
     name: item?.name ?? "",
-    content: toLines(pl.content_html),
+    content: pl.content_html ?? "",
     steps: (pl.steps ?? []).map((s) => [s.step, s.risk ?? "", s.control ?? ""].join(" | ")).join("\n"),
     ppe: (pl.required_ppe ?? []).join("\n"),
     critical: !!pl.is_critical_task,
@@ -624,10 +622,10 @@ function PackItemModal({ pack, type, item, onClose, onDone }: { pack: SectorPack
     const body = obligation
       ? { item_type: type, code: form.code.trim().toUpperCase(), name: form.name.trim(), legal_basis: form.legal_basis.trim() || null, severity: form.severity, evidence_hint: form.hint.trim() || null }
       : pets
-      ? { item_type: type, code: form.code.trim().toUpperCase(), name: form.name.trim(), is_critical_task: form.critical, content_html: toHtml(form.content) || null,
+      ? { item_type: type, code: form.code.trim().toUpperCase(), name: form.name.trim(), is_critical_task: form.critical, content_html: form.content || null,
           steps: form.steps.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((p) => p[0]).map(([step, risk, control]) => ({ step, risk: risk || null, control: control || null })),
           required_ppe: form.ppe.split("\n").map((x) => x.trim()).filter(Boolean) }
-      : { item_type: type, code: form.code.trim().toUpperCase(), name: form.name.trim(), description: form.description.trim() || null, content_html: toHtml(form.content) || null };
+      : { item_type: type, code: form.code.trim().toUpperCase(), name: form.name.trim(), description: form.description.trim() || null, content_html: form.content || null };
     const ok = await run(() => api(item ? `/internal/catalogs/sector-pack-items/${item.id}` : `/internal/catalogs/sector-packs/${pack.id}/items`, { method: item ? "PATCH" : "POST", body }));
     if (ok) onDone(item ? `${PACK_ITEM_TYPES[type]}: actualizado (las empresas que lo instalaron lo verán en «Actualizaciones»).` : `${PACK_ITEM_TYPES[type]}: agregado al paquete.`);
   }
@@ -672,8 +670,8 @@ function PackItemModal({ pack, type, item, onClose, onDone }: { pack: SectorPack
           </FormField>
         )}
         {!obligation && (
-          <FormField label={pets ? "Texto del procedimiento (opcional si tiene pasos)" : "Contenido del formato"} error={errors.content_html?.[0]} hint="Un párrafo por línea.">
-            <textarea className="input min-h-32" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+          <FormField label={pets ? "Texto del procedimiento (opcional si tiene pasos)" : "Contenido del formato"} error={errors.content_html?.[0]} hint="Usa la barra para títulos, listas y negrita.">
+            <RichTextEditor value={form.content} onChange={(v) => setForm((x) => ({ ...x, content: v }))} minHeight={160} ariaLabel={pets ? "Texto del procedimiento" : "Contenido del formato"} />
           </FormField>
         )}
         {pets && (

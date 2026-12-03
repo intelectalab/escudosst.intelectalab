@@ -39,7 +39,7 @@ export type SiteData = {
   products: { name: string; description: string | null; url: string | null }[];
   menu?: MenuItem[];
   /** Páginas opcionales ya publicadas (el pie las enlaza solo entonces). */
-  optional?: { comparison: boolean; savings_calculator: boolean };
+  optional?: { comparison: boolean; savings_calculator: boolean; consultancies?: boolean };
 };
 
 /** Dirección pública (para el navegador) de un archivo de marca subido en el panel: logo o favicon. */

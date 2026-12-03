@@ -13,6 +13,7 @@ import { records, uploadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Bar, Kpi, fmtNum } from "./Summary";
@@ -393,7 +394,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
         method: "POST", withCompany: true,
         body: {
           section_id: sectionId, lesson_type: type, title: f.title, is_required: f.is_required, duration_minutes: nn(f.duration_minutes),
-          content_html: type === "text" ? f.content_html.split(/\n{2,}/).map((p) => `<p>${p.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch]!).replace(/\n/g, "<br>")}</p>`).join("") : null,
+          content_html: type === "text" ? f.content_html : null,
           video_url: type === "video" ? f.video_url : null, external_url: type === "link" ? f.external_url : null, file_id: type === "document" ? f.file_id || null : null,
           question_bank_id: type === "exam" ? f.question_bank_id || null : null, num_questions: type === "exam" ? nn(f.num_questions) : null,
           passing_score: type === "exam" ? nn(f.passing_score) : null, max_attempts: type === "exam" ? nn(f.max_attempts) : null, time_limit_minutes: type === "exam" ? nn(f.time_limit_minutes) : null,
@@ -419,7 +420,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
           ))}
         </div>
         <FormField label="Título *" error={err("title")}><input className="input" value={f.title} onChange={(e) => set({ title: e.target.value })} /></FormField>
-        {type === "text" && <FormField label="Contenido *" hint="Deja una línea en blanco entre párrafos." error={err("content_html")}><textarea className="input min-h-40" value={f.content_html} onChange={(e) => set({ content_html: e.target.value })} /></FormField>}
+        {type === "text" && <FormField label="Contenido *" hint="Usa la barra para títulos, listas, negrita, enlaces e imágenes." error={err("content_html")}><RichTextEditor value={f.content_html} onChange={(v) => set({ content_html: v })} ariaLabel="Contenido de la lección" /></FormField>}
         {type === "video" && <FormField label="Enlace del video en Vimeo *" hint="El video queda en la cuenta de Vimeo de la empresa; aquí se guarda solo su número." error={err("video_url")}><input className="input" value={f.video_url} onChange={(e) => set({ video_url: e.target.value })} placeholder="https://vimeo.com/123456789" /></FormField>}
         {type === "link" && <FormField label="Dirección (URL) *" error={err("external_url")}><input className="input" value={f.external_url} onChange={(e) => set({ external_url: e.target.value })} /></FormField>}
         {type === "document" && (

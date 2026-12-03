@@ -94,11 +94,9 @@ export default async function HomePage() {
             <h1 className="font-display text-[34px] font-bold leading-[1.12] text-[var(--site-navy-title)] sm:text-[50px]">
               {highlightParts(sec("hero").title).map((p, i) =>
                 p.hl ? (
-                  <span key={i} className="relative text-[var(--site-action)]">
+                  // Subrayado como fondo de cada línea: si el resaltado pasa a otra línea, cada parte lleva el suyo.
+                  <span key={i} className="site-hl text-[var(--site-action)]">
                     {p.t}
-                    <svg className="absolute -bottom-2 left-0 w-full" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">
-                      <path d="M2 9c40-6 120-8 196-3" stroke="#F4B90F" strokeWidth="5" fill="none" strokeLinecap="round" />
-                    </svg>
                   </span>
                 ) : (
                   <span key={i}>{p.t}</span>
@@ -160,7 +158,7 @@ export default async function HomePage() {
 
       {/* Problema */}
       {sec("problem").visible && (
-      <section className="bg-[var(--site-surface)] px-4 py-16 lg:px-8">
+      <section id="problema" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-16 lg:px-8">
         <div className="mx-auto max-w-[1360px] space-y-10">
           <Reveal>
             <SectionTitle eyebrow={sec("problem").eyebrow} title={sec("problem").title} text={sec("problem").text} />
@@ -195,7 +193,7 @@ export default async function HomePage() {
 
       {/* Pilares */}
       {sec("pillars").visible && (
-      <section className="px-4 py-20 lg:px-8">
+      <section id="pilares" className="scroll-mt-24 px-4 py-20 lg:px-8">
         <div className="mx-auto max-w-[1360px] space-y-12">
           <SectionTitle eyebrow={sec("pillars").eyebrow} title={sec("pillars").title} text={sec("pillars").text.replaceAll("{modulos}", String(totalModules))} />
           <div className="grid-cols-1 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -221,7 +219,7 @@ export default async function HomePage() {
 
       {/* Pestañas de módulos: al tocar una cambian la imagen y lo que hace */}
       {sec("modules").visible && (
-        <section className="px-4 pb-20 lg:px-8">
+        <section id="modulos" className="scroll-mt-24 px-4 pb-20 lg:px-8">
           <div className="mx-auto max-w-[1200px] space-y-10">
             <SectionTitle eyebrow={sec("modules").eyebrow} title={sec("modules").title} text={sec("modules").text} />
             <ModuleTabs plans={Object.fromEntries(["IPC", "INS", "CAP", "EPP", "ACC"].map((c) => [c, planName(planOf(c))]))} />
@@ -231,7 +229,7 @@ export default async function HomePage() {
 
       {/* Diferenciadores con maqueta */}
       {sec("features").visible && (
-      <section className="bg-[var(--site-surface)] px-4 py-20 lg:px-8">
+      <section id="funciones" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
         <div className="mx-auto max-w-[1360px] space-y-24">
           {FEATURES.map((f, i) => {
             const plan = planName(planOf(f.module));
@@ -276,7 +274,7 @@ export default async function HomePage() {
 
       {/* Cómo funciona */}
       {sec("how").visible && (
-      <section className="px-4 py-20 lg:px-8">
+      <section id="como-funciona" className="scroll-mt-24 px-4 py-20 lg:px-8">
         <div className="mx-auto max-w-[1360px] space-y-12">
           <SectionTitle eyebrow={sec("how").eyebrow} title={sec("how").title} />
           <ol className="grid-cols-1 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
@@ -299,7 +297,7 @@ export default async function HomePage() {
 
       {/* Demostración */}
       {sec("demo").visible && (
-      <section className="px-4 pb-20 lg:px-8">
+      <section id="demostracion" className="scroll-mt-24 px-4 pb-20 lg:px-8">
         <Reveal className="mx-auto max-w-[1360px]">
           <div className="relative grid grid-cols-1 items-center gap-8 overflow-hidden rounded-3xl border border-[var(--site-border)] bg-gradient-to-br from-[#EAF3FC] to-white p-8 shadow-sm sm:p-12 lg:grid-cols-[1fr_1.15fr] lg:gap-12">
             <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#F4B90F]/20 blur-2xl" aria-hidden="true" />
@@ -357,7 +355,7 @@ export default async function HomePage() {
 
       {/* Planes */}
       {sec("plans").visible && pricing.plans.length > 0 && (
-        <section className="bg-[var(--site-surface)] px-4 py-20 lg:px-8">
+        <section id="planes" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
           <div className="mx-auto max-w-[1360px] space-y-12">
             <SectionTitle eyebrow={sec("plans").eyebrow} title={sec("plans").title} text={sec("plans").text} />
             <PlanCards plans={pricing.plans} s={s} compact />
@@ -370,7 +368,7 @@ export default async function HomePage() {
 
       {/* Testimonios (solo los aprobados con permiso del autor o rotulados «Ejemplo») */}
       {sec("testimonials").visible && testimonials.length > 0 && (
-        <section className="px-4 py-20 lg:px-8">
+        <section id="testimonios" className="scroll-mt-24 px-4 py-20 lg:px-8">
           <div className="mx-auto max-w-[1360px] space-y-10">
             <Reveal>
               <SectionTitle eyebrow={sec("testimonials").eyebrow} title={sec("testimonials").title} />
@@ -387,7 +385,7 @@ export default async function HomePage() {
 
       {/* Preguntas frecuentes */}
       {sec("faq").visible && faqs.length > 0 && (
-        <section className="bg-[var(--site-surface)] px-4 py-20 lg:px-8">
+        <section id="preguntas-frecuentes" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
           <FaqJsonLd faqs={faqs} />
           <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-10 lg:grid-cols-[1fr_1.6fr]">
             <Reveal className="space-y-4">
@@ -409,7 +407,7 @@ export default async function HomePage() {
 
       {/* Sellos */}
       {sec("seals").visible && (
-        <section className="px-4 py-14 lg:px-8">
+        <section id="sellos" className="scroll-mt-24 px-4 py-14 lg:px-8">
           <div className="mx-auto max-w-[1360px]">
             <TrustSeals />
           </div>
@@ -417,7 +415,7 @@ export default async function HomePage() {
       )}
 
       {posts.length > 0 && (
-        <section className="px-4 py-14 lg:px-8">
+        <section id="blog" className="scroll-mt-24 px-4 py-14 lg:px-8">
           <div className="mx-auto max-w-[1360px] space-y-6">
             <h2 className="font-display text-2xl font-bold">Del blog</h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

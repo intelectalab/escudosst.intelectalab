@@ -308,7 +308,7 @@ class AulAdminController extends Controller
             'is_required' => $d['is_required'] ?? true, 'duration_minutes' => $d['duration_minutes'] ?? null];
         switch ($d['lesson_type']) {
             case 'text':
-                $values['content_html'] = $d['content_html'];
+                $values['content_html'] = \App\Core\Support\RichText::cleanOrNull($d['content_html']);
                 break;
             case 'video':
                 if (! preg_match('~^(?:https://(?:www\.|player\.)?vimeo\.com/(?:video/)?)?(\d{5,12})(?:[/?#].*)?$~', trim($d['video_url']), $m)) {

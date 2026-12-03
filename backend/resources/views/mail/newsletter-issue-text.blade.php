@@ -1,7 +1,10 @@
 {!! $subjectLine !!}
 
 @foreach ($blocks as $b)
-@if ($b['t'] === 'h')
+@if ($b['t'] === 'html')
+{!! $b['text'] !!}
+
+@elseif ($b['t'] === 'h')
 {!! mb_strtoupper($b['text']) !!}
 
 @elseif ($b['t'] === 'ul')

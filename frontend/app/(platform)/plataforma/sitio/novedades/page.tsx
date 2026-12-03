@@ -11,6 +11,8 @@ import { ChoiceCards, FormField, SwitchRow } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
+import { htmlToText } from "@/lib/richText";
 
 type Update = {
   id: string;
@@ -75,7 +77,7 @@ export default function NovedadesPage() {
                   <Chip tone={CAT_TONE[u.category]}>{res.categories[u.category]}</Chip>
                   <b className="font-display text-[15px]">{u.title}</b>
                 </span>
-                <p className="mt-1 line-clamp-2 text-sm text-muted">{u.body}</p>
+                <p className="mt-1 line-clamp-2 text-sm text-muted">{htmlToText(u.body)}</p>
                 <p className="mt-1 text-xs text-muted">
                   {u.status === "published" ? `Publicada el ${day(u.published_at)}` : u.status === "archived" ? "Archivada" : "Borrador"}
                   {u.show_in_app ? " · en la aplicación" : ""}
@@ -170,8 +172,8 @@ function UpdateModal({ u, res, onClose, onSaved }: { u: Update | null; res: Res;
             { value: "fix", title: "Corrección", detail: "Se arregló un problema." },
           ]}
         />
-        <FormField label="Texto" hint="Qué cambió y para qué le sirve al cliente. Separa párrafos con una línea en blanco." counter={`${f.body.length}/5000`} error={err("body")}>
-          <textarea className="input min-h-[160px]" maxLength={5000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+        <FormField label="Texto" hint="Qué cambió y para qué le sirve al cliente." error={err("body")}>
+          <RichTextEditor value={f.body} onChange={(v) => setF((x) => ({ ...x, body: v }))} maxLength={5000} minHeight={180} ariaLabel="Texto de la novedad" />
         </FormField>
         <div>
           <span className="mb-1.5 block text-sm font-semibold">Módulos (opcional)</span>

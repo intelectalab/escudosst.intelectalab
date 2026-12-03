@@ -90,13 +90,12 @@ class NewsletterController extends Controller
     public function issues(): JsonResponse
     {
         $rows = $this->svc->db()->select(
-            "select slug, subject, preheader, topics_json, sent_at, left(body, 400) as excerpt from newsletter_issues
+            "select slug, subject, preheader, topics_json, sent_at, left(body, 2000) as excerpt from newsletter_issues
               where status = 'sent' and deleted_at is null order by sent_at desc limit 60"
         );
         foreach ($rows as $r) {
             $r->topics_json = json_decode($r->topics_json, true);
-            $plain = trim(preg_replace(['/^#+\s*/m', '/^-\s+/m', '/\s+/'], ['', '', ' '], $r->excerpt));
-            $r->excerpt = mb_strlen($plain) > 200 ? rtrim(mb_substr($plain, 0, 200)).'…' : $plain;
+            $r->excerpt = \App\Core\Support\RichText::excerpt($r->excerpt, 200);
         }
 
         return response()->json(['data' => $rows, 'topics' => NewsletterService::TOPICS])->header('Cache-Control', 'public, max-age=60');
@@ -108,6 +107,7 @@ class NewsletterController extends Controller
             "select slug, subject, preheader, body, topics_json, sent_at from newsletter_issues where slug = ? and status = 'sent' and deleted_at is null", [$slug]
         ) ?? throw ApiProblem::notFound('Esta edición no existe o aún no se envía.');
         $r->topics_json = json_decode($r->topics_json, true);
+        $r->body = \App\Core\Support\RichText::forDisplay($r->body);
 
         return response()->json(['data' => $r, 'topics' => NewsletterService::TOPICS])->header('Cache-Control', 'public, max-age=60');
     }
@@ -235,7 +235,7 @@ class NewsletterController extends Controller
             'subject' => ['required', 'string', 'min:5', 'max:140'],
             'slug' => ['nullable', 'string', 'max:80', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/'],
             'preheader' => ['nullable', 'string', 'max:150'],
-            'body' => ['required', 'string', 'min:20', 'max:30000'],
+            'body' => ['required', 'string', 'max:150000'],
             'topics' => ['required', 'array', 'min:1'],
             'topics.*' => ['in:'.implode(',', array_keys(NewsletterService::TOPICS))],
         ], self::MESSAGES);
@@ -246,7 +246,7 @@ class NewsletterController extends Controller
 
         return [
             'subject' => trim($d['subject']), 'slug' => $slug, 'preheader' => filled($d['preheader'] ?? null) ? trim($d['preheader']) : null,
-            'body' => str_replace("\r\n", "\n", trim(strip_tags($d['body']))), 'topics_json' => json_encode(array_values(array_unique($d['topics']))),
+            'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 30000, fn ($m) => $this->fail('body', $m)), 'topics_json' => json_encode(array_values(array_unique($d['topics']))),
         ];
     }
 

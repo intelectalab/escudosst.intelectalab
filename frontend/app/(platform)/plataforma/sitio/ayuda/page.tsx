@@ -14,6 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { APP_SCREENS } from "@/lib/help";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 
 type Category = { id: string; name: string; slug: string; icon: string | null; description: string | null; sort_order: number; status: "active" | "hidden"; articles: number; published: number };
 type Article = {
@@ -432,13 +433,7 @@ function ArticleModal({ row, cats, articles, defaultCat, onClose, onDone }: { ro
             </div>
           </div>
           {tab === "write" ? (
-            <textarea
-              className="input mt-2 min-h-64 font-mono text-[13px] leading-relaxed"
-              maxLength={20000}
-              value={f.body}
-              onChange={(e) => setF({ ...f, body: e.target.value })}
-              placeholder={"Explica en pocas líneas qué logra la persona.\n\n## Pasos\n\n- Entra a Usuarios.\n- Pulsa «Invitar».\n- Escribe el correo y elige el rol."}
-            />
+            <div className="mt-2"><RichTextEditor value={f.body} onChange={(v) => setF((x) => ({ ...x, body: v }))} maxLength={20000} minHeight={260} ariaLabel="Contenido del artículo" placeholder="Explica en pocas líneas qué logra la persona. Usa «Título» para los pasos y una lista con viñetas." /></div>
           ) : (
             <div className="mt-2 min-h-64 rounded-xl border border-line bg-white p-4">{f.body.trim() ? <HelpBody body={f.body} compact /> : <p className="text-sm text-muted">Escribe algo para ver cómo queda.</p>}</div>
           )}

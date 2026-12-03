@@ -1996,7 +1996,7 @@
     },
     {
      "name": "content_html",
-     "label": "Contenido (HTML)",
+     "label": "Contenido",
      "type": "longtext"
     },
     {
@@ -3661,7 +3661,7 @@
     },
     {
      "name": "content_html",
-     "label": "Contenido (HTML)",
+     "label": "Contenido",
      "type": "longtext"
     },
     {
@@ -5445,7 +5445,7 @@
     },
     {
      "name": "content_html",
-     "label": "Contenido (HTML)",
+     "label": "Contenido",
      "type": "longtext"
     },
     {
@@ -8951,7 +8951,7 @@
     },
     {
      "name": "content_html",
-     "label": "Contenido (HTML)",
+     "label": "Contenido",
      "type": "longtext",
      "list": true
     },
@@ -15132,7 +15132,7 @@
     },
     {
      "name": "content_html",
-     "label": "Contenido (HTML)",
+     "label": "Contenido",
      "type": "longtext"
     },
     {

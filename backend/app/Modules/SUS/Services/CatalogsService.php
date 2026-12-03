@@ -310,11 +310,11 @@ class CatalogsService
         $this->find('sector_packs', $packId, 'El paquete no existe.');
         $payload = match ($d['item_type']) {
             'pets_model' => ['code' => $d['code'], 'title' => $d['name'], 'procedure_type' => $d['procedure_type'] ?? 'pets', 'is_critical_task' => (bool) ($d['is_critical_task'] ?? false),
-                'content_html' => $d['content_html'] ?? null, 'steps' => array_values(array_filter($d['steps'] ?? [], fn ($s) => trim((string) ($s['step'] ?? '')) !== '')),
+                'content_html' => \App\Core\Support\RichText::cleanOrNull($d['content_html'] ?? null), 'steps' => array_values(array_filter($d['steps'] ?? [], fn ($s) => trim((string) ($s['step'] ?? '')) !== '')),
                 'required_ppe' => array_values(array_filter(array_map('trim', $d['required_ppe'] ?? [])))],
             'sunafil_obligation' => ['code' => $d['code'], 'name' => $d['name'], 'legal_basis' => $d['legal_basis'] ?? null, 'severity' => $d['severity'] ?? 'serious',
                 'evidence_hint' => $d['evidence_hint'] ?? null],
-            default => ['code' => $d['code'], 'title' => $d['name'], 'description' => $d['description'] ?? null, 'content_html' => $d['content_html'] ?? null,
+            default => ['code' => $d['code'], 'title' => $d['name'], 'description' => $d['description'] ?? null, 'content_html' => \App\Core\Support\RichText::cleanOrNull($d['content_html'] ?? null),
                 'category_code' => $d['category_code'] ?? ($d['item_type'] === 'record_format' ? 'REGISTER' : 'OTHER')],
         };
         if ($d['item_type'] === 'pets_model' && empty($payload['content_html']) && $payload['steps'] === []) {

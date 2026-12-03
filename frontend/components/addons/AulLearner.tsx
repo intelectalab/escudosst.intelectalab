@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { RichTextView } from "@/components/ui/RichTextEditor";
 import { api, ApiError } from "@/lib/api";
 import type { RecordRow } from "@/lib/records";
 
@@ -217,7 +218,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
           <section className="min-w-0 space-y-4 rounded-2xl border border-line bg-surface p-5">
             <h2 className="font-display text-xl font-semibold">{l.title}</h2>
             {l.locked && !preview && <p role="status" className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">🔒 Lección bloqueada. {l.locked_reason}</p>}
-            {l.lesson_type === "text" && <div className="prose max-w-none text-sm" dangerouslySetInnerHTML={{ __html: l.content_html ?? "" }} />}
+            {l.lesson_type === "text" && <RichTextView value={l.content_html} className="max-w-none text-sm" />}
             {l.lesson_type === "video" && l.video_external_id && (
               <div className="aspect-video overflow-hidden rounded-xl bg-black"><VimeoPlayer key={l.id} videoId={l.video_external_id} title={l.title} watch={video} /></div>
             )}

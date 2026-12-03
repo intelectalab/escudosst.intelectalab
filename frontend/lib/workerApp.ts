@@ -2,6 +2,7 @@
 // La credencial (id del equipo y su secreto) se guarda en este navegador al activar la app; el PIN nunca se guarda.
 
 import { api, API_URL, ApiError } from "./api";
+import { toSafeHtml } from "./richText";
 import { uuidv7 } from "./offline";
 import { session } from "./session";
 
@@ -108,15 +109,11 @@ export const errorText = (e: unknown) => (e instanceof ApiError ? e.detail ?? e.
 export const fmtDate = (v: string | null | undefined, withTime = false) =>
   v ? new Date(v.length === 10 ? `${v}T12:00:00` : v).toLocaleString("es-PE", withTime ? { dateStyle: "short", timeStyle: "short", timeZone: "America/Lima" } : { dateStyle: "medium", timeZone: "America/Lima" }) : "—";
 
-/** Quita scripts, marcos y eventos de un HTML de la empresa antes de mostrarlo. */
+/**
+ * HTML de la empresa listo para mostrar: solo etiquetas seguras (lista blanca de lib/richText, igual que el servidor).
+ * Un texto simple de antes se convierte a párrafos. En el servidor de Next devuelve "" (se pinta en el navegador).
+ */
 export function safeHtml(html: string): string {
   if (typeof window === "undefined") return "";
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  doc.querySelectorAll("script,style,iframe,object,embed,link,meta,form").forEach((n) => n.remove());
-  doc.querySelectorAll("*").forEach((el) => {
-    for (const a of Array.from(el.attributes)) {
-      if (a.name.startsWith("on") || ((a.name === "href" || a.name === "src") && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
-    }
-  });
-  return doc.body.innerHTML;
+  return toSafeHtml(html);
 }

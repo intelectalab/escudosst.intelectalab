@@ -434,3 +434,58 @@ h3 {
 .side-scroll:hover::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.22);
 }
+
+/* Texto con formato (editor tipo Word, components/ui/RichTextEditor.tsx): cómo se ve al mostrarlo. */
+.rich-text { line-height: 1.65; overflow-wrap: anywhere; }
+.rich-text > * + * { margin-top: 0.75em; }
+.rich-text h1, .rich-text h2 { font-size: 1.35em; font-weight: 700; line-height: 1.3; margin-top: 1.2em; }
+.rich-text h3 { font-size: 1.15em; font-weight: 700; line-height: 1.35; margin-top: 1em; }
+.rich-text h4 { font-weight: 700; margin-top: 0.9em; }
+.rich-text > :first-child { margin-top: 0; }
+.rich-text ul { list-style: disc; padding-left: 1.5em; }
+.rich-text ol { list-style: decimal; padding-left: 1.5em; }
+.rich-text li + li { margin-top: 0.25em; }
+.rich-text blockquote { border-left: 4px solid var(--color-line, #d7dee8); padding: 0.25em 0 0.25em 1em; color: inherit; opacity: 0.9; }
+.rich-text a { color: var(--color-brand, #1b6fb7); text-decoration: underline; text-underline-offset: 2px; }
+.rich-text img { max-width: 100%; height: auto; border-radius: 8px; }
+.rich-text table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+.rich-text th, .rich-text td { border: 1px solid var(--color-line, #d7dee8); padding: 0.4em 0.6em; text-align: left; vertical-align: top; }
+.rich-text .ql-align-center { text-align: center; }
+.rich-text .ql-align-right { text-align: right; }
+.rich-text .ql-align-justify { text-align: justify; }
+.rich-text .ql-indent-1 { padding-left: 2em; } .rich-text .ql-indent-2 { padding-left: 4em; } .rich-text .ql-indent-3 { padding-left: 6em; }
+
+/* Editor: bordes del sistema, barra que pasa a varias filas en pantallas angostas y textos de Quill en español. */
+.rich-editor .ql-toolbar.ql-snow { border-color: var(--color-line, #d7dee8); border-radius: 10px 10px 0 0; display: flex; flex-wrap: wrap; gap: 2px; }
+.rich-editor .ql-toolbar.ql-snow .ql-formats { margin-right: 8px; }
+.rich-editor .ql-container.ql-snow { border-color: var(--color-line, #d7dee8); border-radius: 0 0 10px 10px; font-family: inherit; font-size: 15px; }
+.rich-editor .ql-editor { line-height: 1.6; }
+.rich-editor .ql-editor.ql-blank::before { font-style: normal; color: #8592a3; }
+.rich-editor .ql-snow .ql-tooltip { z-index: 30; }
+.rich-editor .ql-snow .ql-tooltip::before { content: "Ir al enlace:"; }
+.rich-editor .ql-snow .ql-tooltip a.ql-action::after { content: "Cambiar"; }
+.rich-editor .ql-snow .ql-tooltip a.ql-remove::before { content: "Quitar"; }
+.rich-editor .ql-snow .ql-tooltip.ql-editing a.ql-action::after { content: "Guardar"; }
+.rich-editor .ql-snow .ql-tooltip[data-mode="link"]::before { content: "Dirección del enlace:"; }
+.rich-editor .ql-snow .ql-tooltip[data-mode="video"]::before { content: "Video:"; }
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-label::before,
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-item::before { content: "Texto normal"; }
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-label[data-value="2"]::before,
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-item[data-value="2"]::before { content: "Título"; }
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-label[data-value="3"]::before,
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-item[data-value="3"]::before { content: "Subtítulo"; }
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-label[data-value="4"]::before,
+.rich-editor .ql-snow .ql-picker.ql-header .ql-picker-item[data-value="4"]::before { content: "Título menor"; }
+.rich-editor .ql-snow .ql-picker.ql-header { width: 128px; }
+
+/* Portada: palabras resaltadas del título con el trazo amarillo debajo. Es un fondo por línea (box-decoration-break),
+   así cuando el resaltado se parte en dos líneas cada parte lleva su trazo en vez de quedar uno suelto. */
+.site-hl {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'%3E%3Cpath d='M2 9c40-6 120-8 196-3' stroke='%23F4B90F' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 0.28em;
+  padding-bottom: 0.14em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}

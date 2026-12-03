@@ -80,6 +80,7 @@ class HelpCenterController extends Controller
             throw ApiProblem::notFound('El artículo no existe o ya no está publicado.');
         }
         unset($r['result']);
+        $r['body'] = \App\Core\Support\RichText::forDisplay($r['body'] ?? null);
 
         return response()->json(['data' => $r])->header('Cache-Control', 'public, max-age=60');
     }
@@ -120,8 +121,7 @@ class HelpCenterController extends Controller
     private function excerpts(array $rows): array
     {
         return array_map(function ($a) {
-            $plain = trim(preg_replace(['/^#+\s*/m', '/^-\s+/m', '/\s+/'], ['', '', ' '], (string) $a['excerpt']));
-            $a['excerpt'] = mb_strlen($plain) > 180 ? rtrim(mb_substr($plain, 0, mb_strrpos(mb_substr($plain, 0, 180), ' ') ?: 180), ' .,;').'…' : $plain;
+            $a['excerpt'] = \App\Core\Support\RichText::excerpt((string) $a['excerpt'], 180);
 
             return $a;
         }, $rows);
@@ -276,7 +276,7 @@ class HelpCenterController extends Controller
             'category_id' => ['required', 'uuid'],
             'title' => ['required', 'string', 'min:5', 'max:140'],
             'slug' => ['nullable', 'string', 'max:80', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/'],
-            'body' => ['required', 'string', 'min:20', 'max:20000'],
+            'body' => ['required', 'string', 'max:100000'],
             'video_url' => ['nullable', 'string', 'max:300', 'regex:'.self::VIDEO],
             'screen_code' => ['nullable', 'string', 'regex:'.self::SCREEN],
             'related' => ['array', 'max:6'],
@@ -305,7 +305,7 @@ class HelpCenterController extends Controller
 
         return [
             'category_id' => $d['category_id'], 'title' => trim($d['title']), 'slug' => $slug,
-            'body' => str_replace("\r\n", "\n", trim(strip_tags($d['body']))), 'video_url' => $clean($d['video_url'] ?? null),
+            'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 20000, fn ($m) => $this->fail('body', $m)), 'video_url' => $clean($d['video_url'] ?? null),
             'screen_code' => $clean($d['screen_code'] ?? null), 'related_article_ids' => '{'.implode(',', $related).'}',
             'seo_title' => $clean($d['seo_title'] ?? null), 'seo_description' => $clean($d['seo_description'] ?? null),
             'sort_order' => $d['sort_order'] ?? 0,

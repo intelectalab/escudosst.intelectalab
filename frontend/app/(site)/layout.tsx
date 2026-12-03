@@ -13,10 +13,13 @@ import { SiteMotion } from "@/components/site/SiteMotion";
 import { SiteTracker } from "@/components/site/SiteTracker";
 import { WebVitals } from "@/components/site/WebVitals";
 import { WhatsAppFloat } from "@/components/site/WhatsAppFloat";
-import { assetUrl, contactHref, getSite } from "@/lib/site";
+import { hiddenHomeAnchors } from "@/lib/home";
+import { assetUrl, contactHref, getBlogPosts, getFaqs, getHome, getPricing, getSite, getTestimonials } from "@/lib/site";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const site = await getSite();
+  const [site, home, pricing, testimonials, faqs, posts] = await Promise.all([getSite(), getHome(), getPricing(), getTestimonials(), getFaqs(), getBlogPosts()]);
+  // El menú no enlaza a secciones de la portada apagadas o sin datos.
+  const hiddenAnchors = hiddenHomeAnchors(home.sections, { plans: pricing.plans.length, testimonials: testimonials.length, faqs: faqs.length, posts: posts.length });
   const s = site.settings;
   const bar = s.announcement_bar;
 
@@ -43,6 +46,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         demoHref={contactHref(s, "demo")}
         blogUrl={s.blog_url}
         menu={site.menu}
+        hiddenAnchors={hiddenAnchors}
         logoUrl={assetUrl(s.logo_file_id)}
         brandName={s.trade_name || "EscudoSST"}
       />

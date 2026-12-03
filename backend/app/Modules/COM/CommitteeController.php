@@ -157,6 +157,8 @@ class CommitteeController extends Controller
                 'agenda' => $m->agenda ? trim(strip_tags((string) $m->agenda)) : null,
                 // El acta se redacta en el editor del registro; aquí se muestra como texto (sin HTML) para imprimir.
                 'minutes_text' => $m->minutes_html ? trim(html_entity_decode(strip_tags(preg_replace('/<(br|\/p|\/li|\/h\d)\s*\/?>/i', "\n", (string) $m->minutes_html)), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : null,
+                // Y con su formato (títulos, listas, negrita), limpio, para la vista del acta.
+                'minutes_html' => $m->minutes_html ? \App\Core\Support\RichText::clean((string) $m->minutes_html) : null,
                 'has_minutes_file' => (bool) $m->minutes_file_id,
             ],
             'members' => array_map(fn ($x) => ['id' => $x->id, 'name' => $x->full_name, 'role' => self::ROLE[$x->role_in_committee] ?? $x->role_in_committee,

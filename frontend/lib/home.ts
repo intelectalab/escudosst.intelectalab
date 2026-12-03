@@ -82,3 +82,32 @@ export function homeSection(saved: HomeSection[], key: HomeKey) {
 
 /** Partes del título: las que estaban entre asteriscos van resaltadas. */
 export const highlightParts = (title: string) => title.split("*").map((t, i) => ({ t, hl: i % 2 === 1 }));
+
+/** Ancla (id) de cada sección de la portada: el menú puede enlazar a «/#planes». */
+export const HOME_ANCHORS: Record<string, HomeKey | "blog"> = {
+  problema: "problem",
+  pilares: "pillars",
+  modulos: "modules",
+  funciones: "features",
+  "como-funciona": "how",
+  demostracion: "demo",
+  planes: "plans",
+  testimonios: "testimonials",
+  "preguntas-frecuentes": "faq",
+  sellos: "seals",
+  blog: "blog",
+};
+
+/**
+ * Anclas de la portada que hoy no se muestran: la sección está apagada en Sitio web › Portada o no tiene datos
+ * (sin planes, testimonios, preguntas o artículos del blog, o porque la API no respondió). El menú las oculta.
+ */
+export function hiddenHomeAnchors(saved: HomeSection[], has: { plans: number; testimonials: number; faqs: number; posts: number }): string[] {
+  const empty: Partial<Record<HomeKey | "blog", boolean>> = { plans: has.plans === 0, testimonials: has.testimonials === 0, faq: has.faqs === 0, blog: has.posts === 0 };
+  return Object.entries(HOME_ANCHORS)
+    .filter(([, key]) => empty[key] || (key !== "blog" && !homeSection(saved, key).visible))
+    .map(([id]) => id);
+}
+
+/** Ancla de portada a la que apunta un enlace del menú («#planes» o «/#planes»), o null. */
+export const homeAnchorOf = (url: string) => url.match(/^\/?#([\w-]+)$/)?.[1] ?? null;

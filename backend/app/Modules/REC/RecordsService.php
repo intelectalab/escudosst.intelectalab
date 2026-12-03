@@ -811,6 +811,15 @@ final class RecordsService
                 }
                 $v = (string) $v;
                 $max = $f['max'] ?? ($f['type'] === 'text' ? 500 : 20000);
+                // Columnas *_html (editor tipo Word): se guarda solo HTML seguro y el límite se mide en texto visible.
+                if ($f['type'] === 'longtext' && str_ends_with((string) ($f['name'] ?? ''), '_html')) {
+                    $v = \App\Core\Support\RichText::clean($v);
+                    if (mb_strlen($v) > max($max * 4, 400000) || \App\Core\Support\RichText::textLength($v) > $max) {
+                        return "«{$label}» admite hasta {$max} caracteres.";
+                    }
+
+                    return null;
+                }
                 if (mb_strlen($v) > $max) {
                     return "«{$label}» admite hasta {$max} caracteres.";
                 }

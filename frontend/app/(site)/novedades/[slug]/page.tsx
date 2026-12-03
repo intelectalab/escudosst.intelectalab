@@ -5,6 +5,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { getProductUpdate, UPDATE_CATEGORIES } from "@/lib/site";
+import { HtmlContent } from "@/components/ui/HtmlContent";
+import { isHtml } from "@/lib/richText";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -29,7 +31,11 @@ export default async function NovedadPage({ params }: Props) {
           </time>
         </div>
         <h1 className="font-display text-[32px] font-bold leading-tight text-[var(--site-navy-title)]">{u.title}</h1>
-        <div className="whitespace-pre-line text-[17px] leading-relaxed text-[var(--site-text)]">{u.body}</div>
+        {isHtml(u.body) ? (
+          <HtmlContent html={u.body ?? ""} className="text-[17px] text-[var(--site-text)]" />
+        ) : (
+          <div className="whitespace-pre-line text-[17px] leading-relaxed text-[var(--site-text)]">{u.body}</div>
+        )}
       </article>
     </section>
   );

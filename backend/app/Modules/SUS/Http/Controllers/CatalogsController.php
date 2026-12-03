@@ -149,7 +149,7 @@ class CatalogsController extends Controller
             'name' => ['required', 'string', 'min:3', 'max:200'],
             'procedure_type' => ['nullable', 'in:pets,standard,instruction,emergency_plan,other'],
             'is_critical_task' => ['nullable', 'boolean'],
-            'content_html' => ['nullable', 'string', 'max:60000'],
+            'content_html' => ['nullable', 'string', 'max:240000'],
             'steps' => ['nullable', 'array', 'max:60'],
             'steps.*.step' => ['nullable', 'string', 'max:1000'],
             'steps.*.risk' => ['nullable', 'string', 'max:1000'],

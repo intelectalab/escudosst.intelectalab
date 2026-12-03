@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/Button";
 import { Chip, EmptyState } from "@/components/ui/Display";
 import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar";
 import { FormField } from "@/components/ui/Form";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
@@ -852,7 +853,10 @@ function Input({
       control = <textarea {...common} rows={4} value={str} onChange={(e) => onChange(e.target.value)} className="input min-h-[6rem] py-2" placeholder={"Gerente general\nJefe SST\nRepresentante de los trabajadores"} />;
       break;
     case "longtext":
-      control = <textarea {...common} rows={3} value={str} onChange={(e) => onChange(e.target.value)} className="input min-h-[5rem] py-2" />;
+      // Columnas *_html (política, RISST, documentos, procedimientos, actas, lecciones): editor tipo Word compartido.
+      control = f.name.endsWith("_html")
+        ? <RichTextEditor value={str} onChange={onChange} disabled={!!disabled} ariaLabel={f.label} />
+        : <textarea {...common} rows={3} value={str} onChange={(e) => onChange(e.target.value)} className="input min-h-[5rem] py-2" />;
       break;
     case "int":
     case "number":

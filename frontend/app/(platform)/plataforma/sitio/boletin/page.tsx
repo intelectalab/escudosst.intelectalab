@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 
 type Issue = {
   id: string;
@@ -330,13 +331,7 @@ function IssueModal({ row, topics, onClose, onDone }: { row: Issue | null; topic
             </div>
           </div>
           {tab === "write" ? (
-            <textarea
-              className="input mt-2 min-h-64 font-mono text-[13px] leading-relaxed"
-              maxLength={30000}
-              value={f.body}
-              onChange={(e) => setF({ ...f, body: e.target.value })}
-              placeholder={"Resumen en dos líneas de lo más importante.\n\n## Qué cambió\n\n- Punto 1\n- Punto 2\n\n## Qué debes hacer\n\nExplica la acción concreta."}
-            />
+            <div className="mt-2"><RichTextEditor value={f.body} onChange={(v) => setF((x) => ({ ...x, body: v }))} maxLength={30000} minHeight={260} noImages ariaLabel="Contenido de la edición" placeholder="Resumen en dos líneas de lo más importante. Luego «Qué cambió» y «Qué debes hacer»." /></div>
           ) : (
             <div className="mt-2 min-h-64 rounded-xl border border-line bg-white p-4">
               <p className="mb-3 font-display text-lg font-bold">{f.subject || "Asunto"}</p>

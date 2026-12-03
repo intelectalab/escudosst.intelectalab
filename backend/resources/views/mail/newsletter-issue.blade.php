@@ -21,7 +21,10 @@
                     <td style="padding:28px 24px;font-size:15px;line-height:1.6;">
                         <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#00254d;">{{ $subjectLine }}</h1>
                         @foreach ($blocks as $b)
-                            @if ($b['t'] === 'h')
+                            @if ($b['t'] === 'html')
+                                {{-- Ya limpio con RichText::clean (solo etiquetas seguras). --}}
+                                {!! $b['html'] !!}
+                            @elseif ($b['t'] === 'h')
                                 <h2 style="margin:22px 0 8px;font-size:17px;color:#0d3b6e;">{{ $b['text'] }}</h2>
                             @elseif ($b['t'] === 'ul')
                                 <ul style="margin:0 0 14px;padding-left:20px;">
