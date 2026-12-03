@@ -14,6 +14,15 @@ beforeEach(function () {
     $this->snapshotFlags = $db->select('select id, mode, source from feature_flags');
     $this->snapshotPlans = $db->select('select * from plans');
     $this->snapshotAddons = $db->select('select * from addons');
+    $this->snapshotSubs = $db->select('select id, status, grace_until, cancel_reason, current_period_end from subscriptions');
+
+    // Las pruebas parten de las empresas demo al día. En la base local el job de renovación las deja con pago pendiente
+    // o en solo lectura cuando vence su periodo: se ponen activas aquí y afterEach devuelve el estado guardado.
+    foreach ($db->select("select id, company_id from subscriptions where company_id in (?, ?, ?) and deleted_at is null and status in ('past_due', 'read_only')", [HUAYLAS_ID, ANDINAS_ID, AGRO_ID]) as $s) {
+        $db->update("update subscriptions set status = 'active', grace_until = null, cancel_reason = null,
+                            current_period_end = greatest(coalesce(current_period_end, now()), now() + interval '20 days') where id = ?", [$s->id]);
+        $db->select('select refresh_feature_flags(?)', [$s->company_id]);
+    }
 });
 
 afterEach(function () {
@@ -22,6 +31,10 @@ afterEach(function () {
         $db->delete('delete from plan_modules');
         foreach ($this->snapshotModules as $r) {
             $db->insert('insert into plan_modules (plan_id, module_code, inclusion) values (?, ?, ?)', [$r->plan_id, $r->module_code, $r->inclusion]);
+        }
+        foreach ($this->snapshotSubs as $s) {
+            $db->update('update subscriptions set status = ?, grace_until = ?, cancel_reason = ?, current_period_end = ? where id = ?',
+                [$s->status, $s->grace_until, $s->cancel_reason, $s->current_period_end, $s->id]);
         }
         foreach ($this->snapshotFlags as $f) {
             $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
@@ -81,11 +94,16 @@ it('muestra la matriz de 61 módulos, los 3 planes y los complementos', function
 
 it('quitar un módulo de un plan lo deja en solo lectura en las empresas de ese plan, sin tocar los superiores', function () {
     expect(moduleMode(PROFESIONAL_EMAIL, ANDINAS_ID, 'MRL')['mode'])->toBe('enabled');
+    // Empresas con Profesional vigente (en la demo, Andinas; puede haber otras de pruebas que se cortaron).
+    $withPlan = (int) DB::connection('platform')->selectOne(
+        "select count(distinct s.company_id) as n from subscriptions s join plans p on p.id = s.plan_id
+          where p.code = 'P' and s.company_id is not null and s.deleted_at is null and s.status not in ('cancelled', 'trial_expired')"
+    )->n;
 
     togglePlanModule('P', 'MRL', false)
         ->assertOk()
         ->assertJsonPath('changed', [['plan' => 'P', 'included' => false]])
-        ->assertJsonPath('companies_refreshed', 1);
+        ->assertJsonPath('companies_refreshed', $withPlan);
 
     expect(moduleMode(PROFESIONAL_EMAIL, ANDINAS_ID, 'MRL'))->toBe(['mode' => 'read_only', 'required_plan' => 'C'])
         ->and(moduleMode(CORPORATIVO_EMAIL, HUAYLAS_ID, 'MRL')['mode'])->toBe('enabled');

@@ -69,6 +69,14 @@ beforeEach(function () {
     $this->started = $db->selectOne("select now() - interval '1 second' as t")->t;   // reloj de la base
     $this->snapshotSubs = $db->select('select id, plan_id, status, cancel_reason, grace_until, current_period_start, current_period_end from subscriptions');
     $this->snapshotFlags = $db->select('select id, mode, source from feature_flags');
+
+    // Las pruebas parten de las empresas demo al día. En la base local el job de renovación las deja con pago pendiente
+    // o en solo lectura cuando vence su periodo: se ponen activas aquí y afterEach devuelve el estado guardado.
+    foreach ($db->select("select id, company_id from subscriptions where company_id in (?, ?, ?) and deleted_at is null and status in ('past_due', 'read_only')", [HUAYLAS_ID, ANDINAS_ID, AGRO_ID]) as $s) {
+        $db->update("update subscriptions set status = 'active', grace_until = null, cancel_reason = null,
+                            current_period_end = greatest(coalesce(current_period_end, now()), now() + interval '20 days') where id = ?", [$s->id]);
+        $db->select('select refresh_feature_flags(?)', [$s->company_id]);
+    }
 });
 
 afterEach(function () {
