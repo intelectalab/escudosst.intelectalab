@@ -32,8 +32,8 @@ function MapCard({ map }: { map: Legend }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt={`Plano de ${map.map.title}`} className="block h-auto w-full" />
           {map.markers.map((m) => (
-            <button key={m.id} type="button" onClick={() => setOpen(m)} aria-label={m.label ?? TYPE[m.marker_type] ?? "Marcador"}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 ${open?.id === m.id ? "ring-4 ring-brand" : ""}`}
+            <button key={m.id} type="button" onClick={() => setOpen(m)} aria-label={`${m.label ?? TYPE[m.marker_type] ?? "Marcador"}${m.equipment?.expired ? " (vencido o fuera de servicio)" : ""}`}
+              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 ${open?.id === m.id ? "ring-4 ring-brand" : m.equipment?.expired ? "bg-white ring-4 ring-bad" : ""}`}
               style={{ left: `${m.x_pct}%`, top: `${m.y_pct}%` }}>
               <Pictogram type={m.marker_type} size={26} />
             </button>
@@ -59,7 +59,10 @@ function MapCard({ map }: { map: Legend }) {
               )}
             </>
           ) : open.equipment ? (
-            <p className="text-sm">{TYPE[open.marker_type] ?? "Equipo"} {open.equipment.code}{open.equipment.location ? ` · ${open.equipment.location}` : ""}</p>
+            <>
+              <p className="text-sm">{TYPE[open.marker_type] ?? "Equipo"} {open.equipment.code}{open.equipment.location ? ` · ${open.equipment.location}` : ""}</p>
+              {open.equipment.expired && <p className="text-sm font-semibold text-bad">Vencido o fuera de servicio</p>}
+            </>
           ) : (
             <p className="text-sm">{TYPE[open.marker_type] ?? ""}{open.notes ? ` · ${open.notes}` : ""}</p>
           )}

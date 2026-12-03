@@ -31,7 +31,10 @@ it('devuelve la leyenda con la ubicación y el IPERC vinculado de cada pictogram
     \Illuminate\Support\Facades\DB::insert("insert into iperc_controls (company_id, iperc_row_id, hierarchy, description, status) values (?, ?, 'engineering', 'Guarda fija en la prensa', 'existing')", [HUAYLAS_ID, $row]);
     $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'hazard', 'x_pct' => 20, 'y_pct' => 30, 'label' => 'Riesgo mecánico',
         'iperc_row_id' => $row], $h)->assertCreated();
-    $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'fire', 'x_pct' => 70, 'y_pct' => 70, 'label' => 'Extintor'], $h)->assertCreated();
+    // RN-MAP-08: el extintor vencido se marca para pintarlo en rojo también en el teléfono y en el afiche.
+    $eq = \Illuminate\Support\Facades\DB::selectOne("insert into emergency_equipment (company_id, code, equipment_type, site_id, next_recharge_on) values (?, 'EXT-V', 'fire_extinguisher', ?, current_date - 3) returning id", [HUAYLAS_ID, $site])->id;
+    $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'fire', 'x_pct' => 70, 'y_pct' => 70, 'label' => 'Extintor',
+        'emergency_equipment_id' => $eq], $h)->assertCreated();
 
     $d = $this->getJson("/api/v1/map/maps/{$map}/legend", $h)->assertOk()->json('data');
     expect($d['map']['place'])->toBe('Planta Leyenda · Piso 1')->and($d['markers'])->toHaveCount(2);
@@ -43,7 +46,8 @@ it('devuelve la leyenda con la ubicación y el IPERC vinculado de cada pictogram
         ->and($hz['iperc']['stale'])->toBeFalse()
         // SCR-MAP-04: al tocar el marcador se ven también los controles.
         ->and($hz['iperc']['controls'][0])->toMatchArray(['hierarchy' => 'engineering', 'label' => 'Control de ingeniería', 'description' => 'Guarda fija en la prensa']);
-    expect(collect($d['markers'])->firstWhere('marker_type', 'fire')['iperc'])->toBeNull();
+    $fire = collect($d['markers'])->firstWhere('marker_type', 'fire');
+    expect($fire['iperc'])->toBeNull()->and($fire['equipment'])->toMatchArray(['code' => 'EXT-V', 'expired' => true]);
 
     $this->getJson('/api/v1/map/maps/00000000-0000-7000-8000-000000000000/legend', $h)->assertNotFound();
 });

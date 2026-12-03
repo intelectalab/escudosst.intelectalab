@@ -73,7 +73,7 @@ export default function AficheMapa() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={img} alt={`Plano de ${map.title}`} className="block w-full" />
               {markers.map((m, i) => (
-                <span key={m.id} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.x_pct}%`, top: `${m.y_pct}%` }}>
+                <span key={m.id} className={`absolute -translate-x-1/2 -translate-y-1/2 ${m.equipment?.expired ? "rounded-full bg-white ring-4 ring-[#c62828]" : ""}`} style={{ left: `${m.x_pct}%`, top: `${m.y_pct}%` }}>
                   <Pictogram type={m.marker_type} size={30} />
                   <span className="absolute -right-2 -top-2 grid h-4 min-w-4 place-items-center rounded-full bg-[#0b2440] px-1 text-[9px] font-bold text-white">{i + 1}</span>
                 </span>
@@ -99,6 +99,7 @@ export default function AficheMapa() {
               {markers.map((m, i) => (
                 <li key={m.id}>
                   <b>{i + 1}.</b> {m.label || MARKER_TYPES[m.marker_type]}
+                  {m.equipment?.expired && <b className="text-[#c62828]"> · vencido o fuera de servicio</b>}
                   {m.iperc && <span className="text-gray-600"> · {m.iperc.level ?? ""} (IPERC {m.iperc.matrix_code})</span>}
                   {m.iperc && m.iperc.controls.length > 0 && <span className="block text-[10px] text-gray-600">Controles: {m.iperc.controls.map((c) => c.description).join("; ")}</span>}
                 </li>

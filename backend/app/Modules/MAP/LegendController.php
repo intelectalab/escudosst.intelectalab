@@ -35,7 +35,8 @@ class LegendController extends Controller
             'select k.id, k.marker_type, k.pictogram_code, k.x_pct, k.y_pct, k.label, k.notes,
                     r.id as row_id, r.row_number, r.hazard, r.risk, coalesce(r.residual_level, r.risk_level) as level, r.deleted_at as row_deleted,
                     v.version_number, v.status as version_status, mx.id as matrix_id, mx.code as matrix_code, mx.title as matrix_title, c.level_bands,
-                    e.id as equipment_id, e.code as equipment_code, e.equipment_type, e.location_text
+                    e.id as equipment_id, e.code as equipment_code, e.equipment_type, e.location_text,
+                    e.status as equipment_status, e.next_recharge_on, e.next_inspection_on, e.expires_on
                from risk_map_markers k
                left join iperc_rows r on r.id = k.iperc_row_id
                left join iperc_versions v on v.id = r.iperc_version_id
@@ -45,6 +46,7 @@ class LegendController extends Controller
               where k.risk_map_id = ? and k.deleted_at is null order by k.y_pct, k.x_pct', [$id]);
 
         $place = implode(' · ', array_filter([$map->site_name, $map->area_name, $map->floor_label]));
+        $today = now('America/Lima')->toDateString();
         // SCR-MAP-04: al tocar un marcador se ven riesgo, nivel y controles de la fila IPERC vinculada.
         $controls = [];
         $rowIds = array_values(array_unique(array_filter(array_column($markers, 'row_id'))));
@@ -59,7 +61,7 @@ class LegendController extends Controller
 
         return response()->json(['data' => [
             'map' => [...(array) $map, 'place' => $place],
-            'markers' => array_map(function ($k) use ($place, $controls) {
+            'markers' => array_map(function ($k) use ($place, $controls, $today) {
                 $band = $k->level_bands ? collect(json_decode($k->level_bands, true) ?: [])->firstWhere('code', $k->level) : null;
 
                 return [
@@ -73,7 +75,10 @@ class LegendController extends Controller
                         'stale' => $k->row_deleted !== null || $k->version_status === 'obsolete',
                         'controls' => $controls[$k->row_id] ?? [],
                     ] : null,
-                    'equipment' => $k->equipment_id ? ['id' => $k->equipment_id, 'code' => $k->equipment_code, 'type' => $k->equipment_type, 'location' => $k->location_text] : null,
+                    'equipment' => $k->equipment_id ? ['id' => $k->equipment_id, 'code' => $k->equipment_code, 'type' => $k->equipment_type, 'location' => $k->location_text,
+                        // RN-MAP-08: vencido o fuera de servicio se pinta en rojo también en el teléfono y en el afiche.
+                        'expired' => $k->equipment_status === 'out_of_service'
+                            || collect([$k->next_recharge_on, $k->next_inspection_on, $k->expires_on])->filter()->contains(fn ($d) => substr((string) $d, 0, 10) < $today)] : null,
                 ];
             }, $markers),
         ]]);

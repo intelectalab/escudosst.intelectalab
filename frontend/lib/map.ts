@@ -27,7 +27,7 @@ export type LegendMarker = {
     stale: boolean;
     controls: { hierarchy: string; label: string; description: string }[];
   } | null;
-  equipment: { id: string; code: string; type: string; location: string | null } | null;
+  equipment: { id: string; code: string; type: string; location: string | null; expired?: boolean } | null;
 };
 
 export type Legend = {
