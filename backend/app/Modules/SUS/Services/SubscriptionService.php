@@ -3,9 +3,11 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Modules\SUS\Support\BillingPeriods;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Acciones del dueño de la plataforma sobre una suscripción (SCR-SUS-02, docs/06 §20).
@@ -187,27 +189,42 @@ class SubscriptionService
             throw $this->conflict('Esta suscripción no admite pagos desde aquí.');
         }
 
-        $result = $this->db()->transaction(function () use ($sub, $data, $actor) {
-            $step = $sub->billing_period === 'annual' ? 'years' : 'months';
+        $current = BillingPeriods::monthsFor($sub->billing_period, (int) $sub->period_months);
+        $months = isset($data['period_months']) ? (int) $data['period_months'] : $current;
+        if ($months !== $current) {
+            $offered = BillingPeriods::offered(
+                $sub->plan_billing_periods === null ? [] : array_map(fn ($x) => trim($x, '"'), explode(',', trim($sub->plan_billing_periods, '{}'))),
+                $sub->plan_extra_periods
+            );
+            if (! in_array($months, $offered, true)) {
+                throw ValidationException::withMessages(['period_months' => 'El plan de esta empresa no se cobra con ese periodo.']);
+            }
+        }
+
+        if ((int) $data['periods'] * $months > 36) {
+            throw ValidationException::withMessages(['periods' => 'Un pago cubre hasta 36 meses.']);
+        }
+
+        $result = $this->db()->transaction(function () use ($sub, $data, $actor, $months, $current) {
             $period = $this->db()->selectOne(
-                "select base, base + make_interval({$step} => ?) as until from (
+                "select base, base + make_interval(months => ?) as until from (
                     select case
                              when ? in ('active', 'trialing') then greatest(now(), coalesce(case when ? = 'trialing' then ?::timestamptz else ?::timestamptz end, now()))
                              when ? = 'past_due' then coalesce(?::timestamptz, now())
                              else now() end as base
                  ) x",
-                [(int) $data['periods'], $sub->status, $sub->status, $sub->trial_ends_at, $sub->current_period_end, $sub->status, $sub->current_period_end]
+                [(int) $data['periods'] * $months, $sub->status, $sub->status, $sub->trial_ends_at, $sub->current_period_end, $sub->status, $sub->current_period_end]
             );
 
             $amount = round((float) $data['amount'], 2);
-            $plural = $sub->billing_period === 'annual' ? ((int) $data['periods'] === 1 ? 'año' : 'años') : ((int) $data['periods'] === 1 ? 'mes' : 'meses');
+            $cover = BillingPeriods::coverText($months, (int) $data['periods']);
             $invoiceId = $this->db()->selectOne(
                 "insert into invoices (account_id, subscription_id, document_type, issue_on, due_on, customer_tax_id, customer_name,
                                        subtotal, tax, total, lines, status, sunat_status, created_by)
                  values (?, ?, 'invoice', ?::date, ?::date, ?, ?, ?, 0, ?, ?::jsonb, 'paid', 'pending', ?) returning id",
                 [
                     $sub->account_id, $sub->id, $data['paid_at'], $period->base, $sub->ruc, $sub->legal_name, $amount, $amount,
-                    json_encode([['description' => "Plan {$sub->plan_name} · {$data['periods']} {$plural}", 'amount' => $amount, 'note' => $data['note'] ?? null]], JSON_UNESCAPED_UNICODE),
+                    json_encode([['description' => "Plan {$sub->plan_name} · {$cover}", 'amount' => $amount, 'note' => $data['note'] ?? null]], JSON_UNESCAPED_UNICODE),
                     $actor,
                 ]
             )->id;
@@ -220,8 +237,8 @@ class SubscriptionService
 
             $this->db()->update(
                 "update subscriptions set status = 'active', current_period_start = ?, current_period_end = ?, grace_until = null,
-                        cancel_reason = null, updated_by = ? where id = ?",
-                [$period->base, $period->until, $actor, $sub->id]
+                        cancel_reason = null, billing_period = ?, period_months = ?, updated_by = ? where id = ?",
+                [$period->base, $period->until, BillingPeriods::periodFor($months), $months, $actor, $sub->id]
             );
             $modules = $this->refresh($sub->company_id);
             $this->accounts->audit($actor, 'payment_registered', 'subscriptions', $sub->id, [
@@ -232,8 +249,9 @@ class SubscriptionService
                 'method' => $data['method'],
                 'reference' => $data['reference'] ?? null,
                 'periods' => (int) $data['periods'],
-                'before' => ['status' => $sub->status, 'period_end' => $sub->current_period_end],
-                'after' => ['status' => 'active', 'period_end' => $period->until],
+                'period_months' => $months,
+                'before' => ['status' => $sub->status, 'period_end' => $sub->current_period_end, 'period_months' => $current],
+                'after' => ['status' => 'active', 'period_end' => $period->until, 'period_months' => $months],
                 'modules' => $modules,
             ], $data['note'] ?? null);
 
@@ -258,7 +276,7 @@ class SubscriptionService
                         grace_until = null,
                         current_period_start = case when ? = 'active' and (current_period_end is null or current_period_end < now()) then now() else current_period_start end,
                         current_period_end = case when ? = 'active' and (current_period_end is null or current_period_end < now())
-                                                  then now() + case when billing_period = 'annual' then interval '1 year' else interval '1 month' end
+                                                  then now() + make_interval(months => period_months)
                                                   else current_period_end end
                   where id = ?",
                 [$status, $actor, $status, $reason, $status, $status, $sub->id]
@@ -297,7 +315,8 @@ class SubscriptionService
     private function find(string $id): object
     {
         $sub = Str::isUuid($id) ? $this->db()->selectOne(
-            'select s.*, p.code as plan_code, p.name as plan_name, coalesce(c.trade_name, c.legal_name) as company_name,
+            'select s.*, p.code as plan_code, p.name as plan_name, p.billing_periods as plan_billing_periods, p.extra_periods as plan_extra_periods,
+                    coalesce(c.trade_name, c.legal_name) as company_name,
                     c.legal_name, c.ruc, a.billing_email
                from subscriptions s join plans p on p.id = s.plan_id left join companies c on c.id = s.company_id
                join accounts a on a.id = s.account_id

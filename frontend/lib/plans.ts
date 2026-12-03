@@ -46,7 +46,24 @@ export function formatLimit(v: number | null, unit?: string): string {
   return v.toLocaleString("es-PE") + (unit ? ` ${unit}` : "");
 }
 
+/** Nombre de un periodo por sus meses: «Mensual», «Trimestral (cada 3 meses)», «Cada 4 meses», «Anual». */
+export function periodLabel(months: number): string {
+  if (months === 1) return "Mensual";
+  if (months === 12) return "Anual";
+  if (months === 3) return "Trimestral (cada 3 meses)";
+  if (months === 6) return "Semestral (cada 6 meses)";
+  return `Cada ${months} meses`;
+}
+
+/** Meses de cada periodo que ofrece el plan, de menor a mayor. */
+export function offeredMonths(p: Pick<PlanSummary, "billing_periods" | "extra_periods">): number[] {
+  const m = [...(p.billing_periods.includes("monthly") ? [1] : []), ...(p.extra_periods ?? []).map((x) => x.months), ...(p.billing_periods.includes("annual") ? [12] : [])];
+  return [...new Set(m)].sort((a, b) => a - b);
+}
+
+/** «mensual, trimestral y anual» (las tarjetas de plan). */
 export function periodsText(p: PlanSummary): string {
-  const map = { monthly: "mensual", annual: "anual" } as const;
-  return p.billing_periods.map((x) => map[x]).join(" y ");
+  const short = (m: number) => (m === 1 ? "mensual" : m === 12 ? "anual" : m === 3 ? "trimestral" : m === 6 ? "semestral" : `cada ${m} meses`);
+  const list = offeredMonths(p).map(short);
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list[list.length - 1]}` : (list[0] ?? "");
 }

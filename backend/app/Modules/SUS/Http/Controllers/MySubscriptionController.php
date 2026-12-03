@@ -5,7 +5,9 @@ namespace App\Modules\SUS\Http\Controllers;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\SUS\Services\PlanLimits;
 use App\Modules\SUS\Services\SubscriptionNotifier;
+use App\Modules\SUS\Support\BillingPeriods;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -25,7 +27,7 @@ class MySubscriptionController extends Controller
     {
         $context = app(CompanyContext::class);
         $s = DB::selectOne(
-            "select s.status, s.billing_period, s.trial_ends_at, s.current_period_end, s.grace_until, p.code as plan_code, p.name as plan_name,
+            "select s.status, s.billing_period, s.period_months, s.trial_ends_at, s.current_period_end, s.grace_until, p.code as plan_code, p.name as plan_name,
                     ((case when s.status = 'trialing' then s.trial_ends_at else s.current_period_end end) at time zone 'America/Lima')::date
                       - (now() at time zone 'America/Lima')::date as days_left
                from subscriptions s join plans p on p.id = s.plan_id
@@ -38,6 +40,8 @@ class MySubscriptionController extends Controller
             'status' => $s->status,
             'plan_code' => $s->plan_code,
             'plan_name' => $s->plan_name,
+            'billing_period' => $s->billing_period,
+            'period_label' => BillingPeriods::label(BillingPeriods::monthsFor($s->billing_period, (int) $s->period_months)),
             'trial_ends_at' => $s->trial_ends_at,
             'current_period_end' => $s->current_period_end,
             'grace_until' => $s->grace_until,
@@ -56,17 +60,18 @@ class MySubscriptionController extends Controller
     {
         $this->billingOnly();
         $company = app(CompanyContext::class)->companyId;
-        $s = DB::selectOne("select s.id, s.status, s.billing_period, s.started_at, s.trial_ends_at, s.current_period_end, p.code, p.name, p.max_workers, p.max_sites, p.max_companies
+        $s = DB::selectOne("select s.id, s.status, s.billing_period, s.period_months, s.started_at, s.trial_ends_at, s.current_period_end, p.code, p.name, p.max_workers, p.max_sites, p.max_companies
                               from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null
                              order by (s.status not in ('cancelled')) desc, s.started_at desc limit 1", [$company]);
-        $addons = $s ? DB::select("select a.code, a.name, sa.status from subscription_addons sa join addons a on a.id = sa.addon_id
-                                    where sa.subscription_id = ? and sa.deleted_at is null and (sa.company_id is null or sa.company_id = ?) order by a.name", [$s->id, $company]) : [];
+        $addons = $s ? DB::select('select a.code, a.name, sa.status from subscription_addons sa join addons a on a.id = sa.addon_id
+                                    where sa.subscription_id = ? and sa.deleted_at is null and (sa.company_id is null or sa.company_id = ?) order by a.name', [$s->id, $company]) : [];
         $modules = DB::select("select m.code, m.name, m.group_number, m.is_addon, coalesce(f.mode, 'locked') as mode, coalesce(f.company_enabled, true) as company_enabled
                                  from modules m left join feature_flags f on f.module_code = m.code and f.deleted_at is null and f.company_id = ?
                                 where m.deleted_at is null order by m.group_number, m.number", [$company]);
 
         return response()->json(['data' => [
-            'plan' => $s ? ['code' => $s->code, 'name' => $s->name, 'status' => $s->status, 'billing_period' => $s->billing_period, 'started_at' => $s->started_at,
+            'plan' => $s ? ['code' => $s->code, 'name' => $s->name, 'status' => $s->status, 'billing_period' => $s->billing_period,
+                'period_months' => $months = BillingPeriods::monthsFor($s->billing_period, (int) $s->period_months), 'period_label' => BillingPeriods::label($months), 'started_at' => $s->started_at,
                 'trial_ends_at' => $s->trial_ends_at, 'current_period_end' => $s->current_period_end, 'limits' => ['workers' => $s->max_workers, 'sites' => $s->max_sites, 'companies' => $s->max_companies],
                 'price' => 'Por definir'] : null,
             // docs/03 §5: uso de cada límite del plan frente a su tope (null = sin límite; almacenamiento en GB).
@@ -96,7 +101,7 @@ class MySubscriptionController extends Controller
     /** @return array<string, array{used: int|float, limit: ?int}> */
     private function usage(): array
     {
-        $u = \App\Modules\SUS\Services\PlanLimits::summary();
+        $u = PlanLimits::summary();
         $u['storage']['used'] = round($u['storage']['used'] / 1073741824, 2);
 
         return $u;
@@ -105,7 +110,7 @@ class MySubscriptionController extends Controller
     private function billingOnly(): void
     {
         if (! in_array(app(CompanyContext::class)->roleCode, SubscriptionNotifier::RECIPIENT_ROLES, true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('«Mi suscripción» la ve quien administra la cuenta.');
+            throw ApiProblem::forbidden('«Mi suscripción» la ve quien administra la cuenta.');
         }
     }
 

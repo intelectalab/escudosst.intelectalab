@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney, isValidRuc, SECTORS } from "@/lib/accounts";
 import type { LegalParameter } from "@/lib/catalogs";
-import { PLAN_ACCENT } from "@/lib/plans";
+import { offeredMonths, PLAN_ACCENT, periodLabel } from "@/lib/plans";
 import type { PlanMatrix } from "@/lib/types";
 
 
@@ -22,7 +22,8 @@ type Form = {
   headcount: string;
   start: "trial" | "active";
   plan: "E" | "P" | "C" | null;
-  billing_period: "monthly" | "annual";
+  /** Meses del periodo de cobro; null = el periodo predeterminado del plan. */
+  period_months: number | null;
   admin_name: string;
   admin_email: string;
   account_type: "direct" | "group";
@@ -38,7 +39,7 @@ const INITIAL: Form = {
   headcount: "",
   start: "trial",
   plan: null,
-  billing_period: "monthly",
+  period_months: null,
   admin_name: "",
   admin_email: "",
   account_type: "direct",
@@ -72,6 +73,19 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
   const [saving, setSaving] = useState(false);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  // Periodos que ofrece el plan elegido (la prueba es Profesional) y el que se propone: el predeterminado del plan.
+  const selectedPlan = plans.find((p) => p.code === (form.start === "trial" ? "P" : form.plan));
+  const periodOptions = selectedPlan ? offeredMonths(selectedPlan) : [1, 12];
+  const planDefault = selectedPlan && periodOptions.includes(selectedPlan.default_period_months) ? selectedPlan.default_period_months : (periodOptions[0] ?? 1);
+  const periodMonths = form.period_months !== null && periodOptions.includes(form.period_months) ? form.period_months : planDefault;
+  const periodAmount = (m: number): number | null => {
+    const monthly = selectedPlan?.price_reference;
+    if (monthly == null) return null;
+    if (m === 1) return Number(monthly);
+    if (m === 12) return Number(monthly) * 12 * (1 - annualDiscount / 100);
+    const own = selectedPlan?.extra_periods.find((x) => x.months === m)?.price;
+    return own ?? Number(monthly) * m;
+  };
   const err = (k: string) => errors[k]?.[0];
 
   const rucHint =
@@ -95,6 +109,7 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
         method: "POST",
         body: {
           ...form,
+          period_months: periodMonths,
           headcount: form.headcount === "" ? null : Number(form.headcount),
           plan: form.start === "trial" ? null : form.plan,
           trade_name: form.trade_name.trim() || null,
@@ -212,26 +227,28 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
             </p>
             <ChoiceCards
               label="Periodo de cobro"
-              value={form.billing_period}
-              onChange={(v) => set("billing_period", v)}
-              options={(["monthly", "annual"] as const).map((v) => {
-                const monthly = plans.find((p) => p.code === (form.start === "trial" ? "P" : form.plan))?.price_reference;
-                const amount = monthly == null ? null : v === "annual" ? Number(monthly) * 12 * (1 - annualDiscount / 100) : Number(monthly);
+              columns={Math.min(3, Math.max(2, periodOptions.length)) as 2 | 3}
+              value={String(periodMonths)}
+              onChange={(v) => set("period_months", Number(v))}
+              options={periodOptions.map((m) => {
+                const amount = periodAmount(m);
+                const every = m === 1 ? "cada mes" : m === 12 ? "al año" : `cada ${m} meses`;
                 return {
-                  value: v,
-                  title: v === "monthly" ? "Mensual" : "Anual",
+                  value: String(m),
+                  title: periodLabel(m),
+                  badge: m === planDefault ? "Predeterminado" : undefined,
                   detail:
                     amount == null
-                      ? v === "monthly"
+                      ? m === 1
                         ? "Un pago cada mes."
-                        : `Un solo pago por el año${annualDiscount ? ` (−${annualDiscount}%)` : ""}.`
-                      : v === "monthly"
-                        ? `${formatMoney(amount)} cada mes.`
-                        : `${formatMoney(amount)} al año${annualDiscount ? ` (−${annualDiscount}%)` : " (12 meses)"}.`,
+                        : m === 12
+                          ? `Un solo pago por el año${annualDiscount ? ` (−${annualDiscount}%)` : ""}.`
+                          : `Un pago cada ${m} meses.`
+                      : `${formatMoney(amount)} ${every}${m === 12 ? (annualDiscount ? ` (−${annualDiscount}%)` : " (12 meses)") : ""}.`,
                 };
               })}
             />
-            {err("billing_period") && <p className="text-xs font-medium text-bad">● {err("billing_period")}</p>}
+            {(err("period_months") || err("billing_period")) && <p className="text-xs font-medium text-bad">● {err("period_months") ?? err("billing_period")}</p>}
           </div>
         </FormSection>
 

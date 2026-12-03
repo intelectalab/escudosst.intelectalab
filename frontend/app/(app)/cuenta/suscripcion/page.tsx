@@ -9,7 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { CompanyModuleSwitches } from "@/components/modules/CompanyModuleSwitches";
 
 type Detail = {
-  plan: { code: string; name: string; status: string; billing_period: string | null; started_at: string | null; trial_ends_at: string | null; current_period_end: string | null;
+  plan: { code: string; name: string; status: string; billing_period: string | null; period_label?: string; started_at: string | null; trial_ends_at: string | null; current_period_end: string | null;
     limits: { workers: number | null; sites: number | null; companies: number | null }; price: string } | null;
   usage: Record<string, { used: number; limit: number | null }> | null;
   addons: { code: string; name: string; status: string }[];
@@ -42,12 +42,13 @@ export default function MySubscriptionPage() {
       <h1 className="font-display text-2xl font-bold">Mi suscripción</h1>
       {msg && <p role="status" className="rounded-lg bg-ok-soft px-4 py-2 text-sm text-ok">{msg}</p>}
       {d.plan && (
-        <section className="grid gap-3 rounded-xl border border-line bg-surface p-4 text-sm sm:grid-cols-4">
+        <section className="grid gap-3 rounded-xl border border-line bg-surface p-4 text-sm sm:grid-cols-5">
           <div><p className="text-xs text-muted">Plan</p><p className="text-lg font-bold">{d.plan.name}</p></div>
           <div><p className="text-xs text-muted">Estado</p><p className="font-semibold">{STATUS[d.plan.status] ?? d.plan.status}</p></div>
           <div><p className="text-xs text-muted">{d.plan.status === "trialing" ? "Prueba hasta" : "Periodo actual hasta"}</p><p className="font-semibold">{day(d.plan.status === "trialing" ? d.plan.trial_ends_at : d.plan.current_period_end)}</p></div>
+          <div><p className="text-xs text-muted">Pago</p><p className="font-semibold">{d.plan.period_label ?? "—"}</p></div>
           <div><p className="text-xs text-muted">Precio</p><p className="font-semibold">{d.plan.price}</p></div>
-          <div className="sm:col-span-4"><button type="button" className="rounded-lg bg-brand px-4 py-2 font-semibold text-white" onClick={() => ask()}>Solicitar mejora del plan</button></div>
+          <div className="sm:col-span-5"><button type="button" className="rounded-lg bg-brand px-4 py-2 font-semibold text-white" onClick={() => ask()}>Solicitar mejora del plan</button></div>
         </section>
       )}
       {d.usage && (

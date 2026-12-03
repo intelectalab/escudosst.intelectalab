@@ -2,6 +2,7 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use App\Core\Support\Sectors;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -38,11 +39,13 @@ class AccountsController extends Controller
             'ruc' => ['required', 'digits:11'],
             'legal_name' => ['required', 'string', 'min:3', 'max:160'],
             'trade_name' => ['nullable', 'string', 'max:120'],
-            'economic_sector' => ['nullable', 'in:'.\App\Core\Support\Sectors::csv()],
+            'economic_sector' => ['nullable', 'in:'.Sectors::csv()],
             'headcount' => ['required', 'integer', 'min:1', 'max:1000000'],
             'start' => ['required', 'in:trial,active'],
             'plan' => ['required_if:start,active', 'nullable', 'in:E,P,C'],
-            'billing_period' => ['required', 'in:monthly,annual'],
+            // Periodo de cobro: meses de uno de los periodos del plan (1 mensual, 12 anual, otro N). Vacío = el predeterminado del plan.
+            'period_months' => ['nullable', 'integer', 'min:1', 'max:24'],
+            'billing_period' => ['nullable', 'in:monthly,annual'],
             'billing_email' => ['nullable', 'email:rfc', 'max:160'],
             'billing_phone' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string', 'max:500'],

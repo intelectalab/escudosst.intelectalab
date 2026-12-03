@@ -77,6 +77,8 @@ class SubscriptionsController extends Controller
             'paid_at' => ['required', 'date', 'before_or_equal:today'],
             'reference' => ['nullable', 'string', 'max:60'],
             'periods' => ['required', 'integer', 'min:1', 'max:12'],
+            // Periodo que se paga (meses): se propone el de la suscripción; si se elige otro del plan, la suscripción pasa a él.
+            'period_months' => ['nullable', 'integer', 'min:1', 'max:24'],
             'note' => ['nullable', 'string', 'max:300'],
         ], [
             'amount.required' => 'Escribe el monto pagado.',

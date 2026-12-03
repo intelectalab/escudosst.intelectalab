@@ -3,11 +3,15 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Support\Ruc;
+use App\Modules\SUS\Mail\SubscriptionNoticeMail;
+use App\Modules\SUS\Support\BillingPeriods;
 use App\Modules\SUS\Support\Pricing;
 use App\Modules\USR\Services\InvitationService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -111,19 +115,20 @@ class AccountsService
             throw $this->validation('ruc', $actorUserId ? 'Ya existe una empresa con este RUC.' : 'Esta empresa ya está registrada en EscudoSST. Si eres parte de ella, pide acceso a su administrador o inicia sesión.');
         }
         // Una sola prueba por RUC (docs/03 §9), aunque la empresa anterior se haya dado de baja.
-        if ($data['start'] === 'trial' && $this->db()->selectOne("select 1 from accounts where tax_id = ? and trial_used_at is not null", [$ruc])) {
+        if ($data['start'] === 'trial' && $this->db()->selectOne('select 1 from accounts where tax_id = ? and trial_used_at is not null', [$ruc])) {
             throw $this->validation('ruc', 'Este RUC ya usó su prueba gratuita. Escríbenos para contratar un plan.');
         }
 
         $trial = $data['start'] === 'trial';
         $planCode = $trial ? 'P' : $data['plan'];   // docs/03 §9: la prueba es Profesional completo, sin complementos
-        $plan = $this->db()->selectOne("select id, code, name from plans where code = ? and is_active and deleted_at is null and code <> 'K'", [$planCode]);
+        $plan = $this->db()->selectOne("select id, code, name, billing_periods, extra_periods, default_period_months from plans where code = ? and is_active and deleted_at is null and code <> 'K'", [$planCode]);
         if (! $plan) {
             throw $this->validation('plan', 'Ese plan no está activo.');
         }
+        $months = $this->periodMonths($plan, $data);
 
         $email = Str::lower(trim($data['admin_email']));
-        $result = $this->db()->transaction(function () use ($data, $ruc, $trial, $plan, $email, $actorUserId) {
+        $result = $this->db()->transaction(function () use ($data, $ruc, $trial, $plan, $email, $actorUserId, $months) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId ?? '']);
 
             $accountId = $this->db()->selectOne(
@@ -146,17 +151,17 @@ class AccountsService
                 ]
             )->id;
 
-            $period = $data['billing_period'];
+            $period = BillingPeriods::periodFor($months);
             $start = now();
             $end = $trial ? $start->copy()->addDays(config('escudo.subscriptions.trial_days'))
                 : (! empty($data['prepaid']) ? $start->copy()   // alta desde una cotización: el periodo lo abre el pago que se registra enseguida
-                    : ($period === 'annual' ? $start->copy()->addYear() : $start->copy()->addMonth()));
+                    : $start->copy()->addMonthsNoOverflow($months));
 
             $subscriptionId = $this->db()->selectOne(
-                'insert into subscriptions (account_id, company_id, plan_id, status, billing_period, started_at, trial_ends_at,
+                'insert into subscriptions (account_id, company_id, plan_id, status, billing_period, period_months, started_at, trial_ends_at,
                                             current_period_start, current_period_end, created_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id',
-                [$accountId, $companyId, $plan->id, $trial ? 'trialing' : 'active', $period, $start, $trial ? $end : null, $start, $end, $actorUserId]
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id',
+                [$accountId, $companyId, $plan->id, $trial ? 'trialing' : 'active', $period, $months, $start, $trial ? $end : null, $start, $end, $actorUserId]
             )->id;
 
             // Sede principal, área General, criterios, tableros y feature flags desde la suscripción.
@@ -179,6 +184,7 @@ class AccountsService
                 'plan' => $plan->code,
                 'status' => $trial ? 'trialing' : 'active',
                 'billing_period' => $period,
+                'period_months' => $months,
                 'admin' => $email,
             ]);
 
@@ -244,10 +250,11 @@ class AccountsService
         if ($this->db()->selectOne('select 1 from companies where ruc = ? and deleted_at is null', [$ruc])) {
             throw $this->validation('ruc', "Ya existe una empresa con el RUC {$ruc}.");
         }
-        $plan = $this->db()->selectOne("select id, code from plans where code = ? and is_active and deleted_at is null and code <> 'K'", [$data['plan']]);
+        $plan = $this->db()->selectOne("select id, code, billing_periods, extra_periods, default_period_months from plans where code = ? and is_active and deleted_at is null and code <> 'K'", [$data['plan']]);
         if (! $plan) {
             throw $this->validation('plan', 'Ese plan no está activo.');
         }
+        $months = $this->periodMonths($plan, $data);
         $account = $this->findAccount($accountId);
         // RN-TEN-02: la cuenta no supera el número de empresas activas que permite su plan vigente (si el plan lo limita).
         $limit = $this->db()->selectOne(
@@ -260,13 +267,13 @@ class AccountsService
             if ($active >= (int) $limit->m) {
                 throw $this->validation('plan', "El plan de la cuenta permite hasta {$limit->m} empresa(s) activa(s): mejora el plan para agregar otra.");
             }
-            $pct = (int) \App\Core\Support\LegalParams::number('companies_limit_alert_pct', 90);
+            $pct = (int) LegalParams::number('companies_limit_alert_pct', 90);
             if (($active + 1) * 100 >= $pct * (int) $limit->m) {
                 try {
                     $admins = $this->db()->select("select distinct u.email, u.full_name from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
                                                      join companies c on c.id = m.company_id where c.account_id = ? and coalesce(r.base_role_code, r.code) = 'account_admin' and m.status = 'active' and m.deleted_at is null", [$accountId]);
                     foreach ($admins as $a) {
-                        \Illuminate\Support\Facades\Mail::to($a->email)->send(new \App\Modules\SUS\Mail\SubscriptionNoticeMail($a->full_name, 'Llegas al límite de empresas de tu plan',
+                        Mail::to($a->email)->send(new SubscriptionNoticeMail($a->full_name, 'Llegas al límite de empresas de tu plan',
                             'Con esta empresa tu cuenta usa '.($active + 1)." de {$limit->m} empresas que permite el plan.", 'info', rtrim((string) config('escudo.frontend_url'), '/').'/cuenta'));
                     }
                 } catch (\Throwable) {
@@ -274,7 +281,7 @@ class AccountsService
             }
         }
 
-        $ids = $this->db()->transaction(function () use ($accountId, $account, $data, $ruc, $plan, $actorUserId) {
+        $ids = $this->db()->transaction(function () use ($accountId, $account, $data, $ruc, $plan, $actorUserId, $months) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId]);
             $headcount = (int) $data['headcount'];
             $companyId = $this->db()->selectOne(
@@ -286,11 +293,11 @@ class AccountsService
                 ]
             )->id;
             $start = now();
-            $end = ! empty($data['prepaid']) ? $start->copy() : ($data['billing_period'] === 'annual' ? $start->copy()->addYear() : $start->copy()->addMonth());
+            $end = ! empty($data['prepaid']) ? $start->copy() : $start->copy()->addMonthsNoOverflow($months);
             $subscriptionId = $this->db()->selectOne(
-                "insert into subscriptions (account_id, company_id, plan_id, status, billing_period, started_at, current_period_start, current_period_end, created_by)
-                 values (?, ?, ?, 'active', ?, ?, ?, ?, ?) returning id",
-                [$accountId, $companyId, $plan->id, $data['billing_period'], $start, $start, $end, $actorUserId]
+                "insert into subscriptions (account_id, company_id, plan_id, status, billing_period, period_months, started_at, current_period_start, current_period_end, created_by)
+                 values (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?) returning id",
+                [$accountId, $companyId, $plan->id, BillingPeriods::periodFor($months), $months, $start, $start, $end, $actorUserId]
             )->id;
             $this->db()->select('select seed_company_defaults(?)', [$companyId]);
             if ($account->account_type === 'direct') {
@@ -300,7 +307,8 @@ class AccountsService
                 'account_id' => $accountId,
                 'company' => ['id' => $companyId, 'ruc' => $ruc, 'legal_name' => $data['legal_name']],
                 'plan' => $plan->code,
-                'billing_period' => $data['billing_period'],
+                'billing_period' => BillingPeriods::periodFor($months),
+                'period_months' => $months,
             ]);
 
             return compact('companyId', 'subscriptionId');
@@ -458,13 +466,46 @@ class AccountsService
         ];
     }
 
+    /**
+     * Meses del periodo con que nace la suscripción: los que se eligieron (period_months, o billing_period mensual/anual
+     * de las cotizaciones) o, si no se eligió, el periodo predeterminado del plan. Elegido a mano, debe ofrecerlo el plan.
+     */
+    private function periodMonths(object $plan, array $data): int
+    {
+        $offered = BillingPeriods::offered($this->pgArray($plan->billing_periods), $plan->extra_periods);
+        if (isset($data['period_months']) && $data['period_months'] !== null && $data['period_months'] !== '') {
+            $months = (int) $data['period_months'];
+            if (! in_array($months, $offered, true)) {
+                throw $this->validation('period_months', 'El plan elegido no se cobra con ese periodo.');
+            }
+
+            return $months;
+        }
+        if (in_array($data['billing_period'] ?? null, ['monthly', 'annual'], true)) {
+            return $data['billing_period'] === 'annual' ? 12 : 1;
+        }
+        $default = (int) $plan->default_period_months;
+
+        return in_array($default, $offered, true) ? $default : ($offered[0] ?? 1);
+    }
+
+    /** @return list<string> Arreglo de Postgres (texto «{a,b}» o, desde to_jsonb, una lista). */
+    private function pgArray(mixed $v): array
+    {
+        if (is_array($v)) {
+            return array_values($v);
+        }
+
+        return $v === null || $v === '{}' ? [] : array_map(fn ($x) => trim($x, '"'), explode(',', trim($v, '{}')));
+    }
+
     private function companySubscriptionsSql(): string
     {
         return "select c.id as company_id, c.account_id, c.ruc, c.legal_name, c.trade_name, c.headcount_declared, c.sst_model,
                        c.status as company_status, c.created_at as company_created_at,
-                       s.id as subscription_id, s.status, s.billing_period, s.started_at, s.trial_ends_at,
+                       s.id as subscription_id, s.status, s.billing_period, s.period_months, s.started_at, s.trial_ends_at,
                        s.current_period_end, s.grace_until, s.cancel_reason, p.code as plan_code, p.name as plan_name,
-                       p.price_reference as plan_price,
+                       p.price_reference as plan_price, p.billing_periods as plan_billing_periods, p.extra_periods as plan_extra_periods,
                        (select count(*) from subscription_addons sa
                          where sa.subscription_id = s.id and sa.status = 'active' and sa.deleted_at is null) as addons_count,
                        (select sum(ad.price_reference * sa.quantity) from subscription_addons sa join addons ad on ad.id = sa.addon_id
@@ -483,6 +524,9 @@ class AccountsService
 
     private function companyRow(array $r): array
     {
+        $months = 1;
+        $priced = $r['plan_price'] !== null && (int) ($r['addons_unpriced'] ?? 0) === 0;
+
         return [
             'id' => $r['company_id'],
             'ruc' => trim($r['ruc']),
@@ -497,6 +541,8 @@ class AccountsService
                 'plan_code' => $r['plan_code'],
                 'plan_name' => $r['plan_name'],
                 'billing_period' => $r['billing_period'],
+                'period_months' => $months = BillingPeriods::monthsFor($r['billing_period'], $r['period_months'] === null ? null : (int) $r['period_months']),
+                'period_label' => BillingPeriods::label($months),
                 'started_at' => $r['started_at'],
                 'trial_ends_at' => $r['trial_ends_at'],
                 'current_period_end' => $r['current_period_end'],
@@ -504,8 +550,10 @@ class AccountsService
                 'cancel_reason' => $r['cancel_reason'],
                 'addons_count' => (int) $r['addons_count'],
                 // Monto de un periodo (plan + complementos activos). Null si algún precio está «por definir».
-                'period_price' => $r['plan_price'] === null || (int) $r['addons_unpriced'] > 0 ? null
-                    : Pricing::forPeriod((float) $r['plan_price'] + (float) ($r['addons_price'] ?? 0), $r['billing_period'], $this->annualDiscount ??= Pricing::annualDiscountPct('platform')),
+                'period_price' => $priced ? BillingPeriods::price((float) $r['plan_price'], (float) ($r['addons_price'] ?? 0), $months, $r['plan_extra_periods'], $this->annualDiscount ??= Pricing::annualDiscountPct('platform')) : null,
+                // Periodos que ofrece el plan, con su monto: el registro de pago propone el actual y permite cambiarlo.
+                'period_options' => BillingPeriods::options($this->pgArray($r['plan_billing_periods']), $r['plan_extra_periods'], $priced ? (float) $r['plan_price'] : null,
+                    (float) ($r['addons_price'] ?? 0), $this->annualDiscount ??= Pricing::annualDiscountPct('platform'), $priced),
             ] : null,
         ];
     }

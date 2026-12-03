@@ -290,17 +290,30 @@ export function RemoveAddonModal({ company, addon, onClose, onDone }: { company:
 export function RegisterPaymentModal({ company, onClose, onDone }: { company: CompanyDetail; onClose: () => void; onDone: Done }) {
   const sub = company.subscription!;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  // Periodos que ofrece el plan; se propone el de la suscripción (si el plan ya no lo ofrece, igual se muestra).
+  const options = (sub.period_options ?? []).some((o) => o.months === sub.period_months)
+    ? sub.period_options
+    : [{ months: sub.period_months, label: sub.period_label, price: sub.period_price }, ...(sub.period_options ?? [])];
+  const priceOf = (months: number) => options.find((o) => o.months === months)?.price ?? null;
   // Monto sugerido = precio del periodo × periodos que cubre; se puede corregir (p. ej., un precio pactado).
-  const suggested = (n: number) => (sub.period_price == null ? "" : String(Math.round(sub.period_price * n * 100) / 100));
-  const [form, setForm] = useState({ amount: suggested(1), method: "transfer", paid_at: today, reference: "", periods: "1", note: "" });
+  const suggested = (months: number, n: number) => {
+    const price = priceOf(months);
+    return price == null ? "" : String(Math.round(price * n * 100) / 100);
+  };
+  const [form, setForm] = useState({ amount: suggested(sub.period_months, 1), method: "transfer", paid_at: today, reference: "", periods: "1", months: String(sub.period_months), note: "" });
   const [amountTouched, setAmountTouched] = useState(false);
   const { saving, error, fieldErrors, run } = useAction();
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
-  const unit = sub.billing_period === "annual" ? ["año", "años"] : ["mes", "meses"];
+  // Hasta 12 periodos por pago (anual: 3 años; otros periodos: hasta 24 meses en total).
+  const maxPeriods = (m: number) => (m === 12 ? 3 : m === 1 ? 12 : Math.max(1, Math.min(12, Math.floor(24 / m))));
+  const months = Number(form.months);
+  const price = priceOf(months);
+  const cover = (n: number) => (months === 1 ? (n === 1 ? "1 mes" : `${n} meses`) : months === 12 ? (n === 1 ? "1 año" : `${n} años`) : n === 1 ? `${months} meses` : `${n} periodos (${n * months} meses)`);
+  const per = months === 1 ? "mes" : months === 12 ? "año" : `cada ${months} meses`;
   const amountHint =
-    sub.period_price == null
+    price == null
       ? "El plan aún no tiene precio: escribe el monto acordado."
-      : `Precio: ${formatMoney(sub.period_price)} por ${unit[0]}${sub.addons_count ? " (incluye complementos)" : ""}.${amountTouched ? "" : " Puedes cambiarlo."}`;
+      : `Precio: ${formatMoney(price)} ${months === 1 || months === 12 ? "por " : ""}${per}${sub.addons_count ? " (incluye complementos)" : ""}.${amountTouched ? "" : " Puedes cambiarlo."}`;
   const blocked = ["read_only", "trial_expired", "past_due"].includes(sub.status);
 
   async function submit(e: FormEvent) {
@@ -314,6 +327,7 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
           paid_at: form.paid_at,
           reference: form.reference.trim() || null,
           periods: Number(form.periods),
+          period_months: months,
           note: form.note.trim() || null,
         },
       }),
@@ -324,7 +338,7 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
   return (
     <Modal
       title="Registrar pago"
-      subtitle={`${companyName(company)} · plan ${sub.plan_name} ${sub.billing_period === "annual" ? "anual" : "mensual"}`}
+      subtitle={`${companyName(company)} · plan ${sub.plan_name} · ${sub.period_label.toLowerCase()}`}
       icon="file"
       onClose={onClose}
       footer={<Footer onClose={onClose} form="payment" label="Registrar pago" icon="check" saving={saving} />}
@@ -337,6 +351,40 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
             : "El nuevo periodo empieza cuando termina el actual: pagar antes no hace perder días. Le avisamos por correo y en el sistema."}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            label="Periodo"
+            hint={months !== sub.period_months ? `La empresa pasa a pagar ${options.find((o) => o.months === months)?.label.toLowerCase() ?? ""}.` : "El periodo con que paga la empresa."}
+            error={fieldErrors.period_months?.[0]}
+          >
+            <select
+              className="input"
+              value={form.months}
+              onChange={(e) => {
+                const m = Number(e.target.value);
+                const periods = String(Math.min(Number(form.periods), maxPeriods(m)));
+                setForm((f) => ({ ...f, months: e.target.value, periods, amount: amountTouched ? f.amount : suggested(m, Number(periods)) }));
+              }}
+            >
+              {options.map((o) => (
+                <option key={o.months} value={o.months}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="Cubre" error={fieldErrors.periods?.[0]}>
+            <select
+              className="input"
+              value={form.periods}
+              onChange={(e) => setForm((f) => ({ ...f, periods: e.target.value, amount: amountTouched ? f.amount : suggested(months, Number(e.target.value)) }))}
+            >
+              {Array.from({ length: maxPeriods(months) }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {cover(n)}
+                </option>
+              ))}
+            </select>
+          </FormField>
           <FormField label="Monto pagado" hint={amountHint} error={fieldErrors.amount?.[0]}>
             <span className="relative block">
               <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">S/</span>
@@ -352,19 +400,6 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
                 autoFocus
               />
             </span>
-          </FormField>
-          <FormField label="Cubre" error={fieldErrors.periods?.[0]}>
-            <select
-              className="input"
-              value={form.periods}
-              onChange={(e) => setForm((f) => ({ ...f, periods: e.target.value, amount: amountTouched ? f.amount : suggested(Number(e.target.value)) }))}
-            >
-              {Array.from({ length: sub.billing_period === "annual" ? 3 : 12 }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  {n} {n === 1 ? unit[0] : unit[1]}
-                </option>
-              ))}
-            </select>
           </FormField>
           <FormField label="Medio de pago" error={fieldErrors.method?.[0]}>
             <select className="input" value={form.method} onChange={(e) => set("method", e.target.value)}>

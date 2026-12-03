@@ -9,7 +9,10 @@ export type CompanySubscription = {
   status: SubscriptionStatus;
   plan_code: "E" | "P" | "C" | "K";
   plan_name: string;
-  billing_period: "monthly" | "annual";
+  billing_period: "monthly" | "annual" | "months";
+  /** Meses que cubre cada periodo (mensual 1, anual 12, otro N) y su nombre («Trimestral (cada 3 meses)»). */
+  period_months: number;
+  period_label: string;
   started_at: string;
   trial_ends_at: string | null;
   current_period_end: string | null;
@@ -18,6 +21,8 @@ export type CompanySubscription = {
   addons_count: number;
   /** Monto de un periodo (plan + complementos activos, anual con su descuento). Null si algún precio está por definir. */
   period_price: number | null;
+  /** Periodos que ofrece el plan con el monto de cada uno (para registrar el pago). */
+  period_options: { months: number; label: string; price: number | null }[];
 };
 
 export type AccountCompany = {

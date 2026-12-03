@@ -68,7 +68,7 @@ class PublicFormsController extends Controller
             'headcount' => $data['headcount'],
             'start' => 'trial',
             'plan' => null,
-            'billing_period' => 'monthly',
+            'billing_period' => null,   // nace con el periodo predeterminado del plan de prueba
             'admin_name' => trim($data['full_name']),
             'admin_email' => $email,
             'billing_phone' => $data['phone'] ?? null,

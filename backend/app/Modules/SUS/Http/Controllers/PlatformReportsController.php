@@ -6,6 +6,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\SUS\Support\BillingPeriods;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,7 +35,7 @@ class PlatformReportsController extends Controller
         // Suscripción vigente de cada empresa (la más reciente no borrada), con sus complementos activos.
         $rows = $db->select(
             "select a.name as account_name, coalesce(c.trade_name, c.legal_name) as company_name, c.ruc, p.code as plan_code, p.name as plan_name,
-                    x.status, x.billing_period, x.started_at, x.trial_ends_at, x.cancelled_at, x.cancel_reason, c.created_at as company_created_at,
+                    x.status, x.billing_period, x.period_months, x.started_at, x.trial_ends_at, x.cancelled_at, x.cancel_reason, c.created_at as company_created_at,
                     (select string_agg(ad.name, ', ' order by ad.name) from subscription_addons sa join addons ad on ad.id = sa.addon_id
                       where sa.subscription_id = x.id and sa.status = 'active' and sa.deleted_at is null) as addons
                from (select distinct on (s.company_id) s.* from subscriptions s where s.deleted_at is null and s.company_id is not null
@@ -55,7 +56,7 @@ class PlatformReportsController extends Controller
             $drops += (int) $baja;
             $plans[$r->plan_name] = ($plans[$r->plan_name] ?? 0) + (in_array($r->status, ['cancelled', 'trial_expired'], true) ? 0 : 1);
             $data[] = [$r->account_name, $r->company_name, trim((string) $r->ruc), $r->plan_name, $r->addons ?? '', self::STATUS[$r->status] ?? $r->status,
-                $r->billing_period === 'annual' ? 'Anual' : 'Mensual', $lima($r->company_created_at), $lima($r->trial_ends_at), $lima($r->cancelled_at), $r->cancel_reason ?? '',
+                BillingPeriods::label(BillingPeriods::monthsFor($r->billing_period, (int) $r->period_months)), $lima($r->company_created_at), $lima($r->trial_ends_at), $lima($r->cancelled_at), $r->cancel_reason ?? '',
                 $alta ? 'Sí' : 'No', $baja ? 'Sí' : 'No'];
         }
         $byPlan = implode(' · ', array_map(fn ($k, $v) => "{$k}: {$v}", array_keys($plans), $plans));

@@ -93,6 +93,10 @@ export type PlanSummary = {
   price_reference: string | null;
   currency: string;
   billing_periods: ("monthly" | "annual")[];
+  /** Otros periodos de pago (cada N meses, 2 a 24); price null = precio mensual × meses. */
+  extra_periods: { months: number; price: number | null }[];
+  /** Periodo con el que nace la empresa nueva: 1 mensual, 12 anual u otro de extra_periods. */
+  default_period_months: number;
   is_public: boolean;
   is_active: boolean;
   limits: PlanLimits;

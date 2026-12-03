@@ -1,6 +1,7 @@
 "use client";
 
-// «Editar plan» (SCR-SUS-01): pestaña Datos y límites (PATCH /internal/plans/{plan})
+// «Editar plan» (SCR-SUS-01): pestaña Datos y límites (PATCH /internal/plans/{plan}), con el precio, las formas de pago,
+// otros periodos (trimestral, semestral, cada N meses, con precio propio o mensual × meses) y el periodo predeterminado,
 // y pestaña Módulos (PUT /internal/plans/{plan}/modules/{module}, se aplica al momento).
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -13,7 +14,7 @@ import { Switch } from "@/components/ui/Switch";
 import { formatMoney } from "@/lib/accounts";
 import { api, ApiError } from "@/lib/api";
 import type { LegalParameter } from "@/lib/catalogs";
-import { CATALOG_GROUPS, LIMIT_LABELS } from "@/lib/plans";
+import { CATALOG_GROUPS, LIMIT_LABELS, offeredMonths, periodLabel } from "@/lib/plans";
 import type { PlanLimits, PlanMatrix, PlanMatrixModule, PlanSummary } from "@/lib/types";
 
 type Props = {
@@ -35,6 +36,8 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
     annual: plan.billing_periods.includes("annual"),
     is_public: plan.is_public,
     is_active: plan.is_active,
+    extras: (plan.extra_periods ?? []).map((x) => ({ months: x.months, price: x.price == null ? "" : String(x.price) })),
+    default_months: plan.default_period_months ?? 1,
     limits: Object.fromEntries(Object.entries(plan.limits).map(([k, v]) => [k, v === null ? "" : String(v)])) as Record<keyof PlanLimits, string>,
   });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -48,6 +51,25 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
       .catch(() => undefined);
   }, []);
   const monthlyPrice = form.price === "" || isNaN(Number(form.price)) ? null : Number(form.price);
+  const [customMonths, setCustomMonths] = useState("");
+  const [customError, setCustomError] = useState<string | null>(null);
+  const offered = offeredMonths({ billing_periods: [form.monthly && "monthly", form.annual && "annual"].filter(Boolean) as ("monthly" | "annual")[], extra_periods: form.extras.map((x) => ({ months: x.months, price: null })) });
+  // Si el periodo predeterminado deja de ofrecerse (se desmarca), se propone el primero que quede.
+  const defaultMonths = offered.includes(form.default_months) ? form.default_months : (offered[0] ?? 1);
+  const hasExtra = (m: number) => form.extras.some((x) => x.months === m);
+  const toggleExtra = (m: number, on: boolean) =>
+    setForm((f) => ({ ...f, extras: on ? [...f.extras, { months: m, price: "" }].sort((a, b) => a.months - b.months) : f.extras.filter((x) => x.months !== m) }));
+  const setExtraPrice = (m: number, price: string) => setForm((f) => ({ ...f, extras: f.extras.map((x) => (x.months === m ? { ...x, price } : x)) }));
+  function addCustom() {
+    const m = Number(customMonths);
+    if (!Number.isInteger(m) || m < 2 || m > 24) return setCustomError("Escribe de 2 a 24 meses.");
+    if (m === 12) return setCustomError("Cada 12 meses es el pago anual: márcalo en «Formas de pago».");
+    if (hasExtra(m)) return setCustomError("Ese periodo ya está en la lista.");
+    toggleExtra(m, true);
+    setCustomMonths("");
+    setCustomError(null);
+  }
+  const extrasError = Object.entries(errors).find(([k]) => k.startsWith("extra_periods"))?.[1]?.[0];
   const [q, setQ] = useState("");
   const [onlyIncluded, setOnlyIncluded] = useState(false);
 
@@ -80,6 +102,8 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
           description: form.description.trim() || null,
           price_reference: form.price === "" ? null : Number(form.price),
           billing_periods: periods,
+          extra_periods: form.extras.map((x) => ({ months: x.months, price: x.price === "" ? null : Number(x.price) })),
+          default_period_months: defaultMonths,
           is_public: form.is_public,
           is_active: form.is_active,
           limits,
@@ -201,6 +225,100 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
                 </div>
               )}
             </div>
+          </FormSection>
+
+          <FormSection
+            icon="clock"
+            title="Otros periodos de pago"
+            description="Además de mensual y anual, la empresa puede pagar por estos periodos. Deja el precio vacío para cobrar el precio mensual por la cantidad de meses, o escribe un precio con descuento."
+          >
+            <ul className="space-y-2.5">
+              {[3, 6, ...form.extras.map((x) => x.months).filter((m) => m !== 3 && m !== 6)].map((m) => {
+                const on = hasExtra(m);
+                const custom = m !== 3 && m !== 6;
+                const price = form.extras.find((x) => x.months === m)?.price ?? "";
+                return (
+                  <li key={m} className="flex min-h-[2.625rem] flex-wrap items-center gap-x-4 gap-y-2">
+                    <label className="flex min-w-[13rem] flex-1 items-center gap-2.5 text-sm">
+                      <input type="checkbox" className="h-4 w-4" checked={on} onChange={(e) => toggleExtra(m, e.target.checked)} />
+                      {periodLabel(m)}
+                    </label>
+                    {on && (
+                      <span className="flex items-center gap-2">
+                        <span className="w-40">
+                          <AffixInput
+                            prefix="S/"
+                            inputMode="decimal"
+                            placeholder="Precio"
+                            aria-label={`Precio ${periodLabel(m).toLowerCase()}`}
+                            value={price}
+                            onChange={(e) => setExtraPrice(m, e.target.value.replace(",", ".").replace(/[^\d.]/g, ""))}
+                          />
+                        </span>
+                        {custom && (
+                          <Button variant="danger-ghost" size="sm" icon="trash" onClick={() => toggleExtra(m, false)} aria-label={`Quitar cada ${m} meses`}>
+                            Quitar
+                          </Button>
+                        )}
+                      </span>
+                    )}
+                    {on && (
+                      <p className="basis-full text-xs text-muted">
+                        {price !== ""
+                          ? `Paga ${formatMoney(Number(price))} cada ${m} meses.`
+                          : monthlyPrice == null
+                            ? `Paga el precio mensual × ${m} cada ${m} meses.`
+                            : `Paga ${formatMoney(monthlyPrice * m)} cada ${m} meses (mensual × ${m}).`}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="border-t border-line pt-4">
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <label htmlFor="custom-months">Otro periodo: cada</label>
+                <input
+                  id="custom-months"
+                  className="input w-24"
+                  inputMode="numeric"
+                  placeholder="Ej.: 4"
+                  value={customMonths}
+                  aria-invalid={!!customError || undefined}
+                  onChange={(e) => {
+                    setCustomMonths(e.target.value.replace(/\D/g, "").slice(0, 2));
+                    setCustomError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustom();
+                    }
+                  }}
+                />
+                <span>meses</span>
+                <Button variant="secondary" disabled={customMonths === ""} onClick={addCustom}>
+                  Agregar
+                </Button>
+              </div>
+              {(customError || extrasError) && <p className="mt-1.5 text-xs font-medium text-bad">● {customError ?? extrasError}</p>}
+            </div>
+          </FormSection>
+
+          <FormSection icon="calendar" title="Suscripción">
+            <FormField
+              label="Periodo predeterminado"
+              hint="Cómo paga normalmente la empresa. La empresa nueva nace pagando por este periodo (se propone así al registrar su pago y en su pantalla Mi plan)."
+              error={fieldError("default_period_months")}
+            >
+              <select className="input sm:w-72" value={defaultMonths} onChange={(e) => setForm({ ...form, default_months: Number(e.target.value) })} disabled={offered.length === 0}>
+                {offered.map((m) => (
+                  <option key={m} value={m}>
+                    {periodLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
           </FormSection>
 
           <FormSection icon="people" title="Límites del plan" description="Déjalo vacío si no tiene límite.">

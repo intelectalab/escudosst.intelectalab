@@ -10043,6 +10043,28 @@
     "comment": null
    },
    {
+    "name": "extra_periods",
+    "type": "jsonb",
+    "not_null": true,
+    "default": "'[]'::jsonb",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[SUS] Otros periodos de pago además de mensual y anual: [{months 2-24, price nulo = mensual × meses}]"
+   },
+   {
+    "name": "default_period_months",
+    "type": "integer",
+    "not_null": true,
+    "default": "1",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[SUS] Periodo con el que nace la empresa nueva: 1 mensual, 12 anual, N otro periodo"
+   },
+   {
     "name": "is_public",
     "type": "boolean",
     "not_null": true,
@@ -10528,12 +10550,24 @@
     "default": "'monthly'",
     "values": [
      "monthly",
-     "annual"
+     "annual",
+     "months"
     ],
     "ref": null,
     "encrypted": false,
     "generated": null,
     "comment": null
+   },
+   {
+    "name": "period_months",
+    "type": "integer",
+    "not_null": true,
+    "default": "1",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "[SUS] Meses que cubre cada periodo de cobro (mensual 1, anual 12, otro periodo N)"
    },
    {
     "name": "started_at",

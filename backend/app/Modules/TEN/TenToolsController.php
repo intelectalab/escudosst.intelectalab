@@ -11,6 +11,7 @@ use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -68,7 +69,9 @@ class TenToolsController extends Controller
                                    order by (s.status not in ('cancelled')) desc, s.started_at desc limit 1", [$ctx->companyId]);
             $admins = array_column($p->select("select m.user_id from memberships m join roles r on r.id = m.role_id
                                                 where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'account_admin'", [$ctx->companyId]), 'user_id');
-            $r = $accounts->addCompany($account, $d + ['plan' => $sub->code ?? 'E', 'billing_period' => $sub->billing_period ?? 'monthly'], $admins ?: [(string) auth()->id()], (string) auth()->id());
+            // Hereda el pago mensual o anual de la empresa actual; con otro periodo, nace con el predeterminado del plan.
+            $period = in_array($sub->billing_period ?? null, ['monthly', 'annual'], true) ? $sub->billing_period : null;
+            $r = $accounts->addCompany($account, $d + ['plan' => $sub->code ?? 'E', 'billing_period' => $period], $admins ?: [(string) auth()->id()], (string) auth()->id());
 
             return response()->json(['data' => $r], 201);
         }
@@ -110,18 +113,18 @@ class TenToolsController extends Controller
     public function positionSheet(string $id): JsonResponse
     {
         $this->can('ten.companies.read');
-        $p = \Illuminate\Support\Str::isUuid($id) ? DB::selectOne('select p.*, a.name as area, s.name as site from positions p left join areas a on a.id = p.area_id
+        $p = Str::isUuid($id) ? DB::selectOne('select p.*, a.name as area, s.name as site from positions p left join areas a on a.id = p.area_id
                                                                          left join sites s on s.id = a.site_id where p.id = ? and p.deleted_at is null', [$id]) : null;
         if (! $p) {
-            throw \App\Core\Http\ApiProblem::notFound('El puesto no existe.');
+            throw ApiProblem::notFound('El puesto no existe.');
         }
         $ctx = app(CompanyContext::class);
-        $matrices = DB::select("select m.id, m.code, m.title, m.status, m.next_review_on, v.version_number, v.approved_at from iperc_matrices m
-                                 left join iperc_versions v on v.id = m.current_version_id where m.position_id = ? and m.deleted_at is null order by m.code", [$id]);
-        $rows = DB::select("select r.task, r.hazard, r.risk, r.risk_level, r.residual_level, r.is_significant from iperc_rows r
+        $matrices = DB::select('select m.id, m.code, m.title, m.status, m.next_review_on, v.version_number, v.approved_at from iperc_matrices m
+                                 left join iperc_versions v on v.id = m.current_version_id where m.position_id = ? and m.deleted_at is null order by m.code', [$id]);
+        $rows = DB::select('select r.task, r.hazard, r.risk, r.risk_level, r.residual_level, r.is_significant from iperc_rows r
                               join iperc_matrices m on m.current_version_id = r.iperc_version_id
                              where r.deleted_at is null and (m.position_id = ? or r.position_id = ?) and m.deleted_at is null
-                             order by r.is_significant desc, r.risk_score desc nulls last limit 60", [$id, $id]);
+                             order by r.is_significant desc, r.risk_score desc nulls last limit 60', [$id, $id]);
 
         return response()->json(['data' => [
             'company' => DB::selectOne('select legal_name, ruc from companies where id = ?', [$ctx->companyId]),
@@ -131,9 +134,9 @@ class TenToolsController extends Controller
             'iperc' => $matrices, 'hazards' => $rows,
             'ppe' => DB::select('select i.name, i.category, r.quantity, r.replacement_days, r.is_mandatory, r.conditions from ppe_position_requirements r join ppe_items i on i.id = r.ppe_item_id
                                   where r.position_id = ? and r.deleted_at is null order by r.is_mandatory desc, i.name', [$id]),
-            'trainings' => DB::select("select coalesce(t.title, c.title) as title, r.requirement_level, r.renewal_months, r.due_within_days from position_training_requirements r
+            'trainings' => DB::select('select coalesce(t.title, c.title) as title, r.requirement_level, r.renewal_months, r.due_within_days from position_training_requirements r
                                         left join trainings t on t.id = r.training_id left join courses c on c.id = r.course_id
-                                        where r.position_id = ? and r.deleted_at is null and r.is_active order by 1", [$id]),
+                                        where r.position_id = ? and r.deleted_at is null and r.is_active order by 1', [$id]),
         ]]);
     }
 
@@ -152,7 +155,7 @@ class TenToolsController extends Controller
             'management' => $role('management'), 'sst_managers' => $role('sst_manager'), 'sst_supervisors' => $role('sst_supervisor'), 'doctors' => $role('occupational_doctor'),
             'committee' => $committee, 'members' => $members,
             'brigades' => DB::select("select b.name, w.full_name as leader from brigades b left join workers w on w.id = b.leader_worker_id where b.deleted_at is null and b.status = 'active' order by b.name"),
-            'area_leads' => DB::select("select a.name as area, w.full_name from areas a join workers w on w.id = a.manager_worker_id where a.deleted_at is null order by a.name"),
+            'area_leads' => DB::select('select a.name as area, w.full_name from areas a join workers w on w.id = a.manager_worker_id where a.deleted_at is null order by a.name'),
         ]]);
     }
 

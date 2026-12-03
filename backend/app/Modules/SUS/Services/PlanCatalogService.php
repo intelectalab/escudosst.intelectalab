@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Modules\SUS\Support\BillingPeriods;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -30,7 +31,7 @@ class PlanCatalogService
     public function plans(): array
     {
         $rows = $this->db()->select(
-            'select p.code, p.name, p.description, p.sort_order, p.price_reference, p.currency, p.billing_periods,
+            'select p.code, p.name, p.description, p.sort_order, p.price_reference, p.currency, p.billing_periods, p.extra_periods, p.default_period_months,
                     p.is_public, p.is_active, p.updated_at, '.implode(', ', array_map(fn ($f) => 'p.'.$f, self::LIMIT_FIELDS)).",
                     (select count(*) from plan_modules pm where pm.plan_id = p.id) as modules_count,
                     (select count(distinct s.company_id) from subscriptions s
@@ -46,6 +47,8 @@ class PlanCatalogService
             'price_reference' => $p->price_reference,
             'currency' => trim($p->currency),
             'billing_periods' => $this->pgArray($p->billing_periods),
+            'extra_periods' => BillingPeriods::extras($p->extra_periods),
+            'default_period_months' => (int) $p->default_period_months,
             'is_public' => (bool) $p->is_public,
             'is_active' => (bool) $p->is_active,
             'limits' => array_combine(self::LIMIT_FIELDS, array_map(
@@ -71,6 +74,8 @@ class PlanCatalogService
             'description' => $data['description'] ?? null,
             'price_reference' => $data['price_reference'] ?? null,
             'billing_periods' => '{'.implode(',', $data['billing_periods']).'}',
+            'extra_periods' => json_encode($data['extra_periods'] ?? [], JSON_UNESCAPED_UNICODE),
+            'default_period_months' => (int) ($data['default_period_months'] ?? 1),
             'is_public' => $data['is_public'],
             'is_active' => $data['is_active'],
             'updated_by' => $actorUserId,
@@ -131,6 +136,10 @@ class PlanCatalogService
             $old = $before[$k] ?? null;
             if (is_bool($v)) {
                 $old = (bool) $old;
+            }
+            if ($k === 'extra_periods') {   // jsonb: se compara la lista, no el texto
+                $old = BillingPeriods::extras($old);
+                $v = BillingPeriods::extras($v);
             }
             if ((string) json_encode($old) !== (string) json_encode($v) && ! (is_numeric($old) && is_numeric($v) && (float) $old === (float) $v)) {
                 $changes[$k] = ['antes' => $old, 'despues' => $v];

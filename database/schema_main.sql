@@ -1234,6 +1234,8 @@ CREATE TABLE IF NOT EXISTS plans (
   price_reference numeric(14,2),
   currency char(3) NOT NULL DEFAULT 'PEN',
   billing_periods text[] NOT NULL DEFAULT '{monthly,annual}',
+  extra_periods jsonb NOT NULL DEFAULT '[]'::jsonb,
+  default_period_months integer NOT NULL DEFAULT 1,
   is_public boolean NOT NULL DEFAULT true,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -1241,11 +1243,15 @@ CREATE TABLE IF NOT EXISTS plans (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT ck_plans_extra_periods CHECK (jsonb_typeof(extra_periods) = 'array' AND jsonb_array_length(extra_periods) <= 10),
+  CONSTRAINT ck_plans_default_period CHECK (default_period_months BETWEEN 1 AND 24)
 );
 COMMENT ON TABLE plans IS '[SUS] Planes comerciales (precio nulo = «Por definir»)';
 COMMENT ON COLUMN plans.includes_plan_codes IS 'planes acumulados (P incluye E; C incluye E y P)';
 COMMENT ON COLUMN plans.price_reference IS 'NULL = Por definir';
+COMMENT ON COLUMN plans.extra_periods IS '[SUS] Otros periodos de pago además de mensual y anual: [{months 2-24, price nulo = mensual × meses}]';
+COMMENT ON COLUMN plans.default_period_months IS '[SUS] Periodo con el que nace la empresa nueva: 1 mensual, 12 anual, N otro periodo';
 
 -- SUS · plan_modules (global, hard_delete)
 CREATE TABLE IF NOT EXISTS plan_modules (
@@ -1293,7 +1299,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   payer text NOT NULL DEFAULT 'company_account' CHECK (payer IN ('company_account', 'consultancy')),
   payer_account_id uuid,
   status text NOT NULL DEFAULT 'trialing' CHECK (status IN ('trialing', 'active', 'past_due', 'read_only', 'pending_cancellation', 'cancelled', 'trial_expired')),
-  billing_period text NOT NULL DEFAULT 'monthly' CHECK (billing_period IN ('monthly', 'annual')),
+  billing_period text NOT NULL DEFAULT 'monthly' CHECK (billing_period IN ('monthly', 'annual', 'months')),
+  period_months integer NOT NULL DEFAULT 1,
   started_at timestamptz NOT NULL DEFAULT now(),
   trial_ends_at timestamptz,
   current_period_start timestamptz,
@@ -1309,11 +1316,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT ck_subscriptions_period_months CHECK ((billing_period = 'monthly' AND period_months = 1) OR (billing_period = 'annual' AND period_months = 12)
+    OR (billing_period = 'months' AND period_months BETWEEN 2 AND 24 AND period_months <> 12))
 );
 COMMENT ON TABLE subscriptions IS '[SUS] Suscripción de una empresa (o de la cuenta consultora, plan K) a un plan';
 COMMENT ON COLUMN subscriptions.company_id IS 'NULL solo en la suscripción de consultora';
 COMMENT ON COLUMN subscriptions.managed_companies IS 'consultora: empresas gestionadas contratadas';
+COMMENT ON COLUMN subscriptions.period_months IS '[SUS] Meses que cubre cada periodo de cobro (mensual 1, anual 12, otro periodo N)';
 
 -- SUS · subscription_addons (account)
 CREATE TABLE IF NOT EXISTS subscription_addons (

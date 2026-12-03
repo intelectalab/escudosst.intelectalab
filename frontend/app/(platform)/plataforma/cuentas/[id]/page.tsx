@@ -182,7 +182,7 @@ function CompanyCard({
                 {s.plan_name}
               </span>
             </Stat>
-            <Stat label="Cobro">{PERIOD[s.billing_period]}</Stat>
+            <Stat label="Cobro">{s.period_label ?? PERIOD[s.billing_period]}</Stat>
             <Stat label="Inicio">{formatDate(s.started_at)}</Stat>
             {s.status === "trialing" ? (
               <Stat label="Fin de la prueba" sub={trialDays !== null ? (trialDays >= 0 ? `Quedan ${trialDays} ${trialDays === 1 ? "día" : "días"}` : "Vencida") : undefined}>

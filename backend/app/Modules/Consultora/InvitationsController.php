@@ -188,7 +188,7 @@ class InvitationsController extends Controller
             'headcount' => $d['headcount'],
             'start' => 'trial',
             'plan' => null,
-            'billing_period' => 'monthly',
+            'billing_period' => null,   // nace con el periodo predeterminado del plan de prueba
             'admin_name' => trim($d['full_name']),
             'admin_email' => Str::lower(trim((string) $i->invited_email)),
             'billing_phone' => $d['phone'] ?? null,
