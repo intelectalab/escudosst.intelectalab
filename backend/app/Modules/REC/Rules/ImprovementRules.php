@@ -18,6 +18,12 @@ class ImprovementRules extends RecordRules
 {
     private const PLAN_FLOW = ['draft' => ['in_review', 'approved'], 'in_review' => ['approved', 'draft'], 'approved' => ['current'], 'current' => ['closed'], 'closed' => []];
 
+    /**
+     * M-MAG §9: programada → en curso → resultados cargados → cerrada. En el código: planned → in_progress → completed (resultados
+     * cargados) → report_received (informe recibido, opcional) → closed. No se salta ni se retrocede.
+     */
+    private const CAMPAIGN_FLOW = ['planned' => ['in_progress'], 'in_progress' => ['completed'], 'completed' => ['report_received', 'closed'], 'report_received' => ['closed'], 'closed' => []];
+
     private const MOC_FLOW = [
         'draft' => ['submitted', 'cancelled'], 'submitted' => ['under_review', 'cancelled'], 'under_review' => ['approved', 'rejected'],
         'pending_management' => ['approved', 'rejected'], 'approved' => ['implemented', 'cancelled'], 'implemented' => ['verified'], 'verified' => ['closed'], 'rejected' => [], 'closed' => [], 'cancelled' => [],
@@ -35,7 +41,7 @@ class ImprovementRules extends RecordRules
             'management_review_outputs' => $this->reviewOutput($values, $current),
             'measurements' => $this->measurement($values, $current, $extra),
             'change_requests' => $this->change($op, $values, $current),
-            'monitoring_campaigns' => $this->campaign($values, $current),
+            'monitoring_campaigns' => $this->campaign($op, $values, $current),
             'ergonomic_assessments' => $this->ergonomic($values, $current),
             'change_reviews' => $this->changeReview($op, $values, $current),
             default => null,
@@ -390,7 +396,27 @@ class ImprovementRules extends RecordRules
                                                   from legal_requirements where deleted_at is null and (needs_review or (review_flagged_at::date between ? and ?))', [$from, $to, $from, $to]),
             // M-COM §11: informe anual del comité para la revisión (sesiones, acuerdos y su estado, inspecciones con el comité).
             'comite' => \App\Modules\COM\CommitteeAnnualReport::reviewInputs($from, $to),
+            // SCR-RVD-02: indicadores del tablero que la empresa eligió para la revisión (ajuste rvd_review_kpis), con su valor al iniciarla.
+            'indicadores' => self::reviewKpis($year),
         ];
+    }
+
+    /** @return list<array{codigo: string, nombre: string, valor: mixed, numerador: mixed, denominador: mixed, unidad: mixed, color: mixed}> */
+    private static function reviewKpis(int $year): array
+    {
+        $codes = \App\Core\Support\CompanySettings::value('rvd_review_kpis') ?? [];
+        if ($codes === []) {
+            return [];
+        }
+        $out = [];
+        foreach (app(\App\Modules\DSH\Services\KpiService::class)->overview($year, null) as $k) {
+            if (in_array($k['code'], $codes, true) && empty($k['locked'])) {
+                $out[] = ['codigo' => $k['code'], 'nombre' => $k['name'], 'valor' => $k['value'] ?? null, 'numerador' => $k['numerator'] ?? null,
+                    'denominador' => $k['denominator'] ?? null, 'unidad' => $k['unit'] ?? null, 'color' => $k['color'] ?? null];
+            }
+        }
+
+        return $out;
     }
 
     private function measurement(array &$values, ?object $current, array &$extra): void
@@ -476,9 +502,21 @@ class ImprovementRules extends RecordRules
         }
     }
 
-    /** RN-MAG-05: la campaña se cierra con el informe del laboratorio y al menos una medición. */
-    private function campaign(array &$values, ?object $current): void
+    /** M-MAG §9 orden de estados; RN-MAG-05: la campaña se cierra con el informe del laboratorio y al menos una medición. */
+    private function campaign(string $op, array &$values, ?object $current): void
     {
+        $to = $values['status'] ?? null;
+        if ($op === 'create' && $to !== null && $to !== 'planned') {
+            $this->fail('status', 'Una campaña nueva empieza programada.');
+        }
+        if ($current && $to !== null && $to !== $current->status) {
+            if (! in_array($to, self::CAMPAIGN_FLOW[$current->status] ?? [], true)) {
+                $this->fail('status', 'La campaña sigue el orden programada → en curso → resultados cargados → cerrada: ese cambio de estado no está permitido.');
+            }
+            if ($to === 'completed' && ! DB::selectOne("select 1 as ok from measurements where campaign_id = ? and deleted_at is null and status <> 'voided'", [$current->id])) {
+                $this->fail('status', 'Registra los resultados (mediciones) de la campaña antes de marcarla con resultados cargados.');
+            }
+        }
         if (! in_array($values['status'] ?? null, ['report_received', 'closed'], true) || ! $current) {
             return;
         }
@@ -508,6 +546,13 @@ class ImprovementRules extends RecordRules
 
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
+        // RN-AUI-07: la auditoría ISO 45001 nace con los ítems de la plantilla del checklist, si la empresa o la plataforma la escribió.
+        if ($res['table'] === 'audits' && $op === 'create' && ($values['standard'] ?? null) === 'iso_45001' && \App\Modules\REC\AuditToolsController::isoTemplate()) {
+            $a = DB::selectOne('select id, company_id from audits where id = ?', [$id]);
+            if ($a) {
+                \App\Modules\REC\AuditToolsController::preloadIso($a, auth()->id() ? (string) auth()->id() : null);
+            }
+        }
         // RN-PLA-04: al aprobarse, el PDF del plan se genera y se versiona en la gestión documental.
         // RN-PLA-08: al cerrarse, se genera el informe de cumplimiento con el avance final del PASST y de los objetivos.
         if ($res['table'] === 'annual_plans' && $op === 'update') {

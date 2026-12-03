@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'company'])->group(function () {
     Route::post('files', [FilesController::class, 'store'])->middleware('throttle:60,1');
     Route::get('files/{id}', [FilesController::class, 'show'])->whereUuid('id');
+    Route::get('files/{id}/preview', [FilesController::class, 'preview'])->whereUuid('id')->middleware('throttle:120,1');
     Route::post('files/{id}/link', [FilesController::class, 'link'])->whereUuid('id')->middleware('throttle:30,1');
 });
 // RN-DOC-07: descarga con enlace firmado de corta duración (signed_url_ttl), sin sesión.

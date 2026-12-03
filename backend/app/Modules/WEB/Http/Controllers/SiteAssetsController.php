@@ -29,11 +29,14 @@ class SiteAssetsController extends Controller
     {
         $column = self::COLUMN[$kind] ?? throw ApiProblem::notFound('Tipo de archivo desconocido.');
         $isFavicon = $kind === 'favicon';
+        // RN-WEB-05: peso máximo del logo por parámetro (web.logo_max_kb, por definir); sin valor rige el tope técnico de 1024 KB.
+        $logoKb = trim(\App\Core\Support\LegalParams::text('web.logo_max_kb', ''));
+        $logoKb = preg_match('/^\d{1,5}$/', $logoKb) && (int) $logoKb > 0 ? (int) $logoKb : 1024;
         $request->validate([
-            'file' => ['required', 'file', $isFavicon ? 'max:200' : 'max:1024'],
+            'file' => ['required', 'file', $isFavicon ? 'max:200' : 'max:'.$logoKb],
         ], [
             'file.required' => 'Elige un archivo.',
-            'file.max' => $isFavicon ? 'El favicon debe pesar menos de 200 KB.' : 'El logo debe pesar menos de 1 MB.',
+            'file.max' => $isFavicon ? 'El favicon debe pesar menos de 200 KB.' : "El logo debe pesar menos de {$logoKb} KB.",
         ]);
         $file = $request->file('file');
 

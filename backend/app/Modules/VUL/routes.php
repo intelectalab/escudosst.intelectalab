@@ -14,4 +14,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:VUL'])->prefix('vul')->gro
     Route::get('records', [VulController::class, 'records']);
     Route::post('records', [VulController::class, 'storeRecord']);
     Route::put('records/{id}', [VulController::class, 'updateRecord'])->whereUuid('id');
+    // RN-VUL-03: puestos con trabajos de la lista oficial de trabajos prohibidos para menores (la mantiene la plataforma).
+    Route::get('minor-jobs', [\App\Modules\VUL\MinorJobsController::class, 'index']);
+    Route::post('minor-jobs/marks', [\App\Modules\VUL\MinorJobsController::class, 'store']);
+    Route::delete('minor-jobs/marks/{id}', [\App\Modules\VUL\MinorJobsController::class, 'destroy'])->whereUuid('id');
 });

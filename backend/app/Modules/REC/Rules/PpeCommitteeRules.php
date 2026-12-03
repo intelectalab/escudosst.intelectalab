@@ -155,7 +155,35 @@ class PpeCommitteeRules extends RecordRules
         if ($emp + $wrk < $min || $emp + $wrk > $max) {
             $this->fail('status', "El comité tiene entre {$min} y {$max} miembros titulares (hoy: ".($emp + $wrk).').');
         }
+        // RN-COM-01: «según trabajadores activos». Si la plataforma cargó la escala (committee_members_scale, a confirmar), el
+        // tramo de trabajadores activos fija el número de titulares; sin escala, solo rige el mínimo y el máximo.
+        if (($need = self::scaleMembers()) && $need[0] !== $emp + $wrk) {
+            $this->fail('status', "Con {$need[1]} trabajadores activos, la escala pide {$need[0]} miembros titulares (hoy: ".($emp + $wrk).').');
+        }
         $values['installation_on'] ??= date('Y-m-d');
+    }
+
+    /**
+     * Tramo de la escala committee_members_scale (JSON [{"desde": n, "hasta": n|null, "miembros": n}], parámetro de la plataforma)
+     * que corresponde a los trabajadores activos. @return array{0: int, 1: int}|null [miembros, trabajadores]
+     */
+    public static function scaleMembers(): ?array
+    {
+        $scale = json_decode(\App\Core\Support\LegalParams::text('committee_members_scale', ''), true);
+        if (! is_array($scale) || ! array_is_list($scale)) {
+            return null;
+        }
+        $workers = (int) DB::selectOne("select count(*) as n from workers where deleted_at is null and status = 'active'")->n;
+        foreach ($scale as $r) {
+            $from = $r['desde'] ?? null;
+            $to = $r['hasta'] ?? null;
+            $members = $r['miembros'] ?? null;
+            if (is_numeric($from) && is_numeric($members) && $workers >= (int) $from && ($to === null || $to === '' || (is_numeric($to) && $workers <= (int) $to))) {
+                return [(int) $members, $workers];
+            }
+        }
+
+        return null;
     }
 
     private function meeting(string $op, array &$values, ?object $current): void

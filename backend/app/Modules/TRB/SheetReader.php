@@ -25,8 +25,9 @@ final class SheetReader
         if (! mb_check_encoding($raw, 'UTF-8')) {
             $raw = mb_convert_encoding($raw, 'UTF-8', 'Windows-1252');
         }
-        $first = strtok($raw, "\n") ?: '';
-        $sep = substr_count($first, ';') > substr_count($first, ',') ? ';' : ',';
+        // Separador: el que más aparece en las primeras líneas (un archivo puede traer títulos antes de la cabecera).
+        $head = implode("\n", array_slice(preg_split('/\r\n|\n|\r/', $raw), 0, 20));
+        $sep = substr_count($head, ';') > substr_count($head, ',') ? ';' : ',';
         $rows = [];
         $n = 0;
         foreach (preg_split('/\r\n|\n|\r/', $raw) as $line) {

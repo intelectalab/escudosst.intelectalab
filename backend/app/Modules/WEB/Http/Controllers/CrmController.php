@@ -51,7 +51,7 @@ class CrmController extends Controller
             ],
             'events' => $events,
             'counts' => collect($counts)->mapWithKeys(fn ($r) => [$r->status => $r->n]),
-        ], 'entities' => CrmService::ENTITIES, 'fields' => CrmService::FIELDS, 'max_attempts' => CrmService::MAX_ATTEMPTS]);
+        ], 'entities' => CrmService::ENTITIES, 'fields' => CrmService::FIELDS, 'max_attempts' => CrmService::maxAttempts()]);
     }
 
     public function update(Request $request, AccountsService $accounts): JsonResponse

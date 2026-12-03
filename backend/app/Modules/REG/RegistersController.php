@@ -384,9 +384,75 @@ class RegistersController extends Controller
      */
     private function missing(string $type, string $from, string $to, ?string $site): array
     {
-        if ($type !== 'accidents') {
+        return [...($type === 'accidents' ? $this->missingInjury($from, $to, $site) : []), ...$this->missingColumns($type, $from, $to, $site)];
+    }
+
+    /** Módulo donde se completa cada registro (enlace de la validación previa). */
+    private const SOURCE_LINK = ['accidents' => '/m/acc', 'incidents' => '/m/acc', 'occupational_diseases' => '/m/acc', 'emo' => '/m/emo', 'monitoring' => '/m/mag',
+        'inspections' => '/m/ins', 'statistics' => '/m/est', 'emergency_equipment' => '/m/eqe', 'training' => '/m/cap', 'audits' => '/m/aui'];
+
+    /**
+     * RN-REG-02: columnas obligatorias de cada formato que fija el Dueño de la plataforma (parámetro reg_required_columns, por
+     * confirmar por el especialista SST). Una fila del registro con una de esas columnas vacía bloquea la generación.
+     *
+     * @return list<array{id: string, code: string|null, missing: list<string>, link: string}>
+     */
+    private function missingColumns(string $type, string $from, string $to, ?string $site): array
+    {
+        $required = self::requiredColumns()[$type] ?? [];
+        if ($required === []) {
             return [];
         }
+        [$headers, $rows] = $this->data($type, $from, $to, $site);
+        $idx = array_flip(array_map('strval', $headers));
+        $cols = array_values(array_filter(array_map(fn ($h) => isset($idx[$h]) ? [$idx[$h], $h] : null, $required)));
+        $out = [];
+        foreach ($rows as $i => $row) {
+            $lack = array_values(array_filter(array_map(fn ($c) => trim((string) ($row[$c[0]] ?? '')) === '' ? $c[1] : null, $cols)));
+            if ($lack) {
+                $out[] = ['id' => "{$type}:{$i}", 'code' => trim((string) ($row[0] ?? '')) ?: 'Fila '.($i + 1), 'missing' => $lack, 'link' => self::SOURCE_LINK[$type] ?? '/m/reg'];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, list<string>> columnas obligatorias por tipo de registro (parámetro de la plataforma). */
+    public static function requiredColumns(): array
+    {
+        $v = json_decode(\App\Core\Support\LegalParams::text('reg_required_columns', '{}'), true);
+
+        return is_array($v) ? array_map(fn ($l) => is_array($l) ? array_values(array_filter($l, 'is_string')) : [], array_intersect_key($v, self::TYPES)) : [];
+    }
+
+    /**
+     * Columnas de cada formato (sin datos): para que el Dueño elija las obligatorias. Se arma sin empresa activa, así que las
+     * consultas no devuelven filas.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function formatColumns(): array
+    {
+        $self = app(self::class);
+        $out = [];
+        DB::transaction(function () use ($self, &$out) {
+            $prev = DB::selectOne("select current_setting('app.company_id', true) as v")->v ?? '';
+            DB::select("select set_config('app.company_id', '', true)");
+            try {
+                foreach (array_keys(self::TYPES) as $t) {
+                    $out[$t] = array_values(array_filter($self->data($t, '1900-01-01', '1900-01-01')[0], fn ($h) => is_string($h) && $h !== ''));
+                }
+            } finally {
+                DB::select("select set_config('app.company_id', ?, true)", [$prev]);
+            }
+        });
+
+        return $out;
+    }
+
+    /** RN-ACC-06 / criterio 1: datos de la lesión de cada lesionado en un accidente. */
+    private function missingInjury(string $from, string $to, ?string $site): array
+    {
         $fields = ['injury_type' => 'Tipo de lesión', 'body_part' => 'Parte del cuerpo afectada', 'injury_agent' => 'Agente de la lesión'];
         $rows = DB::select(
             "select e.id, e.code, coalesce(w.full_name, p.external_person_name, 'persona sin nombre') as person, p.injury_type, p.body_part, p.injury_agent

@@ -268,8 +268,42 @@ class SeoController extends Controller
         if ($active && $this->createsLoop($source, $target, $id)) {
             $this->fail('target_url', 'Esto armaría un bucle: el destino termina volviendo a la ruta de origen.');
         }
+        // RN-WEB-09: cadena no más larga que web.max_redirect_hops (parámetro de la plataforma; sin valor, solo se impiden bucles).
+        $hops = trim(\App\Core\Support\LegalParams::text('web.max_redirect_hops', ''));
+        if ($active && preg_match('/^\d{1,3}$/', $hops) && (int) $hops > 0 && ($n = $this->chainLength($source, $target, $id)) > (int) $hops) {
+            $this->fail('target_url', "La cadena de redirecciones tendría {$n} saltos y el máximo es {$hops}: apunta directo al destino final.");
+        }
 
         return ['source_path' => $source, 'target_url' => $target, 'status_code' => (int) $d['status_code'], 'is_active' => $active, 'notes' => ($d['notes'] ?? null) ?: null];
+    }
+
+    /**
+     * Saltos de la cadena más larga que pasa por esta redirección: los que llegan a su origen, ella misma y los que siguen
+     * desde su destino.
+     */
+    private function chainLength(string $source, string $target, ?string $id): int
+    {
+        $map = [];
+        foreach ($this->db()->select('select source_path, target_url from site_redirects where is_active and deleted_at is null and id is distinct from ?::uuid', [$id]) as $r) {
+            $map[$r->source_path] = $r->target_url;
+        }
+        $map[$source] = $target;
+        $length = function (string $from) use ($map): int {
+            $n = 0;
+            $seen = [];
+            for ($at = $from; isset($map[$at]) && ! isset($seen[$at]); $at = $map[$at]) {
+                $seen[$at] = true;
+                $n++;
+            }
+
+            return $n;
+        };
+        $max = 0;
+        foreach (array_keys($map) as $start) {
+            $max = max($max, $length($start));
+        }
+
+        return $max;
     }
 
     /** Sigue la cadena de redirecciones activas desde el destino; si vuelve al origen, es un bucle. */

@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Core\Support;
+
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Ajustes propios de cada empresa para datos que la ficha deja a su criterio (sin valor por defecto inventado).
+ * Se guardan con vigencia en legal_parameters (fila de la empresa, bajo RLS) o, las metas de un indicador, en la definición
+ * propia del indicador (kpi_definitions de la empresa). Los cambia solo quien tiene el permiso indicado y cada cambio queda
+ * en la bitácora (audit_logs). Sin valor, el sistema hace lo que dice la ayuda de cada ajuste.
+ */
+final class CompanySettings
+{
+    /**
+     * Ajustes por clave: módulo, tipo (boolean | integer | list | kpi_list | kpi_target), etiqueta, ayuda, permiso para verlo
+     * y para cambiarlo. «kpi_target» guarda el umbral verde y ámbar del indicador «kpi».
+     */
+    public const DEFS = [
+        'pas_overdue_creates_action' => ['module' => 'PAS', 'type' => 'boolean', 'read' => 'pas.annual_programs.read', 'edit' => 'pas.annual_programs.update',
+            'label' => 'Crear una acción correctiva por cada actividad vencida',
+            'help' => 'M-PAS §12: al cerrar el mes, cada actividad que no se ejecutó genera una acción correctiva para su responsable. Sin activar, solo se avisa.'],
+        'iso_record_evidence_max_age_months' => ['module' => 'ISO', 'type' => 'integer', 'min' => 1, 'max' => 120, 'unit' => 'meses',
+            'read' => 'iso.iso_evidences.read', 'edit' => 'iso.iso_evidences.update',
+            'label' => 'Meses tras los que una evidencia de registro queda obsoleta',
+            'help' => 'RN-ISO-03: una evidencia que apunta a un registro (no a un documento) sin revisarse en estos meses deja la cláusula «por revisar». Sin valor, solo quedan obsoletas las evidencias de documentos obsoletos o archivados.'],
+        'amb_waste_categories' => ['module' => 'AMB', 'type' => 'list', 'max_items' => 100, 'read' => 'amb.waste_records.read', 'edit' => 'amb.environmental_aspects.update',
+            'label' => 'Categorías de residuo',
+            'help' => 'M-AMB §5: la categoría del registro de residuos se elige de esta lista. Sin lista, la categoría se escribe libremente.'],
+        'rvd_review_kpis' => ['module' => 'RVD', 'type' => 'kpi_list', 'read' => 'rvd.management_reviews.read', 'edit' => 'rvd.management_reviews.update',
+            'label' => 'Indicadores que entran en la revisión por la dirección',
+            'help' => 'SCR-RVD-02: al iniciar una revisión se guarda la foto de estos indicadores del tablero. Sin selección, la revisión lleva solo sus entradas fijas (estadísticas, eventos, auditorías, acciones, objetivos, cambios legales y comité).'],
+        'kpi:safe_behavior' => ['module' => 'OBS', 'type' => 'kpi_target', 'kpi' => 'safe_behavior', 'read' => 'obs.behavior_observations.read', 'edit' => 'dsh.kpi_definitions.update',
+            'label' => 'Meta del indicador «% de comportamiento seguro»',
+            'help' => 'RN-OBS-02: % seguro = comportamientos seguros ÷ comportamientos observados. Verde desde el primer valor; ámbar desde el segundo; debajo, rojo. Sin meta, el tablero lo muestra sin color.'],
+        'kpi:risst_delivered' => ['module' => 'RIS', 'type' => 'kpi_target', 'kpi' => 'risst_delivered', 'read' => 'ris.risst_deliveries.read', 'edit' => 'dsh.kpi_definitions.update',
+            'label' => 'Meta del indicador «% RISST entregado»',
+            'help' => 'M-RIS: trabajadores activos con la entrega firmada de la versión vigente del RISST ÷ trabajadores activos. Verde desde el primer valor; ámbar desde el segundo; debajo, rojo. Sin meta, el tablero lo muestra sin color.'],
+    ];
+
+    /** @return list<array<string, mixed>> ajustes del módulo que el rol puede ver, con su valor actual. */
+    public static function forModule(string $module): array
+    {
+        $perms = Permissions::effective();
+        $out = [];
+        foreach (self::DEFS as $key => $d) {
+            if ($d['module'] !== $module || ! in_array($d['read'], $perms, true)) {
+                continue;
+            }
+            $item = ['key' => $key, 'type' => $d['type'], 'label' => $d['label'], 'help' => $d['help'], 'unit' => $d['unit'] ?? null,
+                'min' => $d['min'] ?? null, 'max' => $d['max'] ?? null, 'can_edit' => in_array($d['edit'], $perms, true)];
+            if ($d['type'] === 'kpi_target') {
+                $k = self::kpi($d['kpi']);
+                $item['value'] = $k && $k->company_id && $k->green_threshold !== null
+                    ? ['green' => (float) $k->green_threshold, 'amber' => $k->amber_threshold === null ? null : (float) $k->amber_threshold] : null;
+                $item['direction'] = $k->direction ?? 'higher_better';
+            } else {
+                $item['value'] = self::value($key);
+                if ($d['type'] === 'kpi_list') {
+                    $item['options'] = array_map(fn ($r) => ['code' => $r->code, 'name' => $r->name],
+                        DB::select('select distinct on (code) code, name from kpi_definitions where deleted_at is null and is_active order by code, company_id nulls last'));
+                }
+            }
+            $out[] = $item;
+        }
+
+        return $out;
+    }
+
+    /** Valor propio de la empresa activa, o de $company (revisión diaria); null si no lo fijó. bool | int | list<string>. */
+    public static function value(string $key, ?string $company = null): mixed
+    {
+        $d = self::DEFS[$key] ?? null;
+        $company ??= app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
+        if (! $d || ! $company) {
+            return null;
+        }
+        $raw = DB::selectOne(
+            'select value from legal_parameters where key = ? and company_id = ? and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by valid_from desc limit 1',
+            [$key, $company]
+        )?->value;
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+
+        return match ($d['type']) {
+            'boolean' => filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
+            'integer' => preg_match('/^\d+$/', trim($raw)) ? (int) $raw : null,
+            default => is_array($l = json_decode($raw, true)) ? array_values(array_map('strval', $l)) : null,
+        };
+    }
+
+    /** Fija (o borra, con null) el valor de la empresa activa. Valida, guarda con vigencia desde hoy y lo anota en la bitácora. */
+    public static function set(string $key, mixed $value): mixed
+    {
+        $d = self::DEFS[$key] ?? throw ApiProblem::notFound('Ese ajuste no existe.');
+        if (! in_array($d['edit'], Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no puede cambiar este ajuste.');
+        }
+        $before = $d['type'] === 'kpi_target' ? self::forKpi($d['kpi']) : self::value($key);
+        $after = $d['type'] === 'kpi_target' ? self::setKpiTarget($d['kpi'], $value) : self::store($key, $d, self::normalize($key, $d, $value));
+        self::audit($d['module'], $key, $before, $after);
+
+        return $after;
+    }
+
+    private static function normalize(string $key, array $d, mixed $v): ?string
+    {
+        if ($v === null || $v === '' || $v === []) {
+            return null;
+        }
+        $fail = fn (string $m) => throw new ApiProblem(422, 'validation_failed', 'Revisa el valor', $m, ['errors' => ['value' => [$m]]]);
+
+        return match ($d['type']) {
+            'boolean' => is_bool($v) ? ($v ? 'true' : 'false') : $fail('Elige sí o no.'),
+            'integer' => is_numeric($v) && (int) $v == $v && (int) $v >= ($d['min'] ?? 0) && (int) $v <= ($d['max'] ?? PHP_INT_MAX)
+                ? (string) (int) $v : $fail('Escribe un número entero entre '.($d['min'] ?? 0).' y '.($d['max'] ?? '…').'.'),
+            'list', 'kpi_list' => (function () use ($v, $d, $fail) {
+                if (! is_array($v) || ! array_is_list($v)) {
+                    $fail('Envía una lista.');
+                }
+                $items = array_values(array_unique(array_filter(array_map(fn ($x) => is_string($x) ? trim($x) : '', $v), fn ($x) => $x !== '')));
+                if (count($items) > ($d['max_items'] ?? 50) || array_filter($items, fn ($x) => mb_strlen($x) > 120)) {
+                    $fail('La lista es demasiado larga.');
+                }
+                if ($d['type'] === 'kpi_list') {
+                    $known = array_column(DB::select('select distinct code from kpi_definitions where deleted_at is null and is_active'), 'code');
+                    if (array_diff($items, $known)) {
+                        $fail('Elige indicadores del tablero.');
+                    }
+                }
+
+                return $items ? json_encode($items, JSON_UNESCAPED_UNICODE) : null;
+            })(),
+            default => $fail('Ajuste no válido.'),
+        };
+    }
+
+    /** Guarda el valor de la empresa desde hoy; el anterior queda vigente hasta ayer (o se corrige si es del mismo día). */
+    private static function store(string $key, array $d, ?string $value): mixed
+    {
+        $company = app(CompanyContext::class)->companyId;
+        $uid = auth()->id() ? (string) auth()->id() : null;
+        DB::update('update legal_parameters set valid_to = current_date - 1, updated_by = ? where key = ? and company_id = ? and deleted_at is null and valid_to is null and valid_from < current_date',
+            [$uid, $key, $company]);
+        if ($value === null) {
+            DB::update('update legal_parameters set deleted_at = now(), updated_by = ? where key = ? and company_id = ? and valid_from >= current_date and deleted_at is null', [$uid, $key, $company]);
+
+            return null;
+        }
+        $type = ['boolean' => 'boolean', 'integer' => 'integer'][$d['type']] ?? 'json';
+        if (DB::update('update legal_parameters set value = ?, deleted_at = null, valid_to = null, updated_by = ? where key = ? and company_id = ? and valid_from = current_date',
+            [$value, $uid, $key, $company]) === 0) {
+            DB::insert("insert into legal_parameters (company_id, key, value, value_type, unit, description, source, valid_from, to_confirm, created_by)
+                        values (?, ?, ?, ?, ?, ?, 'Empresa', current_date, false, ?)", [$company, $key, $value, $type, $d['unit'] ?? null, $d['label'], $uid]);
+        }
+
+        return self::value($key);
+    }
+
+    private static function kpi(string $code): ?object
+    {
+        return DB::selectOne('select * from kpi_definitions where code = ? and deleted_at is null order by company_id nulls last limit 1', [$code]);
+    }
+
+    /** @return array{green: float, amber: float|null}|null meta propia de la empresa. */
+    private static function forKpi(string $code): ?array
+    {
+        $k = self::kpi($code);
+
+        return $k && $k->company_id && $k->green_threshold !== null ? ['green' => (float) $k->green_threshold, 'amber' => $k->amber_threshold === null ? null : (float) $k->amber_threshold] : null;
+    }
+
+    /** Meta de la empresa para un indicador: copia la definición global con sus umbrales (o la quita, con null). */
+    private static function setKpiTarget(string $code, mixed $v): ?array
+    {
+        $company = app(CompanyContext::class)->companyId;
+        $uid = auth()->id() ? (string) auth()->id() : null;
+        $g = DB::selectOne('select * from kpi_definitions where code = ? and company_id is null and deleted_at is null', [$code]) ?? throw ApiProblem::notFound('Ese indicador no existe.');
+        if ($v === null || $v === []) {
+            DB::update('update kpi_definitions set deleted_at = now(), updated_by = ? where code = ? and company_id = ? and deleted_at is null', [$uid, $code, $company]);
+
+            return null;
+        }
+        $fail = fn (string $f, string $m) => throw new ApiProblem(422, 'validation_failed', 'Revisa la meta', $m, ['errors' => [$f => [$m]]]);
+        if (! is_array($v) || ! isset($v['green']) || ! is_numeric($v['green'])) {
+            $fail('green', 'Escribe el valor desde el que el indicador está en verde.');
+        }
+        $green = (float) $v['green'];
+        $amber = isset($v['amber']) && $v['amber'] !== '' && $v['amber'] !== null ? (is_numeric($v['amber']) ? (float) $v['amber'] : $fail('amber', 'El valor ámbar debe ser un número.')) : null;
+        if ($g->unit === '%' && ($green < 0 || $green > 100 || ($amber !== null && ($amber < 0 || $amber > 100)))) {
+            $fail('green', 'Los valores van de 0 a 100 %.');
+        }
+        if ($amber !== null && ($g->direction === 'lower_better' ? $amber < $green : $amber > $green)) {
+            $fail('amber', $g->direction === 'lower_better' ? 'El ámbar no puede ser menor que el verde.' : 'El ámbar no puede ser mayor que el verde.');
+        }
+        // Clave única (empresa, código) también con la fila borrada: se reactiva en lugar de insertar otra.
+        if (DB::update('update kpi_definitions set green_threshold = ?, amber_threshold = ?, deleted_at = null, updated_by = ? where code = ? and company_id = ?',
+            [$green, $amber, $uid, $code, $company]) === 0) {
+            DB::insert('insert into kpi_definitions (company_id, code, name, description, module_code, formula_key, unit, direction, green_threshold, amber_threshold,
+                            granularity, required_feature, legal_parameter_key, is_active, created_by)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$company, $code, $g->name, $g->description, $g->module_code, $g->formula_key, $g->unit, $g->direction, $green, $amber,
+                    $g->granularity, $g->required_feature, $g->legal_parameter_key, $g->is_active, $uid]);
+        }
+
+        return ['green' => $green, 'amber' => $amber];
+    }
+
+    private static function audit(string $module, string $key, mixed $before, mixed $after): void
+    {
+        $ctx = app(CompanyContext::class);
+        DB::insert(
+            "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, ip, user_agent)
+             values (?, ?, ?, 'user', 'company_setting_changed', ?, 'legal_parameters', null, ?::jsonb, ?::inet, ?)",
+            [$ctx->companyId, auth()->id() ? (string) auth()->id() : null, $ctx->roleCode, $module,
+                json_encode(['key' => $key, 'before' => $before, 'after' => $after], JSON_UNESCAPED_UNICODE), request()->ip(), mb_substr((string) request()->userAgent(), 0, 300)]
+        );
+    }
+}

@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *  POST /files        subir {file, module?} → {id, original_name, mime_type, size_bytes}
  *  GET  /files/{id}   ver o descargar (solo la empresa dueña, por RLS)
  *
- * - Tipos permitidos: PDF, imágenes (JPG, PNG, WEBP), Word, Excel; hasta 15 MB.
+ * - Tipos permitidos: PDF, imágenes (JPG, PNG, WEBP), Word, Excel; hasta file_max_size_mb (sin valor, 15 MB).
  * - Se guarda su huella SHA-256 (integridad) y quién lo subió.
  * - Los archivos de módulos médicos se marcan is_medical y solo los descargan roles con permiso sensible.
  */
@@ -43,13 +43,25 @@ class FilesController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Solo se aceptan PDF, imágenes (JPG, PNG, WEBP), Word o Excel.',
                 ['errors' => ['file' => ['Tipo de archivo no permitido.']]]);
         }
-        if ($file->getSize() > 15 * 1024 * 1024) {
-            throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'El archivo pesa más de 15 MB.', ['errors' => ['file' => ['Máximo 15 MB.']]]);
+        $maxMb = self::maxSizeMb();
+        if ($file->getSize() > $maxMb * 1024 * 1024) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', "El archivo pesa más de {$maxMb} MB.", ['errors' => ['file' => ["Máximo {$maxMb} MB."]]]);
         }
         $module = strtoupper(substr((string) $request->input('module', ''), 0, 3)) ?: null;
         $id = self::put($file, $mime, $ext, $module);
 
         return response()->json(['data' => ['id' => $id, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $mime, 'size_bytes' => $file->getSize()]], 201);
+    }
+
+    /**
+     * RN-DOC-07: tamaño máximo parametrizado (file_max_size_mb, parámetro de la plataforma por definir); mientras no tenga
+     * valor rige el tope técnico de 15 MB.
+     */
+    public static function maxSizeMb(): int
+    {
+        $v = trim(\App\Core\Support\LegalParams::text('file_max_size_mb', ''));
+
+        return preg_match('/^\d{1,4}$/', $v) && (int) $v > 0 ? (int) $v : 15;
     }
 
     /**
@@ -82,6 +94,52 @@ class FilesController extends Controller
 
     public function show(string $id): StreamedResponse
     {
+        return self::stream($this->readable($id));
+    }
+
+    /**
+     * GET /files/{id}/preview?w=  imagen para mostrar en pantalla (plano del mapa de riesgos, M-MAP §7 paso 1: imagen o PDF).
+     * Una imagen se entrega tal cual; de un PDF se dibuja la primera página en PNG (pdftoppm), de w píxeles de ancho
+     * (miniaturas de SCR-MAP-01 con w pequeño; el plano del editor, del teléfono y del afiche con el ancho por defecto).
+     */
+    public function preview(Request $request, string $id): \Symfony\Component\HttpFoundation\Response
+    {
+        $f = $this->readable($id);
+        if ($f->mime_type !== 'application/pdf') {
+            return self::stream($f);
+        }
+        $w = max(120, min(3000, (int) $request->query('w', 2000)));
+        $png = self::pdfFirstPage(Storage::disk($f->bucket)->get($f->object_key) ?? '', $w);
+        if ($png === null) {
+            throw new ApiProblem(422, 'validation_failed', 'No se pudo leer el PDF', 'No pudimos dibujar la primera página del PDF. Sube el plano como imagen (PNG o JPG) o como otro PDF.');
+        }
+
+        return response($png, 200, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    /** Primera página de un PDF en PNG de $width píxeles de ancho, o null si no se puede dibujar. */
+    public static function pdfFirstPage(string $pdf, int $width): ?string
+    {
+        if ($pdf === '' || ! is_executable('/usr/bin/pdftoppm')) {
+            return null;
+        }
+        $dir = sys_get_temp_dir().'/plan-'.bin2hex(random_bytes(6));
+        @mkdir($dir, 0700);
+        file_put_contents("{$dir}/in.pdf", $pdf);
+        try {
+            $r = \Illuminate\Support\Facades\Process::timeout(60)->run(['/usr/bin/pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to-x', (string) $width, '-scale-to-y', '-1', "{$dir}/in.pdf", "{$dir}/p"]);
+            $out = "{$dir}/p.png";
+
+            return $r->successful() && is_file($out) ? (string) file_get_contents($out) : null;
+        } finally {
+            array_map('unlink', glob("{$dir}/*") ?: []);
+            @rmdir($dir);
+        }
+    }
+
+    /** El archivo, si existe en la empresa y el usuario lo puede ver (salud solo con permiso sensible; el trabajador solo lo suyo). */
+    private function readable(string $id): object
+    {
         $f = Str::isUuid($id) ? DB::selectOne("select * from files where id = ? and deleted_at is null and status = 'available'", [$id]) : null;
         if (! $f) {
             throw ApiProblem::notFound('El archivo no existe o es de otra empresa.');
@@ -92,7 +150,8 @@ class FilesController extends Controller
         if (app(CompanyContext::class)->roleCode === 'worker' && ! $this->workerMayRead($f)) {
             throw ApiProblem::forbidden('Este archivo no es tuyo.');
         }
-        return self::stream($f);
+
+        return $f;
     }
 
     /**

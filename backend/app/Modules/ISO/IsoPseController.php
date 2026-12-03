@@ -76,6 +76,21 @@ class IsoPseController extends Controller
         ]);
     }
 
+    /**
+     * RN-ISO-03: evidencia obsoleta. La de un documento, si el documento quedó obsoleto, archivado o eliminado. La de un registro
+     * (con origen y sin documento), si la empresa fijó iso_record_evidence_max_age_months y no se revisó en esos meses; sin ese
+     * ajuste, la evidencia de un registro no queda obsoleta.
+     */
+    private static function obsolete(): \Closure
+    {
+        $months = \App\Core\Support\CompanySettings::value('iso_record_evidence_max_age_months');
+        $limit = $months ? now('America/Lima')->subMonths($months)->toDateString() : null;
+
+        return fn ($e) => $e->document_id
+            ? ($e->doc_deleted || in_array($e->doc_status, ['obsolete', 'archived'], true))
+            : ($limit !== null && $e->source_type !== null && substr((string) ($e->last_reviewed_on ?? $e->created_at), 0, 10) < $limit);
+    }
+
     private function matrixData(string $code): array
     {
         $std = ($code !== '' ? DB::selectOne('select id, code, name from iso_standards where code = ? and deleted_at is null', [$code]) : null)
@@ -85,12 +100,12 @@ class IsoPseController extends Controller
         }
         $out = [];
         foreach (DB::select('select id, clause_code, title from iso_clauses where iso_standard_id = ? and deleted_at is null order by sort_order', [$std->id]) as $c) {
-            $ev = DB::select("select e.status, e.description, e.last_reviewed_on, e.iso_clause_id = ? as own, e.document_id, e.source_type, d.status as doc_status, d.deleted_at as doc_deleted
+            $ev = DB::select("select e.status, e.description, e.last_reviewed_on, e.created_at, e.iso_clause_id = ? as own, e.document_id, e.source_type, d.status as doc_status, d.deleted_at as doc_deleted
                                 from iso_evidences e left join documents d on d.id = e.document_id
                                where e.deleted_at is null and (e.iso_clause_id = ? or (e.iso_clause_id in (select x.id from iso_clauses x where x.clause_code = ? and x.deleted_at is null)
                                      and (e.source_type is not null or e.document_id is not null)))", [$c->id, $c->id, $c->clause_code]);
             $auto = collect($ev)->first(fn ($e) => $e->own && $e->source_type === null && $e->document_id === null);
-            $obsolete = fn ($e) => $e->document_id && ($e->doc_deleted || in_array($e->doc_status, ['obsolete', 'archived'], true));
+            $obsolete = self::obsolete();
             $valid = array_filter($ev, fn ($e) => in_array($e->status, ['implemented', 'verified', 'in_progress'], true) && ! $obsolete($e));
             $coverage = $auto?->status === 'not_applicable' ? 'not_applicable' : ($valid ? 'covered' : (array_filter($ev, $obsolete) ? 'review' : 'none'));
             $shared = (int) DB::selectOne('select count(distinct iso_standard_id) as n from iso_clauses where clause_code = ? and deleted_at is null', [$c->clause_code])->n > 1;
@@ -140,11 +155,11 @@ class IsoPseController extends Controller
             $final = $ev && in_array($ev->status, ['verified', 'not_applicable'], true) ? $ev->status : $status;
             // RN-ISO-01/03: cubierta con al menos una evidencia vigente; «por revisar» si su evidencia quedó obsoleta (documento
             // obsoleto o eliminado); si no, sin evidencia. Cuentan la evidencia automática y las que la persona vinculó.
-            $manual = DB::select("select e.status, e.document_id, d.status as doc_status, d.deleted_at as doc_deleted from iso_evidences e
+            $manual = DB::select("select e.status, e.document_id, e.source_type, e.last_reviewed_on, e.created_at, d.status as doc_status, d.deleted_at as doc_deleted from iso_evidences e
                                     left join documents d on d.id = e.document_id
                                    where e.iso_clause_id in (select x.id from iso_clauses x where x.clause_code = ? and x.deleted_at is null) and e.deleted_at is null
                                      and (e.source_type is not null or e.document_id is not null)", [$c->clause_code]);
-            $obsolete = fn ($m) => $m->document_id && ($m->doc_deleted || in_array($m->doc_status, ['obsolete', 'archived'], true));
+            $obsolete = self::obsolete();
             $current = in_array($final, ['implemented', 'verified'], true) || ($found && $final !== 'not_applicable')
                 || array_filter($manual, fn ($m) => in_array($m->status, ['implemented', 'verified'], true) && ! $obsolete($m));
             $coverage = $final === 'not_applicable' ? 'not_applicable' : ($current ? 'covered' : (array_filter($manual, $obsolete) ? 'review' : 'none'));

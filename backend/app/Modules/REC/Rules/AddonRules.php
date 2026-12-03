@@ -191,6 +191,13 @@ class AddonRules extends RecordRules
             if (($live ? 'blocked' : 'active') !== $cred->status) {
                 \App\Modules\API\Webhooks::queue('credentials', 'update', $cred->id, ['status' => $live ? 'blocked' : 'active']);
             }
+            // M-FOT §10: el fotocheck que portería encuentra no habilitado (y antes lo estaba) se avisa en el momento.
+            if ($live && $cred->status === 'active') {
+                PeopleRules::notifyBlocked($cred->id);
+            }
+            // RN-FOT-07: el escaneo en portería también queda en el historial de verificaciones del fotocheck (lo graba after()).
+            $this->gateCheck = ['result' => $cred->status === 'revoked' ? 'revoked' : ($live ? 'not_enabled' : 'enabled'),
+                'missing' => array_values(array_unique(array_map(fn ($it) => self::neutralReason($it['type'], $it['text'])[1], $items)))];
         }
         $values['credential_id'] ??= $cred?->id;
         if (($values['result'] ?? null) === 'overridden') {
@@ -226,8 +233,19 @@ class AddonRules extends RecordRules
      * Ingreso negado de un trabajador propio: aviso inmediato al jefe de su área (M-ING §10). Jefe = el trabajador
      * a cargo del área (areas.manager_worker_id) con usuario, y los jefes de área con alcance en esa área o su sede.
      */
+    /** Resultado del fotocheck evaluado en portería, para su verificación (RN-FOT-07). */
+    private ?array $gateCheck = null;
+
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
+        if ($res['table'] === 'access_events' && $op === 'create' && $this->gateCheck && ! empty($values['credential_id'])) {
+            // RN-FOT-07: verificación inalterable del canal «portería», con el punto de acceso y quien opera (sin términos médicos).
+            DB::insert("insert into credential_verifications (company_id, credential_id, verified_at, channel, access_point_id, verifier_user_id, result, response_snapshot, created_by)
+                        values (current_setting('app.company_id')::uuid, ?, coalesce(?::timestamptz, now()), 'access_point', ?, ?, ?, ?::jsonb, ?)",
+                [$values['credential_id'], $values['occurred_at'] ?? null, $values['access_point_id'] ?? null, (string) auth()->id() ?: null, $this->gateCheck['result'],
+                    json_encode(['access_event_id' => $id, 'missing' => $this->gateCheck['missing']], JSON_UNESCAPED_UNICODE), (string) auth()->id() ?: null]);
+        }
+        $this->gateCheck = null;
         if ($res['table'] !== 'access_events' || $op !== 'create' || ($values['result'] ?? null) !== 'denied' || empty($values['worker_id'])) {
             return;
         }
@@ -368,6 +386,11 @@ class AddonRules extends RecordRules
     {
         if ($current && $current->status === 'disposed' && $values !== []) {
             $this->invalidTransition('Este residuo ya se dispuso: el registro está cerrado y no se edita.');
+        }
+        // M-AMB §5: con la lista de categorías de la empresa (ajuste amb_waste_categories), la categoría se elige de ella.
+        if (array_key_exists('category', $values) && ($cat = trim((string) $values['category'])) !== ''
+            && ($cats = \App\Core\Support\CompanySettings::value('amb_waste_categories')) && ! in_array($cat, $cats, true)) {
+            $this->fail('category', 'Elige una categoría de la lista de la empresa: '.implode(', ', $cats).'.');
         }
         $type = $this->value($values, $current, 'waste_type');
         $status = $this->value($values, $current, 'status') ?? 'stored';

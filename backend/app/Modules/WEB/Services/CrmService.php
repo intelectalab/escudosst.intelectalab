@@ -39,7 +39,16 @@ class CrmService
 
     private const TABLES = ['marketing_lead' => 'marketing_leads', 'demo_request' => 'demo_requests', 'demo_meeting' => 'demo_meetings', 'partner_application' => 'partner_applications', 'newsletter_subscriber' => 'newsletter_subscribers'];
 
+    /** Tope técnico de intentos mientras web.crm_max_attempts no tenga valor (M-WEB §10). */
     public const MAX_ATTEMPTS = 6;
+
+    /** Intentos antes de quedar «fallido» con aviso: parámetro web.crm_max_attempts de la plataforma; sin valor, MAX_ATTEMPTS. */
+    public static function maxAttempts(): int
+    {
+        $v = trim(\App\Core\Support\LegalParams::text('web.crm_max_attempts', ''));
+
+        return preg_match('/^\d{1,2}$/', $v) && (int) $v > 0 ? (int) $v : self::MAX_ATTEMPTS;
+    }
 
     public function db(): ConnectionInterface
     {
@@ -195,7 +204,7 @@ class CrmService
         $events = $this->db()->select(
             "select e.* from crm_sync_events e join crm_connections c on c.id = e.connection_id and c.status = 'active' and c.deleted_at is null
               where (e.status = 'pending' or (e.status = 'failed' and e.attempts < ?)) and coalesce(e.next_attempt_at, now()) <= now()
-              order by e.created_at limit ?", [self::MAX_ATTEMPTS, $limit]
+              order by e.created_at limit ?", [self::maxAttempts(), $limit]
         );
         $n = 0;
         foreach ($events as $e) {

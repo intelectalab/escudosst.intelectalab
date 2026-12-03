@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { HazardsTab, HolidaysTab, NormsTab, PacksTab } from "@/components/catalogs/OtherTabs";
 import { ParametersTab } from "@/components/catalogs/ParametersTab";
+import { PictogramsTab } from "@/components/catalogs/PictogramsTab";
+import { ReferenceTab } from "@/components/catalogs/ReferenceTab";
 import { ScatTab } from "@/components/catalogs/ScatTab";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { PageHeader, StatCard } from "@/components/ui/Display";
@@ -15,7 +17,7 @@ import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import type { Hazard, Holiday, LegalNorm, LegalParameter, ScatItem, SectorPack } from "@/lib/catalogs";
 
-type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays";
+type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms";
 type Data = { parameters: LegalParameter[]; norms: LegalNorm[]; hazards: Hazard[]; scat: ScatItem[]; packs: SectorPack[]; holidays: Holiday[] };
 
 const TABS: [Tab, string, string][] = [
@@ -25,6 +27,8 @@ const TABS: [Tab, string, string][] = [
   ["scat", "Catálogo SCAT", "checklist"],
   ["packs", "Paquetes sectoriales", "box"],
   ["holidays", "Feriados", "clock"],
+  ["reference", "Referencias", "file"],
+  ["pictograms", "Pictogramas NTP", "map"],
 ];
 
 export default function CatalogosPage() {
@@ -104,6 +108,8 @@ export default function CatalogosPage() {
       {tab === "scat" && <ScatTab items={data.scat} canEdit={owner} onChanged={changed} />}
       {tab === "packs" && <PacksTab packs={data.packs} onChanged={changed} />}
       {tab === "holidays" && <HolidaysTab holidays={data.holidays} onChanged={changed} />}
+      {tab === "reference" && <ReferenceTab canEdit={owner} onChanged={changed} />}
+      {tab === "pictograms" && <PictogramsTab canEdit={owner} onChanged={changed} />}
 
       {toast && <Toast message={toast} onClose={closeToast} />}
     </div>

@@ -266,13 +266,19 @@ class AcrRules extends RecordRules
     {
         $today = DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         $n = (int) DB::selectOne("select count(*) + 1 as n from corrective_actions where extract(year from created_at) = extract(year from now())")->n;
+        // Plazo de la nueva acción: acr_reopen_due_days (parámetro de la plataforma, por definir y a confirmar); sin valor, el mismo
+        // plazo que tuvo la acción original (de su creación a su fecha meta original), al menos un día.
+        $param = trim(\App\Core\Support\LegalParams::text('acr_reopen_due_days', ''));
+        $days = preg_match('/^\d{1,4}$/', $param) && (int) $param > 0 ? (int) $param
+            : max(1, (int) DB::selectOne("select coalesce(?::date, ?::date) - (?::timestamptz at time zone 'America/Lima')::date as d",
+                [$a->original_due_on ?? null, $a->due_on, $a->created_at])->d);
         $new = DB::selectOne(
             "insert into corrective_actions (company_id, code, source_type, source_id, action_type, control_hierarchy, title, description, site_id, area_id,
                 responsible_user_id, responsible_worker_id, contractor_id, due_on, priority, status, reopened_count, created_by, updated_by)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (?::date + 30), ?, 'open', ?, ?, ?) returning id",
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (?::date + ?::int), ?, 'open', ?, ?, ?) returning id",
             [$a->company_id, sprintf('AC-%s-%04d-R', substr($today, 0, 4), $n), $a->source_type, $a->source_id, $a->action_type, $a->control_hierarchy,
                 mb_substr('Repetir: '.$a->title, 0, 500), "La acción {$a->code} se verificó como no eficaz. ".($a->verification_notes ?? ''), $a->site_id, $a->area_id,
-                $a->responsible_user_id, $a->responsible_worker_id, $a->contractor_id, $today, $a->priority, (int) $a->reopened_count + 1,
+                $a->responsible_user_id, $a->responsible_worker_id, $a->contractor_id, $today, $days, $a->priority, (int) $a->reopened_count + 1,
                 (string) auth()->id(), (string) auth()->id()]
         );
         self::notifyAssigned($new->id);

@@ -71,6 +71,11 @@ class TenRules extends RecordRules
         if ($this->value($values, $current, 'is_temporary') && ! $this->value($values, $current, 'starts_on')) {
             $this->fail('starts_on', 'Una sede temporal (obra o proyecto) necesita fecha de inicio.');
         }
+        // SCR-TEN-03: con el ubigeo del INEI cargado por la plataforma, el código de la sede debe existir en él (sin catálogo, se acepta como está).
+        if (array_key_exists('ubigeo', $values) && ($u = trim((string) $values['ubigeo'])) !== ''
+            && DB::selectOne('select 1 as ok from ubigeo_districts limit 1') && ! DB::selectOne('select 1 as ok from ubigeo_districts where code = ?', [$u])) {
+            $this->fail('ubigeo', 'Ese ubigeo no está en el catálogo del INEI: búscalo por el nombre del distrito.');
+        }
         $starts = $this->value($values, $current, 'starts_on');
         $ends = $this->value($values, $current, 'ends_on');
         if ($starts && $ends && $ends < $starts) {

@@ -51,12 +51,18 @@ class DesController extends Controller
         $from = $months[0].'-01';
         $to = date('Y-m-t', strtotime($start));
 
-        // Días perdidos por mes, área y tipo (solo la parte de cada ausencia que cae en el mes).
+        // Días perdidos por mes, área y tipo (solo la parte de cada ausencia que cae en el mes). RN-DES-01: en días calendario o,
+        // si la plataforma fija lost_days_mode = business (a confirmar), en días hábiles (sin sábados, domingos ni feriados nacionales).
+        $business = \App\Core\Support\LegalParams::text('lost_days_mode', 'calendar') === 'business';
+        $workday = "extract(isodow from g.d) < 6 and not exists (select 1 from holidays h where h.holiday_on = g.d::date and h.scope = 'national' and h.is_non_working and h.deleted_at is null)";
+        $daysSql = $business
+            ? "sum((select count(*) from generate_series(greatest(a.starts_on, m.ms), least(a.ends_on, (m.ms + interval '1 month - 1 day')::date), interval '1 day') g(d) where {$workday}))"
+            : "sum(greatest(0, least(a.ends_on, (m.ms + interval '1 month - 1 day')::date) - greatest(a.starts_on, m.ms) + 1))";
         $rows = DB::select(
             "with m as (select generate_series(?::date, ?::date, interval '1 month')::date as ms)
              select to_char(m.ms, 'YYYY-MM') as month, w.current_area_id as area_id, a.absence_type,
                     count(*) as n,
-                    sum(greatest(0, least(a.ends_on, (m.ms + interval '1 month - 1 day')::date) - greatest(a.starts_on, m.ms) + 1)) as days
+                    {$daysSql} as days
                from m join absences a on a.starts_on <= (m.ms + interval '1 month - 1 day')::date and a.ends_on >= m.ms
                join workers w on w.id = a.worker_id
               where a.deleted_at is null and a.status <> 'cancelled'".\App\Core\Auth\Scope::andTable('workers', 'w')."
@@ -69,7 +75,9 @@ class DesController extends Controller
         $headTotal = array_sum($headByArea);
         $areaNames = collect(DB::select('select id, name from areas where deleted_at is null'))->pluck('name', 'id');
 
-        $dim = fn (string $ym) => (int) date('t', strtotime($ym.'-01'));
+        $dim = fn (string $ym) => $business
+            ? (int) DB::selectOne("select count(*) as n from generate_series(?::date, (?::date + interval '1 month - 1 day'), interval '1 day') g(d) where {$workday}", [$ym.'-01', $ym.'-01'])->n
+            : (int) date('t', strtotime($ym.'-01'));
         $rate = fn (int $days, int $head, string $ym) => $head > 0 ? round($days / ($head * $dim($ym)) * 100, 2) : null;
 
         $byMonth = array_fill_keys($months, 0);
@@ -121,6 +129,7 @@ class DesController extends Controller
             'by_area' => $areas,
             'by_type' => array_map(fn ($t, $d) => ['type' => $t, 'label' => self::TYPES[$t] ?? $t, 'days' => $d], array_keys($byType), array_values($byType)),
             'is_medical' => MedicalAccess::has('des.medical_leave_details.read_sensitive'),
+            'days_mode' => $business ? 'business' : 'calendar',
         ]]);
     }
 
@@ -235,8 +244,9 @@ class DesController extends Controller
         if (! in_array($mime, self::FILE_TYPES, true)) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Solo se aceptan PDF o imágenes (JPG, PNG).', ['errors' => ['file' => ['Tipo de archivo no permitido.']]]);
         }
-        if ($file->getSize() > 15 * 1024 * 1024) {
-            throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'El archivo pesa más de 15 MB.', ['errors' => ['file' => ['Máximo 15 MB.']]]);
+        $maxMb = \App\Modules\DOC\FilesController::maxSizeMb();
+        if ($file->getSize() > $maxMb * 1024 * 1024) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', "El archivo pesa más de {$maxMb} MB.", ['errors' => ['file' => ["Máximo {$maxMb} MB."]]]);
         }
         $detail = MedicalAccess::med($reauth, fn ($db) => $db->selectOne('select id from medical_leave_details where absence_ref = ? and deleted_at is null', [$a->id]));
         if (! $detail) {

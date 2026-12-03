@@ -33,12 +33,23 @@ final class MinorGuard
         return is_array($v) ? array_values(array_filter($v, fn ($f) => is_string($f) && isset(VulController::FAMILIES[$f]))) : [];
     }
 
-    /** Filas del IPERC del puesto con peligros prohibidos para menores. */
+    /**
+     * Filas del IPERC del puesto con peligros prohibidos para menores y trabajos de la lista oficial (minor_prohibited_jobs,
+     * que mantiene la plataforma) que la empresa marcó en el puesto.
+     */
     public static function conflicts(?string $positionId): array
     {
         $families = self::forbiddenFamilies();
+        $out = $positionId && $families ? app(VulController::class)->conflicts($positionId, $families) : [];
+        if ($positionId) {
+            foreach (DB::select('select j.description from position_minor_prohibitions p join minor_prohibited_jobs j on j.id = p.job_id and j.deleted_at is null and j.is_active
+                                  where p.position_id = ? and p.deleted_at is null order by j.description', [$positionId]) as $j) {
+                $out[] = ['row_id' => null, 'matrix' => null, 'activity' => null, 'task' => $j->description, 'hazard' => null, 'risk' => null, 'risk_level' => null,
+                    'family' => 'minor_job', 'family_label' => $j->description];
+            }
+        }
 
-        return $positionId && $families ? app(VulController::class)->conflicts($positionId, $families) : [];
+        return $out;
     }
 
     /** Bloquea (422) la asignación de un menor a un puesto con peligros prohibidos para menores. */
@@ -48,7 +59,7 @@ final class MinorGuard
             return;
         }
         $labels = implode(', ', array_unique(array_column($c, 'family_label')));
-        $msg = "El trabajador es menor de edad y el IPERC de ese puesto tiene peligros prohibidos para menores ({$labels}): elige otro puesto.";
+        $msg = "El trabajador es menor de edad y ese puesto tiene peligros o trabajos prohibidos para menores ({$labels}): elige otro puesto.";
         throw new ApiProblem(422, 'validation_failed', 'Puesto prohibido para menores', $msg, ['errors' => [$field => [$msg]], 'minor_conflicts' => $c]);
     }
 
