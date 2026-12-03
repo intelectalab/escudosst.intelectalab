@@ -108,6 +108,14 @@ it('el PETAR en campo se inicia, se verifica, se suspende y se reanuda sin seña
     expect($c->json('data.results.0.result'))->toBe('conflict')->and($c->json('data.results.0.conflict_type'))->toBe('version_mismatch');
     expect(DB::selectOne('select status from work_permits where id = ?', [$p])->status)->toBe('suspended');
 
+    // docs/16 §6: con el conflicto sin resolver el permiso no se cierra; se resuelve conservando el servidor.
+    $blocked = sfOp('work_permits', ['status' => 'closed', 'area_left_safe' => true, 'closure_notes' => 'Área limpia'],
+        ['op' => 'update', 'entity_id' => $p, 'base_version' => (int) sfAs(fn () => DB::selectOne('select version from work_permits where id = ?', [$p])->version)]);
+    $b = $this->postJson('/api/v1/sync/batches', sfBatch([$blocked]), $this->h)->assertOk();
+    expect($b->json('data.results.0.result'))->toBe('rejected')->and($b->json('data.results.0.reason'))->toContain('conflicto');
+    $conflict = collect($this->getJson('/api/v1/sync/conflicts', $this->h)->json('data'))->firstWhere('entity_id', $p);
+    $this->postJson("/api/v1/sync/conflicts/{$conflict['id']}/resolve", ['resolution' => 'server_wins'], $this->h)->assertOk();
+
     // Con la versión vigente: el cierre vuelve a validarse en el servidor (falta la firma del supervisor: rechazado con su motivo, RN-OFF-08)
     // y la reanudación del trabajo se aplica.
     $cur = (int) sfAs(fn () => DB::selectOne('select version from work_permits where id = ?', [$p])->version);

@@ -306,6 +306,8 @@ final class RecordsService
             throw ApiProblem::forbidden('Este registro es del catálogo general de EscudoSST: no se puede editar. Crea uno propio.');
         }
         \App\Modules\PSE\SectorPacks::assertEditable($res['table'], $id);
+        // docs/16 §6: un conflicto de sincronización sin resolver impide cerrar el registro.
+        \App\Modules\OFF\Services\SyncService::assertNoOpenConflict($res['table'], $id, $input, (string) ($current->status ?? ''));
         $rules = RecordRules::for($res['table']);
         $values = $this->validate($res, $input, creating: false);
         $extra = [];

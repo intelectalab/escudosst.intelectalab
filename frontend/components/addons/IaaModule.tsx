@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { IaaHistory, InvestigationGuide, IpercSuggest } from "@/components/addons/IaaGuided";
-import { IaaCourses, IaaDocument } from "@/components/addons/IaaExtras";
+import { IaaAtsRisst, IaaCourses, IaaDocuments } from "@/components/addons/IaaExtras";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { api, ApiError } from "@/lib/api";
@@ -19,7 +19,7 @@ const FEATURES: [string, string, string, string][] = [
   ["talk", "Guion de charla de 5 minutos", "Tema de la charla", "Ej.: orden y limpieza en el almacén"],
 ];
 
-const TABS: [string, string][] = [["iperc", "IPERC sugerido"], ["inv", "Investigación guiada"], ["doc", "Leer documento"], ["courses", "Cursos sugeridos"], ["quick", "Consultas rápidas"], ["history", "Historial"], ["usage", "Consumo"]];
+const TABS: [string, string][] = [["iperc", "IPERC sugerido"], ["inv", "Investigación guiada"], ["doc", "Leer documento"], ["courses", "Cursos sugeridos"], ["ats_ris", "ATS y RISST"], ["quick", "Consultas rápidas"], ["history", "Historial"], ["usage", "Consumo"]];
 
 export function IaaModule() {
   const [tab, setTab] = useState("iperc");
@@ -48,8 +48,9 @@ export function IaaModule() {
       </div>
       {tab === "iperc" && <IpercSuggest key={preset.position ?? "-"} positionId={preset.position} />}
       {tab === "inv" && <InvestigationGuide key={preset.investigation ?? "-"} investigationId={preset.investigation} />}
-      {tab === "doc" && <IaaDocument />}
+      {tab === "doc" && <IaaDocuments />}
       {tab === "courses" && <IaaCourses />}
+      {tab === "ats_ris" && <IaaAtsRisst />}
       {tab === "quick" && <QuickAssistant />}
       {tab === "history" && <IaaHistory />}
       {tab === "usage" && <IaaUsage />}
@@ -125,8 +126,10 @@ function QuickAssistant() {
 type Usage = {
   used: number; limit: number | null; months: { month: string; feature: string; n: number }[];
   people: { name: string; n: number; accepted: number }[];
+  cases: { feature: string; module_code: string | null; requests: number; rejected_sensitive: number; suggestions: number; accepted: number; edited: number; rejected: number; pending: number; acceptance_pct: number | null }[];
   suggestions: { accepted: number; rejected: number; pending: number; acceptance_pct: number | null };
 };
+const MODULE_NAME: Record<string, string> = { IPC: "IPERC", ATS: "ATS", RIS: "RISST", INV: "Investigación", SUN: "SUNAFIL", MAG: "Monitoreo", CTR: "Contratistas", AUL: "Aula", COM: "Comité" };
 const FEATURE_NAME: Record<string, string> = { iperc_suggestion: "IPERC y controles", investigation_guide: "Investigación", document_reading: "Lectura de documentos", minutes_draft: "Actas del comité", training_quiz: "Preguntas de examen", report_classification: "Clasificación de reportes", other: "Charlas y otros" };
 
 /** SCR-IAA-06: consumo del mes contra el cupo del plan, por mes y caso de uso, por persona y tasa de aceptación. */
@@ -170,6 +173,22 @@ function IaaUsage() {
           </tbody>
         </table>
       </div>
+      {u.cases.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <table className="w-full text-sm">
+            <caption className="p-3 text-left text-sm font-semibold">Tasa de aceptación por caso de uso (6 meses)</caption>
+            <thead><tr className="border-b border-line text-left text-muted"><th className="p-3">Caso de uso</th><th className="p-3">Solicitudes</th><th className="p-3">Propuestas</th><th className="p-3">Aceptadas</th><th className="p-3">Editadas y aceptadas</th><th className="p-3">Descartadas</th><th className="p-3">Por revisar</th><th className="p-3">Tasa de aceptación</th></tr></thead>
+            <tbody>{u.cases.map((c) => (
+              <tr key={`${c.feature}-${c.module_code ?? ""}`} className="border-b border-line last:border-0">
+                <td className="p-3">{FEATURE_NAME[c.feature] ?? c.feature}{c.module_code && MODULE_NAME[c.module_code] ? ` · ${MODULE_NAME[c.module_code]}` : ""}
+                  {c.rejected_sensitive > 0 && <span className="block text-xs text-muted">{c.rejected_sensitive} rechazada(s) por datos de salud</span>}</td>
+                <td className="p-3">{c.requests}</td><td className="p-3">{c.suggestions}</td><td className="p-3">{c.accepted}</td><td className="p-3">{c.edited}</td><td className="p-3">{c.rejected}</td><td className="p-3">{c.pending}</td>
+                <td className="p-3 font-semibold">{c.acceptance_pct === null ? "—" : `${c.acceptance_pct} %`}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
       {u.people.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full text-sm">

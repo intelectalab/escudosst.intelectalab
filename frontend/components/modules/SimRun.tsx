@@ -8,12 +8,14 @@ import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { SiteMapLink } from "./SiteMapLink";
 
 type DrillOpt = { id: string; code: string | null; title: string; status: string; scheduled_at: string | null };
 type Worker = { id: string; full_name: string; document: string | null; area: string | null; attended: boolean | null; role: string | null };
-type Run = { drill: { id: string; code: string | null; title: string; status: string; site: string | null; alarm_time: string | null; evacuation_complete_time: string | null; evacuation_time_seconds: number | null };
+type Run = { drill: { id: string; site_id: string | null; code: string | null; title: string; status: string; site: string | null; alarm_time: string | null; evacuation_complete_time: string | null; evacuation_time_seconds: number | null };
   target_seconds: number | null; met: boolean | null; workers: Worker[]; not_participated: string[];
-  criteria: string[]; evaluation: { criteria?: Crit[]; observations?: string | null } | null };
+  criteria: string[]; evaluation: { criteria?: Crit[]; observations?: string | null } | null;
+  zones: string[]; zone_counts: { zone: string; count: number }[] };
 type Crit = { name: string; met: boolean | null; note: string | null };
 
 const ROLE: Record<string, string> = { participant: "Participante", brigadist: "Brigadista", observer: "Observador", evaluator: "Evaluador" };
@@ -32,6 +34,8 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [crit, setCrit] = useState<Crit[]>([]);
   const [obs, setObs] = useState("");
+  // SCR-SIM-02: conteo por zona segura (zonas = puntos de reunión del mapa vigente de la sede, o las que se anoten).
+  const [zones, setZones] = useState<{ zone: string; count: string }[]>([]);
   // M-ING §11: personas de terceros dentro de la planta según portería (para el conteo en el punto de reunión).
   const [inside, setInside] = useState<{ name: string; company: string | null; access_point: string | null }[] | null>(null);
 
@@ -52,6 +56,9 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
       const saved = r.data.evaluation?.criteria ?? [];
       setCrit(r.data.criteria.map((name) => saved.find((c) => c.name === name) ?? { name, met: null, note: null }));
       setObs(r.data.evaluation?.observations ?? "");
+      const saved2 = r.data.zone_counts ?? [];
+      setZones([...r.data.zones.map((z) => ({ zone: z, count: String(saved2.find((c) => c.zone === z)?.count ?? "") })),
+        ...saved2.filter((c) => !r.data.zones.includes(c.zone)).map((c) => ({ zone: c.zone, count: String(c.count) }))]);
     }).catch((e: ApiError) => setMsg({ ok: false, text: e.detail ?? e.title }));
     // Sin el módulo de portería (o sin permiso) simplemente no se muestra.
     api<{ data: { people: { name: string; company: string | null; access_point: string | null }[] } }>("/ing/inside", { withCompany: true })
@@ -71,7 +78,8 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
     try {
       const r = await api<{ data: Run }>(`/sim/drills/${id}/run`, {
         method: "POST", withCompany: true,
-        body: { alarm_time: new Date(alarm).toISOString(), evacuation_complete_time: new Date(done).toISOString(), attendees: Object.entries(roles).map(([worker_id, role]) => ({ worker_id, role })) },
+        body: { alarm_time: new Date(alarm).toISOString(), evacuation_complete_time: new Date(done).toISOString(), attendees: Object.entries(roles).map(([worker_id, role]) => ({ worker_id, role })),
+          zone_counts: zones.filter((z) => z.zone.trim() && z.count !== "").map((z) => ({ zone: z.zone.trim(), count: Number(z.count) })) },
       });
       setRun(r.data);
       setMsg({ ok: true, text: "Ejecución guardada: el simulacro quedó «Ejecutado». Luego regístrale la evaluación y el informe." });
@@ -114,6 +122,27 @@ export function SimRun({ readOnly, onSaved }: { readOnly: boolean; onSaved: () =
             <Kpi label="Resultado" value={run.target_seconds == null || elapsed == null || !done ? "—" : elapsed <= run.target_seconds ? "Dentro de la meta" : "Fuera de la meta"}
               color={run.target_seconds != null && elapsed != null && done ? (elapsed <= run.target_seconds ? "text-ok" : "text-bad") : undefined} />
             <Kpi label="Presentes" value={`${Object.keys(roles).length} de ${run.workers.length}`} />
+          </div>
+          <SiteMapLink siteId={run.drill.site_id} purpose="Rutas de evacuación y puntos de reunión para el simulacro." />
+          <div className="rounded-xl border border-line px-4 py-3 text-sm">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <b>Conteo por zona segura: {zones.reduce((n, z) => n + (Number(z.count) || 0), 0)} persona(s)</b>
+              {!readOnly && <button type="button" className="text-xs underline" onClick={() => setZones([...zones, { zone: "", count: "" }])}>Agregar zona</button>}
+            </div>
+            {zones.length === 0 ? (
+              <p className="text-xs text-muted">El mapa de riesgos vigente de la sede no tiene puntos de reunión. Agrega las zonas seguras para contar a las personas en cada una.</p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {zones.map((z, i) => (
+                  <li key={i} className="flex items-center gap-2">
+                    <input className="input h-9 min-w-0 flex-1" aria-label="Zona segura" placeholder="Zona segura" value={z.zone} disabled={readOnly || run.zones.includes(z.zone)}
+                      onChange={(e) => setZones(zones.map((x, j) => (j === i ? { ...x, zone: e.target.value } : x)))} />
+                    <input type="number" min={0} className="input h-9 w-24" aria-label={`Personas en ${z.zone || "la zona"}`} value={z.count} disabled={readOnly}
+                      onChange={(e) => setZones(zones.map((x, j) => (j === i ? { ...x, count: e.target.value } : x)))} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           {inside && (
             <details className="rounded-xl border border-line bg-surface px-4 py-3 text-sm">

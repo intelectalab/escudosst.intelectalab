@@ -273,7 +273,7 @@ type Ats = {
   signatures: Sig[];
 };
 const ROLE: Record<string, string> = { leader: "Líder", executor: "Ejecutor", supervisor: "Supervisor", watcher: "Vigía" };
-const ATS_STATUS: Record<string, string> = { draft: "Borrador", signed: "Firmado", in_execution: "En ejecución", closed: "Cerrado", cancelled: "Anulado" };
+const ATS_STATUS: Record<string, string> = { draft: "Borrador", signed_by_team: "Firmado por el equipo", active: "Activo", not_closed: "No cerrado", closed: "Cerrado", cancelled: "Anulado" };
 const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : (x as { name?: string })?.name ?? "")).filter(Boolean).join(", ") : typeof v === "string" ? v : "");
 
 export function AtsReport({ id }: { id: string }) {

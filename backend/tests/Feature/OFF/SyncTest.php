@@ -116,7 +116,7 @@ it('rechaza con motivo lo que no pasa las validaciones y aplica el resto; marca 
     $future = offOp('substandard_reports', ['report_type' => 'near_miss', 'description' => 'Casi caída en rampa'], ['created_at_device' => now()->addHours(3)->toIso8601String()]);
     $other = offOp('findings', ['title' => 'x']);
     $res = $this->postJson('/api/v1/sync/batches', offBatch([$bad, $future, $other]), offH())->assertOk();
-    expect($res->json('data.status'))->toBe('partially_applied', (string) json_encode($res->json()));
+    expect($res->json('data.status'))->toBe('completed_with_conflicts', (string) json_encode($res->json()));
     expect($res->json('data.results.0.result'))->toBe('rejected');
     expect($res->json('data.results.0.reason'))->toBeString();
     expect($res->json('data.results.1.result'))->toBe('applied');

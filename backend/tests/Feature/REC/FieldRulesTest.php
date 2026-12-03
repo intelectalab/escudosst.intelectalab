@@ -107,9 +107,9 @@ it('el ATS pide supervisor para firmarse y firmado no cambia sus pasos', functio
     $this->postJson('/api/v1/records/ATS/ats_participants', ['ats_form_id' => $ats, 'worker_id' => frWorker('62626206', 'Ejecutante'), 'role' => 'executor'], $this->h)->assertCreated();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update('update ats_participants set signed_at = now() where ats_form_id = ?', [$ats]);
-    $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats}", ['status' => 'signed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('supervisor_user_id');
+    $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats}", ['status' => 'signed_by_team'], $this->h)->assertStatus(422)->assertJsonValidationErrors('supervisor_user_id');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update ats_forms set status = 'signed' where id = ?", [$ats]);
+    DB::update("update ats_forms set status = 'signed_by_team' where id = ?", [$ats]);
     $this->postJson('/api/v1/records/ATS/ats_steps', ['ats_form_id' => $ats, 'step_number' => 2, 'description' => 'Retirar bomba', 'hazards' => 'Carga', 'controls' => 'Tecle'], $this->h)
         ->assertStatus(409);
     $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats}", ['task' => 'Otra tarea'], $this->h)->assertStatus(409);

@@ -6,6 +6,7 @@
 //  - TalkSignRound: M-CH5 SCR-CH5-02 «firma asistida uno tras otro» de los asistentes de una charla.
 //  - EppQuick: M-EPP SCR-EPP-03 entregar EPP buscando al trabajador por DNI o QR del fotocheck, con sus EPP exigidos y su estado,
 //    talla y la firma en el momento.
+//  - AtsSignRound: M-ATS SCR-ATS-03 firmas del equipo uno tras otro en la pantalla del líder y la del supervisor al final.
 //  - AtsClose: M-ATS SCR-ATS-04 cierre del ATS con hora de término, observaciones e incidente (enlazado al evento registrado).
 
 import { useCallback, useEffect, useState } from "react";
@@ -95,6 +96,76 @@ export function TalkSignRound({ talkId, onClose }: { talkId: string; onClose: ()
       {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
       <ul className="grid gap-1 text-xs sm:grid-cols-2">
         {rows.map((r) => <li key={r.id} className={r.signed ? "text-ok" : skipped.has(r.id) ? "text-muted line-through" : ""}>{r.signed ? "✓" : "•"} {r.full_name}</li>)}
+      </ul>
+    </section>
+  );
+}
+
+type AtsPart = { id: string; full_name: string; role: string; role_label: string; signed: boolean; late_signature: boolean; assisted: boolean };
+
+/** SCR-ATS-03: los participantes firman uno tras otro en la pantalla del líder; al final firma el supervisor (el ATS queda «firmado»). */
+export function AtsSignRound({ atsId, canSignForm, onChanged }: { atsId: string; canSignForm: boolean; onChanged: () => void }) {
+  const [d, setD] = useState<{ status: string; participants: AtsPart[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(() => {
+    api<{ data: { status: string; participants: AtsPart[] } }>(`/ats/forms/${atsId}/participants`, { withCompany: true }).then((r) => setD(r.data)).catch((e) => setMsg({ ok: false, text: errText(e) }));
+  }, [atsId]);
+  useEffect(load, [load]);
+  if (!d) return null;
+  const rows = d.participants;
+  if (d.status !== "draft" || rows.length === 0) return null;
+  const signed = rows.filter((r) => r.signed).length;
+  const next = rows.find((r) => !r.signed && r.assisted && !skipped.has(r.id));
+  const sign = async (p: AtsPart, body: SignBody) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/ats/participants/${p.id}/sign`, { method: "POST", withCompany: true, body });
+      setMsg({ ok: true, text: `Firmó ${p.full_name}.` });
+      load();
+    } catch (e) { setMsg({ ok: false, text: errText(e) }); } finally { setBusy(false); }
+  };
+  const signForm = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/records/ATS/ats_forms/${atsId}`, { method: "PATCH", withCompany: true, body: { status: "signed_by_team" } });
+      setOpen(false);
+      onChanged();
+    } catch (e) { setMsg({ ok: false, text: errText(e) }); } finally { setBusy(false); }
+  };
+  if (!open)
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Button size="sm" variant="primary" onClick={() => { setSkipped(new Set()); setOpen(true); }}>Firmas del equipo</Button>
+        <span className="text-xs text-muted">{signed} de {rows.length} participantes firmaron.</span>
+      </div>
+    );
+  return (
+    <section className="space-y-3 rounded-xl border border-brand/30 bg-surface p-4" aria-label="Firmas del equipo">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-base font-semibold">Firmas del equipo · {signed} de {rows.length}</h3>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Terminar</Button>
+      </div>
+      {next ? (
+        <>
+          <AssistedSign key={next.id} name={`${next.full_name} (${next.role_label})`} busy={busy} label="Firmar y pasar al siguiente" onSign={(b) => void sign(next, b)} />
+          <button type="button" className="text-xs text-muted underline" onClick={() => setSkipped((s) => new Set(s).add(next.id))}>No está presente: pasar al siguiente</button>
+        </>
+      ) : signed === rows.length ? (
+        <div className="space-y-2">
+          <p className="text-sm text-ok">Firmaron todos los participantes. Falta la firma del supervisor.</p>
+          {canSignForm && <Button size="sm" variant="primary" loading={busy} disabled={busy} onClick={() => void signForm()}>Firmar el ATS como supervisor</Button>}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">Ya pasaste por todos; quienes faltan pueden firmar desde su app.</p>
+      )}
+      {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+      <ul className="grid gap-1 text-xs sm:grid-cols-2">
+        {rows.map((r) => <li key={r.id} className={r.signed ? "text-ok" : skipped.has(r.id) ? "text-muted line-through" : ""}>{r.signed ? "✓" : "•"} {r.full_name} · {r.role_label}</li>)}
       </ul>
     </section>
   );
@@ -219,7 +290,7 @@ export function AtsClose({ onSaved }: { onSaved: () => void }) {
   const [v, setV] = useState(0);
   useEffect(() => {
     api<{ data: AtsOpt[] }>("/records/ATS/ats_forms?per_page=100", { withCompany: true })
-      .then((r) => setForms((r.data ?? []).filter((f) => f.status === "in_execution" || f.status === "not_closed"))).catch(() => setForms([]));
+      .then((r) => setForms((r.data ?? []).filter((f) => f.status === "active" || f.status === "not_closed"))).catch(() => setForms([]));
   }, [v]);
   useEffect(() => {
     if (incident) records.options("ATS", "ats_forms", "incident_event_id", {}).then((r) => setEvents(r.data)).catch(() => setEvents([]));

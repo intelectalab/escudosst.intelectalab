@@ -706,6 +706,17 @@ export function PacksTab({ packs, onChanged }: { packs: SectorPack[]; onChanged:
     }
   }
 
+  // M-PSE §7.3: versión nueva; las empresas que lo instalaron ven «actualización disponible» y su Jefe SST recibe el aviso (app y correo).
+  async function publishVersion(p: SectorPack) {
+    if (!window.confirm(`¿Publicar la versión ${p.version_number + 1} de «${p.name}»? Se avisará a las empresas que lo tienen instalado.`)) return;
+    try {
+      const r = await api<{ data: { version: number; companies: number } }>(`/internal/catalogs/sector-packs/${p.id}/publish-version`, { method: "POST" });
+      onChanged(`${p.name}: versión ${r.data.version} publicada${r.data.companies ? `; ${r.data.companies} empresa(s) con actualización disponible` : ""}.`);
+    } catch (e) {
+      onChanged(e instanceof ApiError ? e.message : "No se pudo publicar la versión.");
+    }
+  }
+
   async function setStatus(p: SectorPack, status: SectorPack["status"]) {
     try {
       await api(`/internal/catalogs/sector-packs/${p.id}`, { method: "PATCH", body: { status } });
@@ -782,6 +793,11 @@ export function PacksTab({ packs, onChanged }: { packs: SectorPack[]; onChanged:
                 {p.status !== "published" && (
                   <Button variant="soft" size="sm" icon="check" onClick={() => setStatus(p, "published")}>
                     Publicar
+                  </Button>
+                )}
+                {p.status === "published" && (
+                  <Button variant="soft" size="sm" icon="check" onClick={() => publishVersion(p)}>
+                    Publicar versión nueva
                   </Button>
                 )}
                 {p.status === "published" && (

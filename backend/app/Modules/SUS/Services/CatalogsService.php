@@ -279,6 +279,25 @@ class CatalogsService
         $p = $this->find('sector_packs', $id, 'El paquete no existe.');
         $this->db()->update('update sector_packs set status = ?, updated_by = ? where id = ?', [$status, $actor, $id]);
         $this->accounts->audit($actor, 'sector_pack_status', 'sector_packs', $id, ['name' => $p->name, 'before' => ['status' => $p->status], 'after' => ['status' => $status]]);
+        if ($status === 'published') {
+            \App\Modules\PSE\PackPublished::announce($id);
+        }
+    }
+
+    /**
+     * M-PSE §7.3: publica una versión nueva del paquete (sube su número). Las empresas que lo tienen instalado quedan con
+     * «actualización disponible» y su Jefe SST recibe el aviso en ese momento (app y correo, §10).
+     * @return array{version: int, companies: int}
+     */
+    public function publishPackVersion(string $id, string $actor): array
+    {
+        $p = $this->find('sector_packs', $id, 'El paquete no existe.');
+        $version = (int) $this->db()->selectOne("update sector_packs set version_number = version_number + 1, status = 'published', updated_by = ?, updated_at = now() where id = ? returning version_number",
+            [$actor, $id])->version_number;
+        $this->accounts->audit($actor, 'sector_pack_version', 'sector_packs', $id, ['name' => $p->name, 'before' => ['version' => (int) $p->version_number, 'status' => $p->status],
+            'after' => ['version' => $version, 'status' => 'published']]);
+
+        return ['version' => $version, 'companies' => \App\Modules\PSE\PackPublished::announce($id)];
     }
 
     /**

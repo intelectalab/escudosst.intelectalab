@@ -100,7 +100,7 @@ it('cierra el ATS con hora de término y observaciones, y exige enlazar el event
     $h = $this->h;
     $site = fieldSite($this);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $ats = DB::selectOne("insert into ats_forms (company_id, code, task, site_id, performed_on, status, started_at) values (?, ?, 'Soldadura en altura', ?, current_date, 'in_execution', now() - interval '2 hours') returning id",
+    $ats = DB::selectOne("insert into ats_forms (company_id, code, task, site_id, performed_on, status, started_at) values (?, ?, 'Soldadura en altura', ?, current_date, 'active', now() - interval '2 hours') returning id",
         [HUAYLAS_ID, 'ATS-T-'.random_int(10000, 99999), $site])->id;
     $event = DB::selectOne('select id from sst_events where deleted_at is null limit 1')?->id;
 

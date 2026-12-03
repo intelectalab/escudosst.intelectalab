@@ -19,7 +19,9 @@ final class Usage
     /** @return array{used: int, limit: ?int} */
     public static function month(): array
     {
-        $used = (int) DB::selectOne("select count(*) as n from ai_requests where created_at >= date_trunc('month', now() at time zone 'America/Lima') and deleted_at is null")->n;
+        // Las rechazadas por datos de salud (rejected_sensitive) no se procesaron: no consumen cupo.
+        $used = (int) DB::selectOne("select count(*) as n from ai_requests where created_at >= date_trunc('month', now() at time zone 'America/Lima') and deleted_at is null
+                                      and status <> 'rejected_sensitive'")->n;
         $limit = DB::selectOne("select p.ai_requests_month as l from subscriptions s join plans p on p.id = s.plan_id
                                  where s.company_id = ? and s.deleted_at is null and s.status not in ('cancelled', 'trial_expired') order by s.started_at desc limit 1",
             [app(CompanyContext::class)->companyId])?->l;

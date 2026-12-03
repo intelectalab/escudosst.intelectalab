@@ -62,12 +62,12 @@ export const CAUSE_LEVEL: Record<string, string> = { immediate: "Causa inmediata
 export type MinutesAgreement = { description: string; responsible_position: string | null; due_on: string | null; existing?: boolean };
 export type MinutesPayload = { minutes_text: string; agreements: MinutesAgreement[]; quorum_reached: boolean | null };
 export type RequestStatus = {
-  id: string; feature: string; status: "queued" | "running" | "completed" | "failed" | "blocked"; error_code: string | null; message: string | null;
+  id: string; feature: string; status: "queued" | "running" | "completed" | "failed" | "rejected_sensitive"; error_code: string | null; message: string | null;
   suggestions: Suggestion<Record<string, unknown>>[];
 };
 
 export const iaa = {
-  ipercSuggest: (body: { position_id: string; matrix_id?: string; context?: string }) =>
+  ipercSuggest: (body: { position_id: string; matrix_id?: string; context?: string; process?: string; activity?: string; task?: string }) =>
     api<{ data: IpercSuggestResult }>("/iaa/iperc/suggest", { method: "POST", body, withCompany: true }),
   guide: (body: { investigation_id: string; answers?: string[] }) => api<{ data: GuideResult }>("/iaa/investigation/guide", { method: "POST", body, withCompany: true }),
   accept: (id: string, body: Record<string, unknown> = {}) =>

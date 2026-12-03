@@ -135,6 +135,12 @@ class CatalogsController extends Controller
         return response()->noContent();
     }
 
+    /** M-PSE: publica una versión nueva del paquete (las empresas que lo instalaron ven «actualización disponible»). */
+    public function publishPackVersion(Request $request, string $id): JsonResponse
+    {
+        return response()->json(['data' => $this->service->publishPackVersion($id, $request->user()->id)]);
+    }
+
     public function savePackItem(Request $request, string $id, ?string $item = null): JsonResponse
     {
         $data = $request->validate([

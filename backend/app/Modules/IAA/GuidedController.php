@@ -44,8 +44,12 @@ class GuidedController extends Controller
             'position_id' => ['required', 'uuid'],
             'matrix_id' => ['nullable', 'uuid'],
             'context' => ['nullable', 'string', 'max:1000'],
+            // SCR-IAA-01: «Sugerir con IA» de una tarea del editor IPERC: las filas propuestas quedan en esa actividad y tarea.
+            'process' => ['nullable', 'string', 'max:300'],
+            'activity' => ['nullable', 'string', 'max:300'],
+            'task' => ['nullable', 'string', 'max:300'],
         ], ['position_id.required' => 'Elige el puesto.']);
-        $this->noHealth($d['context'] ?? '', 'context');
+        $this->noHealth(($d['context'] ?? '').' '.($d['task'] ?? '').' '.($d['activity'] ?? ''), 'context', 'iperc_suggestion', 'IPC');
         $this->needs('IPC', 'la Matriz IPERC');
 
         $pos = DB::selectOne('select id, name, description, functions from positions where id = ? and deleted_at is null', [$d['position_id']]);
@@ -60,18 +64,21 @@ class GuidedController extends Controller
         $criteria = $matrix ? $this->eval->criteria($matrix->risk_criteria_id)
             : (($c = DB::selectOne("select id from risk_criteria where status = 'active' and deleted_at is null order by company_id nulls last, created_at limit 1")) ? $this->eval->criteria($c->id) : null);
 
-        $text = trim(implode(' ', array_filter([$pos->name, $pos->description, $pos->functions, $d['context'] ?? null])));
+        $task = trim((string) ($d['task'] ?? ''));
+        $activity = trim((string) ($d['activity'] ?? ''));
+        // Con una tarea elegida, se buscan los peligros de esa tarea (no de todas las funciones del puesto).
+        $text = trim(implode(' ', array_filter($task !== '' ? [$pos->name, $activity, $task, $d['context'] ?? null] : [$pos->name, $pos->description, $pos->functions, $d['context'] ?? null])));
         $started = microtime(true);
         $proposals = $this->propose($text, $criteria);
         $context = trim((string) ($d['context'] ?? ''));
         $base = [
-            'process' => $matrix?->process,
-            'activity' => $pos->functions ? mb_substr(trim(strtok($pos->functions, "\n.")), 0, 150) : "Funciones del puesto {$pos->name}",
-            'task' => $context !== '' ? mb_substr($context, 0, 150) : "Tareas del puesto {$pos->name}",
+            'process' => trim((string) ($d['process'] ?? '')) ?: $matrix?->process,
+            'activity' => $activity !== '' ? mb_substr($activity, 0, 300) : ($pos->functions ? mb_substr(trim(strtok($pos->functions, "\n.")), 0, 150) : "Funciones del puesto {$pos->name}"),
+            'task' => $task !== '' ? mb_substr($task, 0, 300) : ($context !== '' ? mb_substr($context, 0, 150) : "Tareas del puesto {$pos->name}"),
             'position_id' => $pos->id,
         ];
 
-        $reqId = $this->request('iperc_suggestion', 'IPC', 'positions', $pos->id, "IPERC sugerido para el puesto {$pos->name}".($context !== '' ? " · {$context}" : ''), $started);
+        $reqId = $this->request('iperc_suggestion', 'IPC', 'positions', $pos->id, "IPERC sugerido para el puesto {$pos->name}".($task !== '' ? " · tarea {$task}" : '').($context !== '' ? " · {$context}" : ''), $started);
         $out = [];
         foreach ($proposals as $p) {
             $payload = $base + $p;
@@ -91,7 +98,7 @@ class GuidedController extends Controller
     }
 
     /** Peligros del catálogo y temas de la biblioteca que coinciden con el puesto y el contexto. */
-    private function propose(string $text, ?array $criteria): array
+    public function propose(string $text, ?array $criteria): array
     {
         $t = ' '.mb_strtolower($text).' ';
         $eval = $criteria ? $this->defaults($criteria) : [];
@@ -222,7 +229,7 @@ class GuidedController extends Controller
         ], ['investigation_id.required' => 'Elige la investigación.']);
         $this->needs('INV', 'Investigación de accidentes');
         $answers = array_values(array_filter(array_map(fn ($a) => trim((string) $a), $d['answers'] ?? [])));
-        $this->noHealth(implode(' ', $answers), 'answers');
+        $this->noHealth(implode(' ', $answers), 'answers', 'investigation_guide', 'INV');
 
         $inv = DB::selectOne(
             'select i.id, i.code, i.method, i.status, e.id as event_id, e.code as event_code, e.event_type, e.description, e.activity_at_time
@@ -293,9 +300,9 @@ class GuidedController extends Controller
                 $this->records->authorize(Registry::resource('SUN', 'inspection_dossiers'), 'create');
                 $edit = (array) $request->input('dossier', []);
                 $r = IaaExtrasController::applyDossier($s, $payload, $edit);
-                $this->review($s->id, $edit ? 'partially_accepted' : 'accepted', $r['entity'], $r['ids']);
+                $this->review($s->id, $edit ? 'edited_accepted' : 'accepted', $r['entity'], $r['ids']);
 
-                return ['status' => $edit ? 'partially_accepted' : 'accepted', 'dossier_id' => $r['ids'][0]];
+                return ['status' => $edit ? 'edited_accepted' : 'accepted', 'dossier_id' => $r['ids'][0]];
             }
             if ($s->suggestion_type === 'minutes_draft') {
                 $r = MinutesController::apply($s, $payload, array_intersect_key((array) $request->all(), array_flip(['minutes_text', 'agreements'])));
@@ -309,6 +316,32 @@ class GuidedController extends Controller
                 $this->review($s->id, 'accepted', $r['entity'], $r['ids']);
 
                 return ['status' => 'accepted', 'recommendations' => count($r['ids'])];
+            }
+            // SCR-IAA-03: informe de monitoreo (a la campaña y sus mediciones en borrador) y documento de contratista.
+            if ($s->suggestion_type === 'monitoring_report') {
+                $this->needs('MAG', 'Monitoreo de agentes');
+                $edit = (array) $request->input('report', []);
+                $r = IaaExtrasController::applyMonitoring($s, $payload, $edit);
+                $this->review($s->id, $edit ? 'edited_accepted' : 'accepted', $r['entity'], $r['ids']);
+
+                return ['status' => $edit ? 'edited_accepted' : 'accepted', 'campaign_id' => $r['campaign_id'], 'measurements' => $r['measurements'], 'errors' => $r['errors']];
+            }
+            if ($s->suggestion_type === 'contractor_document') {
+                $this->needs('CTR', 'Contratistas');
+                $edit = (array) $request->input('document', []);
+                $r = IaaExtrasController::applyContractorDocument($s, $payload, $edit);
+                $this->review($s->id, $edit ? 'edited_accepted' : 'accepted', $r['entity'], $r['ids']);
+
+                return ['status' => $edit ? 'edited_accepted' : 'accepted', 'document_id' => $r['ids'][0]];
+            }
+            // §12: sugerencias aplicables en ATS (paso con peligros y controles) y RIS (secciones del art. 74 del borrador).
+            if ($s->suggestion_type === 'ats_step' || $s->suggestion_type === 'risst_outline') {
+                $r = $s->suggestion_type === 'ats_step'
+                    ? IaaApplyController::applyAts($s, $payload, (array) $request->input('step', []))
+                    : IaaApplyController::applyRisst($s, $payload, (array) $request->input('risst', []));
+                $this->review($s->id, $r['status'], $r['entity'], $r['ids']);
+
+                return array_diff_key($r, ['entity' => 1, 'ids' => 1]);
             }
             throw new ApiProblem(409, 'conflict', 'No se puede aplicar', 'Esta sugerencia es solo de consulta.');
         });
@@ -346,9 +379,9 @@ class GuidedController extends Controller
                     'description' => mb_substr($desc, 0, 500), 'is_existing' => false])['id'];
             }
         }
-        $this->review($s->id, $edited ? 'partially_accepted' : 'accepted', 'iperc_rows', [$row['id']]);
+        $this->review($s->id, $edited ? 'edited_accepted' : 'accepted', 'iperc_rows', [$row['id']]);
 
-        return ['status' => $edited ? 'partially_accepted' : 'accepted', 'row_id' => $row['id'], 'row_number' => $row['row_number'] ?? null, 'controls' => count($controls), 'version_id' => $version];
+        return ['status' => $edited ? 'edited_accepted' : 'accepted', 'row_id' => $row['id'], 'row_number' => $row['row_number'] ?? null, 'controls' => count($controls), 'version_id' => $version];
     }
 
     private function applyCause(object $s, array $payload, mixed $description, mixed $level): array
@@ -366,17 +399,17 @@ class GuidedController extends Controller
         DB::update('update investigation_causes set ai_suggestion_id = ? where id = ?', [$s->id, $cause['id']]);
         DB::update('update investigations set ai_assisted = true, ai_suggestion_id = coalesce(ai_suggestion_id, ?) where id = ? and not ai_assisted', [$s->id, $s->target_id]);
         $edited = $desc !== $payload['description'] || $lvl !== $payload['cause_level'];
-        $this->review($s->id, $edited ? 'partially_accepted' : 'accepted', 'investigation_causes', [$cause['id']]);
+        $this->review($s->id, $edited ? 'edited_accepted' : 'accepted', 'investigation_causes', [$cause['id']]);
 
-        return ['status' => $edited ? 'partially_accepted' : 'accepted', 'cause_id' => $cause['id']];
+        return ['status' => $edited ? 'edited_accepted' : 'accepted', 'cause_id' => $cause['id']];
     }
 
     public function reject(Request $request, string $id): JsonResponse
     {
         $s = $this->find($id);
-        $this->review($s->id, 'rejected', null, null, mb_substr(trim((string) $request->input('notes')), 0, 500) ?: null);
+        $this->review($s->id, 'discarded', null, null, mb_substr(trim((string) $request->input('notes')), 0, 500) ?: null);
 
-        return response()->json(['data' => ['status' => 'rejected']]);
+        return response()->json(['data' => ['status' => 'discarded']]);
     }
 
     private function find(string $id): object
@@ -391,7 +424,7 @@ class GuidedController extends Controller
         return $s;
     }
 
-    private function review(string $id, string $status, ?string $entity, ?array $ids, ?string $notes = null): void
+    public function review(string $id, string $status, ?string $entity, ?array $ids, ?string $notes = null): void
     {
         $user = (string) auth()->id();
         DB::update(
@@ -408,8 +441,8 @@ class GuidedController extends Controller
         $rows = DB::select(
             "select r.id, r.feature, r.module_code, r.subject_type, r.subject_id, r.input_summary, r.status, r.created_at, u.full_name as user_name,
                     count(s.id) as suggestions,
-                    count(s.id) filter (where s.status in ('accepted','partially_accepted')) as accepted,
-                    count(s.id) filter (where s.status = 'rejected') as rejected,
+                    count(s.id) filter (where s.status in ('accepted','edited_accepted')) as accepted,
+                    count(s.id) filter (where s.status = 'discarded') as rejected,
                     count(s.id) filter (where s.status = 'pending') as pending
                from ai_requests r left join users u on u.id = r.user_id left join ai_suggestions s on s.ai_request_id = r.id and s.deleted_at is null
               where r.deleted_at is null group by r.id, u.full_name order by r.created_at desc limit 30 offset ".(($page - 1) * 30));
@@ -431,16 +464,29 @@ class GuidedController extends Controller
                                 from ai_requests where deleted_at is null and created_at >= date_trunc('month', now()) - interval '5 months'
                                group by 1, 2 order by 1, 2");
         $people = DB::select("select coalesce(u.full_name, 'Sin usuario') as name, count(*)::int as n,
-                                     count(*) filter (where exists (select 1 from ai_suggestions s where s.ai_request_id = r.id and s.status = 'accepted'))::int as accepted
+                                     count(*) filter (where exists (select 1 from ai_suggestions s where s.ai_request_id = r.id and s.status in ('accepted', 'edited_accepted')))::int as accepted
                                 from ai_requests r left join users u on u.id = r.user_id
                                where r.deleted_at is null and r.created_at >= date_trunc('month', now()) - interval '5 months'
                                group by 1 order by 2 desc limit 20");
-        $s = DB::selectOne("select count(*) filter (where status = 'accepted')::int as accepted, count(*) filter (where status = 'rejected')::int as rejected,
+        $s = DB::selectOne("select count(*) filter (where status in ('accepted', 'edited_accepted'))::int as accepted, count(*) filter (where status = 'discarded')::int as rejected,
                                    count(*) filter (where status = 'pending')::int as pending from ai_suggestions where deleted_at is null
                                and created_at >= date_trunc('month', now()) - interval '5 months'");
         $decided = $s->accepted + $s->rejected;
+        // §11 «tasa de aceptación» por caso de uso: aceptadas (tal cual o editadas) sobre las decididas; las pendientes no cuentan.
+        $cases = array_map(function ($c) {
+            $ok = $c->accepted + $c->edited;
+            $c->acceptance_pct = $ok + $c->rejected ? (int) round(100 * $ok / ($ok + $c->rejected)) : null;
 
-        return response()->json(['data' => ['used' => $used, 'limit' => $limit, 'months' => $months, 'people' => $people,
+            return $c;
+        }, DB::select("select r.feature, r.module_code, count(distinct r.id)::int as requests,
+                              count(distinct r.id) filter (where r.status = 'rejected_sensitive')::int as rejected_sensitive, count(s.id)::int as suggestions,
+                              count(s.id) filter (where s.status = 'accepted')::int as accepted, count(s.id) filter (where s.status = 'edited_accepted')::int as edited,
+                              count(s.id) filter (where s.status = 'discarded')::int as rejected, count(s.id) filter (where s.status = 'pending')::int as pending
+                         from ai_requests r left join ai_suggestions s on s.ai_request_id = r.id and s.deleted_at is null
+                        where r.deleted_at is null and r.created_at >= date_trunc('month', now()) - interval '5 months'
+                        group by 1, 2 order by 3 desc"));
+
+        return response()->json(['data' => ['used' => $used, 'limit' => $limit, 'months' => $months, 'people' => $people, 'cases' => $cases,
             'suggestions' => ['accepted' => $s->accepted, 'rejected' => $s->rejected, 'pending' => $s->pending,
                 'acceptance_pct' => $decided ? round(100 * $s->accepted / $decided) : null]]]);
     }
@@ -459,7 +505,7 @@ class GuidedController extends Controller
         $msg = match ($r->status) {
             'queued', 'running' => 'El asistente está trabajando en tu solicitud.',
             'failed' => 'El asistente no pudo responder (la respuesta no tenía el formato esperado y se descartó). Vuelve a intentarlo.',
-            'blocked' => 'La solicitud se bloqueó.',
+            'rejected_sensitive' => 'La solicitud se rechazó porque traía datos de salud (no se guardó el texto).',
             default => null,
         };
 
@@ -479,7 +525,7 @@ class GuidedController extends Controller
 
     // ── Apoyo ──────────────────────────────────────────────────────────────
 
-    private function request(string $feature, string $module, string $subjectType, string $subjectId, string $summary, float $started): string
+    public function request(string $feature, string $module, string $subjectType, string $subjectId, string $summary, float $started): string
     {
         $ctx = app(CompanyContext::class);
         $user = (string) auth()->id();
@@ -492,7 +538,7 @@ class GuidedController extends Controller
         )->id;
     }
 
-    private function suggestion(string $reqId, string $type, string $targetType, ?string $targetId, array $payload, ?string $rationale): array
+    public function suggestion(string $reqId, string $type, string $targetType, ?string $targetId, array $payload, ?string $rationale): array
     {
         $ctx = app(CompanyContext::class);
         $confidence = $payload['confidence'] ?? null;
@@ -511,18 +557,18 @@ class GuidedController extends Controller
             'confidence' => $s->confidence === null ? null : (float) $s->confidence, 'payload' => json_decode($s->payload, true)];
     }
 
-    private function needs(string $module, string $name): void
+    public function needs(string $module, string $name): void
     {
         if (! DB::selectOne("select 1 as ok from feature_flags where module_code = ? and mode = 'enabled' and deleted_at is null", [$module])) {
             throw ApiProblem::forbidden("Tu plan no tiene {$name} habilitado.");
         }
     }
 
-    private function noHealth(string $text, string $field): void
+    /** RN-IAA-03: con datos de salud se rechaza y queda la solicitud «rejected_sensitive» (sin el texto). */
+    private function noHealth(string $text, string $field, string $feature, ?string $module): void
     {
-        if (preg_match('/\b(diagn[oó]stico|hipertensi[oó]n|diabetes|embarazo|gestante|VIH|c[aá]ncer|depresi[oó]n)\b/iu', $text)) {
-            $msg = 'No escribas datos de salud de personas: el asistente no los necesita.';
-            throw new ApiProblem(422, 'validation_failed', 'Revisa el texto', $msg, ['errors' => [$field => [$msg]]]);
+        if (Sensitive::has($text)) {
+            Sensitive::reject($feature, $module, $field, 'No escribas datos de salud de personas: el asistente no los necesita.');
         }
     }
 

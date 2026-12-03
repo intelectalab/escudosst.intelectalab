@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
  * M-MAG:
  *  GET    /mag/points            SCR-MAG-01: puntos por sede con su último resultado por agente (semáforo) y sus coordenadas
  *  GET    /mag/calendar?year=    SCR-MAG-02: campañas del año por mes y puntos que vencen (RN-MAG-07, monitoring_frequency_months)
+ *  GET    /mag/limits            SCR-MAG-04: límites permisibles vigentes hoy por agente con su valor, fuente legal y marca «a confirmar» (RN-MAG-01)
  *  GET    /mag/unit-conversions  RN-MAG-04: tabla de conversión de unidades (de la empresa y generales)
  *  POST   /mag/unit-conversions  registra una conversión de la empresa {agent_type_id?, from_unit, to_unit, factor, source}
  *  DELETE /mag/unit-conversions/{id}
@@ -97,6 +98,25 @@ final class MagOverviewController
         }
 
         return response()->json(['data' => ['year' => $year, 'frequency_months' => $freq, 'months' => array_map(fn ($m, $i) => ['month' => $i] + $m, $months, array_keys($months))]]);
+    }
+
+    /** SCR-MAG-04: solo los límites vigentes hoy (valid_from ≤ hoy ≤ valid_to, igual que RN-MAG-01 en la medición), de la empresa y generales. */
+    public function limits(): JsonResponse
+    {
+        $this->can('mag.exposure_limits.read');
+        $rows = DB::select(
+            "select l.id, t.name as agent, t.family, l.substance_name, l.cas_number, l.limit_type, l.limit_value, l.unit, l.exposure_hours,
+                    l.legal_reference, n.number as norm_number, n.title as norm_title, l.valid_from, l.valid_to, l.to_confirm, l.company_id is null as global
+               from exposure_limits l join agent_types t on t.id = l.agent_type_id left join legal_norms n on n.id = l.legal_norm_id
+              where l.deleted_at is null and (l.valid_from is null or l.valid_from <= current_date) and (l.valid_to is null or l.valid_to >= current_date)
+              order by t.name, l.substance_name nulls first, l.limit_type");
+
+        return response()->json(['data' => array_map(fn ($l) => [
+            'id' => $l->id, 'agent' => $l->agent, 'family' => $l->family, 'substance' => $l->substance_name, 'cas_number' => $l->cas_number,
+            'limit_type' => $l->limit_type, 'value' => (float) $l->limit_value, 'unit' => $l->unit, 'exposure_hours' => $l->exposure_hours !== null ? (float) $l->exposure_hours : null,
+            'legal_source' => trim(implode(' · ', array_filter([$l->norm_number ? trim($l->norm_number.' '.($l->norm_title ?? '')) : null, $l->legal_reference]))) ?: null,
+            'valid_from' => $l->valid_from, 'valid_to' => $l->valid_to, 'to_confirm' => (bool) $l->to_confirm, 'global' => (bool) $l->global,
+        ], $rows)]);
     }
 
     public function conversions(): JsonResponse

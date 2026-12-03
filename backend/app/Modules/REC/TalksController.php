@@ -12,15 +12,19 @@ use Illuminate\Support\Str;
 
 /**
  * Charlas de 5 minutos (M-CH5):
- *  GET  /ch5/area-workers?area_id=   SCR-CH5-02: trabajadores activos del área precargados (RN-CH5-03)
+ *  GET  /ch5/area-workers?area_id=&work_shift_id=  SCR-CH5-02: trabajadores activos del área (y del turno, si se elige) precargados (RN-CH5-03)
+ *  GET  /ch5/workers?q=&exclude_area_id=  RN-CH5-03: busca trabajadores activos de otras áreas para agregarlos a la charla
+ *  GET  /ch5/calendar?month=YYYY-MM  SCR-CH5-01: charlas del mes por día con tema, área, expositor y asistencia firmada
+ *  GET  /ch5/report.pdf?from=&to=    M-CH5 §11: registro de charlas con asistencia firmada del periodo en PDF (también en Excel)
  *  POST /ch5/quick                   SCR-CH5-02: registra la charla con su asistencia en un solo paso y la marca «realizada»
  *                                    (RN-CH5-01: tema, expositor, fecha y al menos un asistente). Usa el mismo servicio de registros,
  *                                    así se aplican sus reglas, avisos y bitácora.
  *  GET  /ch5/topics?area_id=       SCR-CH5-03: banco de temas y temas sugeridos según los peligros significativos del IPERC vigente
  *                                    del área (RN-CH5-08: un tema se sugiere si alguna de sus palabras de peligro aparece en el peligro)
  *  POST /ch5/topics                 crear o editar un tema {id?, title, content?, hazard_keywords[], duration_minutes?, is_active}
- *  GET  /ch5/coverage?date=          SCR-CH5-01 / RN-CH5-05: cobertura del día por área = trabajadores del área con asistencia
- *                                    registrada en una charla de ese día / trabajadores activos del área.
+ *  GET  /ch5/coverage?date=&work_shift_id=  SCR-CH5-01 / RN-CH5-05: cobertura del día por área = trabajadores del área con asistencia
+ *                                    firmada en una charla de ese día / trabajadores activos del área; con turno, solo los asignados a ese
+ *                                    turno en esa fecha (asignación principal de worker_assignments).
  *  GET  /ch5/talks/{id}/attendances SCR-CH5-02: asistentes de la charla con su firma, para la firma asistida uno tras otro
  *  POST /ch5/attendances/{id}/sign   firma asistida del asistente ante quien da la charla (M-FIR RN-FIR-05): {assisted, dni + pin | image}
  */
@@ -34,11 +38,45 @@ class TalksController extends Controller
         if (! Str::isUuid($area)) {
             throw ApiProblem::badRequest('Elige el área.');
         }
+        [$shiftSql, $shiftArgs] = $this->shiftFilter((string) $request->query('work_shift_id', ''), now('America/Lima')->toDateString());
 
         return response()->json(['data' => DB::select(
             "select w.id, w.full_name, '****' || w.document_last4 as document, p.name as position
                from workers w left join positions p on p.id = w.current_position_id
-              where w.deleted_at is null and w.status = 'active' and w.current_area_id = ? order by w.full_name", [$area])]);
+              where w.deleted_at is null and w.status = 'active' and w.current_area_id = ?{$shiftSql} order by w.full_name", array_merge([$area], $shiftArgs))]);
+    }
+
+    /** RN-CH5-03: trabajadores activos de otras áreas, por nombre o por los últimos dígitos del documento, para agregarlos a la charla. */
+    public function searchWorkers(Request $request): JsonResponse
+    {
+        $this->can('ch5.talk_attendances.read');
+        $q = trim((string) $request->query('q', ''));
+        if (mb_strlen($q) < 2) {
+            return response()->json(['data' => []]);
+        }
+        $exclude = (string) $request->query('exclude_area_id', '');
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q).'%';
+
+        return response()->json(['data' => DB::select(
+            "select w.id, w.full_name, '****' || w.document_last4 as document, p.name as position, a.name as area
+               from workers w left join positions p on p.id = w.current_position_id left join areas a on a.id = w.current_area_id
+              where w.deleted_at is null and w.status = 'active' and (w.full_name ilike ? or w.document_last4 = ?)
+                and (?::uuid is null or w.current_area_id is distinct from ?::uuid)
+              order by w.full_name limit 20", [$like, $q, Str::isUuid($exclude) ? $exclude : null, Str::isUuid($exclude) ? $exclude : null])]);
+    }
+
+    /** RN-CH5-05: trabajadores asignados (asignación principal vigente en la fecha) al turno elegido. */
+    private function shiftFilter(string $shift, string $date, string $alias = 'w'): array
+    {
+        if ($shift === '') {
+            return ['', []];
+        }
+        if (! Str::isUuid($shift) || ! DB::selectOne('select 1 as ok from work_shifts where id = ? and deleted_at is null', [$shift])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El turno no existe.', ['errors' => ['work_shift_id' => ['El turno no existe.']]]);
+        }
+
+        return [" and exists (select 1 from worker_assignments wa where wa.worker_id = {$alias}.id and wa.deleted_at is null and wa.is_primary and wa.work_shift_id = ?
+                    and wa.starts_on <= ?::date and (wa.ends_on is null or wa.ends_on >= ?::date))", [$shift, $date, $date]];
     }
 
     public function quick(Request $request, RecordsService $records): JsonResponse
@@ -51,6 +89,7 @@ class TalksController extends Controller
             'talk_on' => ['required', 'date_format:Y-m-d'],
             'site_id' => ['required', 'uuid'],
             'area_id' => ['required', 'uuid'],
+            'work_shift_id' => ['nullable', 'uuid'],
             'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:120'],
             'topic_bank_id' => ['nullable', 'uuid'],
             'photo_file_id' => ['nullable', 'uuid'],
@@ -67,12 +106,15 @@ class TalksController extends Controller
         if (! empty($d['photo_file_id']) && ! DB::selectOne("select 1 as ok from files where id = ? and status = 'available'", [$d['photo_file_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La foto de grupo no se subió bien: vuelve a tomarla.', ['errors' => ['photo_file_id' => ['La foto de grupo no se subió bien.']]]);
         }
+        if (! empty($d['work_shift_id']) && ! DB::selectOne('select 1 as ok from work_shifts where id = ? and deleted_at is null', [$d['work_shift_id']])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El turno no existe.', ['errors' => ['work_shift_id' => ['El turno no existe.']]]);
+        }
         $talkRes = Registry::resource('CH5', 'safety_talks');
         $attRes = Registry::resource('CH5', 'talk_attendances');
         $id = DB::transaction(function () use ($records, $talkRes, $attRes, $d, $active) {
             $talk = $records->create($talkRes, [
                 'topic' => $d['topic'], 'content' => $d['content'] ?? null, 'talk_on' => $d['talk_on'], 'site_id' => $d['site_id'], 'area_id' => $d['area_id'],
-                'speaker_user_id' => (string) auth()->id(), 'duration_minutes' => $d['duration_minutes'] ?? null, 'photo_file_id' => $d['photo_file_id'] ?? null,
+                'work_shift_id' => $d['work_shift_id'] ?? null, 'speaker_user_id' => (string) auth()->id(), 'duration_minutes' => $d['duration_minutes'] ?? null, 'photo_file_id' => $d['photo_file_id'] ?? null,
                 'topic_bank_id' => ! empty($d['topic_bank_id']) && DB::selectOne('select 1 as ok from talk_topics where id = ? and deleted_at is null', [$d['topic_bank_id']]) ? $d['topic_bank_id'] : null,
             ]);
             foreach ($active as $w) {
@@ -155,17 +197,20 @@ class TalksController extends Controller
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
             throw ApiProblem::badRequest('Elige una fecha válida.');
         }
+        // RN-CH5-05: con turno, el denominador y los asistentes son solo los trabajadores asignados a ese turno en la fecha.
+        $shift = (string) $request->query('work_shift_id', '');
+        [$shiftSql, $shiftArgs] = $this->shiftFilter($shift, $date);
         $rows = DB::select(
             "select a.id, a.name as area, s.name as site,
-                    (select count(*) from workers w where w.current_area_id = a.id and w.status = 'active' and w.deleted_at is null) as workers,
+                    (select count(*) from workers w where w.current_area_id = a.id and w.status = 'active' and w.deleted_at is null{$shiftSql}) as workers,
                     (select count(distinct t.worker_id) from talk_attendances t join safety_talks k on k.id = t.safety_talk_id
                        join workers w on w.id = t.worker_id and w.current_area_id = a.id and w.status = 'active' and w.deleted_at is null
                       where k.talk_on = ?::date and k.status <> 'cancelled' and k.deleted_at is null and t.deleted_at is null
-                        and (t.signature_id is not null or t.method = 'qr_scan')) as attended,
+                        and (t.signature_id is not null or t.method = 'qr_scan'){$shiftSql}) as attended,
                     (select count(*) from safety_talks k where k.area_id = a.id and k.talk_on = ?::date and k.status <> 'cancelled' and k.deleted_at is null) as talks
                from areas a left join sites s on s.id = a.site_id
               where a.deleted_at is null and coalesce(a.status, 'active') = 'active'".\App\Core\Auth\Scope::andTable('areas', 'a').'
-              order by s.name nulls last, a.name', [$date, $date]);
+              order by s.name nulls last, a.name', array_merge($shiftArgs, [$date], $shiftArgs, [$date]));
         foreach ($rows as $r) {
             $r->workers = (int) $r->workers;
             $r->attended = (int) $r->attended;
@@ -173,15 +218,92 @@ class TalksController extends Controller
             $r->pct = $r->workers ? (int) round($r->attended * 100 / $r->workers) : null;
         }
 
-        return response()->json(['data' => ['date' => $date, 'areas' => array_values(array_filter($rows, fn ($r) => $r->workers > 0))]]);
+        $shifts = DB::select("select id, name, to_char(start_time, 'HH24:MI') as start_time, to_char(end_time, 'HH24:MI') as end_time from work_shifts
+                               where deleted_at is null and status = 'active' order by start_time, name");
+
+        return response()->json(['data' => ['date' => $date, 'work_shift_id' => $shift ?: null, 'shifts' => $shifts, 'areas' => array_values(array_filter($rows, fn ($r) => $r->workers > 0))]]);
+    }
+
+    private const STATUS = ['scheduled' => 'Programada', 'held' => 'Realizada', 'cancelled' => 'Anulada'];
+
+    /** SCR-CH5-01: calendario del mes con las charlas de cada día. */
+    public function calendar(Request $request): JsonResponse
+    {
+        $this->can('ch5.safety_talks.read');
+        $month = (string) $request->query('month', now('America/Lima')->format('Y-m'));
+        if (! preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $month)) {
+            throw ApiProblem::badRequest('Elige un mes válido.');
+        }
+        $from = $month.'-01';
+        $to = date('Y-m-t', strtotime($from));
+        $days = [];
+        foreach ($this->talks($from, $to) as $r) {
+            $days[$r->talk_on][] = ['id' => $r->id, 'topic' => $r->topic, 'area' => $r->area, 'site' => $r->site, 'speaker' => $r->speaker, 'shift' => $r->shift,
+                'status' => $r->status, 'attendees' => (int) $r->attendees, 'signed' => (int) $r->signed];
+        }
+
+        return response()->json(['data' => ['month' => $month, 'from' => $from, 'to' => $to, 'days' => array_map(fn ($d, $t) => ['date' => $d, 'talks' => $t], array_keys($days), $days)]]);
+    }
+
+    /** GET /ch5/report.pdf?from=&to= — M-CH5 §11: el mismo registro en PDF, con los asistentes de cada charla y su firma. */
+    public function reportPdf(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->can('ch5.safety_talks.read');
+        [$from, $to] = $this->period($request);
+        $talks = $this->talks($from, $to);
+        $att = [];
+        if ($talks) {
+            foreach (DB::select(
+                "select t.safety_talk_id, coalesce(w.full_name, trim(concat_ws(' ', cw.first_name, cw.paternal_last_name, cw.maternal_last_name))) as name,
+                        coalesce(w.document_last4, cw.document_last4) as last4, t.method, s.signed_at
+                   from talk_attendances t left join workers w on w.id = t.worker_id left join contractor_workers cw on cw.id = t.contractor_worker_id
+                   left join signatures s on s.id = t.signature_id and ".\App\Modules\FIR\SignatureService::valid('s')."
+                  where t.deleted_at is null and t.safety_talk_id = any(?::uuid[]) order by 2", ['{'.implode(',', array_column($talks, 'id')).'}']) as $a) {
+                $att[$a->safety_talk_id][] = ['name' => $a->name, 'document' => $a->last4 ? '****'.$a->last4 : '', 'signed' => $a->signed_at !== null || $a->method === 'qr_scan',
+                    'how' => $a->signed_at ? 'Firma '.\Illuminate\Support\Carbon::parse($a->signed_at)->timezone('America/Lima')->format('d/m/Y H:i') : ($a->method === 'qr_scan' ? 'QR' : 'Sin firma')];
+            }
+        }
+        $company = DB::selectOne('select legal_name, ruc from companies where id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId]);
+        $html = view('reports.safety_talks', ['company' => $company, 'from' => $from, 'to' => $to, 'talks' => $talks, 'att' => $att, 'status' => self::STATUS,
+            'date' => fn ($v) => $v ? date('d/m/Y', strtotime($v)) : '—'])->render();
+        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4');
+        $dompdf->render();
+
+        return response($dompdf->output(), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "attachment; filename=\"charlas-{$from}-{$to}.pdf\""]);
+    }
+
+    private function period(Request $request): array
+    {
+        $from = (string) ($request->query('from') ?: now('America/Lima')->startOfMonth()->toDateString());
+        $to = (string) ($request->query('to') ?: now('America/Lima')->toDateString());
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+            throw ApiProblem::badRequest('Elige un periodo válido.');
+        }
+
+        return [$from, $to];
+    }
+
+    /** Charlas del periodo con área, expositor, turno y asistentes (los firmados cuentan con firma o QR). */
+    private function talks(string $from, string $to): array
+    {
+        return DB::select(
+            "select k.id, k.talk_on, k.topic, k.status, k.duration_minutes, a.name as area, s.name as site, ws.name as shift,
+                    coalesce(u.full_name, w.full_name) as speaker,
+                    (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null) as attendees,
+                    (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan')) as signed
+               from safety_talks k left join areas a on a.id = k.area_id left join sites s on s.id = k.site_id left join work_shifts ws on ws.id = k.work_shift_id
+               left join users u on u.id = k.speaker_user_id left join workers w on w.id = k.speaker_worker_id
+              where k.deleted_at is null and k.talk_on between ?::date and ?::date".\App\Core\Auth\Scope::andTable('safety_talks', 'k').'
+              order by k.talk_on, a.name, k.topic', [$from, $to]);
     }
 
     /** GET /ch5/report.xlsx?from=&to= — M-CH5 §11: charlas del periodo con tema, área, expositor, duración y asistentes con firma. */
     public function report(Request $request): \Symfony\Component\HttpFoundation\Response
     {
         $this->can('ch5.safety_talks.read');
-        $from = (string) ($request->query('from') ?: now('America/Lima')->startOfMonth()->toDateString());
-        $to = (string) ($request->query('to') ?: now('America/Lima')->toDateString());
+        [$from, $to] = $this->period($request);
         $rows = DB::select(
             "select k.talk_on, k.topic, k.status, k.duration_minutes, a.name as area, s.name as site,
                     coalesce(u.full_name, w.full_name) as speaker,
@@ -191,7 +313,7 @@ class TalksController extends Controller
                left join users u on u.id = k.speaker_user_id left join workers w on w.id = k.speaker_worker_id
               where k.deleted_at is null and k.talk_on between ?::date and ?::date".\App\Core\Auth\Scope::andTable('safety_talks', 'k').'
               order by k.talk_on, a.name', [$from, $to]);
-        $status = ['scheduled' => 'Programada', 'held' => 'Realizada', 'cancelled' => 'Anulada'];
+        $status = self::STATUS;
         $out = [['Charlas de cinco minutos'], ["Del {$from} al {$to}."], [], ['Fecha', 'Tema', 'Sede', 'Área', 'Expositor', 'Minutos', 'Asistentes', 'Con firma', 'Estado']];
         foreach ($rows as $r) {
             $out[] = [date('d/m/Y', strtotime($r->talk_on)), $r->topic, $r->site, $r->area, $r->speaker, $r->duration_minutes === null ? '' : (int) $r->duration_minutes,

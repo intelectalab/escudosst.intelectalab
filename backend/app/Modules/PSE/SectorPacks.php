@@ -162,7 +162,9 @@ final class SectorPacks
             }
             $out[] = ['id' => $it->id, 'key' => $it->item_key, 'type_label' => self::TYPE_LABEL[$it->item_type] ?? $it->item_type, 'name' => $this->label($it, $pl),
                 'change' => $mine ? 'changed' : 'new', 'from_version' => $mine['version'] ?? null, 'to_version' => (int) $it->version,
-                'edited' => $mine ? $this->edited($mine) : false];
+                'edited' => $mine ? $this->edited($mine) : false,
+                // SCR-PSE-03 / RN-PSE-03: qué cambia en el contenido del ítem (lo que tiene tu empresa frente a lo que trae la versión nueva).
+                'diff' => $mine ? $this->diff($it->item_type, $pl, $it, (array) ($mine['ids'] ?? [])) : []];
         }
 
         return ['installed_version' => (int) ($inst->installed_version ?? $inst->pack_version), 'items' => $out];
@@ -531,6 +533,151 @@ final class SectorPacks
         } elseif ($type === 'training_topic' && $ids) {
             DB::update('update trainings set title = ?, topic = ?, updated_by = ?, updated_at = now() where id = ? and company_id = ?', [(string) ($pl['topic'] ?? $it->name), (string) ($pl['topic'] ?? $it->name), $this->user(), $ids[0], $this->company()]);
         }
+    }
+
+    /**
+     * SCR-PSE-03: diferencias por ítem entre el contenido de la empresa y el de la versión nueva del paquete. Cada entrada es
+     * un campo que cambia ({field, before, after}) o una lista con lo que se agrega, se quita o cambia ({field, added, removed, changed}).
+     * @return list<array<string, mixed>>
+     */
+    public function diff(string $type, array $pl, object $it, array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $out = [];
+        $field = function (string $label, mixed $before, mixed $after) use (&$out) {
+            $b = $before === null ? '' : trim((string) $before);
+            $a = $after === null ? '' : trim((string) $after);
+            if ($b !== $a && ! (is_numeric($a) && is_numeric($b) && (float) $a === (float) $b)) {
+                $out[] = ['field' => $label, 'before' => $b === '' ? null : $b, 'after' => $a === '' ? null : $a];
+            }
+        };
+        $list = function (string $label, array $before, array $after, array $changed = []) use (&$out) {
+            $added = array_values(array_diff($after, $before));
+            $removed = array_values(array_diff($before, $after));
+            if ($added || $removed || $changed) {
+                $out[] = ['field' => $label, 'added' => array_slice($added, 0, 30), 'removed' => array_slice($removed, 0, 30), 'changed' => array_slice($changed, 0, 30)];
+            }
+        };
+        $lines = fn (?string $html) => array_values(array_unique(array_filter(array_map('trim', preg_split('/\n+/', html_entity_decode(strip_tags(
+            preg_replace('/<\/(p|li|h[1-6]|tr|div)>|<br\s*\/?>/i', "\n", (string) $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: []), fn ($l) => $l !== '')));
+        $yes = fn ($v) => $v === null ? null : ($v ? 'Sí' : 'No');
+        $id = $ids[0];
+
+        switch ($type) {
+            case 'inspection_template':
+                $g = DB::selectOne('select id, name, description from inspection_templates where company_id is null and code = ? and deleted_at is null order by version_number desc limit 1', [(string) ($pl['inspection_template_code'] ?? $it->code)]);
+                $t = DB::selectOne('select name, description from inspection_templates where id = ?', [$id]);
+                if ($g && $t) {
+                    $field('Nombre', $t->name, $g->name);
+                    $field('Descripción', $t->description, $g->description);
+                    $mine = collect(DB::select('select item_code, question from inspection_template_items where template_id = ? and deleted_at is null', [$id]))->pluck('question', 'item_code')->all();
+                    $new = collect(DB::select('select item_code, question from inspection_template_items where template_id = ? and deleted_at is null', [$g->id]))->pluck('question', 'item_code')->all();
+                    $changed = [];
+                    foreach (array_intersect_key($new, $mine) as $code => $q) {
+                        if (trim((string) $q) !== trim((string) $mine[$code])) {
+                            $changed[] = "«{$mine[$code]}» → «{$q}»";
+                        }
+                    }
+                    $list('Preguntas', array_values(array_diff_key($mine, $new)), array_values(array_diff_key($new, $mine)), $changed);
+                }
+                break;
+            case 'training_topic':
+                $field('Título', DB::selectOne('select title from trainings where id = ?', [$id])?->title, (string) ($pl['topic'] ?? $it->name));
+                break;
+            case 'permit_type':
+                $g = DB::selectOne('select name, checklist from permit_types where company_id is null and code = ? and deleted_at is null limit 1', [(string) ($pl['permit_type_code'] ?? $it->code)]);
+                $t = DB::selectOne('select name, checklist from permit_types where id = ?', [$id]);
+                if ($g && $t) {
+                    $field('Nombre', $t->name, $g->name);
+                    $items = fn ($j) => array_values(array_filter(array_map(fn ($x) => is_array($x) ? (string) ($x['question'] ?? $x['label'] ?? $x['text'] ?? json_encode($x, JSON_UNESCAPED_UNICODE)) : (string) $x, (array) (json_decode((string) $j, true) ?: []))));
+                    $list('Lista de verificación', $items($t->checklist), $items($g->checklist));
+                }
+                break;
+            case 'kpi':
+                $g = DB::selectOne('select name, green_threshold, amber_threshold from kpi_definitions where company_id is null and code = ? and deleted_at is null limit 1', [(string) ($pl['code'] ?? $it->code)]);
+                $t = DB::selectOne('select name, green_threshold, amber_threshold from kpi_definitions where id = ?', [$id]);
+                if ($g && $t) {
+                    $field('Nombre', $t->name, $g->name);
+                    $field('Umbral verde', $t->green_threshold, $pl['green_threshold'] ?? $g->green_threshold);
+                    $field('Umbral ámbar', $t->amber_threshold, $pl['amber_threshold'] ?? $g->amber_threshold);
+                }
+                break;
+            case 'risk_criteria':
+                $g = DB::selectOne('select name, probability_scale::text as p, severity_scale::text as s, level_bands::text as b from risk_criteria where company_id is null and code = ? and deleted_at is null order by version_number desc limit 1', [(string) ($pl['code'] ?? $it->code)]);
+                $t = DB::selectOne('select name, probability_scale::text as p, severity_scale::text as s, level_bands::text as b from risk_criteria where id = ?', [$id]);
+                if ($g && $t) {
+                    $field('Nombre', $t->name, $g->name);
+                    foreach (['p' => 'Escala de probabilidad', 's' => 'Escala de severidad', 'b' => 'Niveles de riesgo'] as $k => $l) {
+                        if (json_decode($t->$k, true) != json_decode($g->$k, true)) {
+                            $out[] = ['field' => $l, 'before' => 'La de tu empresa', 'after' => 'Cambia en la versión nueva'];
+                        }
+                    }
+                }
+                break;
+            case 'legal_requirement':
+                $t = DB::selectOne('select requirement, frequency, evidence_expected from legal_requirements where id = ?', [$id]);
+                if ($t) {
+                    $field('Requisito', $t->requirement, $pl['requirement'] ?? null);
+                    $field('Frecuencia', $t->frequency, $pl['frequency'] ?? null);
+                    $field('Evidencia esperada', $t->evidence_expected, $pl['evidence_expected'] ?? null);
+                }
+                break;
+            case 'legal_parameter':
+                $value = $pl['value'] ?? null;
+                $field('Valor', DB::selectOne('select value from legal_parameters where id = ?', [$id])?->value,
+                    is_scalar($value) || $value === null ? (is_bool($value) ? ($value ? 'true' : 'false') : $value) : json_encode($value, JSON_UNESCAPED_UNICODE));
+                break;
+            case 'credential_requirement':
+                $t = DB::selectOne('select description, is_blocking, grace_days from credential_requirements where id = ?', [$id]);
+                if ($t) {
+                    $field('Descripción', $t->description, $pl['description'] ?? $it->name);
+                    $field('Bloquea el fotocheck', $yes($t->is_blocking), $yes($pl['is_blocking'] ?? true));
+                    $field('Días de gracia', $t->grace_days, $pl['grace_days'] ?? null);
+                }
+                break;
+            case 'pets_model':
+                $t = DB::selectOne('select p.title, v.content_html, v.steps from procedures p left join lateral (select content_html, steps from procedure_versions x where x.procedure_id = p.id and x.deleted_at is null
+                                    order by x.version_number desc limit 1) v on true where p.id = ?', [$id]);
+                if ($t) {
+                    $field('Título', $t->title, $pl['title'] ?? null);
+                    $list('Texto', $lines($t->content_html), $lines($pl['content_html'] ?? null));
+                    $stepText = fn ($steps) => array_values(array_filter(array_map(fn ($x) => trim((string) (is_array($x) ? ($x['step'] ?? '') : $x)), (array) $steps)));
+                    $list('Pasos', $stepText(json_decode((string) $t->steps, true) ?: []), $stepText(self::steps($pl['steps'] ?? [])));
+                }
+                break;
+            case 'record_format':
+            case 'document_template':
+                $t = DB::selectOne('select d.title, (select v.content_html from document_versions v where v.document_id = d.id and v.deleted_at is null order by v.version_number desc limit 1) as content_html
+                                     from documents d where d.id = ?', [$id]);
+                if ($t) {
+                    $field('Título', $t->title, $pl['title'] ?? null);
+                    $list('Contenido', $lines($t->content_html), $lines($pl['content_html'] ?? null));
+                }
+                break;
+            case 'sunafil_obligation':
+                $t = DB::selectOne('select name, legal_basis, severity, evidence_hint from sunafil_obligations where id = ?', [$id]);
+                if ($t) {
+                    $sev = ['minor' => 'Leve', 'serious' => 'Grave', 'very_serious' => 'Muy grave'];
+                    $field('Nombre', $t->name, $pl['name'] ?? $it->name);
+                    $field('Base legal', $t->legal_basis, $pl['legal_basis'] ?? null);
+                    $field('Gravedad', $sev[$t->severity] ?? $t->severity, $sev[self::severity($pl)]);
+                    $field('Evidencia sugerida', $t->evidence_hint, $pl['evidence_hint'] ?? null);
+                }
+                break;
+            case 'ppe_item':
+                $field('Nombre', DB::selectOne('select name from ppe_items where id = ?', [$id])?->name, $pl['name'] ?? null);
+                break;
+            case 'hazard':
+                $mine = array_column(DB::select('select hazard from hazard_catalog where id = any(?::uuid[])', ['{'.implode(',', $ids).'}']), 'hazard');
+                $new = array_column(DB::select('select hazard from hazard_catalog where company_id is null and is_active and deleted_at is null and hazard_family = any(?::text[])',
+                    ['{'.implode(',', (array) ($pl['hazard_families'] ?? [])).'}']), 'hazard');
+                $list('Peligros', $mine, $new);
+                break;
+        }
+
+        return $out;
     }
 
     /** Código de la obligación en el autodiagnóstico (minúsculas, números y guion bajo; el del ítem si el paquete no lo trae). */

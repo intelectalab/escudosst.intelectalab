@@ -254,7 +254,7 @@ class MinutesController extends Controller
         }
         $edited = $text !== (string) $payload['minutes_text'] || array_key_exists('agreements', $edit);
 
-        return ['status' => $edited ? 'partially_accepted' : 'accepted', 'meeting_id' => $m->id, 'agreements' => count($created), 'agreement_ids' => $created];
+        return ['status' => $edited ? 'edited_accepted' : 'accepted', 'meeting_id' => $m->id, 'agreements' => count($created), 'agreement_ids' => $created];
     }
 
     public static function present(object $s): array
@@ -272,9 +272,8 @@ class MinutesController extends Controller
 
     private static function noHealth(string $text): void
     {
-        if (preg_match('/\b(diagn[oó]stico|hipertensi[oó]n|diabetes|embarazo|gestante|VIH|c[aá]ncer|depresi[oó]n|descanso m[eé]dico)\b/iu', $text)) {
-            $msg = 'No escribas datos de salud de personas en el acta: el asistente no los procesa.';
-            throw new ApiProblem(422, 'validation_failed', 'Revisa el texto', $msg, ['errors' => ['notes' => [$msg]]]);
+        if (Sensitive::has($text, '/\b(diagn[oó]stico|hipertensi[oó]n|diabetes|embarazo|gestante|VIH|c[aá]ncer|depresi[oó]n|descanso m[eé]dico)\b/iu')) {
+            Sensitive::reject('minutes_draft', 'COM', 'notes', 'No escribas datos de salud de personas en el acta: el asistente no los procesa.');
         }
     }
 }

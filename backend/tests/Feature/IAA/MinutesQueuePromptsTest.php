@@ -76,7 +76,7 @@ it('redacta el borrador del acta con la plantilla, sin nombres, y al aceptarlo g
 
     $a = $this->postJson('/api/v1/iaa/suggestions/'.$r->json('data.suggestion.id').'/accept', ['minutes_text' => $p['minutes_text']."\nTexto revisado por el secretario."], $this->h);
     expect($a->status())->toBe(200, $a->getContent());
-    expect($a->json('data.status'))->toBe('partially_accepted')->and($a->json('data.agreements'))->toBe(2);
+    expect($a->json('data.status'))->toBe('edited_accepted')->and($a->json('data.agreements'))->toBe(2);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $mt = DB::selectOne('select status, minutes_html from committee_meetings where id = ?', [$x['meeting']]);
     expect($mt->status)->toBe('minutes_draft')->and($mt->minutes_html)->toContain('<p>Texto revisado por el secretario.</p>');

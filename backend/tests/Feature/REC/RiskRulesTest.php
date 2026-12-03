@@ -36,7 +36,9 @@ it('la medición toma el límite vigente, rechaza otra unidad, marca el nivel de
     $a = DB::selectOne('select c.source_type, c.priority, c.responsible_user_id from measurements m join corrective_actions c on c.id = m.corrective_action_id where m.id = ?', [$over]);
     expect($a->source_type)->toBe('monitoring')->and($a->priority)->toBe('high')->and($a->responsible_user_id)->toBe($this->me);
 
-    // RN-MAG-05: la campaña se cierra con su informe.
+    // RN-MAG-05: la campaña se cierra con su informe (M-MAG §9: antes pasa por en curso y resultados cargados).
+    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'in_progress'], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'completed'], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/MAG/monitoring_campaigns/{$camp}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');
 });
 

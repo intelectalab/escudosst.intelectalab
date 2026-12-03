@@ -33,7 +33,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
 import { useApp } from "@/components/AppContext";
-import { IpercSuggest } from "@/components/addons/IaaGuided";
+import { IpercSuggest, type IpercTask } from "@/components/addons/IaaGuided";
 
 const fmt = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 const refField = (name: string, label: string, ref: string): RecordField => ({ name, label, type: "ref", ref });
@@ -198,7 +198,8 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"matrix" | "history" | "heat">("matrix");
-  const [suggest, setSuggest] = useState(false);
+  // «Sugerir controles» del puesto (true) o «Sugerir con IA» de una tarea del editor (SCR-IAA-01).
+  const [suggest, setSuggest] = useState<boolean | IpercTask>(false);
   const { modules } = useApp();
   const iaaOn = modules.some((m) => m.code === "IAA" && m.mode === "enabled" && m.role_can_use);
 
@@ -385,6 +386,7 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
             <GridEditor
               ws={ws}
               editable={editable}
+              onSuggest={iaaOn ? (r) => setSuggest({ process: r.process, activity: r.activity, task: r.task, position_id: r.position_id, position_name: r.position_name }) : undefined}
               onOpen={(r) => setRow(r)}
               onSaved={(r) => {
                 setWs((w) => (w ? { ...w, rows: w.rows.map((x) => (x.id === r.id ? { ...x, ...r, controls: x.controls, position_name: x.position_name } : x)) } : w));
@@ -467,8 +469,10 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
         />
       )}
       {suggest && (
-        <Modal title="Sugerir controles" subtitle="Peligros, riesgos y controles por jerarquía para este puesto. Lo que aceptes entra a este borrador." icon="sparkle" size="lg" onClose={() => setSuggest(false)}>
-          <IpercSuggest positionId={ws.matrix.position_id} positionLabel={ws.matrix.position_name} matrixId={id} onAccepted={load} />
+        <Modal title={suggest === true ? "Sugerir controles" : "Sugerir con IA"}
+          subtitle={suggest === true ? "Peligros, riesgos y controles por jerarquía para este puesto. Lo que aceptes entra a este borrador." : "Peligros, riesgos y controles por jerarquía para esta tarea. Acepta, edita o descarta cada fila: lo que aceptes entra a este borrador."}
+          icon="sparkle" size="lg" onClose={() => setSuggest(false)}>
+          <IpercSuggest positionId={suggest === true ? ws.matrix.position_id : undefined} positionLabel={ws.matrix.position_name} matrixId={id} task={suggest === true ? undefined : suggest} onAccepted={load} />
         </Modal>
       )}
       {toast && <Toast message={toast.replace(/^⚠ /, "")} tone={toast.startsWith("⚠") ? "bad" : "ok"} onClose={() => setToast(null)} />}
@@ -486,7 +490,7 @@ const TEXT_COLS: [keyof IpercRow, string, boolean][] = [
   ["risk", "Riesgo", true],
 ];
 
-function GridEditor({ ws, editable, onOpen, onSaved, onError }: { ws: Workspace; editable: boolean; onOpen: (r: IpercRow) => void; onSaved: (r: IpercRow) => void; onError: (e: ApiError) => void }) {
+function GridEditor({ ws, editable, onOpen, onSuggest, onSaved, onError }: { ws: Workspace; editable: boolean; onOpen: (r: IpercRow) => void; onSuggest?: (r: IpercRow) => void; onSaved: (r: IpercRow) => void; onError: (e: ApiError) => void }) {
   const c = ws.criteria;
   const [saving, setSaving] = useState<string | null>(null);
 
@@ -574,6 +578,10 @@ function GridEditor({ ws, editable, onOpen, onSaved, onError }: { ws: Workspace;
                       <span className={`block px-1.5 py-1 ${k === "hazard" ? "font-medium" : ""}`}>{(r[k] as string | null) ?? "—"}</span>
                     )}
                     {k === "task" && <span className="block px-1.5 text-[11px] text-muted">{r.is_routine ? "Rutinaria" : "No rutinaria"}</span>}
+                    {k === "task" && editable && onSuggest && (
+                      <button type="button" onClick={() => onSuggest(r)} className="mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-brand hover:bg-brand-soft"
+                        title="Peligros, riesgos y controles propuestos para esta tarea">Sugerir con IA</button>
+                    )}
                   </td>
                 ))}
                 <td className="px-2 py-2">{r.position_name ?? <button type="button" onClick={() => onOpen(r)} className="font-semibold text-amber-ink hover:underline">Falta</button>}</td>

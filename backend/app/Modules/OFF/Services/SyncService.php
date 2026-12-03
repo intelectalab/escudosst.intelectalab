@@ -62,7 +62,41 @@ class SyncService
         'event_people' => 'event_id',
     ];
 
+    /** Conflicto que se está resolviendo ahora (aplicar la versión del dispositivo no se bloquea por sí mismo). */
+    private static ?string $resolving = null;
+
     public function __construct(private RecordsService $records, private InspectionService $inspections) {}
+
+    /**
+     * docs/16 §6: «Los conflictos no resueltos impiden cerrar el registro». Al pasar a «cerrado» se revisan los conflictos
+     * pendientes del registro y los de sus asistentes o participantes (APPEND_ONLY) capturados sin conexión.
+     */
+    public static function assertNoOpenConflict(string $table, string $id, array $input, string $currentStatus): void
+    {
+        if (($input['status'] ?? null) !== 'closed' || $currentStatus === 'closed' || ! isset(self::ENTITIES[$table])) {
+            return;
+        }
+        $children = array_keys(array_filter(self::APPEND_ONLY, fn ($parent, $child) => self::childOf($child) === $table, ARRAY_FILTER_USE_BOTH));
+        $sql = "select count(*) as n from sync_conflicts c where c.resolution = 'pending' and c.deleted_at is null and c.id is distinct from ?::uuid
+                  and ((c.entity_type = ? and c.entity_id = ?)";
+        $args = [self::$resolving, $table, $id];
+        foreach ($children as $child) {
+            $sql .= ' or (c.entity_type = ? and (c.client_payload -> \'payload\' ->> ?) = ?)';
+            array_push($args, $child, self::APPEND_ONLY[$child], $id);
+        }
+        $n = (int) DB::selectOne($sql.')', $args)->n;
+        if ($n > 0) {
+            throw new ApiProblem(409, 'conflict', 'Conflicto de sincronización pendiente',
+                "Este registro tiene {$n} conflicto(s) de sincronización sin resolver: resuélvelos en la cola de sincronización antes de cerrarlo.", ['open_conflicts' => $n]);
+        }
+    }
+
+    /** Tabla padre de un registro solo-anexar (p. ej. ats_participants → ats_forms). */
+    private static function childOf(string $child): ?string
+    {
+        return ['talk_attendances' => 'safety_talks', 'training_attendances' => 'training_sessions', 'ats_participants' => 'ats_forms',
+            'drill_participants' => 'drills', 'event_people' => 'sst_events'][$child] ?? null;
+    }
 
     /** Dispositivo del usuario en la empresa activa: lo registra la primera vez; uno revocado no sincroniza. */
     public function device(array $input, bool $mayRegister): object
@@ -103,6 +137,18 @@ class SyncService
         }
 
         return $device;
+    }
+
+    /**
+     * RN-OFF-04: material de la llave local del dispositivo, derivado en el servidor (HMAC) del dispositivo, su usuario y la
+     * versión de la llave. Se entrega solo a la sesión autenticada del dueño (POST /sync/devices); el equipo deriva con él su
+     * llave AES-GCM (HKDF, no extraíble) y no lo guarda fuera de la sesión. No se almacena: se recalcula.
+     */
+    public function localKey(object $device): string
+    {
+        $secret = hash_hmac('sha256', 'escudo.off.local-key', (string) config('app.key'), true);
+
+        return base64_encode(hash_hmac('sha256', implode('|', [$device->id, $device->user_id, (int) ($device->local_key_version ?? 1)]), $secret, true));
     }
 
     /** Estado para el indicador de la app: dispositivo, última sincronización y conflictos abiertos del usuario. */
@@ -160,7 +206,8 @@ class SyncService
         $applied = $count('applied');
         $conflicts = $count('conflict');
         $rejected = $count('rejected');
-        $status = $rejected === count($results) ? 'rejected' : (($conflicts + $rejected) > 0 ? 'partially_applied' : 'applied');
+        // M-OFF §9: received → processing → completed / completed_with_conflicts / failed (todas las operaciones rechazadas).
+        $status = $rejected === count($results) ? 'failed' : (($conflicts + $rejected) > 0 ? 'completed_with_conflicts' : 'completed');
         DB::update('update sync_batches set applied_count = ?, conflict_count = ?, rejected_count = ?, status = ?, processed_at = now(),
                         operations_count = greatest(operations_count, ?), updated_by = ? where id = ?',
             [$applied, $conflicts, $rejected, $status, count($results), $user, $batch->id]);
@@ -210,10 +257,15 @@ class SyncService
             $res = Registry::resource($module, $c->entity_type);
             app(FeatureGate::class)->handle(request(), fn () => new Response, $module);
             $this->records->authorize($res, 'update');
-            $this->records->update($res, $c->entity_id, $applyPayload);
+            self::$resolving = $c->id;
+            try {
+                $this->records->update($res, $c->entity_id, $applyPayload);
+            } finally {
+                self::$resolving = null;
+            }
         }
 
-        DB::update('update sync_conflicts set resolution = ?, resolved_by = ?, resolved_at = now(), resolution_notes = ?, updated_by = ? where id = ?',
+        DB::update("update sync_conflicts set resolution = ?, status = 'resolved', resolved_by = ?, resolved_at = now(), resolution_notes = ?, updated_by = ? where id = ?",
             [$resolution, (string) auth()->id(), $notes, (string) auth()->id(), $c->id]);
         $ctx = app(CompanyContext::class);
         DB::insert(
@@ -301,7 +353,8 @@ class SyncService
             if ($e->status === 422 && ! empty($e->extra['errors'])) {
                 $reason .= ' '.implode(' ', array_map(fn ($m) => is_array($m) ? implode(' ', $m) : (string) $m, $e->extra['errors']));
             }
-            if ($e->status === 409) {
+            // Un cierre bloqueado por un conflicto pendiente (docs/16 §6) se rechaza con su motivo; no abre otro conflicto.
+            if ($e->status === 409 && empty($e->extra['open_conflicts'])) {
                 return $this->conflict($base, $clientId, 'state_transition', $op['base_version'] ?? null, null, $op, null);
             }
 

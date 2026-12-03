@@ -46,8 +46,11 @@ export function Rules() {
 
 // ─────────────── IPERC sugerido (SCR-IAA-01) ───────────────
 
-export function IpercSuggest({ positionId, positionLabel, matrixId, onAccepted }: { positionId?: string | null; positionLabel?: string | null; matrixId?: string; onAccepted?: () => void }) {
-  const [position, setPosition] = useState(positionId ?? "");
+/** Tarea del editor IPERC para «Sugerir con IA» (SCR-IAA-01): las filas propuestas quedan en esa actividad y tarea. */
+export type IpercTask = { process: string | null; activity: string; task: string; position_id: string | null; position_name: string | null };
+
+export function IpercSuggest({ positionId, positionLabel, matrixId, task, onAccepted }: { positionId?: string | null; positionLabel?: string | null; matrixId?: string; task?: IpercTask; onAccepted?: () => void }) {
+  const [position, setPosition] = useState(task?.position_id ?? positionId ?? "");
   const [context, setContext] = useState("");
   const [res, setRes] = useState<IpercSuggestResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,7 +62,10 @@ export function IpercSuggest({ positionId, positionLabel, matrixId, onAccepted }
     setBusy(true);
     setError(null);
     try {
-      const r = await iaa.ipercSuggest({ position_id: position, ...(matrixId ? { matrix_id: matrixId } : {}), ...(context.trim() ? { context: context.trim() } : {}) });
+      const r = await iaa.ipercSuggest({
+        position_id: position, ...(matrixId ? { matrix_id: matrixId } : {}), ...(context.trim() ? { context: context.trim() } : {}),
+        ...(task ? { activity: task.activity, task: task.task, ...(task.process ? { process: task.process } : {}) } : {}),
+      });
       setRes(r.data);
       setDone({});
     } catch (e) {
@@ -143,8 +149,15 @@ export function IpercSuggest({ positionId, positionLabel, matrixId, onAccepted }
       <div className="space-y-4">
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
           <h3 className="font-display font-semibold">Pedir sugerencias</h3>
+          {task && (
+            <p className="rounded-lg bg-bg px-3 py-2 text-sm">
+              <span className="block text-xs text-muted">Para la tarea</span>
+              <b>{task.task}</b>
+              <span className="block text-xs text-muted">{task.activity}{task.process ? ` · ${task.process}` : ""}</span>
+            </p>
+          )}
           <FormField label="Puesto *">
-            <RefSelect code="IPC" table="iperc_rows" f={refField("position_id", "Puesto", "positions")} value={position} initialLabel={positionLabel ?? undefined} disabled={!!positionId} invalid={false} onChange={(v) => setPosition((v as string) ?? "")} />
+            <RefSelect code="IPC" table="iperc_rows" f={refField("position_id", "Puesto", "positions")} value={position} initialLabel={task?.position_name ?? positionLabel ?? undefined} disabled={!!positionId || !!task?.position_id} invalid={false} onChange={(v) => setPosition((v as string) ?? "")} />
           </FormField>
           <FormField label="Contexto adicional" hint="Tareas, equipos o lugar. Sin datos de salud ni nombres.">
             <textarea className="input min-h-[80px] py-2" maxLength={1000} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Ej.: soldadura MIG en nave con ventilación natural" />

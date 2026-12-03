@@ -15,6 +15,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:IAA'])->prefix('iaa')->gro
     Route::get('history', [\App\Modules\IAA\GuidedController::class, 'history']);
     Route::post('document/read', [\App\Modules\IAA\IaaExtrasController::class, 'readDocument'])->middleware('throttle:10,1');
     Route::post('courses/suggest', [\App\Modules\IAA\IaaExtrasController::class, 'courses'])->middleware('throttle:10,1');
+    // M-IAA §12: sugerencias aplicables en ATS (pasos con peligros y controles) y RIS (secciones del art. 74 del borrador).
+    Route::post('ats/suggest', [\App\Modules\IAA\IaaApplyController::class, 'ats'])->middleware('throttle:20,1');
+    Route::post('risst/outline', [\App\Modules\IAA\IaaApplyController::class, 'risst'])->middleware('throttle:10,1');
     Route::get('usage', [\App\Modules\IAA\GuidedController::class, 'usage']);
     Route::get('requests/{id}/suggestions', [\App\Modules\IAA\GuidedController::class, 'suggestions'])->whereUuid('id');
     // IA-04: borrador de acta del comité (docs/17 §1); y el estado de una solicitud que fue a la cola (§2, 202 «en proceso»).

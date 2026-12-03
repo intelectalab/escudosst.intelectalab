@@ -25,7 +25,7 @@ it('copia pasos desde un ATS anterior y desde el IPERC, solo a un ATS en borrado
         DB::insert("insert into ats_steps (company_id, ats_form_id, step_number, description, hazards, controls) values (?, ?, 1, 'Bloquear energía', 'Contacto eléctrico', 'Candado y tarjeta')", [HUAYLAS_ID, $old]);
         DB::insert("insert into ats_steps (company_id, ats_form_id, step_number, description, hazards, controls) values (?, ?, 2, 'Subir a la escalera', 'Caída', 'Escalera inspeccionada')", [HUAYLAS_ID, $old]);
         $draft = $mk('ATS-NEW-', 'draft');
-        $signed = $mk('ATS-SIG-', 'signed');
+        $signed = $mk('ATS-SIG-', 'signed_by_team');
         $crit = DB::selectOne('select id from risk_criteria where company_id = ? or company_id is null order by company_id nulls last limit 1', [HUAYLAS_ID])->id;
         $m = DB::selectOne("insert into iperc_matrices (company_id, code, title, risk_criteria_id) values (?, ?, 'IPERC ATS', ?) returning id", [HUAYLAS_ID, 'IPC-A-'.random_int(1000, 999999), $crit])->id;
         $v = DB::selectOne("insert into iperc_versions (company_id, iperc_matrix_id, version_number, status, approved_at) values (?, ?, 1, 'current', now()) returning id", [HUAYLAS_ID, $m])->id;

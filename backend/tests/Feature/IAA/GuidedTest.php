@@ -46,7 +46,7 @@ it('sugiere filas IPERC para el puesto y al aceptar las agrega al borrador con s
 
     // Aceptar con una edición: la fila entra al borrador marcada como asistida y la sugerencia queda «aceptada en parte».
     $a = $this->postJson("/api/v1/iaa/suggestions/{$s['id']}/accept", ['row' => ['task' => 'Pintar el segundo piso']], $h)->assertOk();
-    expect($a->json('data.status'))->toBe('partially_accepted')->and($a->json('data.controls'))->toBeGreaterThan(0);
+    expect($a->json('data.status'))->toBe('edited_accepted')->and($a->json('data.controls'))->toBeGreaterThan(0);
     $rows = $this->getJson("/api/v1/ipc/matrices/{$matrix}/workspace", $h)->json('data.rows');
     expect($rows)->toHaveCount(1)->and($rows[0]['task'])->toBe('Pintar el segundo piso')->and($rows[0]['controls'])->not->toBeEmpty();
     expect(DB::selectOne('select ai_assisted, ai_suggestion_id from iperc_rows where id = ?', [$rows[0]['id']]))
@@ -55,7 +55,7 @@ it('sugiere filas IPERC para el puesto y al aceptar las agrega al borrador con s
     // No se acepta dos veces; otra se descarta.
     $this->postJson("/api/v1/iaa/suggestions/{$s['id']}/accept", [], $h)->assertStatus(409);
     if ($other = $r->json('data.suggestions.1.id')) {
-        $this->postJson("/api/v1/iaa/suggestions/{$other}/reject", [], $h)->assertOk()->assertJsonPath('data.status', 'rejected');
+        $this->postJson("/api/v1/iaa/suggestions/{$other}/reject", [], $h)->assertOk()->assertJsonPath('data.status', 'discarded');
     }
 
     $hist = $this->getJson('/api/v1/iaa/history', $h)->assertOk()->json('data.0');

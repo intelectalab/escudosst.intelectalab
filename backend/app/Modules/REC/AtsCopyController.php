@@ -30,7 +30,7 @@ class AtsCopyController extends Controller
               order by (p.area_id is not distinct from ?::uuid) desc, p.code limit 100", [$f->area_id]);
         $ats = DB::select(
             "select a.id, a.code, a.task, a.performed_on, (select count(*) from ats_steps s where s.ats_form_id = a.id and s.deleted_at is null) as steps
-               from ats_forms a where a.deleted_at is null and a.id <> ? and a.status in ('signed', 'in_execution', 'closed')
+               from ats_forms a where a.deleted_at is null and a.id <> ? and a.status in ('signed_by_team', 'active', 'closed')
                 and exists (select 1 from ats_steps s where s.ats_form_id = a.id and s.deleted_at is null)
               order by (a.area_id is not distinct from ?::uuid) desc, a.performed_on desc nulls last limit 50", [$f->id, $f->area_id]);
         $rows = DB::select(

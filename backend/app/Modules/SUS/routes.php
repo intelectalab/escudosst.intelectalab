@@ -82,6 +82,7 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
             Route::post('hazards', [CatalogsController::class, 'saveHazard']);
             Route::patch('hazards/{id}', [CatalogsController::class, 'saveHazard'])->whereUuid('id');
             Route::patch('sector-packs/{id}', [CatalogsController::class, 'packStatus'])->whereUuid('id');
+            Route::post('sector-packs/{id}/publish-version', [CatalogsController::class, 'publishPackVersion'])->whereUuid('id');
             Route::post('sector-packs/{id}/items', [CatalogsController::class, 'savePackItem'])->whereUuid('id');
             Route::patch('sector-pack-items/{item}', [CatalogsController::class, 'updatePackItem'])->whereUuid('item');
             Route::delete('sector-pack-items/{item}', [CatalogsController::class, 'deletePackItem'])->whereUuid('item');

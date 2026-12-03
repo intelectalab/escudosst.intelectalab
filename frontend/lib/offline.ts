@@ -54,12 +54,22 @@ export type OfflineState = {
   conflicts: number;
   lastSync: string | null;
   lastError: string | null;
+  /** docs/16 §3: true si el navegador concedió el almacenamiento persistente; false si no; null si no lo informa. */
+  persisted: boolean | null;
+  /** El navegador rechazó guardar por falta de espacio (cuota llena). */
+  storageFull: boolean;
+  /** Espacio usado y disponible según el navegador (bytes), si lo informa. */
+  storageUsage: number | null;
+  storageQuota: number | null;
 };
 
 type Ctx = { userId: string; companyId: string; enabled: boolean };
 
 let ctx: Ctx | null = null;
-let state: OfflineState = { enabled: false, online: true, syncing: false, pending: 0, rejected: 0, conflicts: 0, lastSync: null, lastError: null };
+let state: OfflineState = {
+  enabled: false, online: true, syncing: false, pending: 0, rejected: 0, conflicts: 0, lastSync: null, lastError: null,
+  persisted: null, storageFull: false, storageUsage: null, storageQuota: null,
+};
 const listeners = new Set<(s: OfflineState) => void>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = 5000;
@@ -144,19 +154,19 @@ function tx<T>(store: (typeof STORES)[number], mode: IDBTransactionMode, fn: (s:
           db.close();
           resolve(req.result);
         };
-        t.onerror = () => {
+        t.onerror = t.onabort = () => {
           db.close();
-          reject(t.error);
+          if (t.error?.name === "QuotaExceededError") void checkStorage(true);
+          reject(t.error ?? new Error("no se pudo guardar en el equipo"));
         };
       }),
   );
 }
 
 /**
- * Llave AES-GCM del dispositivo: no extraíble, vive solo en esta base y se borra con ella.
- * Una sola creación (single-flight): las llamadas concurrentes de esta pestaña comparten la misma promesa por base, y entre pestañas
- * la llave se guarda solo si aún no existe dentro de una única transacción de escritura (se serializan), devolviendo siempre la que quedó
- * guardada. Antes dos llamadas simultáneas creaban llaves distintas y lo cifrado con la que se pisaba quedaba ilegible.
+ * Llave AES-GCM del dispositivo (RN-OFF-04): no extraíble, derivada del material de la sesión; no se guarda en la base.
+ * Una sola derivación (single-flight): las llamadas concurrentes de esta pestaña comparten la misma promesa por base. Todas
+ * las pestañas derivan la misma llave del mismo material, así que no hay llaves distintas que choquen.
  */
 const keys = new Map<string, Promise<CryptoKey>>();
 
@@ -172,34 +182,75 @@ function key(): Promise<CryptoKey> {
   return p;
 }
 
+// RN-OFF-04: la llave se deriva de la sesión. Al registrar el dispositivo (POST /sync/devices, con la sesión iniciada) el
+// servidor entrega el material de la llave de este dispositivo y usuario; se guarda solo en el almacenamiento de la sesión
+// (sessionStorage: se va al cerrar sesión o la pestaña) y de él se deriva con HKDF la llave AES-GCM no extraíble, que
+// nunca se guarda en la base local. Sin sesión no se leen los datos del equipo; al volver a ingresar en el mismo
+// dispositivo, el servidor entrega el mismo material y lo pendiente vuelve a leerse.
+const KEY_MATERIAL = "escudo.off_key.";
+
+function readMaterial(): { m: string; v: number } | null {
+  if (!ctx) return null;
+  try {
+    const raw = sessionStorage.getItem(KEY_MATERIAL + dbName(ctx));
+    return raw ? (JSON.parse(raw) as { m: string; v: number }) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveMaterial(m: string, v: number) {
+  if (!ctx) return;
+  const prev = readMaterial();
+  try {
+    sessionStorage.setItem(KEY_MATERIAL + dbName(ctx), JSON.stringify({ m, v }));
+  } catch {
+    /* sin almacenamiento de sesión: la llave se pide de nuevo al servidor */
+  }
+  if (prev && (prev.m !== m || prev.v !== v)) keys.delete(dbName(ctx));
+}
+
 async function loadOrCreateKey(): Promise<CryptoKey> {
-  const saved = await tx<{ id: string; key: CryptoKey } | undefined>("sync_state", "readonly", (s) => s.get("key"));
-  if (saved?.key) return saved.key;
-  const fresh = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  // Leer y guardar en la misma transacción: si otra pestaña la guardó primero, se usa esa y la nueva se descarta.
-  const db = await openDb();
-  const stored = await new Promise<CryptoKey>((resolve, reject) => {
-    const t = db.transaction("sync_state", "readwrite");
-    const st = t.objectStore("sync_state");
-    let result: CryptoKey = fresh;
-    const get = st.get("key");
-    get.onsuccess = () => {
-      const row = get.result as { id: string; key: CryptoKey } | undefined;
-      if (row?.key) result = row.key;
-      else st.put({ id: "key", key: fresh });
-    };
-    t.oncomplete = () => {
-      db.close();
-      resolve(result);
-    };
-    t.onerror = t.onabort = () => {
-      db.close();
-      reject(t.error ?? new Error("no se pudo guardar la llave"));
-    };
-  });
-  // Releer lo persistido: se cifra solo con la llave que quedó en la base.
-  const check = await tx<{ id: string; key: CryptoKey } | undefined>("sync_state", "readonly", (s) => s.get("key"));
-  return check?.key ?? stored;
+  let mat = readMaterial();
+  if (!mat) {
+    await registerDevice();
+    mat = readMaterial();
+  }
+  if (!mat) throw new Error("Conéctate para abrir los datos guardados en este equipo: la llave sale de tu sesión.");
+  const raw = Uint8Array.from(atob(mat.m), (c) => c.charCodeAt(0));
+  const base = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode(dbName(ctx!)), info: enc.encode(`escudo-off-aes-gcm-v${mat.v}`) },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+  );
+  await migrateLegacyKey(k);
+  return k;
+}
+
+/**
+ * Datos cifrados antes con la llave aleatoria guardada en la base (versión anterior): se vuelven a cifrar con la llave de la
+ * sesión y la llave guardada se borra. Lo que no se pueda leer se descarta (ya era ilegible).
+ */
+async function migrateLegacyKey(k: CryptoKey): Promise<void> {
+  const legacy = await tx<{ id: string; key: CryptoKey } | undefined>("sync_state", "readonly", (s) => s.get("key")).catch(() => undefined);
+  if (!legacy?.key) return;
+  for (const store of ["outbox", "files", "catalogs", "records"] as const) {
+    const rows = await tx<Record<string, unknown>[]>(store, "readonly", (s) => s.getAll());
+    for (const row of rows) {
+      if (!(row.iv instanceof Uint8Array) || !(row.data instanceof ArrayBuffer)) continue;
+      const id = (store === "outbox" ? row.k : row.id) as IDBValidKey;
+      try {
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv as BufferSource }, legacy.key, row.data);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, plain);
+        await tx(store, "readwrite", (s) => s.put({ ...row, iv, data }));
+      } catch {
+        await tx(store, "readwrite", (s) => s.delete(id));
+      }
+    }
+  }
+  await tx("sync_state", "readwrite", (s) => s.delete("key"));
 }
 
 async function seal(op: OutboxOp): Promise<{ k: string; seq: number; iv: Uint8Array; data: ArrayBuffer }> {
@@ -335,6 +386,11 @@ export async function wipeLocal(): Promise<void> {
   if (!ctx) return;
   const name = dbName(ctx);
   keys.delete(name);
+  try {
+    sessionStorage.removeItem(KEY_MATERIAL + name);
+  } catch {
+    /* sin almacenamiento de sesión */
+  }
   await new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase(name);
     req.onsuccess = req.onerror = req.onblocked = () => resolve();
@@ -350,9 +406,25 @@ export function setOfflineContext(c: Ctx) {
   ctx = c;
   emit({ enabled: c.enabled, online: typeof navigator === "undefined" ? true : navigator.onLine });
   if (c.enabled) {
-    navigator.storage?.persist?.().catch(() => undefined);
+    void checkStorage(false);
     void refreshCounts();
   }
+}
+
+/**
+ * docs/16 §3: la app pide almacenamiento persistente (navigator.storage.persist()) para que el navegador no borre lo que
+ * aún no se sincroniza, y avisa si queda poco espacio: cuando el navegador rechaza guardar por cuota llena (full = true).
+ */
+export async function checkStorage(full: boolean): Promise<void> {
+  const st = typeof navigator === "undefined" ? undefined : navigator.storage;
+  if (!st) {
+    emit({ persisted: null, storageFull: full || state.storageFull });
+    return;
+  }
+  let persisted: boolean | null = st.persisted ? await st.persisted().catch(() => false) : null;
+  if (persisted === false && st.persist) persisted = await st.persist().catch(() => false);
+  const est = st.estimate ? await st.estimate().catch(() => undefined) : undefined;
+  emit({ persisted, storageFull: full || state.storageFull, storageUsage: est?.usage ?? null, storageQuota: est?.quota ?? null });
 }
 
 export function setOnline(online: boolean) {
@@ -498,7 +570,7 @@ async function doSync() {
     } catch {
       /* sin almacenamiento local: solo se pierde el aviso */
     }
-    emit({ lastSync: now });
+    emit({ lastSync: now, storageFull: false });
     await loadConflicts();
     // docs/08 §13: después de enviar lo pendiente, se traen los cambios del servidor para lo que guarda el equipo.
     await pullChanges().catch((e) => { if (e instanceof ApiError && e.type === "device_revoked") throw e; });
@@ -562,7 +634,8 @@ export async function discardOp(k: string) {
 export async function registerDevice(): Promise<void> {
   if (!ctx?.enabled || !navigator.onLine) return;
   try {
-    const r = await api<{ data: { offline_warning_days?: number; offline_photo_max_kb?: number; offline_max_days?: number } }>("/sync/devices", { method: "POST", withCompany: true, body: { device_uid: deviceUid(), platform: "web_pwa", model: navigator.userAgent.slice(0, 120) } });
+    const r = await api<{ data: { offline_warning_days?: number; offline_photo_max_kb?: number; offline_max_days?: number; local_key?: string; local_key_version?: number } }>("/sync/devices", { method: "POST", withCompany: true, body: { device_uid: deviceUid(), platform: "web_pwa", model: navigator.userAgent.slice(0, 120) } });
+    if (r.data?.local_key) saveMaterial(r.data.local_key, r.data.local_key_version ?? 1);
     try {
       if (r.data?.offline_warning_days) localStorage.setItem("escudo.offline_warning_days", String(r.data.offline_warning_days));
       if (r.data?.offline_photo_max_kb) localStorage.setItem("escudo.offline_photo_max_kb", String(r.data.offline_photo_max_kb));

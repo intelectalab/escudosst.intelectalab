@@ -122,7 +122,9 @@ export function OfflineIndicator() {
   }, [open, refresh, s?.pending, s?.rejected, s?.conflicts]);
 
   if (!s) return null;
-  const show = !s.online || s.syncing || s.pending > 0 || s.rejected > 0 || s.conflicts > 0;
+  // docs/16 §3: aviso si el navegador no concedió el almacenamiento persistente o ya no tiene espacio para guardar.
+  const storageWarn = enabled && (s.storageFull || s.persisted === false);
+  const show = !s.online || s.syncing || s.pending > 0 || s.rejected > 0 || s.conflicts > 0 || storageWarn;
   if (!show) return null;
 
   let text: string;
@@ -139,10 +141,12 @@ export function OfflineIndicator() {
     if (s.conflicts) parts.push(`${s.conflicts} ${s.conflicts === 1 ? "conflicto" : "conflictos"} por revisar`);
     text = parts.join(" · ");
   }
+  if (enabled && s.storageFull) text = `${text ? `${text} · ` : ""}queda poco espacio en el equipo: sincroniza o libera espacio del navegador para seguir guardando`;
+  else if (enabled && s.persisted === false && !text) text = "El navegador no garantizó guardar los datos de forma permanente";
   // M-OFF §10: aviso local si el dispositivo lleva offline_warning_days sin sincronizar y tiene pendientes.
   const stale = enabled ? unsyncedDays(s.pending) : null;
   if (stale !== null) text = `${text} · llevas ${stale} días sin sincronizar: conéctate para no perder lo registrado`;
-  const warn = !s.online || s.rejected > 0 || s.conflicts > 0 || stale !== null;
+  const warn = !s.online || s.rejected > 0 || s.conflicts > 0 || stale !== null || storageWarn;
 
   async function act(id: string, fn: () => Promise<void>) {
     setBusy(id);
@@ -174,11 +178,20 @@ export function OfflineIndicator() {
         </span>
       </div>
       {s.lastError && s.online && <p className="px-3 pb-2 text-xs">{s.lastError}</p>}
+      {enabled && s.persisted === false && (
+        <p className="px-3 pb-2 text-xs">El navegador no concedió el almacenamiento persistente: si le falta espacio podría borrar lo que aún no se sincroniza. Sincroniza seguido o instala la app.</p>
+      )}
 
       {open && enabled && (
         <div className="space-y-3 border-t border-current/15 bg-surface px-3 py-3 text-fg">
           <section>
             <h3 className="mb-1 font-display font-semibold">Registros en este dispositivo</h3>
+            {s.storageQuota !== null && s.storageUsage !== null && (
+              <p className="mb-1 text-xs text-muted">
+                Espacio del navegador: {(s.storageUsage / 1048576).toFixed(1)} MB usados de {(s.storageQuota / 1048576).toFixed(0)} MB
+                {s.persisted ? " · almacenamiento persistente concedido" : ""}.
+              </p>
+            )}
             {ops.length === 0 ? (
               <p className="text-muted">No hay registros por sincronizar.</p>
             ) : (

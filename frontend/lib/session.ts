@@ -37,6 +37,12 @@ export const session = {
     store()?.removeItem(TOKEN_KEY);
     store()?.removeItem(COMPANY_KEY);
     store()?.removeItem(SHELL_KEY);
+    // M-OFF RN-OFF-04: el material de la llave local sale de la sesión y se va con ella (los datos quedan cifrados en el equipo).
+    const s = store();
+    for (let i = (s?.length ?? 0) - 1; i >= 0; i--) {
+      const k = s?.key(i);
+      if (k?.startsWith("escudo.off_key.")) s?.removeItem(k);
+    }
   },
   /** La API cerró la sesión (inactividad o vencimiento): se avisa en la pantalla de ingreso. */
   markExpired: () => store()?.setItem(EXPIRED_KEY, "1"),

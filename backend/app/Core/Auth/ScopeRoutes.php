@@ -25,6 +25,7 @@ final class ScopeRoutes
         'act/report-points/{id}' => ['id' => 'report_points'],
         'act/reports/{id}' => ['id' => 'substandard_reports'],
         'ats/forms/{id}' => ['id' => 'ats_forms'],
+        'ats/participants/{id}' => ['id' => 'ats_participants'],
         'aui/audits/{id}' => ['id' => 'audits'],
         'cap/attendances/{id}' => ['id' => 'training_attendances'],
         'cap/sessions/{id}' => ['id' => 'training_sessions'],

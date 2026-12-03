@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError } from "@/lib/api";
-import { MAP_STATUS, mapApi, type Legend, type LegendMarker } from "@/lib/map";
+import { MAP_STATUS, mapApi, planUrl, type Legend, type LegendMarker, type MapOverview } from "@/lib/map";
 import { records, recordsHref, type RecordRow } from "@/lib/records";
 import { MARKER_TYPES, Pictogram, RiskMapEditor } from "@/components/records/RiskMapEditor";
 import { Chip, EmptyState } from "@/components/ui/Display";
@@ -78,6 +78,7 @@ export function MapModule({ readOnly }: { readOnly: boolean }) {
           El afiche que escaneaste es de la versión {oldPoster}, que ya no está vigente. Abajo se muestra la versión vigente del mapa: pide que se cambie el afiche.
         </p>
       )}
+      <MapThumbs key={`t${tick}`} site={site} selected={mapId} onPick={(m) => { setSite(m.site_id); setMapId(m.id); setSel(null); }} />
       <div className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -190,5 +191,61 @@ function MarkerCard({ m, onClose }: { m: LegendMarker; onClose: () => void }) {
       </dl>
       {!m.iperc && m.marker_type === "hazard" && <Chip tone="amber">Sin fila IPERC vinculada</Chip>}
     </section>
+  );
+}
+
+const LIGHT: Record<MapOverview["coherence"], { dot: string; text: string }> = {
+  green: { dot: "bg-ok", text: "Coherente con el IPERC" },
+  amber: { dot: "bg-amber-ink", text: "Revisar vínculos con el IPERC" },
+  red: { dot: "bg-bad", text: "Riesgos significativos sin pictograma" },
+};
+
+/** SCR-MAP-01: miniaturas de los planos por sede y piso con su versión y el semáforo de coherencia con el IPERC (SCR-MAP-03). */
+function MapThumbs({ site, selected, onPick }: { site: string; selected: string; onPick: (m: MapOverview) => void }) {
+  const [rows, setRows] = useState<MapOverview[] | null>(null);
+  useEffect(() => { mapApi.overview().then((r) => setRows(r.data)).catch(() => setRows(null)); }, []);
+  const shown = (rows ?? []).filter((m) => !site || m.site_id === site);
+  if (!rows || shown.length === 0) return null;
+  return (
+    <section aria-label="Mapas por sede" className="xl:col-span-2">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {shown.map((m) => {
+          const l = LIGHT[m.coherence];
+          const why = m.coherence === "red" ? `${m.unmarked} riesgo(s) significativo(s) sin pictograma` : m.stale > 0 ? `${m.stale} pictograma(s) ligados a filas retiradas` : m.status === "review_required" ? "Requiere revisión por cambio de IPERC" : l.text;
+          return (
+            <li key={m.id}>
+              <button type="button" onClick={() => onPick(m)} aria-pressed={selected === m.id}
+                className={`block w-full overflow-hidden rounded-xl border bg-surface text-left text-xs hover:border-brand ${selected === m.id ? "border-brand ring-2 ring-brand/30" : "border-line"}`}>
+                <Thumb fileId={m.plan_file_id} alt={`Plano ${m.title}`} />
+                <span className="block space-y-0.5 p-2">
+                  <b className="block truncate text-sm">{m.title}</b>
+                  <span className="block truncate text-muted">{[m.site_name, m.area_name, m.floor_label].filter(Boolean).join(" · ")}</span>
+                  <span className="block text-muted">v{m.version_number} · {MAP_STATUS[m.status] ?? m.status}</span>
+                  <span className="flex items-center gap-1.5" title={why}>
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${l.dot}`} aria-hidden="true" />
+                    <span className="truncate">{why}</span>
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Thumb({ fileId, alt }: { fileId: string; alt: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    planUrl(fileId, 320).then((u) => { url = u; setSrc(u); }).catch(() => setSrc(null));
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [fileId]);
+  return (
+    <span className="flex h-24 items-center justify-center bg-bg">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {src ? <img src={src} alt={alt} className="h-full w-full object-contain" /> : <span className="text-muted">Plano</span>}
+    </span>
   );
 }

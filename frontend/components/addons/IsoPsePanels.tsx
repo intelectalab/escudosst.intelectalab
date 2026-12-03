@@ -73,7 +73,9 @@ export function IsoAssess({ onDone }: { onDone: () => void }) {
 type Pack = { id: string; code: string; name: string; sector: string | null; description: string | null; version_number: number; items: number;
   install_status: string | null; applied_at: string | null; installed_version: number | null; update_available: boolean | null };
 type PreviewItem = { id: string; type_label: string; name: string; version: number; action: "install" | "link" | "installed" | "unsupported"; detail: string };
-type UpdateItem = { id: string; type_label: string; name: string; change: "new" | "changed"; from_version: number | null; to_version: number; edited: boolean };
+/** SCR-PSE-03: lo que cambia en un ítem (un campo, o una lista con lo que se agrega, se quita o cambia). */
+type DiffEntry = { field: string; before?: string | null; after?: string | null; added?: string[]; removed?: string[]; changed?: string[] };
+type UpdateItem = { id: string; type_label: string; name: string; change: "new" | "changed"; from_version: number | null; to_version: number; edited: boolean; diff?: DiffEntry[] };
 type InvRow = { pack: string; status: string; type: string; name: string; installed_version: number | null; latest_version: number | null; records: number; edited: boolean };
 const ACTION: Record<PreviewItem["action"], [string, string]> = {
   install: ["Se copia", "bg-brand-soft text-brand-strong"], link: ["Se vincula", "bg-ok-soft text-ok"], installed: ["Ya instalado", "bg-bg text-muted"], unsupported: ["Sin contenido aún", "bg-bg text-muted"],
@@ -237,6 +239,32 @@ export function PseApply({ onDone }: { onDone: () => void }) {
                       <span className="block text-xs text-muted">{i.type_label} · {i.change === "new" ? `Nuevo en la versión ${i.to_version}` : `Cambió: versión ${i.from_version} → ${i.to_version}`}</span>
                     </span>
                   </label>
+                  {i.change === "changed" && (
+                    i.diff && i.diff.length > 0 ? (
+                      <details className="ml-7 text-xs" open={i.edited}>
+                        <summary className="cursor-pointer font-semibold text-brand">Qué cambia ({i.diff.length})</summary>
+                        <dl className="mt-1 space-y-1.5 rounded-lg bg-bg p-2">
+                          {i.diff.map((d, k) => (
+                            <div key={k}>
+                              <dt className="font-semibold">{d.field}</dt>
+                              {d.added || d.removed || d.changed ? (
+                                <dd className="space-y-0.5">
+                                  {(d.changed ?? []).map((x, n) => <p key={`c${n}`}>Cambia: {x}</p>)}
+                                  {(d.added ?? []).map((x, n) => <p key={`a${n}`} className="text-ok">+ {x}</p>)}
+                                  {(d.removed ?? []).map((x, n) => <p key={`r${n}`} className="text-bad">− {x}</p>)}
+                                </dd>
+                              ) : (
+                                <dd>
+                                  <span className="text-muted">Tu empresa: </span>{d.before ?? "(vacío)"}
+                                  <span className="block"><span className="text-muted">Versión {i.to_version}: </span>{d.after ?? "(vacío)"}</span>
+                                </dd>
+                              )}
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    ) : <p className="ml-7 text-xs text-muted">El contenido es igual al que tienes: solo cambia el número de versión.</p>
+                  )}
                   {i.edited && (
                     <label className="ml-7 flex items-center gap-2 text-xs text-amber-ink">
                       <input type="checkbox" checked={updates.confirm.has(i.id)} onChange={() => setUpdates({ ...updates, confirm: toggle(updates.confirm, i.id) })} />

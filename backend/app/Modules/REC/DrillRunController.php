@@ -17,6 +17,8 @@ use Illuminate\Support\Str;
  *                              la asistencia por trabajador presente (RN-SIM-08) y deja el simulacro «ejecutado» con el mismo
  *                              servicio de registros (reglas, avisos y bitácora). Devuelve quiénes no participaron.
  *  POST /sim/drills/{id}/evaluation  evaluación por criterios y observaciones (SCR-SIM-03).
+ *  También el conteo por zona segura (zone_counts, SCR-SIM-02), el calendario por sede (SCR-SIM-01) y las brigadas con el estado
+ *  de capacitación de cada brigadista (SCR-SIM-04).
  */
 class DrillRunController extends Controller
 {
@@ -42,16 +44,23 @@ class DrillRunController extends Controller
             'attendees' => ['array', 'max:2000'],
             'attendees.*.worker_id' => ['required', 'uuid'],
             'attendees.*.role' => ['nullable', 'in:participant,brigadist,observer,evaluator'],
-        ], ['alarm_time.required' => 'Marca la hora de la alarma.', 'evacuation_complete_time.required' => 'Marca la hora en que terminó la evacuación.',
+            'zone_counts' => ['nullable', 'array', 'max:50'],
+            'zone_counts.*.zone' => ['required', 'string', 'max:120'],
+            'zone_counts.*.count' => ['required', 'integer', 'min:0', 'max:100000'],
+        ], ['zone_counts.*.count.min' => 'El conteo de una zona segura no puede ser negativo.', 'zone_counts.*.zone.required' => 'Pon el nombre de la zona segura.',
+'alarm_time.required' => 'Marca la hora de la alarma.', 'evacuation_complete_time.required' => 'Marca la hora en que terminó la evacuación.',
             'evacuation_complete_time.after_or_equal' => 'La evacuación no puede terminar antes de la alarma.']);
         $alarm = new \DateTimeImmutable($v['alarm_time']);
         $done = new \DateTimeImmutable($v['evacuation_complete_time']);
         $seconds = $done->getTimestamp() - $alarm->getTimestamp();
         $att = collect($v['attendees'] ?? [])->keyBy('worker_id');
+        // SCR-SIM-02: conteo por zona segura (se guarda solo con nombre; las zonas repetidas se suman).
+        $zones = collect($v['zone_counts'] ?? [])->map(fn ($z) => ['zone' => trim($z['zone']), 'count' => (int) $z['count']])->filter(fn ($z) => $z['zone'] !== '')
+            ->groupBy('zone')->map(fn ($g, $zone) => ['zone' => $zone, 'count' => $g->sum('count')])->values()->all();
         $resDrill = Registry::resource('SIM', 'drills');
         $resPart = Registry::resource('SIM', 'drill_participants');
 
-        DB::transaction(function () use ($records, $resDrill, $resPart, $d, $att, $alarm, $done, $seconds) {
+        DB::transaction(function () use ($records, $resDrill, $resPart, $d, $att, $alarm, $done, $seconds, $zones) {
             $existing = collect(DB::select('select id, worker_id from drill_participants where drill_id = ? and worker_id is not null and deleted_at is null', [$d->id]))->keyBy('worker_id');
             foreach ($att as $w => $a) {
                 $role = $a['role'] ?? 'participant';
@@ -68,6 +77,7 @@ class DrillRunController extends Controller
             }
             $records->update($resDrill, $d->id, ['alarm_time' => $alarm->format(DATE_ATOM), 'evacuation_complete_time' => $done->format(DATE_ATOM),
                 'evacuation_time_seconds' => $seconds, 'participants_count' => $att->count(), 'executed_at' => $alarm->format(DATE_ATOM), 'status' => 'executed']);
+            DB::update('update drills set zone_counts = ?::jsonb where id = ?', [$zones ? json_encode($zones, JSON_UNESCAPED_UNICODE) : null, $d->id]);
         });
 
         return response()->json(['data' => $this->payload($this->drill($id))]);
@@ -118,9 +128,64 @@ class DrillRunController extends Controller
         ]]);
     }
 
+    /**
+     * GET /sim/calendar?year=&site_id=  SCR-SIM-01: calendario de simulacros por sede (programados y ejecutados del año) con su
+     * estado y tiempo de evacuación.
+     */
+    public function calendar(Request $request): JsonResponse
+    {
+        $this->can('sim.drills.read');
+        $v = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100'], 'site_id' => ['nullable', 'uuid']]);
+        $year = (int) ($v['year'] ?? now('America/Lima')->year);
+        $rows = DB::select(
+            "select d.id, d.code, d.title, d.drill_type, d.status, d.result, d.site_id, s.name as site_name,
+                    coalesce(d.executed_at, d.scheduled_at) as on_date, d.scheduled_at, d.executed_at, d.evacuation_time_seconds, s.evacuation_target_seconds
+               from drills d join sites s on s.id = d.site_id
+              where d.deleted_at is null and extract(year from coalesce(d.executed_at, d.scheduled_at) at time zone 'America/Lima') = ?
+                and (?::uuid is null or d.site_id = ?::uuid)
+              order by s.name, coalesce(d.executed_at, d.scheduled_at)", [$year, $v['site_id'] ?? null, $v['site_id'] ?? null]);
+
+        return response()->json(['data' => ['year' => $year, 'drills' => array_map(fn ($r) => [...(array) $r,
+            'evacuation_time_seconds' => $r->evacuation_time_seconds === null ? null : (int) $r->evacuation_time_seconds,
+            'evacuation_target_seconds' => $r->evacuation_target_seconds === null ? null : (int) $r->evacuation_target_seconds], $rows)]]);
+    }
+
+    /**
+     * GET /sim/brigades?site_id=  SCR-SIM-04: brigadas por sede con su líder e integrantes y el estado de capacitación de cada
+     * brigadista (RN-SIM-03: capacitación de brigada vigente, misma regla que al registrarlo).
+     */
+    public function brigades(Request $request): JsonResponse
+    {
+        if (! in_array('sim.brigades.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve las brigadas.');
+        }
+        $v = $request->validate(['site_id' => ['nullable', 'uuid']]);
+        $brigades = DB::select(
+            "select b.id, b.name, b.brigade_type, b.status, b.site_id, s.name as site_name, lw.full_name as leader
+               from brigades b join sites s on s.id = b.site_id left join workers lw on lw.id = b.leader_worker_id
+              where b.deleted_at is null and (?::uuid is null or b.site_id = ?::uuid) order by s.name, b.name", [$v['site_id'] ?? null, $v['site_id'] ?? null]);
+        $members = $brigades ? collect(DB::select(
+            "select m.brigade_id, m.worker_id, m.role, m.training_id, w.full_name, w.status as worker_status, t.title as training
+               from brigade_members m join workers w on w.id = m.worker_id left join trainings t on t.id = m.training_id
+              where m.deleted_at is null and m.status = 'active' and m.brigade_id = any(?::uuid[])
+              order by array_position(array['leader','deputy','member'], m.role), w.full_name", ['{'.implode(',', array_column($brigades, 'id')).'}']))->groupBy('brigade_id') : collect();
+
+        return response()->json(['data' => array_map(fn ($b) => [...(array) $b, 'members' => ($members[$b->id] ?? collect())->map(fn ($m) => [
+            'worker_id' => $m->worker_id, 'full_name' => $m->full_name, 'role' => $m->role, 'training' => $m->training,
+            'worker_active' => $m->worker_status === 'active',
+            'trained' => \App\Modules\REC\Rules\FieldOpsRules::brigadeTrainingValid($m->worker_id, $b->brigade_type, $m->training_id),
+        ])->values()->all()], $brigades)]);
+    }
+
     private function payload(object $d): array
     {
         $target = $d->site_id ? DB::selectOne('select evacuation_target_seconds from sites where id = ?', [$d->site_id])?->evacuation_target_seconds : null;
+        // M-MAP §11: zonas seguras = puntos de reunión del mapa de riesgos vigente de la sede (el mismo que se abre desde aquí).
+        $map = $d->site_id ? DB::selectOne("select id from risk_maps where deleted_at is null and status in ('current', 'review_required') and site_id = ?
+                                              order by (floor_label is null) desc, version_number desc limit 1", [$d->site_id]) : null;
+        $zones = $map ? array_map(fn ($z) => $z->label, DB::select("select distinct coalesce(nullif(trim(label), ''), 'Punto de reunión') as label from risk_map_markers k
+                                              join risk_maps m on m.id = k.risk_map_id where m.site_id = ? and m.deleted_at is null and m.status in ('current', 'review_required')
+                                               and k.marker_type = 'assembly_point' and k.deleted_at is null order by 1", [$d->site_id])) : [];
         $workers = $d->site_id ? DB::select(
             "select w.id, w.full_name, '****' || w.document_last4 as document, a.name as area, p.attended, p.role
                from workers w left join areas a on a.id = w.current_area_id
@@ -128,10 +193,13 @@ class DrillRunController extends Controller
               where w.deleted_at is null and w.status = 'active' and w.current_site_id = ? order by a.name nulls last, w.full_name", [$d->id, $d->site_id]) : [];
 
         return [
-            'drill' => ['id' => $d->id, 'code' => $d->code, 'title' => $d->title, 'drill_type' => $d->drill_type, 'status' => $d->status, 'scheduled_at' => $d->scheduled_at,
+            'drill' => ['id' => $d->id, 'site_id' => $d->site_id, 'code' => $d->code, 'title' => $d->title, 'drill_type' => $d->drill_type, 'status' => $d->status, 'scheduled_at' => $d->scheduled_at,
                 'site' => $d->site_id ? DB::selectOne('select name from sites where id = ?', [$d->site_id])?->name : null,
                 'alarm_time' => $d->alarm_time, 'evacuation_complete_time' => $d->evacuation_complete_time, 'evacuation_time_seconds' => $d->evacuation_time_seconds === null ? null : (int) $d->evacuation_time_seconds],
             'target_seconds' => $target === null ? null : (int) $target,
+            'map_id' => $map?->id,
+            'zones' => $zones,
+            'zone_counts' => $d->zone_counts ? json_decode((string) $d->zone_counts, true) : [],
             'met' => $target !== null && $d->evacuation_time_seconds !== null ? (int) $d->evacuation_time_seconds <= (int) $target : null,
             'workers' => array_map(fn ($w) => ['id' => $w->id, 'full_name' => $w->full_name, 'document' => $w->document, 'area' => $w->area,
                 'attended' => $w->attended === null ? null : (bool) $w->attended, 'role' => $w->role], $workers),

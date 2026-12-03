@@ -8,11 +8,11 @@
 // significativos sin pictograma con su justificación (RN-MAP-02) y se avisa si existe una versión vigente más reciente (RN-MAP-06).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_URL, ApiError, api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
+import { pictogramImageUrl, pictogramsApi, planUrl, type LibraryPictogram } from "@/lib/map";
 import { records, type RecordRow } from "@/lib/records";
-import { session } from "@/lib/session";
 
-type Marker = { id: string; marker_type: string; label: string | null; x_pct: number; y_pct: number; notes: string | null; iperc_row_id: string | null; emergency_equipment_id: string | null };
+type Marker = { id: string; marker_type: string; pictogram_code: string | null; label: string | null; x_pct: number; y_pct: number; notes: string | null; iperc_row_id: string | null; emergency_equipment_id: string | null };
 type CtxRow = { id: string; row_number: number; task: string; hazard: string | null; risk: string | null; is_significant: boolean; matrix: string; marked: boolean; justification: string | null };
 type CtxEq = { id: string; code: string; equipment_type: string; location_text: string | null; status: string; expired: boolean };
 type Ctx = { rows: CtxRow[]; unmarked: number; equipment: CtxEq[]; newer: { id: string; version_number: number; title: string } | null };
@@ -78,7 +78,10 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
   const [img, setImg] = useState<string | null>(null);
   const [markers, setMarkers] = useState<Marker[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ x: number; y: number; type: string; label: string; row: string; eq: string } | null>(null);
+  const [draft, setDraft] = useState<{ x: number; y: number; type: string; label: string; row: string; eq: string; code: string } | null>(null);
+  // RN-MAP-07: biblioteca controlada (NTP 399.010-1). Sin pictogramas para un tipo, se usan los del sistema como provisionales.
+  const [lib, setLib] = useState<LibraryPictogram[]>([]);
+  const [libImg, setLibImg] = useState<Record<string, string>>({});
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<{ id: string; moved: boolean } | null>(null);
@@ -101,13 +104,12 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
     load();
     if (!row.plan_file_id) return;
     let url: string | null = null;
-    fetch(`${API_URL}/api/v1/files/${row.plan_file_id}`, { headers: { Authorization: `Bearer ${session.getToken()}`, "X-Company-Id": session.getCompanyId() ?? "" } })
-      .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => {
-        url = URL.createObjectURL(b);
-        setImg(url);
+    planUrl(String(row.plan_file_id))
+      .then((u) => {
+        url = u;
+        setImg(u);
       })
-      .catch(() => setError("No pudimos abrir el plano. Revisa que el archivo sea una imagen (PNG o JPG)."));
+      .catch(() => setError("No pudimos abrir el plano. Revisa que el archivo sea una imagen (PNG o JPG) o un PDF."));
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
@@ -119,7 +121,7 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
     const x = Math.round(((e.clientX - r.left) / r.width) * 1000) / 10;
     const y = Math.round(((e.clientY - r.top) / r.height) * 1000) / 10;
     setSelected(null);
-    setDraft({ x, y, type: draft?.type ?? "hazard", label: "", row: "", eq: "" });
+    setDraft({ x, y, type: draft?.type ?? "hazard", label: "", row: "", eq: "", code: "" });
   }
 
   function pos(e: React.PointerEvent) {
@@ -146,10 +148,30 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
     } catch (e) { setError(e instanceof ApiError ? (e.detail ?? e.title) : "No se pudo guardar."); }
   }
 
+  useEffect(() => {
+    const urls: string[] = [];
+    pictogramsApi.list().then(async (r) => {
+      setLib(r.data);
+      const out: Record<string, string> = {};
+      for (const p of r.data) {
+        try { const u = await pictogramImageUrl(p.id); urls.push(u); out[p.ntp_code.toUpperCase()] = u; } catch { /* sin imagen: se usa el del sistema */ }
+      }
+      setLibImg(out);
+    }).catch(() => setLib([]));
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
+  const libFor = (type: string) => lib.filter((p) => p.marker_type === type);
+  const icon = (m: { marker_type: string; pictogram_code: string | null }, size?: number) => {
+    const src = m.pictogram_code ? libImg[m.pictogram_code.toUpperCase()] : undefined;
+    // eslint-disable-next-line @next/next/no-img-element
+    return src ? <img src={src} alt="" width={size ?? 28} height={size ?? 28} className="object-contain" draggable={false} /> : <Pictogram type={m.marker_type} size={size} />;
+  };
+
   async function saveDraft() {
     if (!draft) return;
     try {
       await records.create("MAP", "risk_map_markers", { risk_map_id: row.id, marker_type: draft.type, x_pct: draft.x, y_pct: draft.y, label: draft.label || null,
+        pictogram_code: libFor(draft.type).length > 0 ? draft.code || null : null,
         iperc_row_id: draft.type === "hazard" ? draft.row || null : null, emergency_equipment_id: EQUIP_TYPES.has(draft.type) ? draft.eq || null : null });
       setDraft(null);
       load();
@@ -204,7 +226,7 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
           {editable && <span className="text-muted">· Arrastra un pictograma para moverlo.</span>}
         </div>
       )}
-      {!row.plan_file_id && <p className="text-muted">Sube primero el plano (imagen PNG o JPG) en «Plano» y guarda.</p>}
+      {!row.plan_file_id && <p className="text-muted">Sube primero el plano (imagen PNG o JPG, o PDF) en «Plano» y guarda.</p>}
 
       {img && (
         <div className="overflow-auto rounded-lg border border-line">
@@ -230,12 +252,12 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
               className={`absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded drop-shadow transition ${only && only !== m.marker_type ? "opacity-20" : ""} ${selected?.id === m.id || focusId === m.id ? "ring-2 ring-brand" : eqOf(m)?.expired ? "ring-4 ring-bad" : ""}`}
               style={{ left: `${m.x_pct}%`, top: `${m.y_pct}%` }}
             >
-              <Pictogram type={m.marker_type} />
+              {icon(m)}
             </button>
           ))}
           {draft && (
             <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 animate-pulse" style={{ left: `${draft.x}%`, top: `${draft.y}%` }}>
-              <Pictogram type={draft.type} />
+              {icon({ marker_type: draft.type, pictogram_code: draft.code || null })}
             </span>
           )}
         </div>
@@ -246,7 +268,7 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
         <div className="no-print flex flex-wrap items-end gap-2 rounded-lg bg-bg p-3">
           <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
             Tipo
-            <select className="filter-control" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value })}>
+            <select className="filter-control" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value, code: "" })}>
               {Object.entries(MARKER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </label>
@@ -254,6 +276,17 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
             Qué indica (opcional)
             <input className="filter-control" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Ej.: Riesgo eléctrico – tablero" />
           </label>
+          {libFor(draft.type).length > 0 ? (
+            <label className="flex min-w-[12rem] flex-col gap-1 text-xs font-semibold text-muted">
+              Pictograma NTP 399.010-1 *
+              <select className="filter-control" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })}>
+                <option value="">Elige de la biblioteca…</option>
+                {libFor(draft.type).map((p) => <option key={p.id} value={p.ntp_code}>{p.ntp_code} · {p.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="self-center text-xs text-amber-ink">Pictograma provisional del sistema: aún no hay pictogramas NTP 399.010-1 cargados para este tipo.</p>
+          )}
           {draft.type === "hazard" && (
             <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs font-semibold text-muted">
               Fila del IPERC vigente *
@@ -272,16 +305,17 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
               </select>
             </label>
           )}
-          <button onClick={saveDraft} disabled={draft.type === "hazard" && !draft.row} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white disabled:opacity-50">Poner pictograma</button>
+          <button onClick={saveDraft} disabled={(draft.type === "hazard" && !draft.row) || (libFor(draft.type).length > 0 && !draft.code)} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white disabled:opacity-50">Poner pictograma</button>
           <button onClick={() => setDraft(null)} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar</button>
         </div>
       )}
 
       {selected && (
         <div className="no-print flex flex-wrap items-center gap-3 rounded-lg bg-bg p-3">
-          <Pictogram type={selected.marker_type} size={36} />
+          {icon(selected, 36)}
           <div className="flex-1">
-            <p className="font-semibold">{MARKER_TYPES[selected.marker_type]}</p>
+            <p className="font-semibold">{MARKER_TYPES[selected.marker_type]}{selected.pictogram_code ? ` · ${selected.pictogram_code}` : ""}</p>
+            {!(selected.pictogram_code && libImg[selected.pictogram_code.toUpperCase()]) && <p className="text-xs text-amber-ink">Pictograma provisional del sistema</p>}
             <p className="text-muted">{selected.label || "Sin descripción"}</p>
             {rowOf(selected) && <p className="text-xs">IPERC {rowOf(selected)!.matrix} · fila {rowOf(selected)!.row_number}: {rowOf(selected)!.hazard} → {rowOf(selected)!.risk}</p>}
             {eqOf(selected) && <p className={`text-xs ${eqOf(selected)!.expired ? "font-semibold text-bad" : "text-ok"}`}>Equipo {eqOf(selected)!.code}: {eqOf(selected)!.expired ? "vencido o fuera de servicio" : "vigente"}</p>}
@@ -306,6 +340,7 @@ export function RiskMapEditor({ row, canEdit, onSelect, focusId, onChange }: { r
               <Pictogram type={t} size={20} /> {MARKER_TYPES[t]} <b>{n}</b>
             </button>
           ))}
+          {counts.some(([t]) => libFor(t).length === 0) && <span className="self-center text-xs text-muted">Pictogramas provisionales del sistema hasta cargar la biblioteca NTP 399.010-1.</span>}
           {only && <button onClick={() => setOnly(null)} className="no-print text-xs font-semibold text-brand hover:underline">Ver todos</button>}
           {expiredCount > 0 && <span className="flex items-center gap-2 rounded-lg border border-bad px-2 py-1 text-bad"><span className="inline-block h-3 w-3 rounded-full ring-4 ring-bad" /> Equipos vencidos o fuera de servicio <b>{expiredCount}</b></span>}
         </div>

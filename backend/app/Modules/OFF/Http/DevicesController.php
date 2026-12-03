@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  *  GET  /sync/devices                 dispositivos por usuario con su última sincronización y lo que tiene pendiente de revisar
  *  POST /sync/devices/{id}/revoke     {reason, wipe?} revocar; al conectarse, el equipo borra sus datos (RN-OFF-04).
  *                                     wipe = true lo marca «borrado remoto solicitado» (estado «perdido» hasta que se conecte).
- *  GET  /sync/report.xlsx?from=&to=   lotes por dispositivo y usuario: operaciones, aplicadas, conflictos y rechazadas
+ *  GET  /sync/report.xlsx?from=&to=   lotes por dispositivo y usuario: operaciones, aplicadas, conflictos y rechazadas; conflictos por tipo y operaciones rechazadas
  */
 class DevicesController extends Controller
 {
@@ -49,7 +49,8 @@ class DevicesController extends Controller
             ['reason.required' => 'Escribe el motivo.', 'reason.min' => 'Escribe el motivo.']);
         $status = ($v['wipe'] ?? false) ? 'lost' : 'revoked';
         $uid = (string) auth()->id();
-        DB::update('update devices set status = ?, revoked_at = now(), revoked_by = ?, revoke_reason = ?, updated_by = ?, updated_at = now() where id = ?',
+        // RN-OFF-04: la versión de la llave local sube: el material que tenía la sesión del equipo deja de servir.
+        DB::update('update devices set status = ?, revoked_at = now(), revoked_by = ?, revoke_reason = ?, local_key_version = local_key_version + 1, updated_by = ?, updated_at = now() where id = ?',
             [$status, $uid, trim($v['reason']), $uid, $id]);
         $ctx = app(CompanyContext::class);
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'OFF', 'devices', ?, ?::jsonb)",
@@ -77,6 +78,33 @@ class DevicesController extends Controller
         foreach ($rows as $r) {
             $out[] = [$r->user_name ?? '—', $r->device, $label[$r->status] ?? $r->status, (int) $r->batches, (int) $r->ops, (int) $r->applied, (int) $r->conflicts, (int) $r->rejected,
                 $r->last_at ? date('d/m/Y H:i', strtotime($r->last_at)) : '—'];
+        }
+
+        // M-OFF §11: conflictos por tipo y operaciones rechazadas del periodo.
+        $title = fn (string $t) => \App\Modules\REC\Registry::data()['resources'][$t]['title'] ?? $t;
+        $types = ['version_mismatch' => 'Editado también en el servidor', 'deleted_on_server' => 'Archivado en el servidor',
+            'state_transition' => 'Cambió de estado en el servidor', 'duplicate' => 'Persona ya registrada'];
+        $conflicts = DB::select("select c.entity_type, c.conflict_type, count(*) as total, count(*) filter (where c.resolution = 'pending') as open
+                                   from sync_conflicts c where c.deleted_at is null and (c.created_at at time zone 'America/Lima')::date between ? and ?
+                                  group by 1, 2 order by 1, 2", [$from, $to]);
+        array_push($out, [], ['Conflictos por tipo'], ['Registro', 'Tipo de conflicto', 'Conflictos', 'Sin resolver', 'Resueltos']);
+        foreach ($conflicts as $c) {
+            $out[] = [$title($c->entity_type), $types[$c->conflict_type] ?? $c->conflict_type, (int) $c->total, (int) $c->open, (int) $c->total - (int) $c->open];
+        }
+        if ($conflicts === []) {
+            $out[] = ['Sin conflictos en el periodo.'];
+        }
+        $rejected = DB::select("select o.created_at, o.entity_type, o.operation, o.reason, u.full_name as user_name, coalesce(d.model, d.device_uid) as device
+                                  from sync_operations o join sync_batches b on b.id = o.sync_batch_id left join users u on u.id = b.user_id left join devices d on d.id = o.device_id
+                                 where o.result = 'rejected' and (o.created_at at time zone 'America/Lima')::date between ? and ?
+                                 order by o.created_at desc", [$from, $to]);
+        array_push($out, [], ['Operaciones rechazadas'], ['Fecha', 'Usuario', 'Dispositivo', 'Registro', 'Operación', 'Motivo']);
+        foreach ($rejected as $o) {
+            $out[] = [date('d/m/Y H:i', strtotime($o->created_at)), $o->user_name ?? '—', $o->device ?? '—', $title($o->entity_type),
+                $o->operation === 'update' ? 'Edición' : 'Creación', $o->reason ?? '—'];
+        }
+        if ($rejected === []) {
+            $out[] = ['Sin operaciones rechazadas en el periodo.'];
         }
 
         return response(Xlsx::build('Sincronización', $out, 4), 200, [
