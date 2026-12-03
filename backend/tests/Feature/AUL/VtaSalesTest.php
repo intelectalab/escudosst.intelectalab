@@ -69,6 +69,10 @@ it('aplica el cupón, exige la evidencia del pago, lo cuenta al pagar y lo recha
 
     $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'yape', 'reference' => 'VS-0001'], $this->h)->assertStatus(422)->assertJsonValidationErrors('evidence_file_id');
     $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'yape', 'reference' => 'VS-0001', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertOk();
+    // RN-VTA-14: el pago manual queda en la bitácora con canal manual, medio y referencia.
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $log = DB::selectOne("select changes from audit_logs where module_code = 'VTA' and entity_type = 'orders' and entity_id = ? order by created_at desc limit 1", [$o['id']]);
+    expect(json_decode($log->changes, true))->toMatchArray(['channel' => 'manual', 'method' => 'yape', 'reference' => 'VS-0001']);
     $row = vtaQuery('select o.manual_payment_method, o.manual_payment_evidence_file_id, c.redemptions_count from orders o join coupons c on c.id = o.coupon_id where o.id = ?', [$o['id']])[0];
     expect($row->manual_payment_method)->toBe('yape')->and($row->manual_payment_evidence_file_id)->not->toBeNull()->and($row->redemptions_count)->toBe(1);
 

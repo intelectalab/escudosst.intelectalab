@@ -199,6 +199,14 @@ class DocsFieldRules extends RecordRules
                   where id = ?",
                 [substr($c->checked_at, 0, 10), substr($c->checked_at, 0, 10), $c->next_due_on, $c->result, $c->result, $c->result, $c->equipment_id]
             );
+            // RN-EQE-03: un equipo inoperativo genera su acción correctiva al guardar la inspección (una sola por inspección).
+            if ($c->result === 'failed' && ! DB::selectOne("select 1 as ok from corrective_actions where source_type = 'equipment_check' and source_id = ? and deleted_at is null", [$id])) {
+                $e = DB::selectOne('select code, equipment_type, location_text, site_id, area_id from emergency_equipment where id = ?', [$c->equipment_id]);
+                \App\Modules\ACR\AutoAction::create($c->company_id, 'equipment_check', $id,
+                    mb_substr('Reparar o reemplazar el equipo inoperativo '.$e->code.($e->location_text ? ' ('.$e->location_text.')' : ''), 0, 300),
+                    mb_substr('La inspección del '.date('d/m/Y', strtotime($c->checked_at)).' dio «inoperativo».'.(trim((string) ($c->comments ?? '')) !== '' ? ' Observaciones: '.trim((string) $c->comments) : ''), 0, 2000),
+                    null, null, 'high', $e->site_id, $e->area_id);
+            }
         }
         if ($t === 'drills' && ($values['status'] ?? null) === 'evaluated') {
             $this->programExecution('drills', $id, 'SIM');

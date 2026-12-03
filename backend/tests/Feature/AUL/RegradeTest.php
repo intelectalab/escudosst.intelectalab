@@ -157,3 +157,19 @@ it('solo modifica la nota quien puede calificar en ese curso', function () {
     DB::update('update trainer_permissions set can_grade = true where course_id = ?', [$x['course']]);
     $this->postJson("/api/v1/aul/admin/attempts/{$a}/regrade", ['score_pct' => 90, 'reason' => 'Revisión del capacitador'], $th)->assertOk()->assertJsonPath('data.passed', true);
 });
+
+it('el capacitador solo matricula con el permiso «matricular» en ese curso', function () {
+    $h = aulrgH();
+    $x = aulrgCourse($this, $h);
+    $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => (string) random_int(40000000, 79999999), 'first_name' => 'Luis', 'paternal_last_name' => 'Matrícula'], $h)
+        ->assertCreated()->json('data.id');
+
+    aulrgTrainer($x['course'], true);   // sin can_enroll (por defecto, falso)
+    $th = authHeaders(tokenFor(PROFESIONAL_EMAIL), HUAYLAS_ID);
+    $this->postJson("/api/v1/aul/admin/courses/{$x['course']}/enroll", ['worker_ids' => [$w]], $th)->assertForbidden();
+    $this->postJson('/api/v1/records/AUL/course_enrollments', ['course_id' => $x['course'], 'worker_id' => $w], $th)->assertForbidden();
+    expect(DB::selectOne('select count(*) as n from course_enrollments where course_id = ? and worker_id = ?', [$x['course'], $w])->n)->toBe(0);
+
+    DB::update('update trainer_permissions set can_enroll = true where course_id = ?', [$x['course']]);
+    $this->postJson("/api/v1/aul/admin/courses/{$x['course']}/enroll", ['worker_ids' => [$w]], $th)->assertCreated();
+});

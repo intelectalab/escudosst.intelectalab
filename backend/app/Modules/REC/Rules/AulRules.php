@@ -22,6 +22,10 @@ class AulRules extends RecordRules
             && ! DB::selectOne("select 1 as ok from certificate_templates where id = ? and deleted_at is null and status = 'active'", [$values['certificate_template_id']])) {
             $this->fail('certificate_template_id', 'La plantilla de certificado elegida no existe o no está activa.');
         }
+        // SCR-AUL-12: el capacitador matricula solo con el permiso «matricular» (can_enroll) en ese curso; el administrador del aula, siempre.
+        if ($res['table'] === 'course_enrollments' && ! $current && ! empty($values['course_id'])) {
+            \App\Modules\AUL\TrainerAccess::require((string) $values['course_id'], 'can_enroll', 'No tienes permiso para matricular en este curso.');
+        }
         if (! $current) {
             return;
         }

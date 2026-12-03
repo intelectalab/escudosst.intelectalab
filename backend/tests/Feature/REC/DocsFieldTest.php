@@ -128,10 +128,15 @@ it('la revisión de un equipo de emergencia actualiza su estado y próximo mante
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'EQE-S', 'name' => 'Sede equipos'], $h)->json('data.id');
     $eq = $this->postJson('/api/v1/records/EQE/emergency_equipment', ['code' => 'EXT-01', 'equipment_type' => 'fire_extinguisher', 'site_id' => $site,
         'location_text' => 'Pasillo A'], $h)->assertCreated()->json('data.id');
-    $this->postJson('/api/v1/records/EQE/equipment_checks', ['equipment_id' => $eq, 'check_type' => 'monthly_inspection', 'checked_at' => now()->toIso8601String(),
-        'result' => 'failed', 'next_due_on' => now()->addMonth()->toDateString()], $h)->assertCreated();
+    $chk = $this->postJson('/api/v1/records/EQE/equipment_checks', ['equipment_id' => $eq, 'check_type' => 'monthly_inspection', 'checked_at' => now()->toIso8601String(),
+        'result' => 'failed', 'next_due_on' => now()->addMonth()->toDateString(), 'comments' => 'Manómetro en rojo'], $h)->assertCreated()->json('data.id');
     $this->getJson("/api/v1/records/EQE/emergency_equipment/{$eq}", $h)->assertJsonPath('data.status', 'out_of_service')
         ->assertJsonPath('data.next_maintenance_on', now()->addMonth()->toDateString());
+    // RN-EQE-03: el resultado inoperativo crea su acción correctiva al guardar.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    $acts = DB::select("select title, description, priority, site_id from corrective_actions where source_type = 'equipment_check' and source_id = ? and deleted_at is null", [$chk]);
+    expect($acts)->toHaveCount(1)->and($acts[0]->title)->toContain('EXT-01')->and($acts[0]->priority)->toBe('high')
+        ->and($acts[0]->site_id)->toBe($site)->and($acts[0]->description)->toContain('Manómetro en rojo');
 });
 
 it('calcula el logro de la meta de un objetivo', function () {

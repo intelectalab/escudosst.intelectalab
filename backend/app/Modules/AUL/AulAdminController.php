@@ -364,6 +364,7 @@ class AulAdminController extends Controller
         if ($c->status !== 'published' && empty($d['dry_run'])) {
             throw new ApiProblem(409, 'conflict', 'Curso en borrador', 'Publica el curso antes de matricular.');
         }
+        TrainerAccess::require($id, 'can_enroll', 'No tienes permiso para matricular en este curso.');
         $where = ["w.deleted_at is null", "w.status = 'active'"];
         $bind = [];
         if (! empty($d['worker_ids'])) {

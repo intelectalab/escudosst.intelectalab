@@ -156,6 +156,11 @@ class VtaController extends Controller
 
             return $out;
         });
+        // RN-VTA-14: la matrícula por pago manual queda en la bitácora con su canal (manual), medio, referencia y evidencia.
+        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
+            [$order->company_id, (string) auth()->id(), app(CompanyContext::class)->roleCode, $order->id, json_encode(['status' => ['from' => 'pending', 'to' => 'paid'],
+                'channel' => 'manual', 'method' => $p['method'], 'reference' => $p['reference'] ?? null, 'paid_on' => $p['paid_on'] ?? date('Y-m-d'),
+                'evidence_file_id' => $p['evidence_file_id'], 'total' => (float) $order->total])]);
         // M-AUL §10 «Matrícula en un curso» y M-VTA §10 «Pedido pagado» / «Cupos comprados disponibles» (nunca interrumpen el pago).
         try {
             AulAlerts::enrolled(array_column(DB::select('select e.id from course_enrollments e join order_items i on i.id = e.order_item_id where i.order_id = ? and e.deleted_at is null', [$order->id]), 'id'));

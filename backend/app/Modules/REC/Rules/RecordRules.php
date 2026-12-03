@@ -125,6 +125,7 @@ abstract class RecordRules
         'psychosocial_responses' => PsiRules::class,
         'courses' => AulRules::class,
         'course_lessons' => AulRules::class,
+        'course_enrollments' => AulRules::class,
         'api_clients' => ApiRules::class,
         'webhooks' => ApiRules::class,
         'arco_requests' => PrivacyRules::class,
