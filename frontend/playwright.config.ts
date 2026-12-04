@@ -6,6 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: ["**/_video/**"],
   outputDir: "./test-results",
   timeout: 5 * 60_000,
   expect: { timeout: 60_000 },

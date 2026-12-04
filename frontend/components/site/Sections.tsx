@@ -119,7 +119,7 @@ export function PlanCards({
               <ul className="mb-6 space-y-2 text-sm">
                 <li className="flex gap-2">
                   <Icon name="check" size={16} className="mt-0.5 shrink-0 text-[#22A35A]" />
-                  {p.modules_count} módulos incluidos
+                  {p.modules_count} {p.modules_count === 1 ? "módulo incluido" : "módulos incluidos"}
                 </li>
                 {LIMIT_TEXT.filter(([k]) => p.code === "K" || k !== "max_companies").map(([k, unit, none]) => (
                   <li key={k} className="flex gap-2">

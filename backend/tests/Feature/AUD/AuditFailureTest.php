@@ -39,7 +39,7 @@ it('archiva cifrados los meses vencidos de la bitácora sin borrar registros', f
     // No borra: los registros siguen en la base y no se archiva dos veces.
     expect(DB::selectOne("select count(*) as n from audit_logs where company_id = ? and date_trunc('month', occurred_at)::date = ?", [HUAYLAS_ID, $a->period])->n)->toBeGreaterThanOrEqual((int) $a->rows_count);
     expect(app(\App\Modules\AUD\AuditArchive::class)->run($cut))->toBe(0);
-    foreach (DB::select('select local_key from audit_archives') as $r) {
+    foreach (DB::connection('platform')->select('select local_key from audit_archives') as $r) {
         \Illuminate\Support\Facades\Storage::disk('backups')->delete($r->local_key);
     }
     expect($before)->toBeGreaterThan(0);

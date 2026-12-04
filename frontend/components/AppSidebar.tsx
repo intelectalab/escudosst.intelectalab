@@ -17,7 +17,7 @@ import type { ModuleItem, PermissionsResponse } from "@/lib/types";
 export type SideGroup = { title: string; icon: string; highlight?: boolean; items: ModuleItem[] };
 
 const OPEN_KEY = "escudo.menu.groups";
-const hrefOf = (m: ModuleItem) => `/m/${m.code.toLowerCase()}`;
+const hrefOf = (m: ModuleItem) => (m.code === "SUS" ? "/cuenta/suscripcion" : `/m/${m.code.toLowerCase()}`);
 
 export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, mobile, onClose }: {
   groups: SideGroup[];
@@ -47,7 +47,7 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
     };
   }, [ingOn, companyId]);
   const gate = ingOn && gateOperator;
-  const activeCode = pathname.startsWith("/m/") ? pathname.split("/")[2]?.toUpperCase() : null;
+  const activeCode = pathname === "/cuenta/suscripcion" ? "SUS" : pathname.startsWith("/m/") ? pathname.split("/")[2]?.toUpperCase() : null;
   const activeGroup = groups.find((g) => g.items.some((m) => m.code === activeCode))?.title ?? null;
 
   // Grupos abiertos (el del submódulo abierto siempre se ve). Por defecto, abiertos los tres primeros (prototipo).

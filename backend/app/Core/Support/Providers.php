@@ -133,7 +133,7 @@ final class Providers
     /** @return array{code: string, provider: ?string, mode: string, settings: array, secrets: array, live: bool} */
     public static function get(string $code): array
     {
-        $r = DB::selectOne('select * from platform_providers where code = ?', [$code]);
+        $r = DB::connection('platform')->selectOne('select * from platform_providers where code = ?', [$code]);
         $secrets = [];
         if ($r?->secret_enc) {
             try {

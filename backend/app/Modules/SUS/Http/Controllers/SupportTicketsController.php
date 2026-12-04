@@ -32,8 +32,8 @@ class SupportTicketsController extends Controller
 
     public function mine(): JsonResponse
     {
-        $rows = $this->db()->select("select id, code, topic, subject, message, status, reply, replied_at, created_at
-            from support_tickets where company_id = ? and user_id = ? order by created_at desc limit 50", [$this->company(), (string) auth()->id()]);
+        $rows = $this->db()->select('select id, code, topic, subject, message, status, reply, replied_at, created_at
+            from support_tickets where company_id = ? and user_id = ? order by created_at desc limit 50', [$this->company(), (string) auth()->id()]);
 
         return response()->json(['data' => $rows]);
     }
@@ -46,10 +46,16 @@ class SupportTicketsController extends Controller
             'message' => ['required', 'string', 'min:5', 'max:4000'],
             'page' => ['nullable', 'string', 'max:200'],
         ], self::MESSAGES);
-        $n = (int) $this->db()->selectOne('select count(*) as n from support_tickets')->n + 1;
-        $code = 'CON-'.now('America/Lima')->format('Y').'-'.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
-        $row = $this->db()->selectOne('insert into support_tickets (code, company_id, user_id, topic, subject, message, page) values (?, ?, ?, ?, ?, ?, ?) returning id, code, status, created_at',
-            [$code, $this->company(), (string) auth()->id(), $d['topic'] ?? 'question', trim($d['subject']), trim($d['message']), $d['page'] ?? null]);
+        $year = now('America/Lima')->format('Y');
+        $prefix = "CON-{$year}-";
+        $row = $this->db()->transaction(function () use ($d, $prefix) {
+            $this->db()->select("select pg_advisory_xact_lock(hashtext('support_tickets_code'))");
+            $n = (int) $this->db()->selectOne('select coalesce(max(substring(code from \'([0-9]+)$\')::int), 0) + 1 as n from support_tickets where code like ?', [$prefix.'%'])->n;
+            $code = $prefix.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+
+            return $this->db()->selectOne('insert into support_tickets (code, company_id, user_id, topic, subject, message, page) values (?, ?, ?, ?, ?, ?, ?) returning id, code, status, created_at',
+                [$code, $this->company(), (string) auth()->id(), $d['topic'] ?? 'question', trim($d['subject']), trim($d['message']), $d['page'] ?? null]);
+        });
 
         return response()->json(['data' => $row], 201);
     }

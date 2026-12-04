@@ -3,9 +3,9 @@
 // Página de cada módulo: sus registros (motor común) o, si no está en el plan, la pantalla
 // «Bloqueado por plan» (docs/07-pantallas-y-ux.md §3.7).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useApp } from "@/components/AppContext";
 import { availableIn, MENU_GROUPS, PLAN_NAMES } from "@/lib/menu";
 import { Icon } from "@/components/ui/Icon";
@@ -79,8 +79,25 @@ import { MrlModule } from "@/components/modules/MrlCatalog";
 
 export default function ModulePage() {
   const { code } = useParams<{ code: string }>();
+  const router = useRouter();
   const { modules, company } = useApp();
-  const m = modules.find((x) => x.code === code.toUpperCase());
+  const upper = code.toUpperCase();
+  const m = modules.find((x) => x.code === upper);
+
+  useEffect(() => {
+    if (upper === "SUS") router.replace("/cuenta/suscripcion");
+  }, [upper, router]);
+
+  if (upper === "SUS") {
+    return (
+      <Card>
+        <p className="text-muted">Redirigiendo a Mi suscripción…</p>
+        <Link href="/cuenta/suscripcion" className="inline-block rounded-lg border border-line px-4 py-2 hover:bg-bg">
+          Ir a Mi suscripción
+        </Link>
+      </Card>
+    );
+  }
 
   if (!m || !m.role_can_use || m.mode === "disabled_by_company") {
     return (

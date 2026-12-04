@@ -18,6 +18,7 @@ const eslintConfig = [
   },
   {
     ignores: [
+      "e2e/_video/**",
       "e2e-report/**",
       "test-results/**",
       "node_modules/**",

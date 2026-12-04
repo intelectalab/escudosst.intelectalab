@@ -119,6 +119,9 @@ return [
         ],
     ],
 
+    // Disco donde se guardan los archivos subidos por las empresas (evidencias, fotos, planos, documentos).
+    'files_disk' => env('FILES_DISK', env('FILESYSTEM_DISK', 'local')),
+
     // Disco donde se guardan el logo y el favicon del sitio (local en desarrollo; B2 en producción).
     'site_assets_disk' => env('SITE_ASSETS_DISK', 'local'),
 
