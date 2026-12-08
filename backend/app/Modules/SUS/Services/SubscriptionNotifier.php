@@ -78,7 +78,31 @@ class SubscriptionNotifier
             }
         }
 
+        // M-SUS §10: «Pago vencido» también al dueño de la plataforma, por correo. Sale una sola vez: al pasar a past_due.
+        if ($kind === 'past_due') {
+            $this->notifyOwners($sub, $data['end'] ?? null);
+        }
+
         return count($recipients);
+    }
+
+    private function notifyOwners(object $sub, ?string $end): void
+    {
+        $owners = \Illuminate\Support\Facades\DB::connection('platform')->select(
+            "select email, full_name from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null"
+        );
+        $url = rtrim(config('escudo.frontend_url'), '/').'/plataforma/cuentas/'.$sub->company_id;
+        $title = "Pago vencido: {$sub->company_name}";
+        $body = "El periodo del plan {$sub->plan_name} de {$sub->company_name}".($end ? ' terminó el '.$this->date($end) : ' terminó')
+            .' y no hay pago registrado. La cuenta pasó a pago pendiente.';
+        foreach ($owners as $o) {
+            try {
+                Mail::to($o->email)->send(new SubscriptionNoticeMail(explode(' ', (string) $o->full_name)[0], $title, $body, 'warning', $url));
+            } catch (Throwable $e) {
+                Log::warning('No se pudo avisar al dueño el pago vencido', ['to' => $o->email, 'error' => $e->getMessage()]);
+                SystemPulse::mailFailed($e->getMessage());
+            }
+        }
     }
 
     /** @return array{0: string, 1: string, 2: string, 3: string} título, cuerpo, tono del correo, prioridad */

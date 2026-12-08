@@ -78,6 +78,12 @@ final class SstAlerts
         // RN-PTR-05 / criterio 5 (docs/06 §12: active → expired): el permiso activo que llegó a su hora de fin sin cerrarse también vence.
         $db->update("update work_permits set status = 'expired', updated_at = now()
                       where status = 'active' and valid_until < now() and deleted_at is null");
+        // M-TEN RN-TEN-07 / §9: la sede temporal pasa sola a «cerrada» al pasar su fecha de fin (deja de salir en los formularios nuevos).
+        $db->update("update sites set status = 'closed', updated_at = now()
+                      where is_temporary and status <> 'closed' and ends_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
+        // M-COM §9: el acuerdo acordado o en curso que pasó su fecha queda «vencido» (el aviso com.agreement_overdue sigue igual).
+        $db->update("update meeting_agreements set status = 'overdue', updated_at = now()
+                      where status in ('agreed', 'in_progress') and due_on < (now() at time zone 'America/Lima')::date and deleted_at is null");
         // M-EQE RN-EQE-04: un botiquín con ítems vencidos pasa a «con vencidos».
         $db->update("update first_aid_kits k set status = 'expired_items' where k.status in ('complete', 'incomplete') and k.deleted_at is null
                       and exists (select 1 from first_aid_kit_items i where i.kit_id = k.id and i.deleted_at is null and i.expires_on < current_date)");

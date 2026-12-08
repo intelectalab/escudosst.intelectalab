@@ -17986,3 +17986,20 @@ CREATE POLICY rls_audit_archives_company ON audit_archives TO escudo_app USING (
 CREATE POLICY rls_audit_archives_platform ON audit_archives TO escudo_platform USING (true) WITH CHECK (true);
 
 REVOKE ALL ON TABLE platform_providers FROM escudo_app;
+
+-- Libro de Reclamaciones: prórroga solo antes del vencimiento (RN-WEB-23) y avisos por vencer/vencido en el historial de la hoja (§10).
+ALTER TABLE complaint_events DROP CONSTRAINT IF EXISTS complaint_events_event_type_check;
+ALTER TABLE complaint_events ADD CONSTRAINT complaint_events_event_type_check CHECK (event_type IN ('registered', 'acknowledgment_sent', 'officer_notified', 'assigned', 'in_progress', 'extended', 'answered', 'response_sent', 'closed', 'note', 'due_soon_notified', 'overdue_notified'));
+
+-- RN-WEB-23: la prórroga solo antes del vencimiento (el último día del plazo todavía se puede prorrogar).
+CREATE OR REPLACE FUNCTION public.trg_consumer_complaints_extend_before_due() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.extended_until IS NOT NULL AND OLD.extended_until IS NULL
+     AND (now() AT TIME ZONE 'America/Lima')::date > OLD.response_due_on THEN
+    RAISE EXCEPTION 'la prórroga solo se admite antes del vencimiento del plazo' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_consumer_complaints_extend_before_due ON public.consumer_complaints;
+CREATE TRIGGER trg_consumer_complaints_extend_before_due BEFORE UPDATE OF extended_until ON public.consumer_complaints
+  FOR EACH ROW EXECUTE FUNCTION public.trg_consumer_complaints_extend_before_due();

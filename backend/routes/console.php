@@ -453,6 +453,18 @@ Artisan::command('escudo:web-retention', function () {
     $this->info("Contactos anonimizados: {$n}");
 })->purpose('Borra los datos personales de los contactos de la web al pasar el plazo');
 
+/*
+| M-WEB §10: correos «Reclamo por vencer» (responsable y dueños, `complaint_warning_days` hábiles antes) y «Reclamo vencido
+| sin respuesta» (dueños). Cada aviso queda en el historial de la hoja y no se repite para el mismo plazo.
+*/
+Artisan::command('escudo:web-complaint-reminders', function (\App\Modules\WEB\Services\ComplaintsService $complaints) {
+    $this->info('Avisos de plazo enviados: '.$complaints->sendDeadlineReminders());
+
+    return 0;
+})->purpose('Avisa por correo los reclamos por vencer y vencidos sin respuesta');
+
+Schedule::command('escudo:web-complaint-reminders')->dailyAt('08:00')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:web-complaint-reminders');
+
 Schedule::command('escudo:web-retention')->dailyAt('03:10')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:web-retention');
 
 /*

@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ImprovementRules extends RecordRules
 {
-    private const PLAN_FLOW = ['draft' => ['in_review', 'approved'], 'in_review' => ['approved', 'draft'], 'approved' => ['current'], 'current' => ['closed'], 'closed' => []];
+    private const PLAN_FLOW = ['draft' => ['in_review'], 'in_review' => ['approved', 'draft'], 'approved' => ['current'], 'current' => ['closed'], 'closed' => []];
 
     /**
      * M-MAG §9: planned → in_progress → results_loaded → closed (programada → en curso → resultados cargados → cerrada).

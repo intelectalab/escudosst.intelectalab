@@ -16,8 +16,10 @@ it('un documento admite una segunda versión (el único «una vigente» lo valid
     $h = rf();
     $cat = $this->postJson('/api/v1/records/DOC/document_categories', ['code' => 'RF-CAT', 'name' => 'Procedimientos RF'], $h)->assertCreated()->json('data.id');
     $doc = $this->postJson('/api/v1/records/DOC/documents', ['category_id' => $cat, 'code' => 'RF-DOC-1', 'title' => 'Procedimiento de prueba'], $h)->assertCreated()->json('data.id');
-    $this->postJson('/api/v1/records/DOC/document_versions', ['document_id' => $doc, 'version_number' => 1, 'version_label' => 'v1'], $h)->assertCreated();
-    $this->postJson('/api/v1/records/DOC/document_versions', ['document_id' => $doc, 'version_number' => 2, 'version_label' => 'v2'], $h)->assertCreated();
+    // SCR-DOC-03: el resumen de cambios es obligatorio.
+    $this->postJson('/api/v1/records/DOC/document_versions', ['document_id' => $doc, 'version_number' => 1, 'version_label' => 'v1'], $h)->assertStatus(422)->assertJsonValidationErrors('change_summary');
+    $this->postJson('/api/v1/records/DOC/document_versions', ['document_id' => $doc, 'version_number' => 1, 'version_label' => 'v1', 'change_summary' => 'Versión inicial'], $h)->assertCreated();
+    $this->postJson('/api/v1/records/DOC/document_versions', ['document_id' => $doc, 'version_number' => 2, 'version_label' => 'v2', 'change_summary' => 'Se agregan los pasos de bloqueo'], $h)->assertCreated();
     expect($this->getJson("/api/v1/records/DOC/document_versions?f[document_id]={$doc}", $h)->json('meta.total'))->toBe(2);
 });
 

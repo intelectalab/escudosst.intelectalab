@@ -19,7 +19,7 @@ class SessionIssuer
         DbContext::setUser($userId);
 
         $user = DB::transaction(function () use ($userId) {
-            DB::update('update users set last_login_at = now(), failed_login_count = 0, locked_until = null where id = ?', [$userId]);
+            DB::update("update users set last_login_at = now(), failed_login_count = 0, locked_until = null, status = case when status = 'locked' then 'active' else status end where id = ?", [$userId]);
 
             return User::findOrFail($userId);
         });

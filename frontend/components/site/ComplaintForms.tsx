@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { RichTextView } from "@/components/ui/RichTextEditor";
 import { shieldFields } from "@/lib/formShield";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -415,8 +416,8 @@ const STATUS: Record<string, [string, string]> = {
   received: ["Recibida", "Registramos tu hoja y la revisaremos."],
   in_progress: ["En revisión", "Estamos revisando tu caso."],
   extended: ["Plazo extendido", "Necesitamos más tiempo para responder; te avisamos por correo."],
-  answered: ["Respondida", "Te enviamos la respuesta a tu correo."],
-  closed: ["Cerrada", "El caso está cerrado. La respuesta está en tu correo."],
+  answered: ["Respondida", "Esta es nuestra respuesta. También te la enviamos a tu correo."],
+  closed: ["Cerrada", "El caso está cerrado. Esta fue nuestra respuesta."],
 };
 
 export function TrackingForm({ initialCode = "" }: { initialCode?: string }) {
@@ -480,6 +481,15 @@ export function TrackingForm({ initialCode = "" }: { initialCode?: string }) {
               </div>
             )}
           </dl>
+          {result.response_text && (
+            <div className="rounded-xl border border-[var(--site-border)] bg-[var(--site-surface)] p-4">
+              <h3 className="mb-2 text-sm font-semibold">Nuestra respuesta</h3>
+              <RichTextView value={result.response_text} className="text-[15px]" />
+            </div>
+          )}
+          {!result.response_text && result.answered_at && result.response_channel && result.response_channel !== "email" && (
+            <p className="text-sm text-[var(--site-text-2)]">La respuesta se entregó {result.response_channel === "address" ? "en tu dirección" : "por otro medio"}.</p>
+          )}
         </div>
       )}
     </div>

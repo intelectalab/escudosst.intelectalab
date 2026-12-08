@@ -328,22 +328,40 @@ class DiagnosisController extends Controller
             $parts ? "{$r->ok} de {$r->n} matrices al día · ".implode(' · ', $parts).'.' : "Las {$r->n} matrices están aprobadas y con revisión al día.");
     }
 
-    /** M-PET: cada puesto crítico tiene su PETS vigente; el que no lo tiene es una brecha (como el aviso pet.critical_without_pets). */
+    /**
+     * M-PET RN-PET-01 / criterio 1: cada puesto crítico y cada tarea crítica (riesgo significativo) del IPERC vigente tiene
+     * un PETS vigente; lo que no lo tiene es una brecha (las mismas consultas que el aviso pet.critical_without_pets).
+     */
     private function pets(): array
     {
-        $rows = DB::select(
+        $positions = DB::select(
             "select p.name, exists (select 1 from procedures r join procedure_versions v on v.id = r.current_version_id and v.status in ('approved', 'current')
                                      where r.position_id = p.id and r.deleted_at is null and r.status = 'active') as ok
                from positions p where p.deleted_at is null and p.status = 'active' and p.is_critical order by p.name");
-        if (! $rows) {
-            return $this->area('PETS de tareas críticas', 'PET', 'procedures', null, 'No hay puestos marcados como críticos.');
+        $tasks = DB::select(
+            "select coalesce(r.task, r.activity, r.hazard) as name,
+                    exists (select 1 from procedures p join procedure_versions pv on pv.id = p.current_version_id and pv.status in ('approved', 'current')
+                             where p.deleted_at is null and p.status = 'active' and r.id = any(pv.iperc_row_ids)) as ok
+               from iperc_rows r join iperc_versions v on v.id = r.iperc_version_id and v.status = 'current' and v.deleted_at is null
+               join iperc_matrices m on m.id = v.iperc_matrix_id and m.current_version_id = v.id and m.deleted_at is null
+              where r.deleted_at is null and r.is_significant order by 1");
+        $total = count($positions) + count($tasks);
+        if ($total === 0) {
+            return $this->area('PETS de tareas críticas', 'PET', 'procedures', null, 'No hay puestos críticos ni tareas críticas en el IPERC vigente.');
         }
-        $missing = array_column(array_filter($rows, fn ($r) => ! $r->ok), 'name');
-        $ok = count($rows) - count($missing);
+        $missingPos = array_column(array_filter($positions, fn ($r) => ! $r->ok), 'name');
+        $missingTask = array_column(array_filter($tasks, fn ($r) => ! $r->ok), 'name');
+        $ok = $total - count($missingPos) - count($missingTask);
+        $list = fn (array $names) => implode(', ', array_slice($names, 0, 5)).(count($names) > 5 ? '…' : '');
+        $parts = array_filter([
+            $positions ? (count($positions) - count($missingPos)).' de '.count($positions).' puestos críticos con PETS vigente' : null,
+            $tasks ? (count($tasks) - count($missingTask)).' de '.count($tasks).' tareas críticas del IPERC con PETS vigente' : null,
+            $missingPos ? 'puestos sin PETS: '.$list($missingPos) : null,
+            $missingTask ? 'tareas sin PETS: '.$list($missingTask) : null,
+        ]);
 
-        return $this->area('PETS de tareas críticas', 'PET', 'procedures', $ok * 100 / count($rows),
-            $missing ? "{$ok} de ".count($rows).' puestos críticos con PETS vigente · sin PETS: '.implode(', ', array_slice($missing, 0, 5)).(count($missing) > 5 ? '…' : '').'.'
-                : 'Todos los puestos críticos tienen su PETS vigente.');
+        return $this->area('PETS de tareas críticas', 'PET', 'procedures', $ok * 100 / $total,
+            ($missingPos || $missingTask) ? implode(' · ', $parts).'.' : 'Todos los puestos y tareas críticas tienen su PETS vigente.');
     }
 
     /** M-SIM RN-SIM-02: cada sede con trabajadores tiene al menos drills_per_year simulacros ejecutados en el año. */

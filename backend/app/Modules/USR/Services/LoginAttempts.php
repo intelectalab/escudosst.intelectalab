@@ -26,11 +26,13 @@ class LoginAttempts
 
         $max = (int) config('escudo.auth.max_failed_logins');
         $u = DB::selectOne(
-            'update users
+            // M-USR §9: active ↔ locked por intentos fallidos (vuelve a active al pasar el bloqueo o al ingresar bien).
+            "update users
                 set failed_login_count = failed_login_count + 1,
-                    locked_until = case when failed_login_count + 1 >= ? then now() + make_interval(mins => ?) else locked_until end
-              where id = ? returning failed_login_count, full_name, email',
-            [$max, (int) config('escudo.auth.lock_minutes'), $userId]
+                    locked_until = case when failed_login_count + 1 >= ? then now() + make_interval(mins => ?) else locked_until end,
+                    status = case when failed_login_count + 1 >= ? and status = 'active' then 'locked' else status end
+              where id = ? returning failed_login_count, full_name, email",
+            [$max, (int) config('escudo.auth.lock_minutes'), $max, $userId]
         );
         // M-USR §10: al quedar bloqueada, se avisa al usuario por correo (una vez por bloqueo).
         if ($u && (int) $u->failed_login_count === $max && $u->email) {
@@ -40,6 +42,18 @@ class LoginAttempts
             } catch (\Throwable) {
             }
         }
+    }
+
+    /** Bloqueo vencido: la cuenta en «locked» vuelve a «active» (M-USR §9). Devuelve el estado con que sigue el ingreso. */
+    public function releaseExpired(object $found): string
+    {
+        if ($found->status !== 'locked' || ($found->locked_until !== null && now()->lt($found->locked_until))) {
+            return (string) $found->status;
+        }
+        DbContext::setUser($found->id);
+        DB::update("update users set status = 'active', failed_login_count = 0, locked_until = null where id = ? and status = 'locked'", [$found->id]);
+
+        return 'active';
     }
 
     /** Fecha de bloqueo actual del usuario (el usuario ya debe estar en el contexto). */

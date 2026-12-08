@@ -50,6 +50,7 @@ class AuthController extends Controller
         }
 
         $this->attempts->assertNotLocked($found->locked_until);
+        $found->status = $this->attempts->releaseExpired($found);
 
         if ($found->status !== 'active' || $found->password_hash === null
             || ! Hash::check($password, $found->password_hash)) {

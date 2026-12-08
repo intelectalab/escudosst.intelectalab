@@ -54,7 +54,9 @@ final class AlertDelivery
         'com.vote_reminder', 'doc.ack_requested', 'doc.ack_reminder', 'ris.pending', 'ris.reminder', 'psi.survey_open', 'lba.gap_due', 'ins.upcoming', 'ins.critical',
         'ipc.control_overdue', 'pas.activity_upcoming', 'vmd.followup_reminder', 'fir.signature_requested', 'fir.signature_reminder',
         // M-EMO §10 (recordatorio de la cita) y M-FOT §10 (fotocheck que pasa a no habilitado: inmediato).
-        'emo.appointment_reminder', 'fot.blocked'];
+        'emo.appointment_reminder', 'fot.blocked',
+        // M-ACT §10 (reporte nuevo en mi sede: app y WhatsApp, inmediato) y M-PSI §10 (recordatorio antes del cierre de la encuesta).
+        'act.new_report', 'psi.closing_soon'];
 
     /** Avisos del resumen diario (SstAlerts): por WhatsApp en un solo mensaje por persona y día. */
     public const DIGEST_EVENTS = ['acr.overdue', 'acr.due_soon', 'acc.notification', 'ipc.review', 'ins.late', 'emo.expiring', 'epp.expiring', 'fot.expiring',

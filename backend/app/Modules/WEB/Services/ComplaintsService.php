@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Crypt;
@@ -83,6 +84,12 @@ class ComplaintsService
             throw ValidationException::withMessages(['code' => 'No encontramos una hoja con ese código y clave. Revisa la constancia que te enviamos.']);
         }
         unset($r['result']);
+        // SCR-WEB-18: con el código y la clave ya comprobados, la respuesta (si la hoja fue respondida).
+        $answer = in_array($r['status'] ?? '', ['answered', 'closed'], true)
+            ? $this->db()->selectOne('select response_text, response_channel from consumer_complaints where complaint_code = ?', [$r['complaint_code']])
+            : null;
+        $r['response_text'] = $answer?->response_text !== null ? RichText::forDisplay($answer->response_text) : null;
+        $r['response_channel'] = $answer?->response_channel;
 
         return $r;
     }
@@ -192,7 +199,7 @@ class ComplaintsService
     /** Acción del panel: start | extend | answer | close | note. Responder envía la respuesta al correo del consumidor. */
     public function act(string $id, array $data, string $actor): void
     {
-        $c = $this->db()->selectOne('select id, status, complaint_code, consumer_full_name, consumer_email, complaint_type from consumer_complaints where id = ?', [$id]);
+        $c = $this->db()->selectOne('select id, status, complaint_code, consumer_full_name, consumer_email, complaint_type, response_due_on from consumer_complaints where id = ?', [$id]);
         if (! $c) {
             throw ApiProblem::notFound('La hoja no existe.');
         }
@@ -207,6 +214,10 @@ class ComplaintsService
         if (! in_array($c->status, $allowed, true)) {
             throw new ApiProblem(409, 'conflict', 'No se puede realizar la acción', 'Esa acción no corresponde al estado actual de la hoja.');
         }
+        // RN-WEB-23: la prórroga solo antes del vencimiento (el último día del plazo todavía se puede).
+        if ($action === 'extend' && now('America/Lima')->toDateString() > substr((string) $c->response_due_on, 0, 10)) {
+            throw ValidationException::withMessages(['until' => 'El plazo de respuesta ya venció: la prórroga solo se puede registrar antes del vencimiento.']);
+        }
 
         $this->db()->transaction(function () use ($id, $data, $actor, $action) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actor]);
@@ -215,6 +226,9 @@ class ComplaintsService
                     $id, $action, $data['text'] ?? null, $data['until'] ?? null, $action === 'answer' ? ($data['channel'] ?? 'email') : null,
                 ]);
             } catch (\Illuminate\Database\QueryException $e) {
+                if (str_contains($e->getMessage(), 'antes del vencimiento')) {
+                    throw ValidationException::withMessages(['until' => 'El plazo de respuesta ya venció: la prórroga solo se puede registrar antes del vencimiento.']);
+                }
                 if (str_contains($e->getMessage(), 'prórroga excede')) {
                     throw ValidationException::withMessages(['until' => 'La nueva fecha supera la prórroga máxima permitida.']);
                 }
@@ -229,6 +243,73 @@ class ComplaintsService
         if ($action === 'extend') {
             $this->sendExtension($c, $data['text'], $data['until']);
         }
+    }
+
+    /**
+     * §10 de M-WEB, por correo (en la app ya se ven en la campana):
+     *  - «Reclamo por vencer»: al responsable del Libro y a los dueños de la plataforma, `complaint_warning_days` hábiles
+     *    antes del plazo (o de la prórroga).
+     *  - «Reclamo vencido sin respuesta»: a los dueños de la plataforma, al pasar el plazo (o la prórroga).
+     * Cada aviso queda en el historial de la hoja y no se repite para el mismo plazo. Devuelve cuántos avisos envió.
+     */
+    public function sendDeadlineReminders(?int $warningDays = null): int
+    {
+        // $warningDays solo para pruebas; la tarea programada usa el parámetro legal.
+        $warning = $warningDays ?? (int) ($this->param('web.complaint_warning_days') ?? 0);
+        $rows = $this->db()->select(
+            "select id, complaint_code, complaint_type, coalesce(extended_until, response_due_on) as due_on,
+                    coalesce(extended_until, response_due_on) < (now() at time zone 'America/Lima')::date as overdue,
+                    (? > 0 and add_business_days((now() at time zone 'America/Lima')::date, ?) >= coalesce(extended_until, response_due_on)) as due_soon
+               from consumer_complaints
+              where status in ('received', 'in_progress', 'extended')",
+            [$warning, max($warning, 0)]
+        );
+        if (! $rows) {
+            return 0;
+        }
+        $owners = array_column($this->db()->select("select email from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null"), 'email');
+        $officer = $this->db()->selectOne('select complaints_officer_email from site_settings where singleton and deleted_at is null')?->complaints_officer_email;
+        $site = rtrim(config('escudo.frontend_url'), '/');
+        $sent = 0;
+        foreach ($rows as $r) {
+            $event = $r->overdue ? 'overdue_notified' : ($r->due_soon ? 'due_soon_notified' : null);
+            if ($event === null) {
+                continue;
+            }
+            $dueOn = substr((string) $r->due_on, 0, 10);
+            $done = $this->db()->selectOne("select 1 from complaint_events where consumer_complaint_id = ? and event_type = ? and details ->> 'due_on' = ?", [$r->id, $event, $dueOn]);
+            if ($done) {
+                continue;
+            }
+            $to = array_values(array_unique(array_filter($event === 'overdue_notified' ? $owners : [...($officer ? [$officer] : []), ...$owners])));
+            if (! $to) {
+                continue;
+            }
+            $type = self::TYPES[$r->complaint_type];
+            $due = date('d/m/Y', strtotime($dueOn));
+            try {
+                foreach ($to as $email) {
+                    Mail::to($email)->send(new SiteRequestMail(
+                        'equipo',
+                        $event === 'overdue_notified' ? "{$type} {$r->complaint_code} vencido sin respuesta" : "{$type} {$r->complaint_code} por vencer",
+                        $event === 'overdue_notified'
+                            ? "El plazo para responder la hoja {$r->complaint_code} del Libro de Reclamaciones venció el {$due} y todavía no tiene respuesta."
+                            : "El plazo para responder la hoja {$r->complaint_code} del Libro de Reclamaciones vence el {$due}.",
+                        [['Código', $r->complaint_code], ['Tipo', $type], ['Plazo', $due]], null,
+                        'Atender en el panel', "{$site}/plataforma/sitio/reclamos"
+                    ));
+                }
+                $this->db()->insert(
+                    "insert into complaint_events (consumer_complaint_id, event_type, details, actor_type) values (?, ?, ?::jsonb, 'system')",
+                    [$r->id, $event, json_encode(['due_on' => $dueOn, 'recipients' => count($to)])]
+                );
+                $sent++;
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo enviar el aviso de plazo del Libro de Reclamaciones', ['code' => $r->complaint_code, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $sent;
     }
 
     // ---------------------------------------------------------------- Correos
@@ -291,7 +372,9 @@ class ComplaintsService
             Mail::to($this->decrypt($c->consumer_email))->send(new SiteRequestMail(
                 explode(' ', trim((string) $this->decrypt($c->consumer_full_name)))[0],
                 "Respuesta a tu ".mb_strtolower(self::TYPES[$c->complaint_type])." {$c->complaint_code}",
-                $text, [], 'Este correo es la respuesta formal a tu hoja del Libro de Reclamaciones de EscudoSST.'
+                $text, [], 'Este correo es la respuesta formal a tu hoja del Libro de Reclamaciones de EscudoSST.',
+                // §10: «Correo con enlace de seguimiento». La clave de seguimiento está en la constancia.
+                'Ver el estado de mi hoja', rtrim(config('escudo.frontend_url'), '/')."/libro-de-reclamaciones/seguimiento?codigo={$c->complaint_code}"
             ));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar la respuesta del Libro de Reclamaciones', ['code' => $c->complaint_code, 'error' => $e->getMessage()]);

@@ -328,6 +328,12 @@ export default function LoginPage() {
           <p className="text-xs text-muted">
             ¿Aún no usas EscudoSST? <Link href="/demo" className="font-semibold text-brand hover:underline">Solicita una demostración</Link>
           </p>
+          {/* RN-WEB-20: el Libro de Reclamaciones también se enlaza desde el inicio de sesión. */}
+          <p className="text-xs">
+            <Link href="/libro-de-reclamaciones" className="inline-flex items-center gap-1 text-muted hover:text-brand">
+              <Icon name="file" size={13} /> Libro de Reclamaciones
+            </Link>
+          </p>
         </div>
         </section>
       </div>

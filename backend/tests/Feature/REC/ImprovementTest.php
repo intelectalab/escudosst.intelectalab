@@ -24,6 +24,9 @@ it('aprueba el plan anual con ítems y lo deja con estructura congelada', functi
     DB::insert("insert into sst_objectives (company_id, policy_id, year, code, title, status) values (?, ?, ?, ?, 'Objetivo', 'active')", [HUAYLAS_ID, $pol, $year, 'O-'.random_int(1000, 999999)]);
     DB::insert("insert into annual_programs (company_id, title, year) values (?, 'PASST', ?)", [HUAYLAS_ID, $year]);
     $plan = $this->postJson('/api/v1/records/PLA/annual_plans', ['year' => $year, 'title' => 'Plan anual', 'baseline_assessment_id' => $base, 'policy_id' => $pol], $h)->assertCreated()->json('data.id');
+    // M-PLA §9: del borrador no se aprueba directo; primero va a revisión.
+    $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", ['status' => 'approved'], $h)->assertStatus(422)->assertJsonValidationErrors('status');
+    $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", ['status' => 'in_review'], $h)->assertOk();
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", ['status' => 'approved'], $h)
         ->assertStatus(422)->assertJsonPath('errors.status.0', 'El plan no tiene ítems (objetivos, metas y recursos).');
     $this->postJson('/api/v1/records/PLA/annual_plan_items', ['annual_plan_id' => $plan, 'code' => 'P1', 'description' => 'Reducir accidentes 20 %'], $h)->assertCreated();

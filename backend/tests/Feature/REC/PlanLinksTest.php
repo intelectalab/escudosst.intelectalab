@@ -87,6 +87,7 @@ it('al aprobar guarda el PDF del plan como versión en la gestión documental, c
     // El asistente deja el PASST como componente de tipo programa.
     expect(plkAs(fn () => DB::selectOne("select reference_id from annual_plan_items where annual_plan_id = ? and item_type = 'program'", [$id])?->reference_id))->toBe($pas);
 
+    $this->patchJson("/api/v1/records/PLA/annual_plans/{$id}", ['status' => 'in_review'], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$id}", ['status' => 'approved', 'committee_meeting_id' => $meet], $this->h)->assertOk();
     $p = plkAs(fn () => DB::selectOne('select file_id, document_version_id from annual_plans where id = ?', [$id]));
     expect($p->file_id)->not->toBeNull()->and($p->document_version_id)->not->toBeNull();

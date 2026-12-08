@@ -2002,7 +2002,8 @@
     {
      "name": "change_summary",
      "label": "Resumen del cambio",
-     "type": "longtext"
+     "type": "longtext",
+     "required": true
     },
     {
      "name": "status",

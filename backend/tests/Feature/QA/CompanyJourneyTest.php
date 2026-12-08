@@ -299,6 +299,8 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
             values (?, ?, 'annual_plans', ?, ?, 'Supervisor', 'pin', decode(repeat('ab', 32), 'hex'), decode(repeat('cd', 32), 'hex'), '{}'::jsonb, now())", [$cid, $req, $plan, $bId]);
     }
     DB::select("select set_config('app.company_id', '', false)");
+    // M-PLA §9: borrador → revisión → aprobado (no se salta la revisión).
+    $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", ['status' => 'in_review'], $a)->qaStatus(200);
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", $planPatch, $a)->qaStatus(200);
     // La ejecución lleva su evidencia (RN-PAS-04).
     $acta = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('acta.pdf', 20, 'application/pdf'), 'module' => 'PAS'], $a + ['Accept' => 'application/json'])->qaStatus(201)->json('data.id');
