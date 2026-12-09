@@ -46,13 +46,15 @@ class SubscriptionNotifier
         // En el sistema (una vez por persona y aviso).
         $this->accounts->withCompany($sub->company_id, function (ConnectionInterface $db) use ($sub, $recipients, $kind, $title, $body, $link, $priority, $dedupeKey, $data) {
             foreach ($recipients as $r) {
-                $exists = $db->selectOne('select 1 from notifications where company_id = ? and recipient_user_id = ? and dedupe_key = ? and deleted_at is null',
-                    [$sub->company_id, $r->id, $dedupeKey]);
+                // La clave única de avisos es por empresa: lleva el destinatario para que cada persona reciba el suyo.
+                $key = "{$dedupeKey}:{$r->id}";
+                $exists = $db->selectOne('select 1 from notifications where company_id = ? and dedupe_key = ? and deleted_at is null',
+                    [$sub->company_id, $key]);
                 if (! $exists) {
                     $db->insert(
                         "insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, due_at, dedupe_key)
                          values (?, ?, 'subscriptions', ?, ?, ?, ?, ?, ?, ?, ?)",
-                        [$sub->company_id, 'subscription.'.$kind, $sub->id, $r->id, $title, $body, $link, $priority, $data['end'] ?? null, $dedupeKey]
+                        [$sub->company_id, 'subscription.'.$kind, $sub->id, $r->id, $title, $body, $link, $priority, $data['end'] ?? null, $key]
                     );
                 }
             }
