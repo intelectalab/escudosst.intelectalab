@@ -458,9 +458,9 @@ h3 {
 .rich-text ol li.ql-indent-1, .rich-text ul li.ql-indent-1 { margin-left: 1.5em; padding-left: 0; } .rich-text li.ql-indent-2 { margin-left: 3em; padding-left: 0; }
 
 /* Editor: bordes del sistema, barra que pasa a varias filas en pantallas angostas y textos de Quill en español. */
-.rich-editor .ql-toolbar.ql-snow { border-color: var(--color-line, #d7dee8); border-radius: 10px 10px 0 0; display: flex; flex-wrap: wrap; gap: 2px; }
+.rich-editor .ql-toolbar.ql-snow { border-color: var(--line); border-radius: 10px 10px 0 0; display: flex; flex-wrap: wrap; gap: 2px; background: var(--bg); }
 .rich-editor .ql-toolbar.ql-snow .ql-formats { margin-right: 8px; }
-.rich-editor .ql-container.ql-snow { border-color: var(--color-line, #d7dee8); border-radius: 0 0 10px 10px; font-family: inherit; font-size: 15px; }
+.rich-editor .ql-container.ql-snow { border-color: var(--line); color: var(--fg); background: var(--surface); border-radius: 0 0 10px 10px; font-family: inherit; font-size: 15px; }
 .rich-editor .ql-editor { line-height: 1.6; }
 .rich-editor .ql-editor.ql-blank::before { font-style: normal; color: #8592a3; }
 .rich-editor .ql-snow .ql-tooltip { z-index: 30; }
@@ -484,6 +484,24 @@ h3 {
 .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="small"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="small"]::before { content: "Pequeño"; }
 .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="large"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="large"]::before { content: "Grande"; }
 .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-label[data-value="huge"]::before, .rich-editor .ql-snow .ql-picker.ql-size .ql-picker-item[data-value="huge"]::before { content: "Muy grande"; }
+/* Barra tipo Word con los colores del tema: en modo oscuro los íconos y menús de Quill (gris #444 de fábrica) no se veían. */
+.rich-editor .ql-snow .ql-stroke { stroke: var(--fg); }
+.rich-editor .ql-snow .ql-fill, .rich-editor .ql-snow .ql-stroke.ql-fill { fill: var(--fg); }
+.rich-editor .ql-snow .ql-picker { color: var(--fg); }
+.rich-editor .ql-snow.ql-toolbar button, .rich-editor .ql-snow .ql-toolbar button { border-radius: 6px; }
+.rich-editor .ql-snow.ql-toolbar button:hover, .rich-editor .ql-snow.ql-toolbar button:focus-visible, .rich-editor .ql-snow.ql-toolbar button.ql-active,
+.rich-editor .ql-snow.ql-toolbar .ql-picker-label:hover, .rich-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active,
+.rich-editor .ql-snow.ql-toolbar .ql-picker-item:hover, .rich-editor .ql-snow.ql-toolbar .ql-picker-item.ql-selected { color: var(--brand); background: var(--brand-soft); }
+.rich-editor .ql-snow.ql-toolbar button:hover .ql-stroke, .rich-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke, .rich-editor .ql-snow.ql-toolbar button:focus-visible .ql-stroke,
+.rich-editor .ql-snow.ql-toolbar .ql-picker-label:hover .ql-stroke, .rich-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active .ql-stroke { stroke: var(--brand); }
+.rich-editor .ql-snow.ql-toolbar button:hover .ql-fill, .rich-editor .ql-snow.ql-toolbar button.ql-active .ql-fill, .rich-editor .ql-snow.ql-toolbar button:focus-visible .ql-fill,
+.rich-editor .ql-snow.ql-toolbar .ql-picker-label:hover .ql-fill, .rich-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active .ql-fill { fill: var(--brand); }
+.rich-editor .ql-snow .ql-picker-options { background: var(--surface); color: var(--fg); border-color: var(--line) !important; border-radius: 8px; box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); }
+.rich-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label { border-color: var(--line); color: var(--brand); }
+.rich-editor .ql-snow .ql-color-picker .ql-picker-item { border: 1px solid var(--line); }
+.rich-editor .ql-snow .ql-tooltip { background: var(--surface); color: var(--fg); border-color: var(--line); box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); }
+.rich-editor .ql-snow .ql-tooltip input[type="text"] { background: var(--bg); color: var(--fg); border-color: var(--line); }
+.rich-editor .ql-editor.ql-blank::before { color: var(--muted); }
 
 /* Portada: palabras resaltadas del título con el trazo amarillo debajo. Es un fondo por línea (box-decoration-break),
    así cuando el resaltado se parte en dos líneas cada parte lleva su trazo en vez de quedar uno suelto. */
