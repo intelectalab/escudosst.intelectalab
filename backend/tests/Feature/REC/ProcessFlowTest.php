@@ -116,6 +116,8 @@ it('una acción no eficaz abre otra con el mismo origen (RN-ACR-05) y anular pid
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'Se despegó'], $h)->assertOk();
 
     expect(DB::table('corrective_actions')->where('code', 'like', '%-R')->where('title', 'Repetir: Señalizar escalera')->count())->toBe(1);
+    // RN-ACR-05: la nueva queda vinculada a la acción no eficaz.
+    expect(DB::table('corrective_actions')->where('title', 'Repetir: Señalizar escalera')->value('reopened_from_id'))->toBe($id);
 });
 
 it('filtra listas por fechas, varias opciones, vacío y origen (enlaces del tablero)', function () {

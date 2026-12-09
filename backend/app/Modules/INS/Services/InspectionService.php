@@ -51,12 +51,14 @@ final class InspectionService
         $i = $this->inspection($id);
         $this->editable($i);
         $items = collect(DB::select('select id, question, answer_type, is_critical from inspection_template_items where template_id = ? and deleted_at is null', [$i->template_id]))->keyBy('id');
+        $criticalFail = false;
         foreach ($answers as $a) {
             $item = $items[$a['item_id'] ?? ''] ?? null;
             if (! $item) {
                 throw $this->invalid('answers', 'Hay una respuesta de un ítem que no es de esta plantilla.');
             }
             [$answer, $numeric, $compliant] = $this->evaluate($item, $a['answer'] ?? null);
+            $criticalFail = $criticalFail || ($item->is_critical && $compliant === false);
             $comment = isset($a['comment']) ? mb_substr(trim((string) $a['comment']), 0, 2000) : null;
             // RN-INS-02: la foto del «no cumple» se adjunta con la respuesta (archivo ya subido).
             $photo = isset($a['photo_file_id']) && is_string($a['photo_file_id']) && Str::isUuid($a['photo_file_id']) ? $a['photo_file_id'] : null;
@@ -78,6 +80,10 @@ final class InspectionService
         }
         if ($i->status !== 'in_progress') {
             DB::update("update inspections set status = 'in_progress', started_at = coalesce(started_at, now()) where id = ?", [$id]);
+        }
+        // RN-INS-03 (criterio 2 de M-INS): el ítem crítico que no cumple se avisa al guardarlo, no recién al finalizar.
+        if ($criticalFail) {
+            $this->notifyCritical($i);
         }
 
         return $this->checklist($id);

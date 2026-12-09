@@ -115,7 +115,7 @@ it('el ATS pide supervisor para firmarse y firmado no cambia sus pasos', functio
     $this->patchJson("/api/v1/records/ATS/ats_forms/{$ats}", ['task' => 'Otra tarea'], $this->h)->assertStatus(409);
 });
 
-it('un «no cumple» crítico pide foto y al finalizar avisa al equipo SST', function () {
+it('un «no cumple» crítico avisa al guardarse, pide foto y al finalizar no repite el aviso', function () {
     $tpl = DB::selectOne("insert into inspection_templates (company_id, code, name, inspection_type) values (?, ?, 'Extintores prueba', 'emergency_equipment') returning id",
         [HUAYLAS_ID, 'FR-'.substr(uniqid(), -6)])->id;
     $item = DB::selectOne("insert into inspection_template_items (company_id, template_id, item_code, question, answer_type, is_critical) values (?, ?, 'E1', '¿Extintor cargado?', 'yes_no_na', true) returning id",
@@ -123,13 +123,17 @@ it('un «no cumple» crítico pide foto y al finalizar avisa al equipo SST', fun
     $ins = $this->postJson('/api/v1/records/INS/inspections', ['title' => 'Extintores planta', 'inspection_type' => 'emergency_equipment', 'site_id' => $this->site, 'template_id' => $tpl], $this->h)
         ->assertCreated()->json('data.id');
     $this->postJson("/api/v1/ins/inspections/{$ins}/answers", ['answers' => [['item_id' => $item, 'answer' => 'no']]], $this->h)->assertOk();
+    // RN-INS-03: el aviso sale al guardar el ítem, sin esperar a finalizar.
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $sent = (int) DB::selectOne("select count(*) as n from notifications where event_code = 'ins.critical' and subject_id = ?", [$ins])->n;
+    expect($sent)->toBeGreaterThan(0);
     $this->postJson("/api/v1/ins/inspections/{$ins}/finish", [], $this->h)->assertStatus(422)->assertJsonPath('title', 'Falta la foto');
 
     $photo = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('extintor.jpg'), 'module' => 'INS'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
     $this->postJson("/api/v1/ins/inspections/{$ins}/answers", ['answers' => [['item_id' => $item, 'answer' => 'no', 'photo_file_id' => $photo]]], $this->h)->assertOk();
     $this->postJson("/api/v1/ins/inspections/{$ins}/finish", [], $this->h)->assertOk()->assertJsonPath('data.critical', true);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    expect(DB::selectOne("select count(*) as n from notifications where event_code = 'ins.critical' and subject_id = ?", [$ins])->n)->toBeGreaterThan(0);
+    expect((int) DB::selectOne("select count(*) as n from notifications where event_code = 'ins.critical' and subject_id = ?", [$ins])->n)->toBe($sent);
 });
 
 it('quien firma el ATS después de la hora de inicio del trabajo queda con firma tardía (RN-ATS-02)', function () {

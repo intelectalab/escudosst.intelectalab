@@ -1199,7 +1199,7 @@ function CloseMonth({ row, onChanged }: { row: RecordRow; onChanged: () => void 
 
 // ─────────────── Pasos por estado (documentos con versiones y registros de campo) ───────────────
 
-type Step = { from: string[]; label: string; body: Record<string, unknown>; primary?: boolean; ask?: string; when?: (row: RecordRow) => boolean };
+type Step = { from: string[]; label: string; body: Record<string, unknown>; primary?: boolean; ask?: string; when?: (row: RecordRow) => boolean; /** Permiso que necesita el rol para ver el botón. */ perm?: string };
 
 const VERSION_STEPS: Step[] = [
   { from: ["draft"], label: "Enviar a revisión", body: { status: "in_review" } },
@@ -1218,7 +1218,7 @@ function renamedSteps(names: Record<string, string>): Step[] {
 const STEPS: Record<string, { help: string; steps: Step[] }> = {
   sst_policies: {
     help: "Borrador → revisión → aprobada por gerencia con el código que llega a su correo (queda su firma) → vigente. Al ponerla vigente, la anterior queda obsoleta.",
-    steps: VERSION_STEPS.map((x) => (x.body.status === "approved" ? { ...x, label: "Aprobar con código", ask: "policy_otp" } : x)),
+    steps: VERSION_STEPS.map((x) => (x.body.status === "approved" ? { ...x, label: "Aprobar con código", ask: "policy_otp", perm: "pol.sst_policies.approve" } : x)),
   },
   risst_versions: {
     help: "Con Comité, la aprobación pide la sesión. Al ponerla vigente se entrega a los trabajadores desde «Entregas».",
@@ -1429,7 +1429,16 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
       .then((r) => setPermitCtx(r.data))
       .catch(() => setPermitCtx(null));
   }, [table, row.id, row.permit_type_id]);
-  const options = cfg.steps.filter((x) => x.from.includes(st) && (!x.when || x.when(row)));
+  // RN-POL-02 y similares: un paso con permiso solo se muestra a quien lo tiene (p. ej. «Aprobar con código» solo a gerencia).
+  const needsPerms = cfg.steps.some((x) => x.perm);
+  const [perms, setPerms] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!needsPerms) return;
+    api<PermissionsResponse>("/me/permissions", { withCompany: true })
+      .then((r) => setPerms(r.data))
+      .catch(() => setPerms([]));
+  }, [needsPerms]);
+  const options = cfg.steps.filter((x) => x.from.includes(st) && (!x.when || x.when(row)) && (!x.perm || !!perms?.includes(x.perm)));
   const [otpSent, setOtpSent] = useState<string | null>(null);
   // M-POL RN-POL-02: gerencia aprueba la política con un código de un solo uso enviado a su correo.
   const askCode = () =>

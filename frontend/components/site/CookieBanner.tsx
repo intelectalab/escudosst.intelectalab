@@ -5,6 +5,7 @@
 // - Las necesarias siempre activas; el resto apagado hasta que la persona decida.
 // - La elección se guarda en el navegador y en la base (prueba del consentimiento); se reabre desde el pie.
 // - Mientras el banner está abierto, el botón de WhatsApp se oculta para no taparlo.
+// - RN-WEB-19: se vuelve a pedir si cambió la versión de la Política de cookies o venció la vigencia del consentimiento.
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -16,7 +17,7 @@ const VISITOR = "escudo.visitor";
 export const OPEN_COOKIES_EVENT = "escudo:open-cookies";
 
 type Cats = { preferences: boolean; analytics: boolean; marketing: boolean };
-type Saved = { categories: Cats; at: string };
+type Saved = { categories: Cats; at: string; version?: string };
 
 const CATEGORIES: [keyof Cats | "necessary", string, string][] = [
   ["necessary", "Necesarias", "Para que el sitio funcione. Siempre activas."],
@@ -53,6 +54,17 @@ export function CookieBanner() {
     const saved = cookieConsent();
     if (saved) setCats(saved.categories);
     else setOpen(true);
+    if (saved) {
+      fetch(`${API_URL}/api/v1/public/cookie-consent/policy`, { headers: { Accept: "application/json" } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { data?: { policy_version: string; validity_months: number | null } } | null) => {
+          const p = j?.data;
+          if (!p) return;
+          const expired = p.validity_months !== null && Date.now() - new Date(saved.at).getTime() > p.validity_months * 30.44 * 86400000;
+          if (saved.version !== p.policy_version || expired) setOpen(true);
+        })
+        .catch(() => undefined);
+    }
     const reopen = () => {
       setCats(cookieConsent()?.categories ?? { preferences: false, analytics: false, marketing: false });
       setConfig(true);
@@ -68,7 +80,8 @@ export function CookieBanner() {
 
   const save = useCallback((action: "accept_all" | "reject_all" | "custom", chosen: Cats) => {
     const categories = action === "accept_all" ? { preferences: true, analytics: true, marketing: true } : action === "reject_all" ? { preferences: false, analytics: false, marketing: false } : chosen;
-    localStorage.setItem(STORE, JSON.stringify({ categories, at: new Date().toISOString() } satisfies Saved));
+    const at = new Date().toISOString();
+    localStorage.setItem(STORE, JSON.stringify({ categories, at } satisfies Saved));
     setCats(categories);
     setOpen(false);
     setConfig(false);
@@ -77,7 +90,13 @@ export function CookieBanner() {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({ visitor_id: visitorId(), action, categories }),
-    }).catch(() => undefined);
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      // Se guarda la versión aceptada: si la política cambia, el banner vuelve a salir.
+      .then((j: { data?: { policy_version?: string } } | null) => {
+        if (j?.data?.policy_version) localStorage.setItem(STORE, JSON.stringify({ categories, at, version: j.data.policy_version } satisfies Saved));
+      })
+      .catch(() => undefined);
   }, []);
 
   if (!open) return null;

@@ -101,6 +101,7 @@ Route::middleware('throttle:web-read')->prefix('public')->group(function () {
     Route::get('testimonials', [SiteContentController::class, 'publicTestimonials']);
     Route::get('success-stories', [SuccessStoriesController::class, 'publicIndex']);
     Route::get('success-stories/{slug}', [SuccessStoriesController::class, 'publicShow'])->where('slug', '[a-z0-9-]+');
+    Route::get('cookie-consent/policy', [CookieConsentController::class, 'policy']);
     Route::post('cookie-consent', [CookieConsentController::class, 'store']);
     // Clave pública del captcha (vacía si no se configuró): el sitio la usa para mostrarlo.
     Route::get('form-shield', [PublicFormsController::class, 'shieldConfig']);

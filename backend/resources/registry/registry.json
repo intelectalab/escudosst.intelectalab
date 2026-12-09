@@ -21110,6 +21110,13 @@
      "default": 0
     },
     {
+     "name": "reopened_from_id",
+     "label": "Nace de la acción no eficaz",
+     "readonly": true,
+     "type": "ref",
+     "ref": "corrective_actions"
+    },
+    {
      "name": "original_due_on",
      "label": "Fecha meta original",
      "type": "date"

@@ -18003,3 +18003,9 @@ END $$;
 DROP TRIGGER IF EXISTS trg_consumer_complaints_extend_before_due ON public.consumer_complaints;
 CREATE TRIGGER trg_consumer_complaints_extend_before_due BEFORE UPDATE OF extended_until ON public.consumer_complaints
   FOR EACH ROW EXECUTE FUNCTION public.trg_consumer_complaints_extend_before_due();
+
+
+-- 2026_12_08_000200_acr_reopened_from: RN-ACR-05, la acción nueva queda vinculada a la no eficaz.
+ALTER TABLE corrective_actions ADD COLUMN IF NOT EXISTS reopened_from_id uuid REFERENCES corrective_actions (id);
+COMMENT ON COLUMN corrective_actions.reopened_from_id IS 'acción no eficaz de la que nace esta (RN-ACR-05)';
+CREATE INDEX IF NOT EXISTS idx_corrective_actions_reopened_from_id ON corrective_actions (reopened_from_id) WHERE reopened_from_id IS NOT NULL;
