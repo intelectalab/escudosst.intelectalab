@@ -58,6 +58,12 @@ return new class extends Migration
         DB::statement('GRANT SELECT ON legal_norm_requirements TO escudo_app');
         DB::statement('GRANT SELECT, INSERT, UPDATE, DELETE ON legal_norm_requirements TO escudo_platform');
 
+        // En una base nueva legal_norms ya viene con RLS forzado (2026_12_09_000100): el dueño no vería las normas ni les pondría
+        // sectores ni requisitos. Se suspende solo durante la carga y se deja como estaba.
+        $forced = (bool) DB::selectOne("select relforcerowsecurity as f from pg_class where oid = 'public.legal_norms'::regclass")->f;
+        if ($forced) {
+            DB::statement('ALTER TABLE legal_norms NO FORCE ROW LEVEL SECURITY');
+        }
         // Sectores y temas del catálogo inicial (a confirmar por especialista).
         $tags = [
             '29783' => [['general'], ['gestion', 'comite', 'capacitacion', 'salud_ocupacional', 'eventos']],
@@ -120,6 +126,9 @@ return new class extends Migration
                  on conflict do nothing",
                 [$article, $text, $topic, $evidence, $freq, $i, $number]
             );
+        }
+        if ($forced) {
+            DB::statement('ALTER TABLE legal_norms FORCE ROW LEVEL SECURITY');
         }
     }
 
