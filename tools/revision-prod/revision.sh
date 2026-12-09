@@ -14,6 +14,7 @@ OUT="$(mktemp)"
 trap 'rm -f "$OUT"' EXIT
 
 scp -q revision.php paso*_*.sql "$HOST:/tmp/" || { echo "No se pudo copiar al servidor"; exit 1; }
+# Ojo: ningún comando de adentro debe leer la entrada (</dev/null), porque el guion llega por ella.
 ssh "$HOST" "bash -s" <<SH 2>&1 | tee "$OUT"
 cd $APP
 DC="docker compose -f compose.prod.yml --env-file deploy/backend.env"
@@ -24,11 +25,11 @@ for f in /tmp/paso1_*.sql; do \$DC exec -T pg-main sh -c 'psql -X -q -U \$POSTGR
 echo
 echo "== Pasos con flujos de la aplicación (P1...)"
 docker cp /tmp/revision.php escudo-prod-api-1:/tmp/revision.php
-docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php /tmp/revision.php
-docker exec -u root escudo-prod-api-1 rm -f /tmp/revision.php
+docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php /tmp/revision.php </dev/null
+docker exec -u root escudo-prod-api-1 rm -f /tmp/revision.php </dev/null
 echo
 echo "== Paso 2 · despliegue: prueba rápida (bases, migraciones, Redis, archivos, llaves, páginas)"
-./deploy/escudo.sh smoke 2>&1 | sed -E 's/^  OK     /OK    P2 /; s/^  FALLA  /FALLA P2 /'
+./deploy/escudo.sh smoke </dev/null 2>&1 | sed -E 's/^  OK     /OK    P2 /; s/^  FALLA  /FALLA P2 /'
 echo
 echo "== Paso 3 · contenedores sin root"
 for c in api worker scheduler web proxy pg-main pg-medical redis; do
