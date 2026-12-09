@@ -94,7 +94,7 @@ class HelpCenterController extends Controller
         ], self::MESSAGES);
         $user = auth('sanctum')->user();
         $r = $this->call("public_help_feedback(?, ?, ?, null, ?, decode(?, 'hex'), ?)", [
-            $slug, (bool) $d['was_helpful'], isset($d['comment']) ? strip_tags($d['comment']) : null, $user?->id,
+            $slug, (bool) $d['was_helpful'], isset($d['comment']) ? strip_tags($d['comment']) : null, $user?->getAuthIdentifier(),
             hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')),
             $d['key'] ?? Str::uuid7()->toString(),
         ]);

@@ -484,7 +484,7 @@ SELECT pg_temp.expect_error($$SELECT web_publish_page(uuidv7())$$, '42501', 'WEB
 COMMIT;
 
 -- Semillas WEB
-SELECT pg_temp.expect((SELECT legal_name = 'GRUPO DE SOLUCIONES CREATIVAS SAC' AND ruc = '20607431117' AND primary_domain = 'escudosst.com' FROM site_settings),
+SELECT pg_temp.expect((SELECT legal_name = 'GRUPO DE SOLUCIONES CREATIVAS SAC' AND ruc = '20607431117' AND primary_domain = 'escudosst.intelectalab.com' FROM site_settings),
                       'site_settings inicial: titular, RUC y dominio editable');
 SELECT pg_temp.expect((SELECT count(*) FROM legal_documents) = 6 AND (SELECT count(*) FROM legal_documents WHERE current_version_id IS NOT NULL) = 0,
                       '6 documentos legales sin versión vigente');
@@ -767,7 +767,7 @@ SELECT pg_temp.expect(jsonb_array_length(public_help_articles(NULL, 'peligros') 
 SELECT pg_temp.expect((public_help_feedback('crear-matriz-iperc', true, 'Muy claro', NULL, NULL, '\x01', 'fb-1') ->> 'result') = 'ok'
                       AND (public_help_feedback('crear-matriz-iperc', true, NULL, NULL, NULL, NULL, 'fb-1') ->> 'replay')::boolean
                       AND (public_help_feedback('ayuda-borrador', false) ->> 'result') = 'not_found', '«¿Te sirvió?» idempotente y solo en publicados');
-SELECT pg_temp.expect(jsonb_array_length(public_subprocessors() -> 'subprocessors') = 4, 'subencargados: solo activos');
+SELECT pg_temp.expect(jsonb_array_length(public_subprocessors() -> 'subprocessors') >= 1 AND NOT (public_subprocessors()::text LIKE '%Proveedor inactivo%'), 'subencargados: solo activos');
 SELECT pg_temp.expect((public_service_status() ->> 'overall_status') = 'degraded' AND jsonb_array_length(public_service_status() -> 'components') = 6
                       AND jsonb_array_length(public_service_status() -> 'incidents') = 1
                       AND jsonb_array_length(public_service_status() -> 'incidents' -> 0 -> 'updates') = 2

@@ -196,6 +196,7 @@ class MfaController extends Controller
             return [$user, (string) $challengeId, $challenge];
         }
 
+        /** @var User $user */
         $user = Auth::guard('sanctum')->user() ?? throw ApiProblem::unauthenticated();
 
         return [$user, null, null];

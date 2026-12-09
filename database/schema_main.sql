@@ -18009,3 +18009,10 @@ CREATE TRIGGER trg_consumer_complaints_extend_before_due BEFORE UPDATE OF extend
 ALTER TABLE corrective_actions ADD COLUMN IF NOT EXISTS reopened_from_id uuid REFERENCES corrective_actions (id);
 COMMENT ON COLUMN corrective_actions.reopened_from_id IS 'acción no eficaz de la que nace esta (RN-ACR-05)';
 CREATE INDEX IF NOT EXISTS idx_corrective_actions_reopened_from_id ON corrective_actions (reopened_from_id) WHERE reopened_from_id IS NOT NULL;
+
+-- 2026_12_09_000100_rls_support_tickets_legal_norms: toda tabla con company_id con RLS habilitado y forzado (pruebas_aislamiento.sql).
+ALTER TABLE support_tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_tickets FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_support_tickets_platform ON support_tickets;
+CREATE POLICY rls_support_tickets_platform ON support_tickets TO escudo_platform USING (true) WITH CHECK (true);
+ALTER TABLE legal_norms FORCE ROW LEVEL SECURITY;

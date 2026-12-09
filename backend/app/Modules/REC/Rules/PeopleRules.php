@@ -743,7 +743,7 @@ class PeopleRules extends RecordRules
                     return (int) $a->n > 0;
                 })(),
                 // M-FOT SCR-FOT-01: EPP obligatorio del puesto entregado (firmado) y vigente; documento del trabajador vigente.
-                'ppe_delivery' => (function () use ($worker, $cworker, &$until) {
+                'ppe_delivery' => (function () use ($worker, &$until) {
                     if (! $worker) {
                         return true;
                     }
@@ -751,7 +751,7 @@ class PeopleRules extends RecordRules
 
                     return $ok;
                 })(),
-                'document' => (function () use ($r, $worker, $cworker, &$until) {
+                'document' => (function () use ($r, $worker, &$until) {
                     if (! $worker) {
                         return true;
                     }

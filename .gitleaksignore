@@ -1,0 +1,14 @@
+# Falsos positivos revisados (2026-12-09): valores vacíos de los .env de ejemplo, claves inventadas de las pruebas
+# (sk_test_SECRETO1234, clave-incorrecta-123...) y una columna del esquema. Ninguno es una clave real.
+# Un hallazgo nuevo hace fallar el CI: si es otro falso positivo, revisarlo y agregar su huella aquí.
+14b181d4ca6b7540c11a25e662e2693c977a7983:backend/tests/Feature/AUL/VtaGatewayInvoiceTest.php:stripe-access-token:189
+14b181d4ca6b7540c11a25e662e2693c977a7983:backend/tests/Feature/AUL/VtaGatewayInvoiceTest.php:stripe-access-token:191
+1aa9606f11c3d9db84cbae8c3dc19c798ae8230a:backend/.env.example:generic-api-key:52
+1aa9606f11c3d9db84cbae8c3dc19c798ae8230a:deploy/backend.env.example:generic-api-key:53
+695929e61f58d80e71166d3435c250f3043f0e23:backend/tests/Feature/SUS/BackupRestoreTest.php:generic-api-key:79
+8f1f1b3630616fbd5545754220bad18534c33dee:backend/tests/Feature/SUS/AccountsTest.php:generic-api-key:158
+8f1f1b3630616fbd5545754220bad18534c33dee:backend/tests/Feature/SUS/AccountsTest.php:generic-api-key:161
+8f1f1b3630616fbd5545754220bad18534c33dee:backend/tests/Feature/WEB/ComplaintsTest.php:generic-api-key:53
+a0a6212af0951e4f0b1d6ac950e3dadb6321a3dc:backend/tests/Feature/SUS/BackupsTest.php:generic-api-key:43
+e1671d1fece516352495cddc0ea0a7a42fbfa2fd:backend/tests/Feature/REC/ProvidersAddonsTest.php:generic-api-key:37
+fb6a0572eb121791f45c210ab6579286e89ab66a:database/schema_main.sql:generic-api-key:8106

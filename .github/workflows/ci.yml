@@ -4,7 +4,11 @@
 #               de que database/schema_main.sql está al día con las migraciones y todas las pruebas Pest.
 #  - schema:    database/schema_main.sql, las semillas y schema_medical.sql cargan en PostgreSQL 16 y 17.
 #  - frontend:  TypeScript (tsc) y ESLint. (Las pruebas E2E con Playwright necesitan la aplicación levantada: no corren aquí.)
-#  - security:  composer audit y npm audit (vulnerabilidades altas o críticas).
+#               Además, Larastan (análisis estático, backend/phpstan.neon) sobre el código PHP.
+#  - schema:    también corre database/tests/pruebas_aislamiento.sql (aislamiento multiempresa, RLS e inalterabilidad).
+#  - security:  composer audit, npm audit (vulnerabilidades altas o críticas) y gitleaks (claves subidas por error en todo
+#               el historial; los falsos positivos revisados están en .gitleaksignore).
+# Dependabot (.github/dependabot.yml) propone cada semana las actualizaciones de Composer, npm, Docker y Actions.
 # Los secretos de esta corrida se generan en el momento: no usa secretos del repositorio ni datos reales.
 
 name: CI
@@ -71,6 +75,9 @@ jobs:
           $DC build api
           $DC run --rm --no-deps -e HOME=/tmp api composer install --no-interaction --prefer-dist --no-progress
 
+      - name: Larastan (análisis estático)
+        run: $DC run --rm --no-deps -e HOME=/tmp api php -d memory_limit=2G vendor/bin/phpstan analyse --no-progress
+
       - name: Migraciones (rol dueño) en escudo_main y escudo_main_test
         run: |
           $DC run --rm --no-deps -e HOME=/tmp api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
@@ -133,6 +140,13 @@ jobs:
           psql -q -v ON_ERROR_STOP=1 -d escudo_medical -f database/schema_medical.sql
           psql -At -d escudo_main -c "select count(*) || ' tablas, ' || count(*) filter (where relforcerowsecurity) || ' con RLS forzado' from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')"
 
+      - name: Pruebas de aislamiento multiempresa e inalterabilidad (database/tests/pruebas_aislamiento.sql)
+        run: |
+          # Como superusuario sobre la base recién cargada: RLS forzado en toda tabla con company_id, empresas que no se ven
+          # entre sí, bitácoras y firmas inalterables, funciones públicas acotadas y la base médica separada.
+          psql -v ON_ERROR_STOP=1 -d escudo_main -v medical_db=escudo_medical -f database/tests/pruebas_aislamiento.sql 2>&1 | tail -n 5
+          test "${PIPESTATUS[0]}" -eq 0
+
   frontend:
     name: Frontend (TypeScript + ESLint)
     runs-on: ubuntu-24.04
@@ -173,3 +187,15 @@ jobs:
       - name: npm audit (altas o críticas)
         working-directory: frontend
         run: npm audit --audit-level=high
+
+  secrets:
+    name: Claves en el repositorio (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks en todo el historial
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.3 git /repo --no-banner --redact             --gitleaks-ignore-path /repo/.gitleaksignore

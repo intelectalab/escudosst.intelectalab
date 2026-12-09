@@ -92,7 +92,7 @@ class SuccessStoryInvitesService
         $this->accounts->audit($actor, 'success_story_invited', 'success_story_invites', $id, ['client' => $d['client_name']]);
         $this->sendInvite($id, $token);
 
-        return $id;
+        return (string) $id;
     }
 
     public function resend(string $id, string $actor): void

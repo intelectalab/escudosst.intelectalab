@@ -217,7 +217,7 @@ class SignatureController extends Controller
         }
         $evidence = ['request_id' => $r->id, 'method' => $method, 'signed_by_user_id' => $uid, 'signer' => $name, 'subject' => "{$r->subject_type}/{$r->subject_id}",
             'document_hash' => $current, 'hash_scope' => SignatureService::scope($r->subject_type), 'ip' => $request->ip(), 'user_agent' => mb_substr((string) $request->userAgent(), 0, 300), 'at' => now()->toIso8601String()]
-            + ($method === 'assisted_in_person' ? ['identity' => $identity ?? null, 'witness_user_id' => $uid] : [])
+            + ($method === 'assisted_in_person' ? ['identity' => $identity, 'witness_user_id' => $uid] : [])
             + ($offline ? ['offline_captured_at' => date(DATE_ATOM, strtotime((string) $offline))] : [])
             + (isset($otpChannel) ? ['otp_channel' => $otpChannel] : []);
         [$lat, $lng, $device] = SignatureService::place($request, $uid);

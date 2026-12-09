@@ -33,7 +33,7 @@ use Illuminate\Support\Str;
  */
 class VtaCatalogController extends Controller
 {
-    public function index(string $catalog): JsonResponse
+    public function index(string $catalog): \Symfony\Component\HttpFoundation\Response
     {
         return $this->inCatalog($catalog, function (object $c) {
             $offers = DB::select(
@@ -49,7 +49,7 @@ class VtaCatalogController extends Controller
         });
     }
 
-    public function show(Request $request, string $catalog, string $offer): JsonResponse
+    public function show(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
     {
         $preview = $request->query('vista_previa');
 
@@ -90,7 +90,7 @@ class VtaCatalogController extends Controller
         });
     }
 
-    public function order(Request $request, string $catalog, string $offer): JsonResponse
+    public function order(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
     {
         $d = $request->validate([
             'buyer_type' => ['required', 'in:person,company'],

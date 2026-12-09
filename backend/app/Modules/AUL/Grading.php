@@ -36,13 +36,15 @@ final class Grading
             return rtrim(rtrim(number_format($pct, 2, '.', ''), '0'), '.').' %';
         }
         if ($scale->scale_type === 'letter') {
-            foreach (self::bands($scale) as $b) {
+            $bands = self::bands($scale);
+            foreach ($bands as $b) {
                 if ($pct >= (float) ($b['from'] ?? 0)) {
                     return (string) ($b['label'] ?? '');
                 }
             }
+            $lowest = end($bands);
 
-            return (string) (end($b)['label'] ?? '');
+            return (string) (is_array($lowest) ? ($lowest['label'] ?? '') : '');
         }
         $min = (float) $scale->min_value;
         $max = (float) $scale->max_value;

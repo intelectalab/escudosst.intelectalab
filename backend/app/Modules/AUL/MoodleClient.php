@@ -52,10 +52,12 @@ final class MoodleClient
     /** Busca a la persona por su correo; si no existe la crea (contraseña la genera Moodle y se la envía). */
     public function userId(string $email, string $first, string $last): int
     {
+        /** @var list<array<string, mixed>> $found */
         $found = (array) $this->call('core_user_get_users_by_field', ['field' => 'email', 'values' => [$email]]);
         if (isset($found[0]['id'])) {
             return (int) $found[0]['id'];
         }
+        /** @var list<array<string, mixed>> $made */
         $made = (array) $this->call('core_user_create_users', ['users' => [[
             'username' => mb_strtolower($email), 'email' => $email, 'firstname' => $first ?: '-', 'lastname' => $last ?: '-', 'auth' => 'manual', 'createpassword' => 1,
         ]]]);

@@ -1,0 +1,27 @@
+# Dependabot: cada lunes propone las actualizaciones de dependencias (las de seguridad, apenas salen).
+# Cada propuesta llega como pull request y pasa por el CI (pruebas, Larastan, aislamiento, auditorías) antes de unirla.
+version: 2
+updates:
+  - package-ecosystem: composer
+    directory: /backend
+    schedule: { interval: weekly, day: monday, timezone: America/Lima }
+    open-pull-requests-limit: 5
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday, timezone: America/Lima }
+    open-pull-requests-limit: 5
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/docker/php, /frontend]
+    schedule: { interval: weekly, day: monday, timezone: America/Lima }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: America/Lima }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: America/Lima }

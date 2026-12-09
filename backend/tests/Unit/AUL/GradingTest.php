@@ -42,3 +42,8 @@ it('mínimo para aprobar: evaluación, luego letra de aprobación, luego curso, 
         ->and(Grading::passingPct(null, 80, $vigesimal))->toBe(80.0)
         ->and(Grading::passingPct(null, null, null))->toBe(70.0);
 });
+
+it('por debajo de todas las bandas toma la letra más baja de la escala', function () {
+    $sinCero = (object) ['scale_type' => 'letter', 'bands' => json_encode([['label' => 'A', 'from' => 80], ['label' => 'D', 'from' => 10]])];
+    expect(Grading::label(5, $sinCero))->toBe('D');
+});

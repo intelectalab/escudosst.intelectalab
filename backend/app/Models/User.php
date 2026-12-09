@@ -10,6 +10,18 @@ use Laravel\Sanctum\HasApiTokens;
  * Usuario de la plataforma (tabla users, módulo USR).
  * Único por correo en toda la plataforma (RN-USR-01); el acceso a cada
  * empresa se da por memberships.
+ *
+ * @property string $id
+ * @property string $email
+ * @property string $full_name
+ * @property string|null $phone_e164
+ * @property string|null $locale
+ * @property string|null $timezone
+ * @property string $status
+ * @property bool $mfa_enabled
+ * @property bool $is_platform_staff
+ * @property string|null $platform_role
+ * @property \Illuminate\Support\Carbon|null $last_login_at
  */
 class User extends Authenticatable
 {
