@@ -9,7 +9,7 @@ name: escudosst
 
 services:
   pg-main:
-    image: postgres:17
+    image: postgres:19
     container_name: escudo_pg_main
     environment:
       POSTGRES_DB: escudo_main
@@ -34,7 +34,7 @@ services:
       retries: 20
 
   pg-medical:
-    image: postgres:17
+    image: postgres:19
     container_name: escudo_pg_medical
     environment:
       POSTGRES_DB: escudo_medical
