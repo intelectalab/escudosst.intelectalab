@@ -83,7 +83,12 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    ```
    Primero hace una **copia de seguridad cifrada** de la base principal y la médica (`escudo:backup`). Si la copia
    falla, **se detiene sin cambiar nada** y muestra el error (también queda en «Salud del sistema › Copias de seguridad»).
-   Con la copia lista hace `git pull`, construye, reinicia y corre las migraciones.
+   Con la copia lista hace `git pull`, construye, reinicia y corre las migraciones de las dos bases (la médica, desde
+   `backend/database/migrations/medical/*.sql`, cada una una sola vez y en una transacción).
+   Al final corre la **prueba rápida** (`./deploy/escudo.sh smoke`, también se puede correr sola): revisa las tres
+   conexiones a las bases, que no queden migraciones pendientes, Redis, que se pueda escribir en los archivos y en las
+   copias, las llaves, y pide `/up`, la portada y `/login`. Cada línea dice OK o FALLA; si algo falla, el comando
+   termina con error y lo dice al final.
    Solo en la primera instalación, cuando aún no hay contenedores levantados, se puede saltar la copia con
    `SKIP_BACKUP=1 ./deploy/escudo.sh update`.
 
