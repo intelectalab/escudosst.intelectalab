@@ -13,7 +13,7 @@
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.10.1",
         "league/flysystem-aws-s3-v3": "^3.35",
-        "pragmarx/google2fa": "^8.0",
+        "pragmarx/google2fa": "^9.1",
         "symfony/html-sanitizer": "^7.3"
     },
     "require-dev": {
