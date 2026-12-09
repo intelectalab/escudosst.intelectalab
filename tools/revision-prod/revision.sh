@@ -30,6 +30,20 @@ echo
 echo "== Paso 2 · despliegue: prueba rápida (bases, migraciones, Redis, archivos, llaves, páginas)"
 ./deploy/escudo.sh smoke 2>&1 | sed -E 's/^  OK     /OK    P2 /; s/^  FALLA  /FALLA P2 /'
 echo
+echo "== Paso 3 · contenedores sin root"
+for c in api worker scheduler web proxy pg-main pg-medical redis; do
+  n=escudo-prod-\$c-1
+  root=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1 && \$2==0' | wc -l)
+  total=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1' | wc -l)
+  if [ "\$total" -gt 0 ] && [ "\$root" -eq 0 ]; then echo "OK    P3 \$c: ningún proceso como root (\$total procesos)"; else echo "FALLA P3 \$c: \$root de \$total procesos como root"; fi
+  if docker inspect -f '{{.HostConfig.SecurityOpt}}' \$n | grep -q no-new-privileges; then echo "OK    P3 \$c: no-new-privileges"; else echo "FALLA P3 \$c: sin no-new-privileges"; fi
+done
+[ "\$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' escudo-prod-proxy-1)" = "true" ] && echo "OK    P3 proxy: sistema de archivos de solo lectura" || echo "FALLA P3 proxy: no está en solo lectura"
+for c in api worker scheduler; do
+  caps=\$(docker inspect -f '{{.HostConfig.CapDrop}}' escudo-prod-\$c-1)
+  case "\$caps" in *ALL*) echo "OK    P3 \$c: sin capacidades del núcleo (cap_drop ALL)";; *) echo "FALLA P3 \$c: conserva capacidades (\$caps)";; esac
+done
+echo
 rm -f /tmp/revision.php /tmp/paso*_*.sql
 SH
 

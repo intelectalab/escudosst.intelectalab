@@ -11,7 +11,9 @@ fi
 
 # Carpetas que viven en el volumen de archivos (pueden venir vacías la primera vez).
 mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/private
-chown -R www-data:www-data storage 2>/dev/null || true
+# En producción el contenedor ya arranca como www-data (compose.prod.yml «user», docs/10 «contenedores sin root»):
+# los chown solo hacen falta si alguien lo levanta como root (por ejemplo, una imagen local sin «user»).
+[ "$(id -u)" = "0" ] && chown -R www-data:www-data storage 2>/dev/null || true
 
 php artisan config:cache >/dev/null
 php artisan route:cache >/dev/null
@@ -21,11 +23,12 @@ php artisan event:cache >/dev/null
 if [ "$1" = "php-fpm" ]; then
   php artisan view:cache >/dev/null
 fi
-chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
+[ "$(id -u)" = "0" ] && chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 
-# php-fpm baja solo sus procesos a www-data; el resto (cola, programador, artisan) corre directamente como www-data
-# para que los registros y archivos que crea se puedan seguir escribiendo.
-if [ "$1" = "php-fpm" ]; then
+# Sin root (lo normal en producción): todo ya corre como www-data, incluido el proceso principal de php-fpm.
+if [ "$(id -u)" != "0" ] || [ "$1" = "php-fpm" ]; then
   exec "$@"
 fi
+# Si se arrancó como root: la cola, el programador y artisan bajan a www-data para que los archivos que crean se
+# puedan seguir escribiendo (php-fpm baja solos sus procesos de trabajo).
 exec setpriv --reuid=www-data --regid=www-data --init-groups "$@"

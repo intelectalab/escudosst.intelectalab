@@ -31,6 +31,9 @@ return new class extends Migration
         SQL);
         DB::statement('CREATE UNIQUE INDEX IF NOT EXISTS uq_platform_roles_name ON platform_roles (lower(name))');
         DB::statement("COMMENT ON TABLE platform_roles IS '[SUS] Roles del equipo de la plataforma: Dueño y Soporte (base) y roles propios con permisos por sección del panel (ver o ver y cambiar)'");
+        // En una base nueva (schema_main.sql) la tabla ya viene con RLS forzado: el dueño no podría insertar. Se suspende
+        // solo durante la carga; más abajo se vuelve a forzar.
+        DB::statement('ALTER TABLE platform_roles NO FORCE ROW LEVEL SECURITY');
         DB::statement(<<<'SQL'
             INSERT INTO platform_roles (code, name, description, permissions, is_system) VALUES
               ('owner', 'Dueño de la plataforma', 'Todo el panel: aprueba, publica, exporta, cambia claves y administra el equipo.', '{}', true),

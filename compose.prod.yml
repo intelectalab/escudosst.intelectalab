@@ -16,11 +16,22 @@
 
 name: escudo-prod
 
+# Contenedores sin root (docs/10 §«Configuración», docs/15 §1): api, cola y programador corren enteros como www-data,
+# sin capacidades del núcleo salvo CHOWN y FOWNER (solo para el «exec -u root» de deploy/escudo.sh que deja el volumen
+# médico a nombre de www-data; un proceso www-data no las puede usar). no-new-privileges en todos: ningún proceso puede
+# volver a ganar permisos (setuid).
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+
 x-api: &api-base
+  <<: *hardening
   build:
     context: .
     dockerfile: docker/php/Dockerfile.prod
   image: escudo-api:prod
+  user: www-data
+  cap_drop: [ALL]
+  cap_add: [CHOWN, FOWNER]
   env_file: deploy/backend.env
   environment:
     TZ: America/Lima
@@ -44,6 +55,7 @@ x-api: &api-base
 
 services:
   pg-main:
+    <<: *hardening
     image: postgres:17
     environment:
       POSTGRES_DB: escudo_main
@@ -72,6 +84,7 @@ services:
 
   # Base médica separada (por ahora en el mismo VPS; docs/15 §3 la lleva a DigitalOcean cuando exista el módulo).
   pg-medical:
+    <<: *hardening
     image: postgres:17
     environment:
       POSTGRES_DB: escudo_medical
@@ -95,6 +108,7 @@ services:
     networks: [interna]
 
   redis:
+    <<: *hardening
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Falta REDIS_PASSWORD}"]
     volumes:
@@ -132,6 +146,8 @@ services:
       start_period: 3m
 
   web:
+    <<: *hardening
+    cap_drop: [ALL]   # Next.js corre como «node» (frontend/Dockerfile) en el puerto 3000: no necesita ninguna
     build:
       context: ./frontend
       args:
@@ -148,8 +164,19 @@ services:
     restart: unless-stopped
     networks: [interna]
 
+  # nginx sin root: corre como el usuario «nginx» (101). Docker deja usar el puerto 80 dentro del contenedor sin root
+  # (net.ipv4.ip_unprivileged_port_start=0), así que no cambia ningún puerto. Sistema de archivos de solo lectura: solo
+  # puede escribir en memoria su archivo de proceso, sus temporales y /tmp.
   proxy:
+    <<: *hardening
     image: nginx:1.27-alpine
+    user: "101:101"
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /run:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+      - /tmp:uid=101,gid=101,mode=1777
     volumes:
       - ./docker/nginx/escudo.conf:/etc/nginx/conf.d/default.conf:ro
     ports:

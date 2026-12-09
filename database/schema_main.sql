@@ -17948,6 +17948,7 @@ BEGIN
   NEW.is_active := NEW.status = 'active';
   RETURN NEW;
 END $$;
+ALTER FUNCTION public.trg_recommendation_rules_status() OWNER TO escudo_owner;
 DROP TRIGGER IF EXISTS trg_recommendation_rules_status ON public.recommendation_rules;
 CREATE TRIGGER trg_recommendation_rules_status BEFORE INSERT OR UPDATE ON public.recommendation_rules
   FOR EACH ROW EXECUTE FUNCTION public.trg_recommendation_rules_status();
@@ -18000,6 +18001,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+ALTER FUNCTION public.trg_consumer_complaints_extend_before_due() OWNER TO escudo_owner;
 DROP TRIGGER IF EXISTS trg_consumer_complaints_extend_before_due ON public.consumer_complaints;
 CREATE TRIGGER trg_consumer_complaints_extend_before_due BEFORE UPDATE OF extended_until ON public.consumer_complaints
   FOR EACH ROW EXECUTE FUNCTION public.trg_consumer_complaints_extend_before_due();

@@ -77,12 +77,15 @@ return new class extends Migration
             }, ['ck_license_assignments_1']);
 
         $this->swap('sales_documents', 'sales_documents_status_check', ['pending', 'sent', 'accepted', 'rejected', 'voided'], [], function () {
-            DB::statement("update sales_documents set status = case
-                               when status = 'voided' or sunat_status = 'voided' then 'voided'
-                               when sunat_status in ('accepted', 'observed') or status = 'issued' then 'accepted'
-                               when sunat_status = 'rejected' then 'rejected'
-                               when sunat_status = 'sent' then 'sent'
-                               else 'pending' end");
+            // En una base nueva (schema_main.sql) sunat_status ya no existe: solo se unen los estados si sigue ahí.
+            if (DB::selectOne("select 1 as ok from information_schema.columns where table_schema = 'public' and table_name = 'sales_documents' and column_name = 'sunat_status'")) {
+                DB::statement("update sales_documents set status = case
+                                   when status = 'voided' or sunat_status = 'voided' then 'voided'
+                                   when sunat_status in ('accepted', 'observed') or status = 'issued' then 'accepted'
+                                   when sunat_status = 'rejected' then 'rejected'
+                                   when sunat_status = 'sent' then 'sent'
+                                   else 'pending' end");
+            }
             DB::statement("alter table sales_documents alter column status set default 'pending'");
             DB::statement('alter table sales_documents drop column if exists sunat_status');
             DB::statement("comment on column sales_documents.status is '[VTA] Estado del comprobante (M-VTA §9): pending → sent → accepted / rejected → voided; según la respuesta del proveedor o lo que registra la empresa con el proveedor manual'");

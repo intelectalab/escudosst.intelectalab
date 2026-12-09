@@ -92,6 +92,13 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    Solo en la primera instalación, cuando aún no hay contenedores levantados, se puede saltar la copia con
    `SKIP_BACKUP=1 ./deploy/escudo.sh update`.
 
+## Contenedores sin root
+
+Ningún contenedor corre como root (docs/10 y docs/15): api, cola y programador como `www-data` y sin capacidades del
+núcleo; la web como `node`; nginx como su usuario (101) y con el sistema de archivos de solo lectura; PostgreSQL y
+Redis como sus usuarios. Todos con `no-new-privileges`. Para revisarlo:
+`docker top escudo-prod-api-1 -eo pid,uid,args` (la columna UID no debe tener 0).
+
 ## Prueba de restauración
 
 `./deploy/escudo.sh restore-test` (o `./deploy/escudo.sh restore-test --target=main`) toma la última copia buena,

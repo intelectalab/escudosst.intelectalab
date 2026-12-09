@@ -29,6 +29,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+DROP TRIGGER IF EXISTS trg_audit_logs_a_support ON audit_logs;
 CREATE TRIGGER trg_audit_logs_a_support BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION trg_audit_logs_support();
 SQL);
     }
