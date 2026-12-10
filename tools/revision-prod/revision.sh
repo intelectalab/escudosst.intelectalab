@@ -52,6 +52,13 @@ for c in api worker scheduler web proxy pg-main pg-medical redis; do
   case "\$cfg" in /*|*/) echo "FALLA P4 \$c: registros sin rotación";; *) echo "OK    P4 \$c: registros con rotación (\$cfg)";; esac
 done
 echo
+echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
+APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
+for u in / /login /planes; do
+  h=\$(curl -s -D - -o /dev/null "\$APPURL\$u" | tr -d '\r')
+  if echo "\$h" | grep -qi '^content-security-policy:' && ! echo "\$h" | grep -qi '^content-security-policy-report-only:'; then echo "OK    P6 \$u: CSP obligatoria"; else echo "FALLA P6 \$u: la CSP no está en modo obligatorio"; fi
+done
+echo
 rm -f /tmp/revision.php /tmp/paso*_*.sql
 SH
 

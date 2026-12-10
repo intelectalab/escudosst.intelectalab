@@ -6,8 +6,9 @@ import type { NextConfig } from "next";
 //  - la API (misma dirección en producción; en desarrollo, localhost:8000) y Google Analytics para las conexiones;
 //  - mapas de OpenStreetMap y videos de Vimeo y YouTube (sin cookies) como marcos; PDF e imágenes propios como blob:;
 //  - nada de objetos ni plugins, base y formularios solo propios, y la aplicación no se puede incrustar en otro sitio.
-// Mientras no se verifique en el navegador con todas las pantallas, se publica como «Content-Security-Policy-Report-Only»
-// (avisa en la consola, no bloquea). CSP_ENFORCE=1 (al compilar o arrancar Next) la vuelve obligatoria.
+// Obligatoria (bloquea lo que no esté en la lista): se verificó en el navegador que ninguna pantalla de la empresa, del panel
+// de la plataforma ni del sitio la rompe. CSP_REPORT_ONLY=1 (al compilar) la deja solo avisando, por si hiciera falta
+// diagnosticar algo sin bloquear.
 const dev = process.env.NODE_ENV !== "production";
 const api = (() => {
   try {
@@ -16,7 +17,7 @@ const api = (() => {
     return "";
   }
 })();
-const ga = "https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com";
+const ga = "https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com";
 
 const csp = [
   "default-src 'self'",
@@ -48,7 +49,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/:path*",
-        headers: [{ key: process.env.CSP_ENFORCE === "1" ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", value: csp }],
+        headers: [{ key: process.env.CSP_REPORT_ONLY === "1" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy", value: csp }],
       },
     ];
   },
