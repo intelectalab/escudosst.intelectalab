@@ -147,7 +147,7 @@ export function PlatformSearch({ user, sections }: { user: PlatformUser; section
   const listId = `${id}-results`;
 
   return (
-    <div ref={boxRef} className="relative shrink-0 lg:min-w-[15rem] lg:max-w-md lg:flex-1 lg:shrink">
+    <div ref={boxRef} className="relative ml-auto shrink-0 lg:min-w-[15rem] lg:max-w-md lg:flex-1 lg:shrink">
       <button type="button" className="grid h-10 w-10 place-items-center rounded-xl text-muted hover:bg-bg hover:text-fg lg:hidden" aria-label="Buscar empresa, consulta o sección" title="Buscar"
         onClick={() => {
           setMobile(true);
