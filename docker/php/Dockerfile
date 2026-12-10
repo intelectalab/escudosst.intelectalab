@@ -1,5 +1,5 @@
 # PHP 8.4 para la API Laravel en desarrollo (docs/15-infraestructura-y-despliegue.md §2.2).
-FROM php:8.4-cli
+FROM php:8.6-cli
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git unzip libpq-dev libicu-dev libzip-dev libpng-dev libjpeg-dev libfreetype6-dev \
