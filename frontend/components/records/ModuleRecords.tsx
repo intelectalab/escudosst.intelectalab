@@ -577,7 +577,10 @@ export function RecordForm({
     }
   };
 
-  const title = isNew ? `Nuevo · ${res.tab}` : (full && (full[res.label] as string)) || res.title;
+  // El título se muestra como en la lista: una opción («periodic») sale con su nombre («Periódico»).
+  const labelField = res.fields.find((f) => f.name === res.label);
+  const labelText = full && labelField ? displayValue(labelField, full) : full ? (full[res.label] as string) : "";
+  const title = isNew ? `Nuevo · ${res.tab}` : (labelText && labelText !== "—" ? labelText : "") || res.title;
   const children = childrenOf?.(res.table) ?? [];
   const signable = !["signature_requests", "signatures"].includes(res.table) && !NO_SIGN.has(res.table);
   const fichaTabs: [string, string][] = [

@@ -11,7 +11,7 @@ import { api, ApiError } from "@/lib/api";
 type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target"; label: string; help: string; unit: string | null;
   min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
-const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS"];
+const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR"];
 export const hasModuleSettings = (code: string) => SETTINGS_MODULES.includes(code) || code === "VUL";
 
 const errText = (e: unknown, fallback: string) =>

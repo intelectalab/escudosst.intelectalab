@@ -35,6 +35,15 @@ final class Providers
         'esign' => ['Firma digital certificada', ['llama_pe' => 'Llama.pe', 'reniec' => 'RENIEC (DNIe)', 'other' => 'Otro'], ['account' => 'Cuenta', 'api_url' => 'Dirección de la API'], ['api_key' => 'Clave de la API'],
             'Firma con certificado digital (además de la firma electrónica simple que ya trae EscudoSST).',
             'Se usa la firma electrónica simple con evidencia (contraseña o firma asistida).'],
+        'google' => ['Google (agenda de demos y reseñas)', ['google' => 'Google Cloud'], ['client_id' => 'ID de cliente OAuth'],
+            ['client_secret' => 'Secreto del cliente OAuth', 'places_api_key' => 'Llave de la API de Places (reseñas)'],
+            'Conecta Google Calendar para la agenda de demos (con enlace de Meet) y trae las reseñas de Google del negocio al sitio.',
+            'Se usan las variables GOOGLE_* del servidor si existen; si no, la agenda funciona sin calendario externo y no se traen reseñas.'],
+        'email' => ['Correo saliente (SMTP)', ['elastic_email' => 'Elastic Email', 'smtp' => 'Otro servidor SMTP'],
+            ['host' => 'Servidor SMTP', 'port' => 'Puerto', 'username' => 'Usuario', 'from_address' => 'Correo remitente', 'from_name' => 'Nombre del remitente'],
+            ['password' => 'Clave SMTP (en Elastic Email, la API key)'],
+            'Envía los correos del sistema (avisos, recuperación de clave, boletín y respuestas del sitio) por este servidor.',
+            'Se usa la configuración de correo del servidor (MAIL_*).'],
         'backups' => ['Copias de seguridad externas', ['b2' => 'Backblaze B2', 's3' => 'Amazon S3', 'other' => 'Otro compatible con S3 (MinIO, Wasabi, DigitalOcean Spaces…)'],
             ['endpoint' => 'Dirección (endpoint)', 'bucket' => 'Bucket', 'region' => 'Región', 'retention_days' => 'Días que se guardan'],
             ['key_id' => 'ID de la clave (Key ID)', 'secret' => 'Clave secreta (Application key)'],
@@ -117,6 +126,31 @@ final class Providers
                 'Datos que hacen falta: cuenta, clave de la API, dirección de la API de pruebas y de producción y cómo se verifica una firma.',
             ],
         ],
+        'google' => [
+            'required' => ['client_id'],
+            'optional_secrets' => ['places_api_key'],
+            'modes' => ['test' => 'Desactivado (usa la configuración del servidor, si hay)', 'live' => 'Activo'],
+            'hints' => [
+                'client_id' => 'Google Cloud › APIs y servicios › Credenciales › ID de cliente OAuth (tipo «Aplicación web»). Termina en .apps.googleusercontent.com.',
+                'client_secret' => 'En la misma credencial. La dirección de retorno autorizada se muestra abajo.',
+                'places_api_key' => 'Opcional: Google Cloud › Credenciales › Clave de API con la API de Places habilitada. El ID del lugar se pone en Sitio web › Reseñas.',
+            ],
+            'webhook' => '/api/v1/public/demo/google/callback',
+            'webhook_note' => 'Dirección de retorno: pégala en la credencial OAuth de Google, en «URI de redireccionamiento autorizados».',
+        ],
+        'email' => [
+            'required' => ['host', 'port', 'from_address'],
+            'modes' => ['test' => 'Desactivado (usa la configuración del servidor)', 'live' => 'Activo'],
+            'hints' => [
+                'host' => 'Elastic Email: smtp.elasticemail.com',
+                'port' => 'Elastic Email: 2525 (o 587).',
+                'username' => 'Elastic Email: el correo de la cuenta (o el usuario SMTP creado en Settings › SMTP).',
+                'from_address' => 'Debe ser de un dominio verificado en el proveedor, por ejemplo avisos@tudominio.com.',
+                'password' => 'Elastic Email › Settings › SMTP › Create credentials. Se guarda cifrada.',
+            ],
+            'test_input' => ['key' => 'to', 'label' => 'Correo para la prueba', 'placeholder' => 'tu@correo.com',
+                'hint' => 'Vacío: solo se comprueba que el servidor responde. Con un correo: se envía un mensaje de prueba.'],
+        ],
         'backups' => [
             'required' => ['endpoint', 'bucket'],
             'modes' => ['test' => 'Desactivada (usa la configuración del servidor, si hay)', 'live' => 'Activa'],
@@ -158,6 +192,25 @@ final class Providers
             && ! array_filter($required, fn ($k) => trim((string) ($settings[$k] ?? '')) === '');
     }
 
+    /**
+     * Dato o clave de un proveedor activo («en vivo»); si no está activo o el dato está vacío, el valor de respaldo
+     * (normalmente la variable del servidor). Así lo cargado en el panel manda y el servidor sigue funcionando sin él.
+     */
+    public static function value(string $code, string $key, mixed $fallback = null): mixed
+    {
+        try {
+            $p = self::get($code);
+        } catch (\Throwable) {
+            return $fallback;
+        }
+        if ($p['mode'] !== 'live' || ! $p['provider']) {
+            return $fallback;
+        }
+        $v = $p['secrets'][$key] ?? $p['settings'][$key] ?? null;
+
+        return filled($v) ? $v : $fallback;
+    }
+
     public static function live(string $code): bool
     {
         return self::get($code)['live'];
@@ -168,8 +221,8 @@ final class Providers
     {
         $out = [];
         foreach (self::CATALOG as $code => $c) {
-            if ($code === 'backups') {
-                continue;   // interno de la plataforma
+            if (in_array($code, ['backups', 'google', 'email'], true)) {
+                continue;   // internos de la plataforma
             }
             $p = self::get($code);
             $out[$code] = ['name' => $c[0], 'live' => $p['live'], 'provider' => $p['provider'], 'test_note' => $c[5]];

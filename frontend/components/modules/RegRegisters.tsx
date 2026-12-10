@@ -230,6 +230,9 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
                 <Button icon="download" loading={busy === "xlsx"} disabled={!!busy} onClick={excel}>Excel sin firma</Button>
                 {type === "emo" && panel?.medical && <Button icon="download" onClick={() => fullEmo()}>Versión completa (médico)</Button>}
               </div>
+              {type === "emo" && panel && !panel.medical && (
+                <p className="mt-2 text-xs text-muted">La versión completa del registro de EMO (con diagnósticos) solo la descarga el médico ocupacional, con su clave médica.</p>
+              )}
               {askKey && (
                 <div className="mt-3">
                   <MedReauth endpoint="/emo/reauth" who="el médico ocupacional" onCancel={() => setAskKey(false)}

@@ -181,7 +181,7 @@ class WorkerHealthController extends Controller
 
     private function ttl(): int
     {
-        return max(1, (int) config('escudo.medical.reauth_minutes', 15));
+        return max(1, (int) (\App\Core\Support\CompanySettings::value('reauth_ttl_minutes') ?? config('escudo.medical.reauth_minutes', 15)));
     }
 
     private function company(): string

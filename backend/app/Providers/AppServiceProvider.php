@@ -28,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
         // M-CON: los correos llevan la marca blanca de la consultora de la empresa, si tiene (MailBrand::use antes de enviar).
         \Illuminate\Support\Facades\View::composer('mail.*', fn ($view) => $view->with('brand', \App\Modules\Consultora\MailBrand::current()));
 
+        // Correo saliente cargado en el panel (Elastic Email u otro SMTP): manda sobre MAIL_* al crearse el gestor de correo.
+        $this->app->resolving('mail.manager', fn () => \App\Core\Support\PanelMail::apply());
+
         // Conteo de correos enviados para «Salud del sistema».
         Event::listen(MessageSent::class, fn () => SystemPulse::mailSent());
 

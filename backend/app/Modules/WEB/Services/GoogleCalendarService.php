@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Support\Providers;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -36,7 +37,7 @@ class GoogleCalendarService
 
     public function configured(): bool
     {
-        return filled(config('escudo.google.client_id')) && filled(config('escudo.google.client_secret'));
+        return filled(Providers::value('google', 'client_id', config('escudo.google.client_id'))) && filled(Providers::value('google', 'client_secret', config('escudo.google.client_secret')));
     }
 
     /** Enlace para que el anfitrión autorice su calendario. El estado va cifrado y vence en 15 minutos. */
@@ -45,7 +46,7 @@ class GoogleCalendarService
         $state = Crypt::encryptString(json_encode(['h' => $hostId, 'u' => $userId, 'x' => time() + 900]));
 
         return self::AUTH.'?'.http_build_query([
-            'client_id' => config('escudo.google.client_id'), 'redirect_uri' => config('escudo.google.redirect_uri'), 'response_type' => 'code',
+            'client_id' => Providers::value('google', 'client_id', config('escudo.google.client_id')), 'redirect_uri' => config('escudo.google.redirect_uri'), 'response_type' => 'code',
             'scope' => self::SCOPES, 'access_type' => 'offline', 'prompt' => 'consent', 'include_granted_scopes' => 'true', 'state' => $state,
         ]);
     }
@@ -58,7 +59,7 @@ class GoogleCalendarService
             throw new \RuntimeException('El enlace para conectar venció. Vuelve a intentarlo desde el panel.');
         }
         $r = Http::asForm()->timeout(15)->post(self::TOKEN, [
-            'code' => $code, 'client_id' => config('escudo.google.client_id'), 'client_secret' => config('escudo.google.client_secret'),
+            'code' => $code, 'client_id' => Providers::value('google', 'client_id', config('escudo.google.client_id')), 'client_secret' => Providers::value('google', 'client_secret', config('escudo.google.client_secret')),
             'redirect_uri' => config('escudo.google.redirect_uri'), 'grant_type' => 'authorization_code',
         ]);
         if (! $r->successful() || ! $r->json('refresh_token')) {
@@ -111,7 +112,7 @@ class GoogleCalendarService
             return Crypt::decryptString($t->access_token_encrypted);
         }
         $r = Http::asForm()->timeout(15)->post(self::TOKEN, [
-            'client_id' => config('escudo.google.client_id'), 'client_secret' => config('escudo.google.client_secret'),
+            'client_id' => Providers::value('google', 'client_id', config('escudo.google.client_id')), 'client_secret' => Providers::value('google', 'client_secret', config('escudo.google.client_secret')),
             'refresh_token' => Crypt::decryptString($t->refresh_token_encrypted), 'grant_type' => 'refresh_token',
         ]);
         if (! $r->successful()) {

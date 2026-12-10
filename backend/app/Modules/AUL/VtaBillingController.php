@@ -53,7 +53,7 @@ class VtaBillingController extends Controller
         return response()->json(['data' => [
             'online_available' => (bool) $active,
             'notice' => $active ? null : 'El pago en línea aún no está disponible: no hay una pasarela conectada. Los pedidos se cobran con «Registrar pago» (pago manual).',
-            'providers' => array_map(fn ($code, $label) => ['code' => $code, 'label' => $label, 'integrated' => Gateways::integrated($code), 'test_only' => $code === 'fake'],
+            'providers' => array_map(fn ($code, $label) => ['code' => $code, 'label' => $label, 'integrated' => Gateways::integrated($code), 'test_only' => $code === 'fake', 'prepared' => $code === 'culqi'],
                 array_keys(Gateways::PROVIDERS), Gateways::PROVIDERS),
             'methods' => self::METHODS,
             'gateways' => array_map(function ($g) {
@@ -182,7 +182,34 @@ class VtaBillingController extends Controller
             'documents' => array_map(fn ($d) => (array) $d + ['type_label' => Invoicing::TYPES[$d->document_type] ?? $d->document_type,
                 'status_label' => Invoicing::STATUS[$d->status] ?? $d->status, 'manual' => ! (Invoicing::provider($d->provider)?->automatic() ?? false)], $docs),
             'orders_without_document' => $missing,
+            'account' => $this->accountView(),
         ]]);
+    }
+
+    /** Cuenta de Nubefact de la empresa: la ruta y si hay token (nunca el token). */
+    private function accountView(): array
+    {
+        $a = DB::selectOne('select provider, api_url, token_enc, updated_at from einvoice_accounts');
+
+        return ['provider' => $a->provider ?? 'nubefact', 'api_url' => $a->api_url ?? null, 'token_set' => (bool) ($a?->token_enc), 'updated_at' => $a->updated_at ?? null,
+            'enabled' => array_key_exists('nubefact', Invoicing::providers())];
+    }
+
+    /** PUT /vta/einvoice/account — guarda la ruta y el token de Nubefact (token vacío = se conserva el anterior). */
+    public function saveAccount(Request $request): JsonResponse
+    {
+        $this->can('vta.sales_documents.update');
+        $d = $request->validate([
+            'api_url' => ['nullable', 'string', 'max:300', 'regex:#^https://[^\s]+$#'],
+            'token' => ['nullable', 'string', 'max:300'],
+        ], ['api_url.regex' => 'La ruta empieza con https:// (la copias de tu cuenta de Nubefact › API).']);
+        $old = DB::selectOne('select token_enc from einvoice_accounts');
+        $token = trim((string) ($d['token'] ?? '')) !== '' ? Crypt::encryptString(trim($d['token'])) : ($old->token_enc ?? null);
+        DB::statement("insert into einvoice_accounts (company_id, provider, api_url, token_enc, updated_by) values (?, 'nubefact', ?, ?, ?)
+                       on conflict (company_id) do update set api_url = excluded.api_url, token_enc = excluded.token_enc, updated_by = excluded.updated_by, updated_at = now()",
+            [app(CompanyContext::class)->companyId, ($d['api_url'] ?? '') !== '' ? $d['api_url'] : null, $token, (string) auth()->id()]);
+
+        return response()->json(['data' => $this->accountView()]);
     }
 
     public function saveSeries(Request $request): JsonResponse

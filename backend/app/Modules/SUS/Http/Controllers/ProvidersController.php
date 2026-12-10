@@ -39,7 +39,7 @@ class ProvidersController extends Controller
                 'required' => $m['required'] ?? [], 'optional_secrets' => $m['optional_secrets'] ?? [], 'hints' => (object) ($m['hints'] ?? []), 'modes' => $m['modes'] ?? null,
                 'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'notice' => $m['notice'] ?? null,
                 'webhook_url' => isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null, 'webhook_note' => $m['webhook_note'] ?? null,
-                'testable' => in_array($code, ['ai', 'backups', 'whatsapp'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
+                'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
                 'last_test' => $r?->last_tested_at ? ['at' => $r->last_tested_at, 'ok' => (bool) $r->last_test_ok, 'message' => $r->last_test_message] : null,
                 'updated_at' => $r?->updated_at,
             ];
@@ -82,6 +82,10 @@ class ProvidersController extends Controller
             [$d['provider'] ?? null, $d['mode'], json_encode((object) $settings), $secrets ? Crypt::encryptString(json_encode($secrets)) : null,
                 $secrets ? implode(',', array_keys($secrets)) : null, $request->user()->id, $code]
         );
+        if ($code === 'email') {
+            // Los procesos de la cola leen el correo al arrancar: se reinician para que tomen el cambio.
+            \Illuminate\Support\Facades\Artisan::call('queue:restart');
+        }
         // En la bitácora: qué cambió, nunca las claves.
         $accounts->audit($request->user()->id, 'platform_provider_updated', 'platform_providers', null, ['code' => $code, 'provider' => $d['provider'] ?? null, 'mode' => $d['mode'],
             'secrets_changed' => array_keys(array_filter($d['secrets'] ?? []))]);
@@ -92,11 +96,12 @@ class ProvidersController extends Controller
     public function test(Request $request, string $code): JsonResponse
     {
         Providers::CATALOG[$code] ?? throw ApiProblem::notFound('Proveedor desconocido.');
-        $d = $request->validate(['to' => ['nullable', 'string', 'max:30']]);
+        $d = $request->validate(['to' => ['nullable', 'string', 'max:120']]);
         $p = Providers::get($code);
         [$ok, $msg] = match (true) {
             ! $p['provider'] => [false, 'Elige el proveedor primero.'],
             $code === 'ai' && $p['provider'] === 'anthropic' => $this->testAnthropic($p),
+            $code === 'email' => $this->testEmail($p, $d['to'] ?? null),
             $code === 'backups' => app(RemoteBackupStore::class)->using(RemoteBackupStore::fromPanel())->testConnection(),
             $code === 'whatsapp' && $p['provider'] === 'meta' => $this->testWhatsApp($p, $d['to'] ?? null),
             $code === 'whatsapp' => [null, 'El envío automático está integrado con la API Cloud de Meta. Con este proveedor falta integrarlo.'],
@@ -142,9 +147,67 @@ class ProvidersController extends Controller
                 $this->fail('settings.retention_days', 'Escribe un número de días entre 1 y 3650.');
             }
         }
+        if ($code === 'email') {
+            if (($settings['port'] ?? '') !== '' && (! ctype_digit($settings['port']) || (int) $settings['port'] < 1 || (int) $settings['port'] > 65535)) {
+                $this->fail('settings.port', 'El puerto es un número, por ejemplo 2525 o 587.');
+            }
+            if (($settings['from_address'] ?? '') !== '' && ! filter_var($settings['from_address'], FILTER_VALIDATE_EMAIL)) {
+                $this->fail('settings.from_address', 'Escribe un correo válido, por ejemplo avisos@tudominio.com.');
+            }
+            if (($settings['host'] ?? '') !== '' && ! preg_match('/^[a-z0-9.-]+$/i', $settings['host'])) {
+                $this->fail('settings.host', 'Escribe solo el nombre del servidor, por ejemplo smtp.elasticemail.com (sin https://).');
+            }
+        }
+        if ($code === 'google' && ($settings['client_id'] ?? '') !== '' && ! str_ends_with($settings['client_id'], '.apps.googleusercontent.com')) {
+            $this->fail('settings.client_id', 'El ID de cliente de Google termina en .apps.googleusercontent.com.');
+        }
         if ($code === 'whatsapp' && ($settings['phone_id'] ?? '') !== '' && ! ctype_digit($settings['phone_id'])) {
             $this->fail('settings.phone_id', 'El ID del número son solo dígitos (no es el número de teléfono).');
         }
+    }
+
+    /**
+     * Correo saliente: sin destinatario, comprueba que el servidor SMTP responde; con destinatario, envía un mensaje de
+     * prueba con los datos guardados (aunque aún esté desactivado, para probar antes de activarlo).
+     *
+     * @return array{0: bool, 1: string}
+     */
+    private function testEmail(array $p, ?string $to): array
+    {
+        $s = $p['settings'];
+        if (($s['host'] ?? '') === '' || ($s['port'] ?? '') === '') {
+            return [false, 'Completa el servidor y el puerto.'];
+        }
+        $port = (int) $s['port'];
+        $to = trim((string) $to);
+        if ($to === '') {
+            $sock = @fsockopen(($port === 465 ? 'ssl://' : '').$s['host'], $port, $errno, $err, 8);
+            if (! $sock) {
+                return [false, "No se pudo conectar con {$s['host']}:{$port} ({$err})."];
+            }
+            stream_set_timeout($sock, 8);
+            $banner = (string) fgets($sock, 512);
+            fclose($sock);
+
+            return str_starts_with($banner, '220') ? [true, "El servidor {$s['host']}:{$port} responde. Para probar el envío, escribe un correo."]
+                : [false, 'El servidor respondió algo inesperado: '.mb_substr(trim($banner), 0, 120)];
+        }
+        if (! filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            $this->fail('to', 'Escribe un correo válido.');
+        }
+        if (($s['from_address'] ?? '') === '') {
+            return [false, 'Completa el correo remitente.'];
+        }
+        config(['mail.mailers.panel_test' => ['transport' => 'smtp', 'scheme' => $port === 465 ? 'smtps' : null, 'host' => $s['host'], 'port' => $port,
+            'username' => ($s['username'] ?? '') !== '' ? $s['username'] : null, 'password' => $p['secrets']['password'] ?? null, 'timeout' => 20]]);
+        try {
+            \Illuminate\Support\Facades\Mail::mailer('panel_test')->raw('Correo de prueba de EscudoSST: el correo saliente está bien configurado.',
+                fn ($m) => $m->to($to)->from($s['from_address'], ($s['from_name'] ?? '') !== '' ? $s['from_name'] : 'EscudoSST')->subject('Prueba de correo saliente'));
+        } catch (\Throwable $e) {
+            return [false, 'No se pudo enviar: '.mb_substr($e->getMessage(), 0, 200)];
+        }
+
+        return [true, "Correo de prueba enviado a {$to}. Revisa la bandeja (y la carpeta de spam)."];
     }
 
     private function fail(string $field, string $msg): never

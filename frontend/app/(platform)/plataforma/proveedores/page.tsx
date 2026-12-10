@@ -152,7 +152,7 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
         ))}
         {Object.entries(p.secret_fields).map(([k, label]) => (
           <FormField key={k} label={optionalSecrets.has(k) ? `${label} (opcional)` : label}
-            hint={p.secrets_set?.[k] ? `${lastFour(p.secrets_set[k])}. Déjalo vacío para conservarla.` : "Se guarda cifrada y no se vuelve a mostrar."}>
+            hint={[p.hints?.[k], p.secrets_set?.[k] ? `${lastFour(p.secrets_set[k])}. Déjalo vacío para conservarla.` : "Se guarda cifrada y no se vuelve a mostrar."].filter(Boolean).join(" ")}>
             <input className="input" type="password" autoComplete="off" disabled={!canEdit} value={secrets[k] ?? ""} placeholder={lastFour(p.secrets_set?.[k]) ?? ""}
               onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
           </FormField>
@@ -168,7 +168,7 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
       )}
       {canEdit && p.testable && p.test_input && (
         <FormField label={p.test_input.label} hint={p.test_input.hint}>
-          <input className="input" inputMode="tel" value={testValue} placeholder={p.test_input.placeholder} onChange={(e) => setTestValue(e.target.value)} />
+          <input className="input" inputMode={p.code === "email" ? "email" : "tel"} value={testValue} placeholder={p.test_input.placeholder} onChange={(e) => setTestValue(e.target.value)} />
         </FormField>
       )}
       {p.last_test && (

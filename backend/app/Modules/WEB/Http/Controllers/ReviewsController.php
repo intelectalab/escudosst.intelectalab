@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Http\Controllers\Concerns\SitePanelHelpers;
@@ -37,7 +38,7 @@ class ReviewsController extends Controller
 
         return response()->json(['data' => [
             'source' => $s,
-            'key_ready' => (bool) config('escudo.google.places_api_key'),
+            'key_ready' => (bool) Providers::value('google', 'places_api_key', config('escudo.google.places_api_key')),
             'snapshots' => $s ? $this->db()->select(
                 'select author_name, rating, body, review_published_at, expires_at from review_snapshots where review_source_id = ? and deleted_at is null order by review_published_at desc nulls last', [$s->id]
             ) : [],
@@ -54,7 +55,7 @@ class ReviewsController extends Controller
             'active' => ['boolean'],
         ], self::MESSAGES + ['place_id.regex' => 'El ID del lugar tiene solo letras, números, guiones y guion bajo (empieza con «ChIJ»).']);
         $active = (bool) ($d['active'] ?? false);
-        if ($active && ! config('escudo.google.places_api_key')) {
+        if ($active && ! Providers::value('google', 'places_api_key', config('escudo.google.places_api_key'))) {
             $this->fail('active', 'Falta la llave de la API de Google en el servidor: pídesela al equipo técnico antes de activar.');
         }
         $row = [
@@ -110,7 +111,7 @@ class ReviewsController extends Controller
     /** Lee las reseñas de Google Places y reemplaza la copia. Devuelve cuántas guardó. */
     private function refreshSource(object $s): int
     {
-        $key = config('escudo.google.places_api_key');
+        $key = Providers::value('google', 'places_api_key', config('escudo.google.places_api_key'));
         if (! $key) {
             $this->db()->update("update review_sources set status = 'error', last_error = ? where id = ?", ['Falta la llave de la API de Google en el servidor.', $s->id]);
             $this->fail('active', 'Falta la llave de la API de Google en el servidor: pídesela al equipo técnico.');

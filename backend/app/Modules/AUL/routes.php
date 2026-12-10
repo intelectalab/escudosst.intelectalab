@@ -55,6 +55,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->con
     Route::post('gateway/test', 'testGateway')->middleware('throttle:10,1');
     Route::get('einvoice', 'einvoice');
     Route::post('einvoice/series', 'saveSeries');
+    Route::put('einvoice/account', 'saveAccount');
     Route::put('einvoice/series/{id}', 'updateSeries')->whereUuid('id');
     Route::post('orders/{id}/sales-document', 'issue')->whereUuid('id')->middleware('throttle:30,1');
     Route::post('sales-documents/manual', 'manual')->middleware('throttle:30,1');

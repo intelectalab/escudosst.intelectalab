@@ -1829,6 +1829,8 @@ function ApiFitnessApproval({ row, onChanged, onError }: { row: RecordRow; onCha
 /** Resultado clínico del EMO: solo médico ocupacional y personal de salud (los demás ven solo la aptitud). */
 function EmoClinicalForRole({ orderId, readOnly, onSaved }: { orderId: string; readOnly: boolean; onSaved: () => void }) {
   const { company } = useApp();
-  if (!["occupational_doctor", "health_staff"].includes(company.role.code)) return null;
+  // Datos médicos (RN-USR-04): el resto de roles solo ve la aptitud; se dice para que no parezca que falta algo.
+  if (!["occupational_doctor", "health_staff"].includes(company.role.code))
+    return <p className="rounded-xl border border-line bg-bg p-3 text-xs text-muted">Los resultados y archivos clínicos del examen solo los ven el médico ocupacional y el personal de salud (con su clave médica). Aquí se muestra la aptitud.</p>;
   return <EmoClinical orderId={orderId} readOnly={readOnly} onSaved={onSaved} />;
 }

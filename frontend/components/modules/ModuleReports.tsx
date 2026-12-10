@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
+import { openDocumentPreview } from "@/components/DocumentPreview";
 import { Kpi } from "./Summary";
 import { EmoReports, FotReports } from "./FotEmoReports";
 
@@ -171,6 +172,8 @@ function LegalPeriodReport() {
       <label className="text-xs font-semibold text-muted">Desde<input type="date" className="input mt-1 block !w-auto" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
       <label className="text-xs font-semibold text-muted">Hasta<input type="date" className="input mt-1 block !w-auto" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
       <Button icon="download" loading={busy} onClick={download}>Evaluación de cumplimiento legal del periodo (Excel)</Button>
+      {/* La matriz completa en PDF (se abre en la vista previa del sistema; también está en la ficha de cada requisito). */}
+      <Button icon="file" variant="secondary" onClick={() => openDocumentPreview("/imprimir/matriz-legal", "Matriz de requisitos legales")}>Matriz legal en PDF</Button>
       {msg && <span role="alert" className="text-sm text-bad">{msg}</span>}
     </div>
   );

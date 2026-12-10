@@ -4,7 +4,7 @@
 // misma sede, ciclos y profundidad máxima), mapa de la sede con sus coordenadas y la ficha de cada puesto.
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { records, recordsHref, type RecordRow } from "@/lib/records";
 
@@ -30,6 +30,7 @@ export function TenTree({ readOnly }: { readOnly: boolean }) {
   const [over, setOver] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [mapSite, setMapSite] = useState<RecordRow | null>(null);
+  const mapBox = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   const load = useCallback(() => {
@@ -125,13 +126,15 @@ export function TenTree({ readOnly }: { readOnly: boolean }) {
               <div {...dropProps(`site:${si.id}`, { site: si.id, parent: null })}
                 className={`flex items-center gap-2 rounded-lg px-2 py-1.5 font-semibold ${over === `site:${si.id}` ? "bg-brand-soft" : "bg-bg"}`}>
                 <span className="flex-1">{s(si.name)}{si.is_main ? " · principal" : ""}{si.status !== "active" ? ` · ${SITE_STATUS[s(si.status)] ?? s(si.status)}` : ""}</span>
-                <button type="button" className="text-xs font-normal text-brand underline" onClick={() => records.get("TEN", "sites", si.id).then((r) => setMapSite(r.data)).catch(() => setMapSite(si))}>Mapa</button>
+                <button type="button" className="text-xs font-normal text-brand underline" onClick={() => records.get("TEN", "sites", si.id).then((r) => setMapSite(r.data)).catch(() => setMapSite(si))
+                  // En pantallas angostas el mapa queda debajo de la lista: se baja hasta él para que se vea.
+                  .finally(() => setTimeout(() => mapBox.current?.scrollIntoView({ block: "nearest" }), 60))}>Mapa</button>
               </div>
               <ul className="ml-2 mt-1 space-y-1">{(children[`site:${si.id}`] ?? []).map((a) => renderArea(a, 0))}</ul>
             </li>
           ))}
         </ul>
-        <div className="rounded-lg border border-line p-2">
+        <div ref={mapBox} className="scroll-mt-24 rounded-lg border border-line p-2">
           {!site ? (
             <p className="p-3 text-xs text-muted">Elige «Mapa» en una sede para ver su ubicación.</p>
           ) : hasMap ? (

@@ -14,7 +14,7 @@ const errText = (e: unknown) => Object.values((e as ApiError).errors ?? {})[0]?.
 const limaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date());
 const soles = (n: number) => `S/ ${Number(n).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-type Provider = { code: string; label: string; integrated: boolean; test_only: boolean };
+type Provider = { code: string; label: string; integrated: boolean; test_only: boolean; prepared?: boolean };
 type Gw = {
   id: string; provider: string; name: string; mode: "test" | "production"; public_key: string | null; merchant_id: string | null; allowed_methods: string[]; is_active: boolean;
   integrated: boolean; secret_key_set: string | null; webhook_secret_set: string | null; webhook_url: string; last_tested_at: string | null; last_test_status: string | null;
@@ -65,7 +65,7 @@ export function VtaGatewayPanel() {
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-xs">Pasarela
             <select className="input mt-1 !w-72" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, mode: e.target.value === "fake" ? "test" : f.mode })}>
-              {d.providers.map((p) => <option key={p.code} value={p.code}>{p.label}{p.integrated ? "" : " (aún no integrada)"}</option>)}
+              {d.providers.map((p) => <option key={p.code} value={p.code}>{p.label}{p.integrated ? "" : p.prepared ? " (lista: se activa más adelante; mientras, pago manual)" : " (aún no integrada)"}</option>)}
             </select>
           </label>
           <label className="text-xs">Entorno
@@ -109,6 +109,7 @@ type Doc = {
 type InvData = {
   issuer: { ruc: string; legal_name: string; trade_name: string | null }; notice: string; providers: Record<string, string>; series: Series[]; documents: Doc[];
   orders_without_document: { id: string; order_number: string; total: number; buyer: string; billing_document_type: string }[];
+  account: { provider: string; api_url: string | null; token_set: boolean; enabled: boolean };
 };
 const SERIES_TYPE: Record<string, string> = { receipt: "Boletas", invoice: "Facturas", "credit_note:receipt": "Notas de crédito de boletas", "credit_note:invoice": "Notas de crédito de facturas" };
 
@@ -134,6 +135,8 @@ export function VtaInvoicesPanel() {
       <div className="space-y-4 border-t border-line px-4 py-3 text-sm">
         <p className="rounded-lg bg-amber-soft px-3 py-2 text-xs"><b>Validar con contador.</b> {d.notice}</p>
         <p className="text-xs text-muted">Se emiten con el RUC {d.issuer.ruc} ({d.issuer.trade_name ?? d.issuer.legal_name}) y sus series, nunca con los de EscudoSST. Con el proveedor «manual» el comprobante queda pendiente: emítelo fuera del sistema y regístralo aquí con su número y archivos.</p>
+
+        <EinvoiceAccount account={d.account} onSaved={() => done("Cuenta de Nubefact guardada.")} onFail={fail} />
 
         <div className="space-y-2">
           <p className="font-semibold">Series</p>
@@ -178,6 +181,30 @@ export function VtaInvoicesPanel() {
         {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
       </div>
     </details>
+  );
+}
+
+/** Cuenta de Nubefact de la empresa (ruta y token). Se puede llenar ya; mientras no se active se sigue emitiendo a mano. */
+function EinvoiceAccount({ account, onSaved, onFail }: { account: InvData["account"]; onSaved: () => void; onFail: (e: unknown) => void }) {
+  const [url, setUrl] = useState(account.api_url ?? "");
+  const [token, setToken] = useState("");
+  const save = () => api("/vta/einvoice/account", { method: "PUT", withCompany: true, body: { api_url: url.trim() || null, token: token.trim() || null } })
+    .then(() => { setToken(""); onSaved(); }).catch(onFail);
+  return (
+    <div className="space-y-2 rounded-lg border border-line p-3">
+      <p className="font-semibold">Cuenta de facturación electrónica (Nubefact)</p>
+      <p className="text-xs text-muted">
+        {account.enabled
+          ? "Nubefact está activo: elige «Nubefact» como proveedor en tus series para que los comprobantes se envíen solos a SUNAT."
+          : "Por ahora los comprobantes se emiten a mano. Ya puedes guardar tu cuenta: cuando se active Nubefact, se usará sin volver a escribirla."}
+        {" "}Los datos están en tu cuenta de Nubefact › API (Ruta y Token).
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs">Ruta<input className="input mt-1 !w-96 max-w-full" placeholder="https://api.nubefact.com/api/v1/…" value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+        <label className="text-xs">Token<input className="input mt-1 !w-72" type="password" autoComplete="off" placeholder={account.token_set ? "Guardado: déjalo vacío para conservarlo" : ""} value={token} onChange={(e) => setToken(e.target.value)} /></label>
+        <Button size="sm" onClick={save}>Guardar cuenta</Button>
+      </div>
+    </div>
   );
 }
 

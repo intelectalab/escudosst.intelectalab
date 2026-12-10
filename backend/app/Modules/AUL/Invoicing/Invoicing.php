@@ -45,7 +45,11 @@ final class Invoicing
     {
         $out = [];
         foreach (array_keys(config('vta.einvoice_drivers', [])) as $code) {
-            $out[$code] = $code === 'manual' ? 'Manual (se emite fuera del sistema y se carga aquí)' : $code;
+            $out[$code] = match ($code) {
+                'manual' => 'Manual (se emite fuera del sistema y se carga aquí)',
+                'nubefact' => 'Nubefact (se envía solo a SUNAT)',
+                default => $code,
+            };
         }
 
         return $out;

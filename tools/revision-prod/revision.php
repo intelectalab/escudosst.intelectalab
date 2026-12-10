@@ -145,7 +145,19 @@ try {
     $z->close();
     @unlink($tmpx);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P5, P6...).
+    // ------------------------------------------------ Paso 7 · datos externos en campos, facturación y pasarela en manual, plazos editables
+    [$st, $j] = req('GET', '/api/v1/internal/providers', [], $owner);
+    $codes = array_column($j['data'] ?? [], 'code');
+    check('P7 Panel: Proveedores y claves trae Google y Correo saliente', $st === 200 && in_array('google', $codes, true) && in_array('email', $codes, true), "HTTP {$st} ".implode(',', $codes));
+    check('P7 Facturación: sigue en manual (Nubefact apagado)', array_keys(App\Modules\AUL\Invoicing\Invoicing::providers()) === ['manual']);
+    check('P7 Pasarela: Culqi lista pero apagada (pago manual)', ! App\Modules\AUL\Payments\Gateways::integrated('culqi') && class_exists(App\Modules\AUL\Payments\CulqiGateway::class));
+    check('P7 Tabla de la cuenta de Nubefact creada', (bool) DB::selectOne("select to_regclass('public.einvoice_accounts') is not null as ok")->ok);
+    [$st, $j] = req('GET', '/api/v1/company-settings/FIR', [], $jefe, HUAYLAS);
+    check('P7 Firmas: plazo de la solicitud de firma editable', $st === 200 && in_array('signature_request_ttl_days', array_column($j['data'] ?? [], 'key'), true), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/company-settings/USR', [], $jefe, HUAYLAS);
+    check('P7 Usuarios: minutos de la clave médica (visible si el rol ve roles)', $st === 200, "HTTP {$st}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P8...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

@@ -29,8 +29,8 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::post('support-tickets/{id}/close', [SupportTicketsController::class, 'close'])->whereUuid('id');
     // Proveedores y claves (IA, pagos, facturación electrónica, WhatsApp, firma digital): solo el dueño cambia claves.
     Route::get('providers', [ProvidersController::class, 'index']);
-    Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups'])->middleware('platform.owner');
-    Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups'])->middleware(['platform.owner', 'throttle:10,1']);
+    Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware('platform.owner');
+    Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware(['platform.owner', 'throttle:10,1']);
     // SCR-SUS-01 · Planes y módulos
     Route::get('plans', [PlanModulesController::class, 'index']);
     // docs/05 §1: planes, cuentas, cobros y catálogos globales los cambia el Dueño; Soporte solo consulta (sus.subscriptions.view).
