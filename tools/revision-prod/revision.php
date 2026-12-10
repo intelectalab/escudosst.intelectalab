@@ -118,6 +118,33 @@ try {
     [$st, $j] = req('GET', '/api/v1/me/companies', [], $jefe);
     check('M1 Menú: cada empresa dice si es de una consultora (para «Panel de la consultora»)', $st === 200 && array_key_exists('consultancy', $j['data'][0] ?? []), "HTTP {$st}");
 
+    // ------------------------------------------------ Paso 5 · marcas de agua (archivos médicos y exportaciones del auditor externo)
+    $d = new Dompdf\Dompdf;
+    $d->loadHtml('<p>Revision paso 5</p>');
+    $d->render();
+    $pdfIn = (string) $d->output();
+    try {
+        $pdfOut = App\Core\Support\Watermark::apply($pdfIn, 'application/pdf', App\Core\Support\Watermark::text('Revision', 'Confidencial: dato médico'));
+        check('P5 Marca de agua: el PDF médico sale marcado (qpdf instalado)', str_starts_with($pdfOut, '%PDF') && strlen($pdfOut) > strlen($pdfIn));
+    } catch (Throwable $e) {
+        check('P5 Marca de agua: el PDF médico sale marcado (qpdf instalado)', false, $e->getMessage());
+    }
+    $img = imagecreatetruecolor(200, 120);
+    ob_start();
+    imagepng($img);
+    $png = (string) ob_get_clean();
+    $pngOut = App\Core\Support\Watermark::apply($png, 'image/png', 'Revision · Confidencial');
+    check('P5 Marca de agua: la imagen médica sale marcada', $pngOut !== $png && (getimagesizefromstring($pngOut)[0] ?? 0) === 200);
+    App\Core\Support\Xlsx::$watermark = 'Revision · Confidencial: dato médico';
+    $x = App\Core\Support\Xlsx::build('Prueba', [['Titulo'], ['A']], 1);
+    $tmpx = tempnam(sys_get_temp_dir(), 'x');
+    file_put_contents($tmpx, $x);
+    $z = new ZipArchive;
+    $z->open($tmpx);
+    check('P5 Marca de agua: el Excel médico lleva la marca arriba y al imprimir', str_contains((string) $z->getFromName('xl/worksheets/sheet1.xml'), 'Revision · Confidencial') && str_contains((string) $z->getFromName('xl/worksheets/sheet1.xml'), '<oddHeader>'));
+    $z->close();
+    @unlink($tmpx);
+
     // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P5, P6...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);

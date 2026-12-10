@@ -62,12 +62,15 @@ it('registra el resultado clínico con re-autenticación, publica solo la aptitu
     $body['fitness_valid_until'] = now()->addYear()->toDateString();
     $exam = $this->putJson("/api/v1/emo/orders/{$order}/clinical", $body, $m)->assertCreated()->assertJsonPath('data.fitness_published', true)->json('data.id');
 
-    $pdf = UploadedFile::fake()->createWithContent('audiometria.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    $pdf = UploadedFile::fake()->createWithContent('audiometria.pdf', samplePdfForTests());
     $file = $this->post("/api/v1/emo/exams/{$exam}/files", ['file_kind' => 'audiometry', 'file' => $pdf], $m)->assertCreated()->json('data.id');
     // El archivo queda cifrado en el disco médico; la descarga lo devuelve legible.
     $stored = Storage::disk('local')->allFiles('medical');
     expect($stored)->toHaveCount(1)->and(Storage::disk('local')->get($stored[0]))->not->toContain('%PDF');
-    expect($this->get("/api/v1/emo/files/{$file}", $m)->assertOk()->getContent())->toStartWith('%PDF');
+    $out = $this->get("/api/v1/emo/files/{$file}", $m)->assertOk()->getContent();
+    expect($out)->toStartWith('%PDF');
+    // docs/05 §4.1: sale con marca de agua con el nombre de quien descarga y la fecha.
+    expect(pdfOverlaidPagesForTests($out))->toBeGreaterThan(0);
 
     $show = $this->getJson("/api/v1/emo/orders/{$order}/clinical", $m)->assertOk();
     expect($show->json('data.exam.diagnoses.0.code'))->toBe('H83.3')
@@ -142,7 +145,9 @@ it('la versión completa del registro de EMO solo la descarga el médico con su 
     file_put_contents($zip, $res->getContent());
     $z = new ZipArchive();
     $z->open($zip);
-    expect($z->getFromName('xl/worksheets/sheet1.xml').$z->getFromName('xl/sharedStrings.xml'))->toContain('H83.3');
+    expect($z->getFromName('xl/worksheets/sheet1.xml').$z->getFromName('xl/sharedStrings.xml'))->toContain('H83.3')
+        // docs/05 §4.1: la exportación médica lleva el nombre del médico y la fecha (fila 1 y encabezado de impresión).
+        ->toContain('Confidencial: dato médico')->toContain('<oddHeader>');
     expect(DB::selectOne("select count(*) as n from sensitive_access_logs where resource = 'medical_export' and action = 'export'")->n)->toBeGreaterThan(0);
 });
 

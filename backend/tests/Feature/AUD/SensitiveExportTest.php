@@ -32,7 +32,26 @@ it('exporta los accesos a datos sensibles en CSV a quien tiene permiso y lo regi
     expect($res->headers->get('content-type'))->toContain('text/csv');
     $csv = $res->streamedContent();
     expect($csv)->toContain('Dato consultado')->toContain('EMO de Luz Exportada')->toContain('Control periódico')->toContain('190.236.xx.xx')
-        ->not->toContain('190.236.10.20')->not->toContain('Rechazado');
+        ->not->toContain('190.236.10.20')->not->toContain('Rechazado')
+        // docs/05 §4.5: lo que exporta el auditor externo lleva su nombre y la fecha.
+        ->toContain('Auditoría externa · copia de solo lectura');
+
+    // Lo mismo en Excel, y quien no es auditor exporta sin marca.
+    $xlsx = fn ($h) => $this->postJson('/api/v1/export/xlsx', ['title' => 'Lista', 'columns' => ['Nombre'], 'rows' => [['Uno']]], $h)->assertOk()->getContent();
+    $sheet = function (string $bytes) {
+        $f = tempnam(sys_get_temp_dir(), 'x');
+        file_put_contents($f, $bytes);
+        $z = new ZipArchive;
+        $z->open($f);
+        $xml = (string) $z->getFromName('xl/worksheets/sheet1.xml');
+        @unlink($f);
+
+        return $xml;
+    };
+    expect($sheet($xlsx($h2)))->toContain('Auditoría externa · copia de solo lectura');
+    app('auth')->forgetGuards();
+    \App\Core\Auth\Permissions::flush();
+    expect($sheet($xlsx($h)))->not->toContain('Auditoría externa');
 
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     expect(DB::selectOne("select count(*) as n from audit_logs where entity_type = 'sensitive_access_logs' and action = 'export' and actor_user_id = ?", [$uid])->n)->toBe(1);

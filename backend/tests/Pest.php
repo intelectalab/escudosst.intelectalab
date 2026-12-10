@@ -244,3 +244,38 @@ function sunBuild(string $dossier, array $body, array $headers): \Illuminate\Tes
 
     return test()->getJson("/api/v1/sun/dossiers/{$dossier}/status", $headers)->assertOk();
 }
+
+/** PDF real y pequeño (los archivos médicos se descargan con marca de agua y qpdf necesita un PDF válido). */
+function samplePdfForTests(string $text = 'Informe de prueba'): string
+{
+    $d = new Dompdf\Dompdf;
+    $d->loadHtml('<p>'.htmlspecialchars($text).'</p>');
+    $d->render();
+
+    return (string) $d->output();
+}
+
+/** Texto de un PDF (pdftotext -raw), para revisar que el contenido siga legible. */
+function pdfTextForTests(string $pdf): string
+{
+    $f = tempnam(sys_get_temp_dir(), 'pdf');
+    file_put_contents($f, $pdf);
+    $txt = (string) shell_exec('pdftotext -raw -q '.escapeshellarg($f).' - 2>/dev/null');
+    @unlink($f);
+
+    return $txt;
+}
+
+/** Formularios superpuestos (/Fx) que dibuja el PDF: qpdf --overlay los agrega con la marca de agua; un PDF sin marca no tiene. */
+function pdfOverlaidPagesForTests(string $pdf): int
+{
+    $f = tempnam(sys_get_temp_dir(), 'pdf');
+    file_put_contents($f, $pdf);
+    $q = $f.'.qdf';
+    shell_exec('qpdf --qdf --object-streams=disable '.escapeshellarg($f).' '.escapeshellarg($q).' 2>/dev/null');
+    $n = preg_match_all('#/Fx\d+ Do#', (string) @file_get_contents($q));
+    @unlink($f);
+    @unlink($q);
+
+    return (int) $n;
+}

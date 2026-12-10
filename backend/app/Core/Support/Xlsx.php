@@ -7,9 +7,19 @@ use ZipArchive;
 /** Libro de Excel (.xlsx) mínimo, sin librerías: una hoja, texto y números, fila de títulos en negrita, filtros y panel fijo. */
 final class Xlsx
 {
+    /** Marca de agua para el próximo libro (p. ej. la exportación médica con el nombre del médico); se limpia al usarse. */
+    public static ?string $watermark = null;
+
     /** Libro .xlsx mínimo (Office Open XML) con texto en línea; la fila $headerRow va en negrita. */
     public static function build(string $sheet, array $rows, int $headerRow): string
     {
+        // docs/05 §4.1 y §4.5: exportación médica y del auditor externo con marca (fila 1 y encabezado y pie de cada página impresa).
+        $stamp = self::$watermark ?? Watermark::forAuditor();
+        self::$watermark = null;
+        if ($stamp !== null) {
+            array_unshift($rows, [$stamp]);
+            $headerRow++;
+        }
         // M-AUD RN-AUD-05: número de filas exportadas (las que siguen a la fila de títulos) para la bitácora.
         \App\Core\Http\Middleware\AuditExports::$rows = max(0, count($rows) - $headerRow);
         $esc = fn ($s) => htmlspecialchars((string) $s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
@@ -30,7 +40,7 @@ final class Xlsx
                     continue;
                 }
                 $ref = $col($ci).$n;
-                $style = $n === $headerRow || $n === 1 ? ' s="1"' : ' s="2"';
+                $style = $n === $headerRow || $n === 1 || ($stamp !== null && $n === 2) ?' s="1"' : ' s="2"';
                 $cells .= is_int($val) || is_float($val)
                     ? "<c r=\"{$ref}\"{$style}><v>{$val}</v></c>"
                     : "<c r=\"{$ref}\" t=\"inlineStr\"{$style}><is><t xml:space=\"preserve\">{$esc($val)}</t></is></c>";
@@ -44,6 +54,7 @@ final class Xlsx
             .'<cols><col min="1" max="1" width="6" customWidth="1"/><col min="2" max="40" width="22" customWidth="1"/></cols>'
             ."<sheetData>{$xmlRows}</sheetData>"
             ."<autoFilter ref=\"A{$headerRow}:{$last}".count($rows).'"/>'
+            .($stamp !== null ? '<headerFooter><oddHeader>&amp;C'.$esc(str_replace('&', '&&', $stamp)).'</oddHeader><oddFooter>&amp;C'.$esc(str_replace('&', '&&', $stamp)).'</oddFooter></headerFooter>' : '')
             .'</worksheet>';
 
         $file = tempnam(sys_get_temp_dir(), 'xlsx');

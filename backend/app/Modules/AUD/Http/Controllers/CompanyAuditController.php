@@ -142,7 +142,9 @@ class CompanyAuditController extends Controller
                     values (?, ?, ?, 'user', 'export', 'AUD', 'audit_logs', ?::jsonb, ?::inet, ?)",
             [$ctx->companyId, (string) auth()->id(), $ctx->roleCode, json_encode(['rows' => count($rows), 'filters' => array_filter($request->only(['from', 'to']))]), $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]);
 
-        return response()->streamDownload(function () use ($rows) {
+        $stamp = \App\Core\Support\Watermark::forAuditor();
+
+        return response()->streamDownload(function () use ($rows, $stamp) {
             $h = hash_init('sha256');
             $line = function (array $cells) use ($h) {
                 $s = implode(';', array_map(fn ($c) => '"'.str_replace('"', '""', (string) $c).'"', $cells))."\n";
@@ -150,6 +152,9 @@ class CompanyAuditController extends Controller
                 echo $s;
             };
             echo "\xEF\xBB\xBF";
+            if ($stamp !== null) {
+                $line([$stamp]);
+            }
             $line(['N.°', 'Fecha y hora (UTC)', 'Acción', 'Módulo', 'Registro', 'Id', 'Rol', 'Usuario', 'IP', 'Huella anterior', 'Huella de la fila']);
             foreach ($rows as $r) {
                 $line([$r->chain_seq, $r->occurred_at, $r->action, $r->module_code, $r->entity_type, $r->entity_id, $r->actor_role, $r->actor_name, $r->ip, $r->prev_hash, $r->row_hash]);
@@ -171,9 +176,14 @@ class CompanyAuditController extends Controller
                 $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]
         );
 
-        return response()->streamDownload(function () use ($rows) {
+        $stamp = \App\Core\Support\Watermark::forAuditor();
+
+        return response()->streamDownload(function () use ($rows, $stamp) {
             $out = fopen('php://output', 'w');
             fwrite($out, "ï»¿");
+            if ($stamp !== null) {
+                fputcsv($out, [$stamp], ';');
+            }
             fputcsv($out, ['Fecha y hora (Lima)', 'Usuario', 'Rol', 'Dato consultado', 'Acción', 'Motivo', 'Resultado', 'Motivo del rechazo', 'Re-autenticación', 'IP'], ';');
             foreach ($rows as $r) {
                 fputcsv($out, [

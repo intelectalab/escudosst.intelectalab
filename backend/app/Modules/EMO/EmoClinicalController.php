@@ -4,6 +4,7 @@ namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Watermark;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
@@ -256,7 +257,7 @@ class EmoClinicalController extends Controller
         });
         $this->audit('medical_file', $f->id, $f->worker_id, 'download', $reauth, $request->input('purpose'));
         $this->med($reauth, fn ($db) => $this->log($db, 'medical_file', $f->id, $f->worker_id, 'download', $request->input('purpose')));
-        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $bytes = self::watermarked($f, $this->uid());
         $name = str_replace(['"', "\r", "\n"], '', MedicalCipher::decrypt($f->original_name) ?? 'archivo-medico');
 
         return response($bytes, 200, [
@@ -313,7 +314,7 @@ class EmoClinicalController extends Controller
         if (! $f) {
             throw ApiProblem::notFound('El archivo ya no está disponible.');
         }
-        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $bytes = self::watermarked($f, $u);
         $name = str_replace(['"', "\r", "\n"], '', MedicalCipher::decrypt($f->original_name) ?? 'archivo-medico');
 
         return response($bytes, 200, [
@@ -322,6 +323,15 @@ class EmoClinicalController extends Controller
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'no-store, private',
         ]);
+    }
+
+    /** docs/05 §4.1 y docs/08: el archivo médico sale con marca de agua con el nombre de quien lo descarga y la fecha. */
+    private static function watermarked(object $f, string $userId): string
+    {
+        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $who = (string) (DB::connection('platform')->selectOne('select full_name from users where id = ?', [$userId])->full_name ?? 'Usuario');
+
+        return Watermark::apply($bytes, (string) $f->mime_type, Watermark::text($who, 'Confidencial: dato médico'));
     }
 
     public function history(Request $request, string $worker): JsonResponse

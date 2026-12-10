@@ -94,7 +94,7 @@ it('abre el archivo médico con un enlace firmado de vida medical_signed_url_ttl
     $m = $doc + ['X-Medical-Reauth' => $r];
     $exam = $this->putJson("/api/v1/emo/orders/{$order}/clinical", ['exam_on' => now()->toDateString(), 'fitness_result' => 'fit', 'fitness_valid_until' => now()->addYear()->toDateString()], $m)
         ->assertCreated()->json('data.id');
-    $pdf = UploadedFile::fake()->createWithContent('informe.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    $pdf = UploadedFile::fake()->createWithContent('informe.pdf', samplePdfForTests());
     $file = $this->post("/api/v1/emo/exams/{$exam}/files", ['file_kind' => 'full_report', 'file' => $pdf], $m)->assertCreated()->json('data.id');
 
     // Sin clave médica no hay enlace.

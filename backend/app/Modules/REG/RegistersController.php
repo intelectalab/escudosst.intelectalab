@@ -169,6 +169,8 @@ class RegistersController extends Controller
                 trim($e->examining_doctor_name.($e->examining_doctor_cmp ? " ({$e->examining_doctor_cmp})" : '')), $dxText,
                 $this->label('fitness_status', 'status', $e->fitness_result), $dec($e->work_restrictions), $dec($e->recommendations), (string) $e->fitness_valid_until];
         }
+        // docs/05 §4.1: la exportación médica lleva el nombre del médico y la fecha.
+        Xlsx::$watermark = \App\Core\Support\Watermark::text((string) (auth()->user()->full_name ?? 'Médico'), 'Confidencial: dato médico');
         $bytes = Xlsx::build('EMO completo', $rows, 4);
         $disk = (string) config('escudo.medical.files_disk', 'local');
         \Illuminate\Support\Facades\Storage::disk($disk)->put('medical/'.app(CompanyContext::class)->companyId.'/registros/emo-completo-'.$from.'-'.$to.'-'.now()->format('YmdHis').'.bin',
