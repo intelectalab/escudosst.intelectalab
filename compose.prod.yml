@@ -22,6 +22,13 @@ name: escudo-prod
 # volver a ganar permisos (setuid).
 x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
+  # Registros técnicos con retención corta (docs/10 §9 «Logs técnicos: corta»): Docker los rota por tamaño y guarda solo
+  # los últimos archivos. Se ajusta con LOG_MAX_SIZE y LOG_MAX_FILES en deploy/backend.env.
+  logging:
+    driver: json-file
+    options:
+      max-size: ${LOG_MAX_SIZE:-20m}
+      max-file: "${LOG_MAX_FILES:-5}"
 
 x-api: &api-base
   <<: *hardening

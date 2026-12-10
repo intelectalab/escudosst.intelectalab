@@ -44,6 +44,7 @@ Mail::fake(); Queue::fake(); Notification::fake();
 Http::fake(fn () => Http::response(['ok' => true], 200));
 $before = [
     'tickets' => DB::connection('platform')->selectOne('select count(*) n from support_tickets')->n,
+    'leads' => DB::connection('platform')->selectOne('select count(*) n from marketing_leads where deleted_at is null')->n,
     'tokens' => DB::connection('pgsql')->selectOne("select count(*) n from personal_access_tokens where name = 'revision-prod'")->n,
 ];
 
@@ -82,7 +83,21 @@ try {
     [$st, $j] = req('GET', '/api/v1/mrl/news', [], $jefe, HUAYLAS);
     check('P1 Normas: novedades normativas cargan', in_array($st, [200, 403], true), "HTTP {$st}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P3, P4...).
+    // ------------------------------------------------ Paso 4 · purgas por retención (contactos de la web)
+    // El almacenamiento va simulado: si hay contactos reales vencidos, sus PDF no se tocan (y la base se revierte).
+    Illuminate\Support\Facades\Storage::fake(config('escudo.site_assets_disk', 'local'));
+    $pdb = DB::connection('platform');
+    $rn = random_int(100000, 999999);
+    $oldLead = $pdb->selectOne("insert into marketing_leads (email, full_name, phone, source, last_source, status, last_activity_at, created_at)
+                                values (?, 'Revision Revertida', '900000000', 'partner', 'partner', 'new', now() - interval '6 years', now() - interval '6 years') returning id", ["revision{$rn}@prueba.invalid"])->id;
+    $oldApp = $pdb->selectOne("insert into partner_applications (lead_id, partner_type, company_name, message) values (?, 'consultancy', 'Revision SAC', 'prueba') returning id", [$oldLead])->id;
+    $res = app(App\Modules\WEB\Services\LeadRetention::class)->run();
+    $l = $pdb->selectOne('select full_name, phone, email, deleted_at from marketing_leads where id = ?', [$oldLead]);
+    check('P4 Conservación: el contacto vencido queda anónimo', $l->full_name === null && $l->phone === null && str_ends_with($l->email, '@anonimo.invalid') && $l->deleted_at !== null, json_encode($res));
+    $a = $pdb->selectOne('select company_name, message from partner_applications where id = ?', [$oldApp]);
+    check('P4 Conservación: su solicitud de socio queda sin datos', $a->company_name === null && $a->message === null);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P5, P6...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
@@ -92,6 +107,7 @@ try {
 
 $after = [
     'tickets' => DB::connection('platform')->selectOne('select count(*) n from support_tickets')->n,
+    'leads' => DB::connection('platform')->selectOne('select count(*) n from marketing_leads where deleted_at is null')->n,
     'tokens' => DB::connection('pgsql')->selectOne("select count(*) n from personal_access_tokens where name = 'revision-prod'")->n,
 ];
 check('Limpieza: la base quedó igual que antes', json_encode($before) === json_encode($after), json_encode($after));

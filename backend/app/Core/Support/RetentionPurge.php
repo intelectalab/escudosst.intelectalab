@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
  *  - cookie_consents: al vencer web.cookie_consent_validity (meses); mientras el parámetro no sea un número («por definir»)
  *    no se borra nada.
  *  - idempotency_keys: al vencer su vigencia (idempotency_key_hours).
+ *  - review_snapshots: copias de reseñas al vencer (expires_at, según cache_ttl_hours del perfil).
  * Los registros SST obligatorios, la historia clínica, la bitácora y el Libro de Reclamaciones NO pasan por aquí: se
  * conservan y su purga necesita aprobación (M-AUD RN-AUD-06, docs/10 §9).
  * Cada corrida deja en la bitácora qué se borró (conteos y particiones, nunca el contenido).
@@ -75,6 +76,9 @@ final class RetentionPurge
         }
 
         $out['idempotency_keys'] = $platform->delete('delete from idempotency_keys where expires_at < now()');
+
+        // docs/10 §9: copias de reseñas (review_snapshots) «se borran al vencer» (expires_at = cache_ttl_hours del perfil).
+        $out['review_snapshots'] = $platform->delete('delete from review_snapshots where expires_at < now()');
 
         $this->accounts->audit(null, 'retention_purged', 'retention', null, $out);
 

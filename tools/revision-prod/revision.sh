@@ -45,6 +45,13 @@ for c in api worker scheduler; do
   case "\$caps" in *ALL*) echo "OK    P3 \$c: sin capacidades del núcleo (cap_drop ALL)";; *) echo "FALLA P3 \$c: conserva capacidades (\$caps)";; esac
 done
 echo
+echo "== Paso 4 · purgas por retención y registros técnicos"
+\$DC exec -T pg-main sh -c 'psql -X -q -U \$POSTGRES_USER -d \$POSTGRES_DB' < /tmp/paso4_retencion.sql
+for c in api worker scheduler web proxy pg-main pg-medical redis; do
+  cfg=\$(docker inspect -f '{{index .HostConfig.LogConfig.Config "max-size"}}/{{index .HostConfig.LogConfig.Config "max-file"}}' escudo-prod-\$c-1)
+  case "\$cfg" in /*|*/) echo "FALLA P4 \$c: registros sin rotación";; *) echo "OK    P4 \$c: registros con rotación (\$cfg)";; esac
+done
+echo
 rm -f /tmp/revision.php /tmp/paso*_*.sql
 SH
 
