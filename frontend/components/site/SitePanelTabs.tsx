@@ -8,7 +8,7 @@ import { usePathname } from "next/navigation";
 import { useNotices } from "@/components/platform/NotificationsBell";
 import { Icon } from "@/components/ui/Icon";
 
-const GROUPS: { title: string; items: [string, string, string][] }[] = [
+export const SITE_GROUPS: { title: string; items: [string, string, string][] }[] = [
   {
     title: "Resumen",
     items: [["/plataforma/sitio/metricas", "Resumen y métricas", "chart"]],
@@ -74,7 +74,7 @@ const active = (pathname: string, href: string) => pathname === href || (href !=
 export function SiteSideNav() {
   const pathname = usePathname();
   const { items } = useNotices();
-  const all = GROUPS.flatMap((g) => g.items);
+  const all = SITE_GROUPS.flatMap((g) => g.items);
 
   // Pendientes por sección (los mismos avisos de la campana). Rojo si hay reclamos vencidos.
   const pending = (href: string) => (items ?? []).filter((n) => n.href === href).reduce((a, n) => a + n.count, 0);
@@ -108,7 +108,7 @@ export function SiteSideNav() {
           </a>
         </div>
         <div className="space-y-3 p-2">
-          {GROUPS.map((g) => (
+          {SITE_GROUPS.map((g) => (
             <div key={g.title}>
               <p className="px-2.5 pb-1 pt-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">{g.title}</p>
               <ul className="space-y-px">

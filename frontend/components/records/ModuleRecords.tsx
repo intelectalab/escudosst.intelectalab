@@ -238,8 +238,8 @@ export function ResourcePanel({
         <div className="flex flex-wrap items-center gap-2">
           {!readOnly && !nested && <PanelActions table={res.table} onDone={load} />}
           {!nested && data && data.meta.total > 0 && (
-            <Button icon="download" onClick={() => exportCsv(code, res, query, filters)}>
-              Exportar
+            <Button icon="download" onClick={() => exportCsv(code, res, query, filters).catch((e: ApiError) => setError(e.detail ?? e.title))}>
+              Exportar a Excel
             </Button>
           )}
           {canCreate && (
@@ -325,7 +325,7 @@ export function ResourcePanel({
           {selected.size > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl bg-brand-soft px-4 py-2 text-sm text-brand-strong" role="status">
               <b>{selected.size} seleccionado(s)</b>
-              <Button size="sm" icon="download" onClick={() => exportCsv(code, res, query, filters, data.data.filter((r) => selected.has(r.id)))}>Exportar seleccionados</Button>
+              <Button size="sm" icon="download" onClick={() => exportCsv(code, res, query, filters, data.data.filter((r) => selected.has(r.id))).catch((e: ApiError) => setError(e.detail ?? e.title))}>Exportar seleccionados</Button>
               {res.can.delete && !readOnly && !nested && (
                 <Button size="sm" variant="danger-ghost" icon="trash" loading={bulkBusy} onClick={async () => {
                   if (!window.confirm(`¿Archivar ${selected.size} registro(s)? Se quitan de la lista y quedan en la bitácora.`)) return;
@@ -1140,7 +1140,7 @@ export function refTarget(res: RecordResource, field: string): string | undefine
   return res.fields.find((f) => f.name === field)?.ref;
 }
 
-/** «Exportar»: descarga la lista filtrada (hasta 2 000 filas) en CSV para Excel, con los nombres de columna en español. */
+/** «Exportar»: descarga la lista filtrada (hasta 2 000 filas) en Excel, con los nombres de columna en español. */
 async function exportCsv(code: string, res: RecordResource, q: string, filters: Record<string, string>, only?: RecordRow[]) {
   const cols = res.fields.filter((f) => f.list || f.required);
   const rows: RecordRow[] = only ? [...only] : [];
@@ -1149,14 +1149,13 @@ async function exportCsv(code: string, res: RecordResource, q: string, filters: 
     rows.push(...r.data);
     if (page >= r.meta.pages) break;
   }
-  const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const csv = [cols.map((f) => esc(f.label)).join(";"), ...rows.map((row) => cols.map((f) => esc(displayValue(f, row))).join(";"))].join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${(TAB_LABEL[res.table] ?? res.tab).replace(/[^\p{L}\p{N}]+/gu, "-")}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  // Excel de verdad (.xlsx, cada dato en su columna, títulos en negrita y filtros): lo arma el servidor con lo filtrado aquí.
+  const title = TAB_LABEL[res.table] ?? res.tab;
+  await downloadFile("/export/xlsx", `${title.replace(/[^\p{L}\p{N}]+/gu, "-")}.xlsx`, {}, {
+    title,
+    columns: cols.map((f) => f.label),
+    rows: rows.map((row) => cols.map((f) => displayValue(f, row) ?? "")),
+  });
 }
 
 type HistoryItem = { occurred_at: string; action: string; actor: string; actor_role: string | null; support: boolean; changes: { field: string; from: unknown; to: unknown }[] };

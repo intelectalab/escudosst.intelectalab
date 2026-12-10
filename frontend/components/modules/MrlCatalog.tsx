@@ -485,7 +485,7 @@ export function MrlCatalog({ readOnly, onAdded }: { readOnly: boolean; onAdded?:
                       {n.is_company && <Chip tone="na">Propia</Chip>}
                       <Chip tone={tone}>{st}</Chip>
                       {(n.review_count ?? 0) > 0 && <Chip tone="warn">{n.review_count} requiere(n) revisión</Chip>}
-                      <span className="text-xs text-muted">{n.added_count} en la matriz</span>
+                      <span className="text-xs text-muted">{n.added_count > 0 ? `${n.added_count} ${n.added_count === 1 ? "requisito" : "requisitos"} en tu matriz` : "Aún no está en tu matriz"}</span>
                     </span>
                   </button>
                   {expanded && (

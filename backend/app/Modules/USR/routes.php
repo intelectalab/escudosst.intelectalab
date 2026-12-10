@@ -10,6 +10,7 @@ use App\Modules\USR\Http\Controllers\MfaController;
 use App\Modules\USR\Http\Controllers\RolesMatrixController;
 use App\Modules\USR\Http\Controllers\SearchController;
 use App\Modules\USR\Http\Controllers\SupportAccessController;
+use App\Modules\USR\Http\Controllers\TableExportController;
 use Illuminate\Support\Facades\Route;
 
 // Sin sesión (o con desafío MFA)
@@ -54,6 +55,8 @@ Route::middleware(['auth:sanctum', 'company'])->group(function () {
     Route::get('me/permissions', [MeController::class, 'permissions']);
     Route::get('me/modules', [MeController::class, 'modules']);
     Route::get('search', [SearchController::class, 'index'])->middleware('throttle:120,1');
+    // «Exportar» de las listas: arma el Excel (.xlsx) con la lista ya filtrada en pantalla.
+    Route::post('export/xlsx', TableExportController::class)->middleware('throttle:30,1');
 });
 
 // Usuarios de la empresa (invitar, cambiar rol, suspender)

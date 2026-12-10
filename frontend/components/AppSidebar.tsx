@@ -31,7 +31,9 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
   const pathname = usePathname();
   // Panel de la consultora (M-CON, prototipo R.CON): arriba para los consultores y para la cuenta con plan Consultora.
   const app = useContext(AppContext);
-  const consultancy = !!app && (app.company.role.code === "consultant" || app.modules.some((m) => m.code === "CON" && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only")));
+  // Solo si la empresa es de una consultora o la atiende una: con el módulo CON en otro plan, el panel no tiene qué mostrar.
+  const consultancy = !!app && (app.company.role.code === "consultant"
+    || (app.company.consultancy === true && app.modules.some((m) => m.code === "CON" && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only"))));
   const ingOn = !!app && app.modules.some((m) => m.code === "ING" && m.role_can_use && m.mode === "enabled");
   // Portería solo para quien opera la garita: permiso ing.access_events.create (M-ING §4), no para quien solo consulta eventos.
   const [gateOperator, setGateOperator] = useState(false);

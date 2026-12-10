@@ -13,6 +13,7 @@ import { AppBrand } from "@/components/AppBrand";
 import { NotificationsBell } from "@/components/platform/NotificationsBell";
 import { UserMenu } from "@/components/platform/UserMenu";
 import { canView, type PlatformSection, PlatformUserContext, roleLabel } from "@/components/PlatformContext";
+import { PlatformSearch } from "@/components/platform/PlatformSearch";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
@@ -238,7 +239,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
+            <PlatformSearch user={user} sections={SECTIONS.flatMap((sec) => sec.items.map((i) => ({ href: i.href, label: i.label, icon: i.icon, section: i.section, group: sec.title })))} />
+            <div className="flex shrink-0 items-center gap-1.5">
               <NotificationsBell />
               <span className="mx-1 hidden h-8 w-px bg-line sm:block" aria-hidden="true" />
               <UserMenu name={user.full_name} email={user.email} role={roleLabel(user)} accountHref="/plataforma/cuenta" noticesHref="/plataforma/avisos" onLogout={logout} />

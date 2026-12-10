@@ -35,6 +35,25 @@ export default function ConsultasPage() {
   }, [status]);
   useEffect(load, [load]);
 
+  // ?open=<id> (desde el buscador o un aviso): abre esa consulta aunque no esté en el filtro actual.
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (id) {
+      setOpenId(id);
+      setStatus("");
+    }
+  }, []);
+  useEffect(() => {
+    if (!openId || !rows) return;
+    const t = rows.find((x) => x.id === openId);
+    if (t) {
+      setSel(t);
+      setReply(t.reply ?? "");
+      setOpenId(null);
+    }
+  }, [openId, rows]);
+
   async function send(close: boolean) {
     if (!sel) return;
     try {

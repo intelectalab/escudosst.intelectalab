@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Bar, Card, Chip, Dot, Ring, type Tone } from "./Summary";
 import { SunWizard } from "./SunWizard";
+import { openDocumentPreview } from "@/components/DocumentPreview";
 
 type Evidence = { id: string; code: string | null; title: string; state: "current" | "review_overdue" | "not_valid" };
 type Area = { workers?: string[]; workers_total?: number; code: string; name: string; module: string; table: string | null; pct: number | null; tone: Tone; detail: string; enabled: boolean; severity: string; severity_label: string;
@@ -156,7 +157,7 @@ export function SunSummary({ readOnly }: { readOnly: boolean }) {
       const r = await api<{ data: Diagnosis & { id: string } }>("/sun/self-diagnostics", { method: "POST", withCompany: true });
       setDiag(r.data);
       loadMonths();
-      window.open(`/imprimir/autodiagnostico/${r.data.id}`, "_blank");
+      openDocumentPreview(`/imprimir/autodiagnostico/${r.data.id}`, "Autodiagnóstico SUNAFIL");
     } catch (e) {
       setError((e as ApiError).detail ?? (e as ApiError).title);
     } finally {

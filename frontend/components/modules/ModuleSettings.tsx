@@ -5,6 +5,7 @@
 // En Grupos vulnerables, además, los puestos con trabajos de la lista oficial de trabajos prohibidos para menores.
 
 import { useEffect, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 
 type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target"; label: string; help: string; unit: string | null;
@@ -55,8 +56,8 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
       <p className="font-medium">{s.label}</p>
       <p className="text-xs text-muted">{s.help}</p>
       {s.type === "boolean" && (
-        <select className="input w-40" disabled={ro} value={bool === null ? "" : bool ? "1" : "0"} onChange={(e) => setBool(e.target.value === "" ? null : e.target.value === "1")}>
-          <option value="">Sin fijar</option>
+        <select className="input w-auto min-w-40" disabled={ro} title={ro ? "Solo lectura" : undefined} value={bool === null ? "" : bool ? "1" : "0"} onChange={(e) => setBool(e.target.value === "" ? null : e.target.value === "1")}>
+          <option value="">Sin definir (lo que dice la ayuda)</option>
           <option value="1">Sí</option>
           <option value="0">No</option>
         </select>
@@ -94,6 +95,11 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
           <button type="button" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" onClick={() => void save()}>Guardar</button>
           <button type="button" className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold hover:border-brand" onClick={() => void save(true)}>Quitar valor</button>
         </div>
+      )}
+      {ro && (
+        <p className="flex items-center gap-1.5 text-xs text-muted">
+          <Icon name="lock" size={13} /> Solo lectura: lo cambia quien tiene permiso para editar este módulo (por ejemplo, el Jefe SST).
+        </p>
       )}
       {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
     </div>

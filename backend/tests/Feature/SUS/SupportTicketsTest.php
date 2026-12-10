@@ -9,6 +9,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    // Los avisos de respuesta se crean en la conexión de la app, que cada prueba revierte al terminar.
     DB::connection('pgsql_owner')->delete("delete from support_tickets where subject like 'PRUEBA %'");
 });
 
@@ -38,4 +39,19 @@ it('la empresa escribe al equipo, el equipo responde y la empresa ve la respuest
 
     // Una empresa no puede usar la bandeja del equipo.
     $this->getJson('/api/v1/internal/support-tickets', $h)->assertStatus(403);
+});
+
+it('la consulta sin responder avisa a la plataforma y la respuesta llega a la campana de quien escribió', function () {
+    $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
+    $t = $this->postJson('/api/v1/me/support-tickets', ['topic' => 'question', 'subject' => 'PRUEBA aviso de respuesta', 'message' => 'Hola equipo.'], $h)->assertCreated()->json('data');
+
+    app('auth')->forgetGuards();
+    $admin = authHeaders(tokenFor(ADMIN_EMAIL));
+    $notice = collect($this->getJson('/api/v1/internal/notifications', $admin)->assertOk()->json('data'))->firstWhere('key', 'tickets_open');
+    expect($notice)->not->toBeNull()->and($notice['href'])->toBe('/plataforma/consultas');
+    $this->postJson("/api/v1/internal/support-tickets/{$t['id']}/reply", ['reply' => 'Listo.'], $admin)->assertOk();
+
+    app('auth')->forgetGuards();
+    $n = collect($this->getJson('/api/v1/me/notifications', $h)->assertOk()->json('data'))->firstWhere('event_code', 'sus.ticket_answered');
+    expect($n['title'])->toBe("Respondimos tu consulta {$t['code']}")->and($n['link'])->toBe('/inicio?ayuda=consultas')->and($n['body'])->toBe('PRUEBA aviso de respuesta');
 });

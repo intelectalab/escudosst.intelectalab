@@ -57,6 +57,11 @@ class PlatformNotificationsController extends Controller
         $add('complaints_due', 'Libro de Reclamaciones', 'history', 'amber', $amber, $open->where('light', 'amber')->max('filed_at'),
             $plural($amber, '1 reclamo por vencer', "{$amber} reclamos por vencer"), 'Quedan pocos días para responder.', '/plataforma/sitio/reclamos');
 
+        // Consultas que escriben las empresas desde Ayuda › «Escribir al equipo» y que aún no tienen respuesta.
+        $r = $db->selectOne("select count(*) as n, max(created_at) as at from support_tickets where status = 'open'");
+        $add('tickets_open', 'Soporte', 'chat', 'amber', (int) $r->n, $r->at,
+            $plural((int) $r->n, '1 consulta de empresa sin responder', "{$r->n} consultas de empresas sin responder"), 'Las empresas esperan tu respuesta en «Mis consultas».', '/plataforma/consultas');
+
         $r = $db->selectOne("select count(*) as n, max(created_at) as at from demo_requests where status = 'new' and deleted_at is null");
         $add('requests_new', 'Ventas', 'clock', 'brand', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 solicitud nueva', "{$r->n} solicitudes nuevas"), 'Demos, cotizaciones y consultas sin atender.', '/plataforma/sitio/solicitudes');

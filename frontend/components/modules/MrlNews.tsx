@@ -82,12 +82,19 @@ export function MrlNews({ readOnly, version = 0, onChanged }: { readOnly: boolea
         {data.recent_norms.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Cambios en el catálogo (últimos 90 días)</p>
-            <ul className="space-y-1 text-sm">
+            {/* Cada norma con su cambio al lado y, debajo, cuántos requisitos de tu matriz salen de ella. */}
+            <ul className="divide-y divide-line rounded-xl border border-line">
               {data.recent_norms.slice(0, 8).map((n) => (
-                <li key={n.id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1">{name(n)} · {n.title}</span>
+                <li key={n.id} className="flex items-start gap-3 px-3 py-2.5 text-sm">
                   <Chip tone={n.is_new ? "ok" : "na"}>{n.is_new ? "Nueva" : "Modificada"} {date(n.updated_at)}</Chip>
-                  {n.linked_count > 0 && <span className="text-xs text-muted">{n.linked_count} en tu matriz</span>}
+                  <span className="min-w-0">
+                    <span className="block"><b>{name(n)}</b> · {n.title}</span>
+                    <span className="block text-xs text-muted">
+                      {n.linked_count > 0
+                        ? `${n.linked_count} ${n.linked_count === 1 ? "requisito de tu matriz sale" : "requisitos de tu matriz salen"} de esta norma`
+                        : "Ningún requisito de tu matriz sale de esta norma"}
+                    </span>
+                  </span>
                 </li>
               ))}
             </ul>

@@ -11,6 +11,7 @@ import { api, type ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { openDocumentPreview } from "@/components/DocumentPreview";
 
 const err = (e: unknown) => { const x = e as ApiError; return x.errors ? Object.values(x.errors).flat()[0] : (x.detail ?? x.title); };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
@@ -55,7 +56,7 @@ export function CapTools({ readOnly }: { readOnly: boolean }) {
   return (
     <div className="space-y-4">
       {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
-      <Card title="Vencimientos de certificados" action={<div className="flex flex-wrap gap-2"><Button size="sm" icon="download" onClick={() => downloadFile("/cap/reports.xlsx", "reporte-capacitaciones.xlsx")}>Reporte en Excel</Button><Button size="sm" icon="file" onClick={() => window.open("/imprimir/reporte-capacitacion", "_blank")}>Reporte en PDF</Button></div>}>
+      <Card title="Vencimientos de certificados" action={<div className="flex flex-wrap gap-2"><Button size="sm" icon="download" onClick={() => downloadFile("/cap/reports.xlsx", "reporte-capacitaciones.xlsx")}>Reporte en Excel</Button><Button size="sm" icon="file" onClick={() => openDocumentPreview("/imprimir/reporte-capacitacion", "Reporte de capacitaciones")}>Reporte en PDF</Button></div>}>
         {!exp || exp.rows.length === 0 ? <p className="text-sm text-muted">No hay certificados vencidos ni por vencer en los próximos {exp?.days ?? 30} días.</p> : (
           <>
             <table className="w-full text-left text-sm">

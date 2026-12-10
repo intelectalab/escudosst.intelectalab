@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Atkinson_Hyperlegible, Lexend } from "next/font/google";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
+import { DocumentPreviewHost } from "@/components/DocumentPreview";
 
 const body = Atkinson_Hyperlegible({
   variable: "--font-body",
@@ -50,6 +51,7 @@ export default function RootLayout({
       </head>
       <body className={`${body.variable} ${title.variable} font-sans antialiased`}>
         {children}
+        <DocumentPreviewHost />
       </body>
     </html>
   );

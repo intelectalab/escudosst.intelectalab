@@ -4,6 +4,7 @@
 // año, el PASST y el programa de capacitación del año y el presupuesto; SCR-PLA-04 planes del año con su versión, indicadores,
 // PDF y «Nueva versión» (RN-PLA-01).
 
+import { Icon } from "@/components/ui/Icon";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -76,9 +77,9 @@ export function PlaWizard({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
                 <li key={pl.id} className="rounded-lg border border-line p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <span><b>{pl.title}</b> · versión {pl.version_number} · {STATUS[pl.status] ?? pl.status}{pl.approved_at ? ` · aprobado el ${new Date(pl.approved_at).toLocaleDateString("es-PE")}` : ""}</span>
-                    <span className="flex gap-2">
-                      <a href={`/imprimir/plan-anual/${pl.id}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand-strong underline">PDF</a>
-                      {!readOnly && ["approved", "current"].includes(pl.status) && <button type="button" className="text-xs font-semibold text-brand-strong underline" onClick={() => newVersion(pl.id)}>Nueva versión</button>}
+                    <span className="flex flex-wrap gap-2">
+                      <a href={`/imprimir/plan-anual/${pl.id}`} aria-label={pl.title} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:bg-brand-strong"><Icon name="file" size={15} /> Ver documento</a>
+                      {!readOnly && ["approved", "current"].includes(pl.status) && <button type="button" className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-xs font-semibold hover:bg-bg" onClick={() => newVersion(pl.id)}>Nueva versión</button>}
                     </span>
                   </div>
                   {i && (

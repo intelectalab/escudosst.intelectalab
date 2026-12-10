@@ -3,16 +3,19 @@
 // Campana de avisos de la empresa activa (GET /me/notifications). Hoy: avisos de la suscripción
 // (por vencer, pago pendiente, solo lectura, pago registrado). Se actualiza cada 2 minutos.
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HELP_OPEN_EVENT } from "@/components/HelpButton";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/accounts";
 
-type Notice = { id: string; event_code: string; title: string; body: string | null; priority: string; read_at: string | null; created_at: string };
+type Notice = { id: string; event_code: string; title: string; body: string | null; link: string | null; priority: string; read_at: string | null; created_at: string };
 
 const PRIORITY_DOT: Record<string, string> = { critical: "bg-bad", high: "bg-bad", normal: "bg-amber-ink", low: "bg-muted" };
 
 export function NotificationBell() {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(0);
@@ -45,10 +48,18 @@ export function NotificationBell() {
     };
   }, [open]);
 
-  async function markRead(n: Notice) {
-    if (n.read_at) return;
-    await api(`/me/notifications/${n.id}/read`, { method: "POST", withCompany: true }).catch(() => undefined);
-    load();
+  // Al abrir un aviso se marca como leído y lleva a su pantalla (el enlace lo guarda quien crea el aviso).
+  async function openNotice(n: Notice) {
+    if (!n.read_at) {
+      await api(`/me/notifications/${n.id}/read`, { method: "POST", withCompany: true }).catch(() => undefined);
+      load();
+    }
+    if (!n.link || !n.link.startsWith("/")) return;
+    setOpen(false);
+    const help = new URL(n.link, window.location.origin).searchParams.get("ayuda");
+    // Las consultas a soporte se leen en el panel de Ayuda, que está en todas las pantallas: se abre ahí mismo.
+    if (help === "consultas" || help === "escribir") window.dispatchEvent(new CustomEvent(HELP_OPEN_EVENT, { detail: { view: help === "consultas" ? "mine" : "write" } }));
+    else router.push(n.link);
   }
 
   async function markAll() {
@@ -90,7 +101,7 @@ export function NotificationBell() {
             <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto">
               {items.map((n) => (
                 <li key={n.id}>
-                  <button type="button" onClick={() => markRead(n)} className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-bg ${n.read_at ? "" : "bg-brand-soft/30"}`}>
+                  <button type="button" onClick={() => openNotice(n)} className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-bg ${n.read_at ? "" : "bg-brand-soft/30"}`}>
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read_at ? "bg-transparent" : (PRIORITY_DOT[n.priority] ?? "bg-brand")}`} />
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.read_at ? "font-medium" : "font-semibold"}`}>{n.title}</span>

@@ -53,6 +53,8 @@ export type CompanyOption = {
   ruc: string;
   role: { code: string; name: string };
   expires_at: string | null;
+  /** La empresa es de una cuenta consultora o la atiende una (M-CON). */
+  consultancy?: boolean;
 };
 
 export type ModuleMode = "enabled" | "read_only" | "locked" | "disabled_by_company";

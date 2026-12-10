@@ -178,7 +178,7 @@ export function recordsHref(module: string, table: string, opts: { filters?: Rec
 }
 
 /** Descarga un archivo de la API (Excel, PDF) con la sesión y la empresa activas. */
-export async function downloadFile(path: string, filename: string, extraHeaders: Record<string, string> = {}) {
+export async function downloadFile(path: string, filename: string, extraHeaders: Record<string, string> = {}, post?: unknown) {
   const { session } = await import("./session");
   const { API_URL, ApiError } = await import("./api");
   const headers: Record<string, string> = { Accept: "*/*" };
@@ -187,10 +187,11 @@ export async function downloadFile(path: string, filename: string, extraHeaders:
   if (token) headers.Authorization = `Bearer ${token}`;
   if (company) headers["X-Company-Id"] = company;
   Object.assign(headers, extraHeaders);
-  const res = await fetch(`${API_URL}/api/v1${path}`, { headers });
+  if (post !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${API_URL}/api/v1${path}`, post === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(post) });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail);
+    throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail ?? Object.values((data.errors ?? {}) as Record<string, string[]>)[0]?.[0]);
   }
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

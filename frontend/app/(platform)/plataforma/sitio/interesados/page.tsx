@@ -68,6 +68,11 @@ export default function InteresadosPage() {
   const [filter, setFilter] = useState<"open" | Status>("open");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  // ?open=<id> (desde el buscador del panel): abre la ficha de ese interesado.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (id) setOpenId(id);
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(() => {

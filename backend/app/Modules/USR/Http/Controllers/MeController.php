@@ -37,6 +37,11 @@ class MeController extends Controller
                 $r->role_name = self::customRoleName($r->company_id, $r->custom_code) ?? $r->role_name;
             }
         }
+        // M-CON RN-CON-01: empresas de una cuenta consultora o atendidas por una (el menú muestra «Panel de la consultora»).
+        $consultancy = $rows === [] ? [] : array_flip(array_column(DB::connection('platform')->select(
+            "select c.id from companies c join accounts a on a.id = c.account_id
+              where c.id = any(?::uuid[]) and (a.account_type = 'consultancy' or c.managed_by_account_id is not null)",
+            ['{'.implode(',', array_column($rows, 'company_id')).'}']), 'id'));
 
         return response()->json(['data' => array_map(fn ($r) => [
             'company_id' => $r->company_id,
@@ -44,6 +49,7 @@ class MeController extends Controller
             'ruc' => trim($r->ruc),
             'role' => ['code' => $r->role_code, 'name' => $r->role_name] + ($r->custom_code !== $r->role_code ? ['custom_code' => $r->custom_code] : []),
             'expires_at' => $r->expires_at,
+            'consultancy' => isset($consultancy[$r->company_id]),
         ], $rows)]);
     }
 

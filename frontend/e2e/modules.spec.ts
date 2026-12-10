@@ -201,14 +201,14 @@ async function checkList(section: Locator) {
 }
 
 async function checkExport(page: Page, section: Locator) {
-  const btn = section.locator("> div").first().getByRole("button", { name: "Exportar", exact: true });
+  const btn = section.locator("> div").first().getByRole("button", { name: "Exportar a Excel", exact: true });
   if (!(await btn.count())) return;
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), btn.click()]);
-  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
   const path = await download.path();
   const { readFileSync } = await import("node:fs");
-  const text = readFileSync(path, "utf8");
-  expect(text.split(/\r?\n/)[0].length, "el CSV trae encabezados").toBeGreaterThan(2);
+  const bytes = readFileSync(path);
+  expect(bytes.subarray(0, 2).toString("latin1"), "el Excel es un .xlsx (zip)").toBe("PK");
 }
 
 async function checkCreate(page: Page, section: Locator, code: string, table: string, token: string | null, company: string | null) {

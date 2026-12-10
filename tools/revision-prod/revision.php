@@ -37,7 +37,7 @@ function req(string $method, string $uri, array $body = [], ?string $token = nul
     $r = Illuminate\Http\Request::create($uri, $method, [], [], [], $server, $body ? json_encode($body) : null);
     $res = app(Illuminate\Contracts\Http\Kernel::class)->handle($r);
 
-    return [$res->getStatusCode(), json_decode((string) $res->getContent(), true)];
+    return [$res->getStatusCode(), json_decode((string) $res->getContent(), true), (string) $res->getContent(), (string) $res->headers->get('Content-Type')];
 }
 
 Mail::fake(); Queue::fake(); Notification::fake();
@@ -96,6 +96,27 @@ try {
     check('P4 Conservación: el contacto vencido queda anónimo', $l->full_name === null && $l->phone === null && str_ends_with($l->email, '@anonimo.invalid') && $l->deleted_at !== null, json_encode($res));
     $a = $pdb->selectOne('select company_name, message from partner_applications where id = ?', [$oldApp]);
     check('P4 Conservación: su solicitud de socio queda sin datos', $a->company_name === null && $a->message === null);
+
+    // ------------------------------------------------ Mejoras de pantalla (M1): avisos de consultas, buscador del panel, Excel
+    [$st, $j] = req('POST', '/api/v1/me/support-tickets', ['topic' => 'question', 'subject' => 'Prueba M1 revertida', 'message' => 'Se revierte.'], $jefe, HUAYLAS);
+    $mid = $j['data']['id'] ?? null;
+    $mcode = $j['data']['code'] ?? '';
+    [$st, $j] = req('GET', '/api/v1/internal/notifications', [], $owner);
+    check('M1 Avisos: la campana de la plataforma muestra las consultas sin responder', $st === 200 && collect($j['data'] ?? [])->contains('key', 'tickets_open'), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/internal/search?q='.urlencode($mcode), [], $owner);
+    check('M1 Buscador del panel: encuentra la consulta por su código', $st === 200 && collect($j['data']['tickets'] ?? [])->contains('id', $mid), "HTTP {$st} {$mcode}");
+    [$st, $j] = req('GET', '/api/v1/internal/search?q=huaylas', [], $owner);
+    check('M1 Buscador del panel: encuentra la empresa por su nombre', $st === 200 && count($j['data']['companies'] ?? []) > 0, "HTTP {$st}");
+    if ($mid) {
+        req('POST', "/api/v1/internal/support-tickets/{$mid}/reply", ['reply' => 'Respuesta M1 revertida'], $owner);
+        [$st, $j] = req('GET', '/api/v1/me/notifications', [], $jefe, HUAYLAS);
+        $n = collect($j['data'] ?? [])->first(fn ($x) => ($x['event_code'] ?? '') === 'sus.ticket_answered' && str_contains($x['title'] ?? '', $mcode));
+        check('M1 Avisos: la empresa recibe el aviso de la respuesta y abre «Mis consultas»', $st === 200 && $n && ($n['link'] ?? '') === '/inicio?ayuda=consultas', "HTTP {$st}");
+    }
+    [$st, , $raw, $type] = req('POST', '/api/v1/export/xlsx', ['title' => 'Revision', 'columns' => ['Año', 'Estado'], 'rows' => [['2026', 'En ejecución']]], $jefe, HUAYLAS);
+    check('M1 Exportar: la lista sale como Excel (.xlsx) con columnas', $st === 200 && str_starts_with($raw, 'PK') && str_contains($type, 'spreadsheetml'), "HTTP {$st} {$type}");
+    [$st, $j] = req('GET', '/api/v1/me/companies', [], $jefe);
+    check('M1 Menú: cada empresa dice si es de una consultora (para «Panel de la consultora»)', $st === 200 && array_key_exists('consultancy', $j['data'][0] ?? []), "HTTP {$st}");
 
     // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P5, P6...).
 } catch (Throwable $e) {

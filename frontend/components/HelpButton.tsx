@@ -67,6 +67,16 @@ export function HelpButton({ screenCode, screenName }: { screenCode?: string; sc
     return () => window.removeEventListener(HELP_OPEN_EVENT, onOpen);
   }, []);
 
+  // Enlaces de los avisos: …?ayuda=consultas abre «Mis consultas» y …?ayuda=escribir, «Escribir al equipo».
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const to = url.searchParams.get("ayuda");
+    if (to !== "consultas" && to !== "escribir") return;
+    url.searchParams.delete("ayuda");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    window.dispatchEvent(new CustomEvent(HELP_OPEN_EVENT, { detail: { view: to === "consultas" ? "mine" : "write" } }));
+  }, [pathname]);
+
   useEffect(() => {
     if (!open) return;
     setView(startAt.current ? { k: startAt.current } : { k: "home" });
