@@ -49,7 +49,7 @@ export function ProductUpdatesButton() {
   return (
     <div ref={box} className="relative">
       <button type="button" onClick={toggle} aria-expanded={open} className="relative inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-semibold hover:bg-bg" title="Novedades del producto">
-        <Icon name="sparkle" size={17} /> <span className="hidden lg:inline">Novedades</span>
+        <Icon name="sparkle" size={17} /> <span className="hidden 2xl:inline">Novedades</span>
         <span className="sr-only">Novedades{unread ? ` (${unread} sin leer)` : ""}</span>
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[10px] font-bold text-white">{unread}</span>}
       </button>

@@ -40,11 +40,11 @@ export function UserMenu({ name, email, role, company, canSeeSupport, canSwitch,
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`flex h-10 items-center gap-2 rounded-xl border pl-1 pr-2 transition sm:pr-3 ${open ? "border-brand/40 bg-brand-soft" : "border-line bg-surface hover:bg-bg"}`}
+        className={`flex h-10 items-center gap-2 rounded-xl border pl-1 pr-1 transition xl:pr-3 ${open ? "border-brand/40 bg-brand-soft" : "border-line bg-surface hover:bg-bg"}`}
       >
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#0d3b6e] to-[#1b6fb7] text-xs font-bold text-white">{initials}</span>
-        <span className="hidden max-w-[11rem] truncate text-sm font-semibold sm:block">{name}</span>
-        <Icon name="chevronDown" size={15} className={`hidden text-muted transition-transform sm:block ${open ? "rotate-180" : ""}`} />
+        <span className="hidden max-w-[11rem] truncate text-sm font-semibold xl:block">{name}</span>
+        <Icon name="chevronDown" size={15} className={`hidden text-muted transition-transform xl:block ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">

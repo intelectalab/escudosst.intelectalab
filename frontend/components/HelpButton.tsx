@@ -6,7 +6,7 @@
 // panel de la plataforma; la respuesta se ve aquí, en «Mis consultas»). Solo viaja el código de la pantalla.
 
 import { usePathname } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { HelpBody } from "@/components/site/HelpBody";
 import { HelpFeedback } from "@/components/site/HelpFeedback";
 import { Icon } from "@/components/ui/Icon";
@@ -39,6 +39,9 @@ const TOPICS: [string, string][] = [["question", "Tengo una duda"], ["problem", 
 const ST: Record<Ticket["status"], [string, string]> = { open: ["Enviada", "bg-amber-soft text-amber-ink"], answered: ["Respondida", "bg-ok-soft text-ok"], closed: ["Cerrada", "bg-bg text-muted"] };
 const fmt = (d: string) => new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(d));
 
+/** Evento para abrir el panel de Ayuda desde otra parte: detail.view = "write" | "mine". */
+export const HELP_OPEN_EVENT = "escudo:help-open";
+
 export function HelpButton({ screenCode, screenName }: { screenCode?: string; screenName?: string } = {}) {
   const pathname = usePathname();
   const code = screenCode ?? screenCodeFor(pathname);
@@ -50,10 +53,24 @@ export function HelpButton({ screenCode, screenName }: { screenCode?: string; sc
   const [cats, setCats] = useState<HelpCategory[] | null>(null);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const startAt = useRef<"write" | "mine" | null>(null);
+
+  // Otras partes de la app (el buscador global) abren el panel directo en «Escribir al equipo» o «Mis consultas».
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const to = (e as CustomEvent<{ view?: string }>).detail?.view;
+      startAt.current = to === "write" || to === "mine" ? to : null;
+      setOpen(false);
+      setTimeout(() => setOpen(true), 0);
+    };
+    window.addEventListener(HELP_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_OPEN_EVENT, onOpen);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    setView({ k: "home" });
+    setView(startAt.current ? { k: startAt.current } : { k: "home" });
+    startAt.current = null;
     setHere(null);
     (code ? api<{ data: HelpListItem[] }>(`/me/help?screen_code=${code}`).then((r) => r.data).catch(() => []) : Promise.resolve([])).then(setHere);
     publicGet<HelpListItem[]>("help/articles").then((all) => setPopular((all ?? []).filter((a) => a.screen_code !== code).slice(0, 3)));
@@ -118,7 +135,7 @@ export function HelpButton({ screenCode, screenName }: { screenCode?: string; sc
   return (
     <>
       <button onClick={() => setOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-semibold hover:bg-bg" aria-haspopup="dialog" title="Ayuda para esta pantalla">
-        <Icon name="help" size={17} /> <span className="hidden lg:inline">Ayuda</span>
+        <Icon name="help" size={17} /> <span className="hidden 2xl:inline">Ayuda</span>
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Ayuda">

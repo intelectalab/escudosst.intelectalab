@@ -2,10 +2,12 @@
 
 // Buscador global de la cabecera (docs/07-pantallas-y-ux.md §2): módulos, trabajadores y acciones correctivas.
 // Atajo «/» para enfocarlo; flechas para moverse entre resultados, Enter para abrir y Esc para cerrar.
-// En el celular queda detrás de un botón con lupa.
+// En el celular y en pantallas medianas (menos de 1024 px) queda detrás de un botón con lupa, para no apretar la cabecera.
+// También lleva a soporte: «soporte», «consulta», «ayuda»... abren el panel de Ayuda en «Escribir al equipo» o «Mis consultas».
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { HELP_OPEN_EVENT } from "@/components/HelpButton";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
 
@@ -15,7 +17,18 @@ type Results = {
   corrective_actions: { id: string; code: string; title: string; status: string }[];
 };
 
-type Item = { key: string; group: string; href: string; icon: string; title: string; detail?: string };
+type Item = { key: string; group: string; href: string; icon: string; title: string; detail?: string; help?: "write" | "mine" };
+
+// Atajos a soporte (se muestran antes de los resultados del servidor cuando el texto coincide).
+const SUPPORT_WORDS = ["soporte", "consulta", "consultas", "ayuda", "escribir", "equipo", "reclamo", "problema", "duda", "contacto"];
+const SUPPORT_ITEMS: Item[] = [
+  { key: "h-write", group: "Soporte", href: "#", icon: "chat", title: "Escribir al equipo de EscudoSST", detail: "Envía una duda, un problema o una sugerencia", help: "write" },
+  { key: "h-mine", group: "Soporte", href: "#", icon: "help", title: "Mis consultas", detail: "Tus consultas enviadas y sus respuestas", help: "mine" },
+];
+function supportItems(term: string): Item[] {
+  const t = term.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return t.length >= 2 && t.split(/\s+/).some((w) => w.length >= 2 && SUPPORT_WORDS.some((s) => s.startsWith(w))) ? SUPPORT_ITEMS : [];
+}
 
 function toItems(r: Results): Item[] {
   return [
@@ -54,10 +67,10 @@ export function GlobalSearch() {
       api<{ data: Results }>(`/search?q=${encodeURIComponent(term)}`, { withCompany: true })
         .then((r) => {
           if (cancelled) return;
-          setItems(toItems(r.data));
+          setItems([...supportItems(term), ...toItems(r.data)]);
           setActive(0);
         })
-        .catch(() => !cancelled && setItems([]))
+        .catch(() => !cancelled && setItems(supportItems(term)))
         .finally(() => !cancelled && setLoading(false));
     }, 250);
     return () => {
@@ -73,7 +86,7 @@ export function GlobalSearch() {
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       e.preventDefault();
-      if (window.innerWidth < 640) setMobile(true);
+      if (window.innerWidth < 1024) setMobile(true);
       setOpen(true);
       setTimeout(() => inputRef.current?.focus(), 0);
     };
@@ -101,7 +114,8 @@ export function GlobalSearch() {
   const go = (item: Item) => {
     close();
     inputRef.current?.blur();
-    router.push(item.href);
+    if (item.help) window.dispatchEvent(new CustomEvent(HELP_OPEN_EVENT, { detail: { view: item.help } }));
+    else router.push(item.href);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -130,10 +144,10 @@ export function GlobalSearch() {
   const listId = `${id}-results`;
 
   return (
-    <div ref={boxRef} className="relative shrink-0 sm:min-w-0 sm:max-w-md sm:flex-1 sm:shrink">
+    <div ref={boxRef} className="relative shrink-0 lg:min-w-[15rem] lg:max-w-md lg:flex-1 lg:shrink">
       <button
         type="button"
-        className="grid h-10 w-10 place-items-center rounded-lg border border-line hover:bg-bg sm:hidden"
+        className="grid h-10 w-10 place-items-center rounded-lg border border-line hover:bg-bg lg:hidden"
         aria-label="Buscar trabajador, módulo o registro"
         title="Buscar"
         onClick={() => {
@@ -149,7 +163,7 @@ export function GlobalSearch() {
         className={
           mobile
             ? "fixed inset-x-0 top-0 z-50 flex h-16 items-center gap-2 border-b border-line bg-surface px-3"
-            : "hidden sm:block"
+            : "hidden lg:block"
         }
       >
         <span className="relative block w-full">
@@ -174,7 +188,7 @@ export function GlobalSearch() {
             onKeyDown={onKeyDown}
             className="input h-10 w-full pl-9 pr-9"
           />
-          <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 text-xs text-muted sm:inline">/</kbd>
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 text-xs text-muted lg:inline">/</kbd>
         </span>
         {mobile && (
           <button type="button" className="shrink-0 rounded-lg px-2 py-2 text-sm font-semibold text-brand" onClick={close}>
@@ -185,7 +199,7 @@ export function GlobalSearch() {
 
       {showPanel && (
         <div
-          className={`${mobile ? "fixed inset-x-0 top-16" : "absolute left-0 right-0 top-full mt-1"} z-50 max-h-[70vh] overflow-y-auto rounded-b-xl border border-line bg-surface p-1.5 shadow-lg sm:rounded-xl`}
+          className={`${mobile ? "fixed inset-x-0 top-16" : "absolute left-0 right-0 top-full mt-1"} z-50 max-h-[70vh] overflow-y-auto rounded-b-xl border border-line bg-surface p-1.5 shadow-lg lg:rounded-xl`}
         >
           {loading && !items ? (
             <p className="px-3 py-4 text-sm text-muted">Buscando…</p>
