@@ -3,6 +3,7 @@
 namespace App\Modules\AMB;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
@@ -69,16 +70,19 @@ class AmbToolsController extends Controller
             }
         } else {
             $types = ['municipal' => 'Municipal', 'non_hazardous' => 'No peligroso', 'hazardous' => 'Peligroso', 'recyclable' => 'Reaprovechable', 'electronic' => 'RAEE', 'biocontaminated' => 'Biocontaminado', 'other' => 'Otro'];
-            $out = [["Residuos por tipo y mes · {$year}"], ['Cantidades en la unidad registrada.'], [], ['Tipo', 'Unidad', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic', 'Total']];
+            $out = [["Residuos por sede, tipo y mes · {$year}"], ['Cantidades en la unidad registrada.'], [], ['Sede', 'Tipo', 'Unidad', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic', 'Total']];
             $grid = [];
-            foreach (DB::select('select waste_type, unit, extract(month from generated_on)::int as m, sum(quantity) as q from waste_records
-                                  where deleted_at is null and extract(year from generated_on) = ? group by 1, 2, 3', [$year]) as $r) {
-                $grid[$r->waste_type.'|'.$r->unit][$r->m] = (float) $r->q;
+            // AMB-03: indicadores de residuos por sede y mes (y por tipo).
+            foreach (DB::select("select coalesce(s.name, 'Sin sede') as site, w.waste_type, w.unit, extract(month from w.generated_on)::int as m, sum(w.quantity) as q
+                                   from waste_records w left join sites s on s.id = w.site_id
+                                  where w.deleted_at is null and extract(year from w.generated_on) = ?".Scope::andTable('waste_records', 'w').'
+                                  group by 1, 2, 3, 4', [$year]) as $r) {
+                $grid[$r->site.'|'.$r->waste_type.'|'.$r->unit][$r->m] = (float) $r->q;
             }
             ksort($grid);
             foreach ($grid as $k => $months) {
-                [$t, $u] = explode('|', $k);
-                $row = [$types[$t] ?? $t, $u];
+                [$site, $t, $u] = explode('|', $k);
+                $row = [$site, $types[$t] ?? $t, $u];
                 for ($m = 1; $m <= 12; $m++) {
                     $row[] = $months[$m] ?? 0;
                 }

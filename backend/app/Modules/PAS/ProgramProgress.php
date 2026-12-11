@@ -17,14 +17,15 @@ final class ProgramProgress
     public static function cells(string $programId): array
     {
         return DB::select(
-            "select a.id, m.month, coalesce(u.full_name, 'Sin responsable') as responsible,
+            "select a.id, m.month, coalesce(u.full_name, 'Sin responsable') as responsible, coalesce(ar.name, 'Sin área') as area,
                     coalesce(max(case when x.status = 'partial' then ?::numeric else 1 end) filter (where x.id is not null), 0) as value
                from program_activities a cross join lateral unnest(a.planned_months) as m(month)
                left join users u on u.id = a.responsible_user_id
+               left join areas ar on ar.id = a.area_id
                left join activity_executions x on x.activity_id = a.id and x.deleted_at is null and x.verified_at is not null
                     and coalesce(x.planned_month, extract(month from x.executed_on)::int) = m.month
               where a.program_id = ? and a.deleted_at is null and a.status <> 'cancelled'
-              group by a.id, m.month, u.full_name", [self::weight(), $programId]);
+              group by a.id, m.month, u.full_name, ar.name", [self::weight(), $programId]);
     }
 
     public static function weight(): float

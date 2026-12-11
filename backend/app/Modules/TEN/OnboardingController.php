@@ -4,8 +4,10 @@ namespace App\Modules\TEN;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Sectors;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\RecordsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,17 +20,21 @@ use Illuminate\Support\Facades\DB;
  */
 class OnboardingController extends Controller
 {
-    private const SECTORS = \App\Core\Support\Sectors::LABELS;
+    private const SECTORS = Sectors::LABELS;
 
     public function show(): JsonResponse
     {
         $id = app(CompanyContext::class)->companyId;
         $c = DB::selectOne(
             'select id, ruc, legal_name, trade_name, ciiu_code, economic_sector, risk_level, headcount_declared, fiscal_address, district, province, department,
-                    phone, email, onboarding_completed_at from companies where id = ?', [$id]);
+                    phone, email, onboarding_completed_at, legal_rep_name, legal_rep_document, sst_model from companies where id = ?', [$id]);
         if (! $c) {
             throw ApiProblem::notFound('La empresa no existe.');
         }
+        // TEN-03: el documento del representante va cifrado (docs/04); se muestra solo con sus últimos 4 dígitos.
+        $doc = RecordsService::decryptValue($c->legal_rep_document);
+        $c->legal_rep_document = $doc ? '****'.substr($doc, -4) : null;
+        $c->sites = DB::select("select name, address, district, is_main from sites where deleted_at is null and status = 'active' order by is_main desc, name limit 50");
         $n = fn (string $sql) => (int) DB::selectOne($sql)->n;
         $counts = [
             'sites' => $n('select count(*) as n from sites where deleted_at is null'),
@@ -82,7 +88,10 @@ class OnboardingController extends Controller
             'department' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:200'],
+            'legal_rep_name' => ['nullable', 'string', 'max:200'],
+            'legal_rep_document' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{8,12}$/'],
         ], [
+            'legal_rep_document.regex' => 'El documento del representante tiene de 8 a 12 letras o números (DNI o carné de extranjería).',
             'ciiu_code.regex' => 'El código CIIU tiene 4 o 5 dígitos.',
             'economic_sector.in' => 'Elige un sector de la lista.',
             'risk_level.in' => 'Elige un nivel de riesgo de la lista.',
@@ -93,13 +102,25 @@ class OnboardingController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'No hay cambios que guardar.');
         }
         $id = app(CompanyContext::class)->companyId;
+        // El documento se guarda cifrado; vacío o «****1234» (lo que muestra la ficha) no lo cambia.
+        if (array_key_exists('legal_rep_document', $d)) {
+            if ($d['legal_rep_document'] === null || str_starts_with((string) $d['legal_rep_document'], '*')) {
+                unset($d['legal_rep_document']);
+            } else {
+                $d['legal_rep_document'] = RecordsService::encryptValue(strtoupper((string) $d['legal_rep_document']));
+            }
+        }
+        if ($d === []) {
+            return $this->show();
+        }
         $before = (array) DB::selectOne('select '.implode(', ', array_keys($d)).' from companies where id = ?', [$id]);
         $sets = implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($d)));
         DB::update("update companies set {$sets}, updated_at = now(), updated_by = ? where id = ?", [...array_values($d), (string) auth()->id(), $id]);
         $changes = [];
         foreach ($d as $k => $v) {
             if (($before[$k] ?? null) != $v) {
-                $changes[$k] = ['from' => $before[$k] ?? null, 'to' => $v];
+                // El documento cifrado no se copia a la bitácora: solo se anota que cambió.
+                $changes[$k] = $k === 'legal_rep_document' ? ['changed' => true] : ['from' => $before[$k] ?? null, 'to' => $v];
             }
         }
         if ($changes !== []) {

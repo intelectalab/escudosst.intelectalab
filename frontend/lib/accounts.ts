@@ -43,6 +43,8 @@ export type AccountSummary = {
   tax_id: string | null;
   status: string;
   created_at: string;
+  /** CON-05: empresas cliente vinculadas por invitación aceptada (consultoras). */
+  invited_clients?: number;
   companies: AccountCompany[];
 };
 

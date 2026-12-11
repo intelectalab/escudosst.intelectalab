@@ -13,7 +13,8 @@ import { Card } from "./Summary";
 type Mine = { id: string; code: string | null; title: string; program: string; executions: { id: string; executed_on: string; status: string; validated: boolean }[] };
 type Pending = { id: string; executed_on: string; status: string; description: string | null; source_module: string | null; code: string | null; activity: string; recorded_by: string | null };
 type Prog = { program: { id: string; year: number; title: string }; cut_month: number; partial_weight: number; total: { planned: number; executed: number; pct: number | null };
-  by_month: { month: number; planned: number; executed: number; pct: number | null }[]; by_responsible: { responsible: string; planned: number; executed: number; pct: number | null }[] };
+  by_month: { month: number; planned: number; executed: number; pct: number | null }[]; by_responsible: { responsible: string; planned: number; executed: number; pct: number | null }[];
+  by_area?: { area: string; planned: number; executed: number; pct: number | null }[] };
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
 const fmt = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
 
@@ -115,6 +116,12 @@ export function PasTools({ readOnly }: { readOnly: boolean }) {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Responsable</th><th>Programadas a la fecha</th><th>Ejecutadas</th><th>Avance</th></tr></thead>
               <tbody>{prog.by_responsible.map((r) => <tr key={r.responsible} className="border-b border-line last:border-0"><td className="py-1.5">{r.responsible}</td><td>{r.planned}</td><td>{r.executed}</td><td>{r.pct ?? 0} %</td></tr>)}</tbody>
+            </table>
+          )}
+          {(prog.by_area?.length ?? 0) > 0 && (
+            <table className="mt-3 w-full text-left text-sm">
+              <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Área</th><th>Programadas a la fecha</th><th>Ejecutadas</th><th>Avance</th></tr></thead>
+              <tbody>{prog.by_area!.map((r) => <tr key={r.area} className="border-b border-line last:border-0"><td className="py-1.5">{r.area}</td><td>{r.planned}</td><td>{r.executed}</td><td>{r.pct ?? 0} %</td></tr>)}</tbody>
             </table>
           )}
         </Card>

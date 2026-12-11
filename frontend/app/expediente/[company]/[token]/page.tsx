@@ -42,15 +42,20 @@ export default function ExpedienteCompartido() {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [docErr, setDocErr] = useState<string | null>(null);
   const [view, setView] = useState<{ url: string; name: string; pdf: boolean } | null>(null);
+  // SUN-03: clave del enlace. Va en la cabecera X-Dossier-Key de cada petición, nunca en la dirección.
+  const [key, setKey] = useState("");
+  const [askKey, setAskKey] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const kh = key ? { "X-Dossier-Key": key } : undefined;
   const openItem = (it: Item) => {
     setDocErr(null);
     setView(null);
-    api<{ data: Doc }>(`/public/sun/${company}/${token}/items/${it.id}`).then((r) => setDoc(r.data)).catch((e: ApiError) => setDocErr(e.detail ?? e.title));
+    api<{ data: Doc }>(`/public/sun/${company}/${token}/items/${it.id}`, { headers: kh }).then((r) => setDoc(r.data)).catch((e: ApiError) => setDocErr(e.detail ?? e.title));
   };
   const openFile = (f: Doc["files"][number]) => {
     if (!doc) return;
     setView(null);
-    fetch(`${API_URL}/api/v1/public/sun/${company}/${token}/items/${doc.id}/files/${f.id}`)
+    fetch(`${API_URL}/api/v1/public/sun/${company}/${token}/items/${doc.id}/files/${f.id}`, { headers: kh })
       .then(async (r) => {
         if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { detail?: string }).detail ?? "No se pudo abrir el documento.");
         const blob = await r.blob();
@@ -64,13 +69,18 @@ export default function ExpedienteCompartido() {
   }, [view]);
   const download = () => {
     setDl({ busy: true, msg: null });
-    downloadFile(`/public/sun/${company}/${token}/download`, "expediente.zip")
+    downloadFile(`/public/sun/${company}/${token}/download`, "expediente.zip", kh ?? {})
       .then(() => setDl({ busy: false, msg: "Descarga lista." }))
       .catch((e: ApiError) => setDl({ busy: false, msg: e.detail ?? e.title }));
   };
   useEffect(() => {
-    api<{ data: Data }>(`/public/sun/${company}/${token}`).then((r) => setData(r.data)).catch((e: ApiError) => setError(e.detail ?? "El enlace no es válido."));
-  }, [company, token]);
+    api<{ data: Data }>(`/public/sun/${company}/${token}`, { headers: key ? { "X-Dossier-Key": key } : undefined })
+      .then((r) => { setData(r.data); setAskKey(null); setError(null); })
+      .catch((e: ApiError) => {
+        if (e.type === "password_required" || e.type === "password_invalid") setAskKey(e.type === "password_invalid" ? (e.detail ?? "Clave incorrecta.") : "");
+        else setError(e.detail ?? "El enlace no es válido.");
+      });
+  }, [company, token, key]);
 
   return (
     <main className="relative min-h-screen bg-[#EEF4FB] px-4 py-8 text-[#0b2440]">
@@ -85,7 +95,16 @@ export default function ExpedienteCompartido() {
       <div className="mx-auto max-w-3xl space-y-4">
         <p className="text-sm font-bold uppercase tracking-wider text-[#1b6fb7]">Expediente para inspección · SUNAFIL</p>
         {error && <div className="rounded-2xl bg-white p-6 shadow">{error}</div>}
-        {!error && !data && <div className="rounded-2xl bg-white p-6 shadow">Cargando…</div>}
+        {askKey !== null && !data && (
+          <form className="space-y-3 rounded-2xl bg-white p-6 shadow" onSubmit={(e) => { e.preventDefault(); setKey(typed); }}>
+            <p className="font-semibold">Este expediente está protegido con una clave.</p>
+            <p className="text-sm text-[#5b6b7c]">La empresa te la entregó por otro medio. Cada intento queda registrado.</p>
+            <input type="password" autoComplete="off" aria-label="Clave del enlace" className="w-full rounded-lg border border-[#c9d6e3] px-3 py-2" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            {askKey && <p role="alert" className="text-sm text-[#a3261f]">{askKey}</p>}
+            <button type="submit" disabled={!typed} className="rounded-lg bg-[#1b6fb7] px-4 py-2 font-semibold text-white disabled:opacity-50">Ver expediente</button>
+          </form>
+        )}
+        {!error && !data && askKey === null && <div className="rounded-2xl bg-white p-6 shadow">Cargando…</div>}
         {data && (
           <div className="relative space-y-4 overflow-hidden rounded-2xl bg-white p-6 shadow">
             {/* Marca de agua (RN-SUN-10): empresa, expediente y fecha de consulta. */}

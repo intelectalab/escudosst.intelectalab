@@ -3,6 +3,7 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
@@ -32,11 +33,13 @@ class SubstandardReportController extends Controller
                     round(avg(extract(epoch from (r.triaged_at - r.reported_at)) / 3600)::numeric, 1) as triage_h,
                     round(avg(extract(epoch from (r.closed_at - r.reported_at)) / 86400)::numeric, 1) as close_d
                from substandard_reports r
-              where r.deleted_at is null and (r.reported_at at time zone 'America/Lima')::date between ? and ?
-              group by 1 order by 2 desc", [$from, $to]);
+              where r.deleted_at is null and (r.reported_at at time zone 'America/Lima')::date between ? and ?".Scope::andTable('substandard_reports', 'r').'
+              group by 1 order by 2 desc', [$from, $to]);
 
         $out = [['Reportes de actos y condiciones'], ["Del {$from} al {$to}. Tiempo de atención: promedio desde que se reportó."], []];
         foreach ([
+            // ACT-05: por sede, por área, por tipo y por canal, con tiempos de atención.
+            ['Por sede', $q('(select s.name from sites s where s.id = r.site_id)'), []],
             ['Por área', $q('(select a.name from areas a where a.id = r.area_id)'), []],
             ['Por tipo', $q('r.report_type'), self::TYPE],
             ['Por canal', $q('r.origin'), self::ORIGIN],

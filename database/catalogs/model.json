@@ -23501,6 +23501,34 @@
     "comment": null
    },
    {
+    "name": "pets_review",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": [
+     "updated",
+     "not_applicable"
+    ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "training_review",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": [
+     "updated",
+     "not_applicable"
+    ],
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,

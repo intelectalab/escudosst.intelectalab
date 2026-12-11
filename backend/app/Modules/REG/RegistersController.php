@@ -3,17 +3,24 @@
 namespace App\Modules\REG;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
+use App\Core\Support\Watermark;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\EMO\MedicalCipher;
 use App\Modules\FIR\SignatureService;
+use App\Modules\NOT\FichaEvents;
 use App\Modules\REC\Registry;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -36,7 +43,7 @@ class RegistersController extends Controller
         'audits' => 'Registro de auditorías',
     ];
 
-    public function index(): \Illuminate\Http\JsonResponse
+    public function index(): JsonResponse
     {
         $this->can('reg.register_exports.read');
 
@@ -47,7 +54,7 @@ class RegistersController extends Controller
      * GET /reg/{type}/preview?from=&to= — vista previa del registro (SCR-REG-02): cabecera de la empresa, columnas y las
      * primeras filas del mismo armado que el Excel. No deja constancia en el historial (solo la descarga la deja).
      */
-    public function preview(Request $request, string $type): \Illuminate\Http\JsonResponse
+    public function preview(Request $request, string $type): JsonResponse
     {
         $this->can('reg.register_exports.read');
         if (! isset(self::TYPES[$type])) {
@@ -120,7 +127,7 @@ class RegistersController extends Controller
      */
     public static function formatVersion(): string
     {
-        $v = trim(\App\Core\Support\LegalParams::text('reg_format_version', self::FORMAT_VERSION));
+        $v = trim(LegalParams::text('reg_format_version', self::FORMAT_VERSION));
 
         return $v !== '' ? mb_substr($v, 0, 40) : self::FORMAT_VERSION;
     }
@@ -134,24 +141,24 @@ class RegistersController extends Controller
     {
         $this->can('reg.register_exports.create');
         if (! in_array('emo.medical_exams.read_sensitive', Permissions::effective(), true)) {
-            \App\Modules\VUL\MedicalAccess::denied('Registro de EMO completo sin permiso médico');
+            MedicalAccess::denied('Registro de EMO completo sin permiso médico');
             throw ApiProblem::forbidden('La versión completa del registro de exámenes médicos solo la genera el médico ocupacional.');
         }
         [$from, $to] = $this->period($request, 'emo');
-        $reauth = \App\Modules\VUL\MedicalAccess::reauthId($request);
-        \App\Modules\VUL\MedicalAccess::audit('medical_export', null, null, 'export', $reauth, "Registro de EMO completo {$from} a {$to}");
+        $reauth = MedicalAccess::reauthId($request);
+        MedicalAccess::audit('medical_export', null, null, 'export', $reauth, "Registro de EMO completo {$from} a {$to}");
         $dec = function ($v) {
             if ($v === null || $v === '') {
                 return '';
             }
             try {
-                return (string) \App\Modules\EMO\MedicalCipher::decrypt(is_string($v) && str_starts_with($v, '"') ? (json_decode($v) ?? $v) : $v);
+                return (string) MedicalCipher::decrypt(is_string($v) && str_starts_with($v, '"') ? (json_decode($v) ?? $v) : $v);
             } catch (\Throwable) {
                 return (string) $v;
             }
         };
-        $exams = \App\Modules\VUL\MedicalAccess::med($reauth, function ($db) use ($from, $to) {
-            \App\Modules\VUL\MedicalAccess::log($db, 'medical_export', null, null, 'export', "Registro de EMO completo {$from} a {$to}");
+        $exams = MedicalAccess::med($reauth, function ($db) use ($from, $to) {
+            MedicalAccess::log($db, 'medical_export', null, null, 'export', "Registro de EMO completo {$from} a {$to}");
 
             return $db->select("select worker_id, exam_on, exam_type, clinic_name, examining_doctor_name, examining_doctor_cmp, diagnoses, fitness_result, work_restrictions, recommendations, fitness_valid_until
                                   from medical_exams where deleted_at is null and status <> 'annulled' and exam_on between ? and ? order by exam_on", [$from, $to]);
@@ -170,11 +177,11 @@ class RegistersController extends Controller
                 $this->label('fitness_status', 'status', $e->fitness_result), $dec($e->work_restrictions), $dec($e->recommendations), (string) $e->fitness_valid_until];
         }
         // docs/05 §4.1: la exportación médica lleva el nombre del médico y la fecha.
-        Xlsx::$watermark = \App\Core\Support\Watermark::text((string) (auth()->user()->full_name ?? 'Médico'), 'Confidencial: dato médico');
+        Xlsx::$watermark = Watermark::text((string) (auth()->user()->full_name ?? 'Médico'), 'Confidencial: dato médico');
         $bytes = Xlsx::build('EMO completo', $rows, 4);
         $disk = (string) config('escudo.medical.files_disk', 'local');
-        \Illuminate\Support\Facades\Storage::disk($disk)->put('medical/'.app(CompanyContext::class)->companyId.'/registros/emo-completo-'.$from.'-'.$to.'-'.now()->format('YmdHis').'.bin',
-            \App\Modules\EMO\MedicalCipher::encrypter()->encryptString($bytes));
+        Storage::disk($disk)->put('medical/'.app(CompanyContext::class)->companyId.'/registros/emo-completo-'.$from.'-'.$to.'-'.now()->format('YmdHis').'.bin',
+            MedicalCipher::encrypter()->encryptString($bytes));
 
         return response($bytes, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -204,6 +211,10 @@ class RegistersController extends Controller
             'members' => DB::select(
                 "select distinct u.id, u.full_name from memberships ms join users u on u.id = ms.user_id
                   where ms.company_id = ? and ms.status = 'active' and ms.deleted_at is null and not ms.is_support_session order by u.full_name", [$company]),
+            // REG-03: miembros del comité que pueden firmar cuando el formato lo requiere.
+            'committee' => DB::select(
+                "select distinct u.id, u.full_name from memberships ms join users u on u.id = ms.user_id join roles r on r.id = ms.role_id and r.code = 'committee_member'
+                  where ms.company_id = ? and ms.status = 'active' and ms.deleted_at is null order by u.full_name", [$company]),
             'versions' => DB::select(
                 "select x.id, x.register_type, x.period_from, x.period_to, x.status, x.data_hash, x.rows_count, x.generated_at, s.name as site, u.full_name as generated_by,
                         (select count(*) from signature_requests r where r.subject_type = 'register_exports' and r.subject_id = x.id and r.deleted_at is null and r.status = 'signed') as signed,
@@ -239,6 +250,9 @@ class RegistersController extends Controller
         $d = $request->validate([
             'signer_user_id' => ['required', 'uuid'],
             'employer_user_id' => ['nullable', 'uuid', 'different:signer_user_id'],
+            // REG-03 (M-REG §3): el Miembro del Comité firma cuando el formato lo requiere; quien genera elige a los que firman.
+            'committee_user_ids' => ['nullable', 'array', 'max:12'],
+            'committee_user_ids.*' => ['uuid', 'distinct'],
         ], ['signer_user_id.required' => 'Elige al responsable que firma el registro.', 'employer_user_id.different' => 'El empleador debe ser otra persona.']);
         $company = app(CompanyContext::class)->companyId;
         if (! DB::selectOne(
@@ -252,6 +266,15 @@ class RegistersController extends Controller
             [$d['employer_user_id'], $company])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Esa persona no es usuaria de la empresa.', ['errors' => ['employer_user_id' => ['Esa persona no es usuaria de la empresa.']]]);
         }
+        $committee = array_values(array_diff($d['committee_user_ids'] ?? [], array_filter([$d['signer_user_id'], $d['employer_user_id'] ?? null])));
+        foreach ($committee as $cu) {
+            if (! DB::selectOne("select 1 as ok from memberships ms join roles r on r.id = ms.role_id
+                                  where ms.user_id = ? and ms.company_id = ? and ms.status = 'active' and ms.deleted_at is null and r.code = 'committee_member'", [$cu, $company])) {
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Solo firman como comité los usuarios con el rol Miembro del Comité SST.',
+                    ['errors' => ['committee_user_ids' => ['Solo firman como comité los usuarios con el rol Miembro del Comité SST.']]]);
+            }
+        }
+        $d['committee_user_ids'] = $committee;
         $missing = $this->missing($type, $from, $to, $site);
         if ($missing) {
             throw new ApiProblem(422, 'register_incomplete', 'Faltan datos', 'Completa los registros de origen antes de generar.', ['missing' => $missing]);
@@ -272,8 +295,8 @@ class RegistersController extends Controller
             )->id;
             // RN-REG-03: la versión anterior del mismo registro, periodo y sede queda «reemplazada»; sus firmas pendientes se anulan.
             $old = array_column(DB::select(
-                "select id from register_exports where register_type = ? and period_from = ? and period_to = ? and site_id is not distinct from ?::uuid
-                    and status = any(?::text[]) and id <> ? and deleted_at is null",
+                'select id from register_exports where register_type = ? and period_from = ? and period_to = ? and site_id is not distinct from ?::uuid
+                    and status = any(?::text[]) and id <> ? and deleted_at is null',
                 [$type, $from, $to, $site, '{generated,pending_signature,signed}', $id]), 'id');
             foreach ($old as $o) {
                 DB::update("update register_exports set status = 'superseded', superseded_by = ?, updated_by = ?, updated_at = now() where id = ?", [$id, $uid, $o]);
@@ -288,7 +311,16 @@ class RegistersController extends Controller
                      values (?, 'register_exports', ?, 'REG', decode(?, 'hex'), ?, ?, ?, 'pending', ?, ?, ?) returning id",
                     [$company, $id, $docHash, $signer, $role, ++$order, $uid, $uid, $uid]
                 )->id;
-                \App\Modules\NOT\FichaEvents::signatureRequested($req);
+                FichaEvents::signatureRequested($req);
+            }
+            foreach ($d['committee_user_ids'] as $signer) {
+                $req = DB::selectOne(
+                    "insert into signature_requests (company_id, subject_type, subject_id, subject_module, document_hash, signer_user_id, role_in_document, sequence_order,
+                        status, requested_by, created_by, updated_by)
+                     values (?, 'register_exports', ?, 'REG', decode(?, 'hex'), ?, 'committee_member', ?, 'pending', ?, ?, ?) returning id",
+                    [$company, $id, $docHash, $signer, ++$order, $uid, $uid, $uid]
+                )->id;
+                FichaEvents::signatureRequested($req);
             }
             DB::update("update register_exports set status = 'pending_signature' where id = ?", [$id]);
             $accounts->audit($uid, 'register_generated', 'register_exports', $id, ['type' => $type, 'from' => $from, 'to' => $to, 'site_id' => $site, 'data_hash' => $hash, 'superseded' => $old]);
@@ -336,10 +368,10 @@ class RegistersController extends Controller
             throw ApiProblem::notFound('Esa versión del registro no existe.');
         }
         $v = DB::selectOne(
-            "select x.id, x.register_type, x.period_from, x.period_to, x.site_id, x.status, x.format_version, x.data_hash, x.rows_count, x.generated_at, x.snapshot,
+            'select x.id, x.register_type, x.period_from, x.period_to, x.site_id, x.status, x.format_version, x.data_hash, x.rows_count, x.generated_at, x.snapshot,
                     x.superseded_by, u.full_name as generated_by
                from register_exports x left join users u on u.id = x.requested_by
-              where x.id = ? and x.deleted_at is null and x.status = any(?::text[])", [$id, '{'.implode(',', self::VERSION_STATES).'}']);
+              where x.id = ? and x.deleted_at is null and x.status = any(?::text[])', [$id, '{'.implode(',', self::VERSION_STATES).'}']);
         if (! $v) {
             throw ApiProblem::notFound('Esa versión del registro no existe.');
         }
@@ -352,7 +384,7 @@ class RegistersController extends Controller
             return $s;
         }, DB::select(
             "select r.role_in_document as role, r.status, coalesce(sg.signer_name, u.full_name) as signer_name, sg.signed_at, sg.method, k.mime_type, encode(k.image, 'base64') as image
-               from signature_requests r left join users u on u.id = r.signer_user_id left join signatures sg on sg.signature_request_id = r.id and ".\App\Modules\FIR\SignatureService::valid('sg')."
+               from signature_requests r left join users u on u.id = r.signer_user_id left join signatures sg on sg.signature_request_id = r.id and ".SignatureService::valid('sg')."
                left join signature_strokes k on k.signature_id = sg.id
               where r.subject_type = 'register_exports' and r.subject_id = ? and r.deleted_at is null and r.status <> 'cancelled' order by r.sequence_order", [$id]));
 
@@ -369,7 +401,7 @@ class RegistersController extends Controller
     {
         $c = DB::selectOne('select legal_name, ruc, fiscal_address, economic_sector, ciiu_code from companies where id = ?', [app(CompanyContext::class)->companyId]);
         $workers = (int) DB::selectOne(
-            "select count(*) as n from workers where deleted_at is null and (hire_on is null or hire_on <= ?) and (termination_on is null or termination_on > ?)",
+            'select count(*) as n from workers where deleted_at is null and (hire_on is null or hire_on <= ?) and (termination_on is null or termination_on > ?)',
             [$to, $to])->n;
 
         return ['legal_name' => $c->legal_name, 'ruc' => trim((string) $c->ruc), 'address' => $c->fiscal_address,
@@ -422,7 +454,7 @@ class RegistersController extends Controller
     /** @return array<string, list<string>> columnas obligatorias por tipo de registro (parámetro de la plataforma). */
     public static function requiredColumns(): array
     {
-        $v = json_decode(\App\Core\Support\LegalParams::text('reg_required_columns', '{}'), true);
+        $v = json_decode(LegalParams::text('reg_required_columns', '{}'), true);
 
         return is_array($v) ? array_map(fn ($l) => is_array($l) ? array_values(array_filter($l, 'is_string')) : [], array_intersect_key($v, self::TYPES)) : [];
     }
@@ -500,8 +532,8 @@ class RegistersController extends Controller
     {
         // Filtro por sede (M-REG §11: por sede o consolidado); sin sede, toda la empresa. Con alcance por sede/área
         // (App\Core\Auth\Scope) el consolidado es solo de las sedes del alcance.
-        \App\Core\Auth\Scope::assertSite($site);
-        $sf = fn (string $col) => ($site ? " and {$col} = '".$site."'" : '').\App\Core\Auth\Scope::andSql($col, null, true);
+        Scope::assertSite($site);
+        $sf = fn (string $col) => ($site ? " and {$col} = '".$site."'" : '').Scope::andSql($col, null, true);
         $d = fn ($v) => $v ? date('d/m/Y', strtotime((string) $v)) : '';
         $dt = fn ($v) => $v ? (new \DateTimeImmutable((string) $v))->setTimezone(new \DateTimeZone('America/Lima'))->format('d/m/Y H:i') : '';
         $range = [$from, $to];
@@ -588,10 +620,10 @@ class RegistersController extends Controller
                 return [['Fecha', 'Agente o factor', 'Punto, puesto o área', 'Valor', 'Unidad', 'Límite', 'Unidad del límite', 'Resultado', 'Equipo o instrumento', 'Calibración'], $out];
             case 'inspections':
                 $rows = DB::select(
-                    "select i.code, i.title, i.inspection_type, s.name as site, i.scheduled_on, i.completed_at, i.score_pct, i.status,
+                    'select i.code, i.title, i.inspection_type, s.name as site, i.scheduled_on, i.completed_at, i.score_pct, i.status,
                             (select count(*) from findings f where f.inspection_id = i.id and f.deleted_at is null) as findings, i.summary
                        from inspections i left join sites s on s.id = i.site_id
-                      where i.deleted_at is null and i.scheduled_on between ? and ?".$sf('i.site_id').' order by i.scheduled_on', $range);
+                      where i.deleted_at is null and i.scheduled_on between ? and ?'.$sf('i.site_id').' order by i.scheduled_on', $range);
 
                 return [['Código', 'Título', 'Tipo', 'Sede', 'Programada', 'Realizada', 'Puntaje (%)', 'Hallazgos', 'Estado', 'Resumen'],
                     array_map(fn ($r) => [$r->code, $r->title, $this->label('inspections', 'inspection_type', $r->inspection_type), $r->site, $d($r->scheduled_on), $dt($r->completed_at),
@@ -601,8 +633,8 @@ class RegistersController extends Controller
                     "select m.period_year, m.period_month, coalesce(s.name, 'Toda la empresa') as site, m.worker_count, m.hours_worked, m.accidents_fatal, m.accidents_disabling,
                             m.accidents_minor, m.dangerous_incidents, m.incidents, m.occupational_diseases, m.lost_days, m.frequency_index, m.severity_index, m.accident_rate_index, m.is_closed
                        from monthly_statistics m left join sites s on s.id = m.site_id
-                      where m.deleted_at is null and make_date(m.period_year, m.period_month, 1) between date_trunc('month', ?::date) and ?::date".$sf('m.site_id')."
-                      order by m.period_year, m.period_month, s.name nulls last", $range);
+                      where m.deleted_at is null and make_date(m.period_year, m.period_month, 1) between date_trunc('month', ?::date) and ?::date".$sf('m.site_id').'
+                      order by m.period_year, m.period_month, s.name nulls last', $range);
 
                 return [['Año', 'Mes', 'Sede', 'Trabajadores', 'Horas-hombre', 'Mortales', 'Incapacitantes', 'Leves', 'Incidentes peligrosos', 'Incidentes', 'Enf. ocupacionales',
                     'Días perdidos', 'Índice de frecuencia', 'Índice de gravedad', 'Índice de accidentabilidad', 'Mes cerrado'],
@@ -629,14 +661,14 @@ class RegistersController extends Controller
                      select d.code, d.title, 'drill', d.executed_at, d.external_entity, null, null, null, true from drills d
                       where d.deleted_at is null and d.status in ('executed','evaluated','closed') and (d.executed_at at time zone 'America/Lima')::date between ? and ?".$sf('d.site_id')
                     // M-CH5 RN-CH5-07: si la empresa lo configura, las charlas realizadas entran como sensibilización con su duración.
-                    .(\App\Core\Support\LegalParams::flag('talks_count_as_training', false) ? "
+                    .(LegalParams::flag('talks_count_as_training', false) ? "
                      union all
                      select null, k.topic, 'talk', coalesce(k.started_at, k.talk_on::timestamptz), coalesce(su.full_name, sw.full_name), w.full_name, w.document_last4,
                             round(coalesce(k.duration_minutes, 0) / 60.0, 2), true
                        from talk_attendances t join safety_talks k on k.id = t.safety_talk_id and k.status = 'closed' and k.deleted_at is null
                        left join workers w on w.id = t.worker_id left join users su on su.id = k.speaker_user_id left join workers sw on sw.id = k.speaker_worker_id
-                      where t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan') and k.talk_on between ? and ?".$sf('k.site_id') : '')."
-                     order by 4", \App\Core\Support\LegalParams::flag('talks_count_as_training', false) ? [...$range, ...$range, ...$range] : [...$range, ...$range]);
+                      where t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan') and k.talk_on between ? and ?".$sf('k.site_id') : '').'
+                     order by 4', LegalParams::flag('talks_count_as_training', false) ? [...$range, ...$range, ...$range] : [...$range, ...$range]);
 
                 return [['Código', 'Tema', 'Tipo', 'Fecha', 'Capacitador / entidad', 'Participante', 'Documento (últimos 4)', 'Horas', 'Asistió'],
                     array_map(fn ($r) => [$r->code, $r->title, ($r->training_type === 'drill' ? 'Simulacro' : ($r->training_type === 'talk' ? 'Sensibilización (charla de 5 minutos)' : $this->label('trainings', 'training_type', $r->training_type))), $dt($r->starts_at), $r->instructor, $r->full_name, $r->document_last4,

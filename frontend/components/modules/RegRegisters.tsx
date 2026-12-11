@@ -38,7 +38,7 @@ const REGISTERS: [string, string][] = [
 type Missing = { id: string; code: string | null; missing: string[]; link: string };
 type VersionRow = { id: string; register_type: string; period_from: string; period_to: string; status: string; data_hash: string; rows_count: number;
   generated_at: string; site: string | null; generated_by: string | null; signed: number; signers: number };
-type Panel = { sites: { id: string; name: string }[]; signers: { id: string; full_name: string }[]; members: { id: string; full_name: string }[]; versions: VersionRow[]; medical?: boolean };
+type Panel = { sites: { id: string; name: string }[]; signers: { id: string; full_name: string }[]; members: { id: string; full_name: string }[]; committee?: { id: string; full_name: string }[]; versions: VersionRow[]; medical?: boolean };
 const VSTATUS: Record<string, [string, string]> = {
   generated: ["Generado", "bg-bg text-muted"],
   pending_signature: ["Pendiente de firma", "bg-amber-soft text-amber-ink"],
@@ -85,6 +85,7 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
   const [site, setSite] = useState("");
   const [signer, setSigner] = useState("");
   const [employer, setEmployer] = useState("");
+  const [committee, setCommittee] = useState<string[]>([]);
   const [missing, setMissing] = useState<Missing[]>([]);
   const [done, setDone] = useState<string | null>(null);
   const medKey = useMedicalKey();
@@ -126,7 +127,7 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
       const r = await api<{ data: { id: string } }>(`/reg/${type}/generate`, {
         method: "POST",
         withCompany: true,
-        body: { from: period.from, to: period.to, site_id: site || null, signer_user_id: signer || null, employer_user_id: employer || null },
+        body: { from: period.from, to: period.to, site_id: site || null, signer_user_id: signer || null, employer_user_id: employer || null, committee_user_ids: committee },
       });
       setDone(r.data.id);
       setHistory((h) => h + 1);
@@ -225,6 +226,17 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
                 <option value="">Sin firma del empleador</option>
                 {panel?.members.filter((u) => u.id !== signer).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
               </select>
+              {(panel?.committee?.length ?? 0) > 0 && (
+                <fieldset className="mt-2">
+                  <legend className="text-xs font-semibold text-muted">Miembros del Comité que firman (si el formato lo pide)</legend>
+                  {panel!.committee!.filter((u) => u.id !== signer && u.id !== employer).map((u) => (
+                    <label key={u.id} className="mr-3 inline-flex items-center gap-1 text-sm">
+                      <input type="checkbox" checked={committee.includes(u.id)}
+                        onChange={(e) => setCommittee((c) => e.target.checked ? [...c, u.id] : c.filter((x) => x !== u.id))} /> {u.full_name}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="primary" icon="check" loading={busy === "pdf"} disabled={!!busy || missing.length > 0 || !signer} onClick={generate}>Generar y pedir firma</Button>
                 <Button icon="download" loading={busy === "xlsx"} disabled={!!busy} onClick={excel}>Excel sin firma</Button>

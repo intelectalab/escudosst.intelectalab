@@ -41,6 +41,9 @@ class AccountsService
     {
         $rows = $this->db()->select(
             "select a.id, a.name, a.account_type, a.tax_id, a.status, a.created_at,
+                    -- CON-05: empresas cliente que la consultora gestiona por invitación aceptada (las propias van en «companies»).
+                    (select count(distinct ci.company_id) from client_invitations ci
+                      where ci.consultancy_account_id = a.id and ci.status = 'accepted' and ci.deleted_at is null and ci.company_id is not null) as invited_clients,
                     coalesce(json_agg(to_jsonb(cs) order by cs.legal_name) filter (where cs.company_id is not null), '[]') as companies
                from accounts a
                left join ({$this->companySubscriptionsSql()}) cs on cs.account_id = a.id
@@ -56,6 +59,7 @@ class AccountsService
             'tax_id' => $r->tax_id,
             'status' => $r->status,
             'created_at' => $r->created_at,
+            'invited_clients' => (int) $r->invited_clients,
             'companies' => array_map($this->companyRow(...), json_decode($r->companies, true)),
         ], $rows);
     }

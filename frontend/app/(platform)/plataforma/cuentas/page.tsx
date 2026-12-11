@@ -197,7 +197,9 @@ function AccountCard({ account: a }: { account: AccountSummary & { total: number
         <div className="min-w-0 flex-1">
           <p className="truncate font-display font-semibold group-hover:text-brand-strong">{a.name}</p>
           <p className="text-xs text-muted">
-            {ACCOUNT_TYPE[a.account_type] ?? a.account_type} · {a.total} {a.total === 1 ? "empresa" : "empresas"} · desde{" "}
+            {ACCOUNT_TYPE[a.account_type] ?? a.account_type} · {a.total} {a.total === 1 ? "empresa" : "empresas"}
+            {a.account_type === "consultancy" && <> · gestiona {a.total + (a.invited_clients ?? 0)} {a.total + (a.invited_clients ?? 0) === 1 ? "empresa cliente" : "empresas cliente"}{a.invited_clients ? ` (${a.invited_clients} por invitación)` : ""}</>}
+            {" "}· desde{" "}
             {formatDate(a.created_at)}
           </p>
         </div>

@@ -169,7 +169,21 @@ try {
     check('P8 Sincronización: valida la observación como en línea (sin conductas marcadas se rechaza)', $st === 200 && ($j['data']['results'][0]['result'] ?? '') === 'rejected'
         && str_contains((string) ($j['data']['results'][0]['reason'] ?? ''), 'al menos un comportamiento'), "HTTP {$st} ".json_encode($j['data']['results'][0] ?? null, JSON_UNESCAPED_UNICODE));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P9...).
+    // ------------------------------------------------ Paso 9 · historias pendientes, grupo 1 (reportes por sede y área, ficha legal, comité, clave del enlace, cierre del cambio)
+    [$st, $j] = req('GET', '/api/v1/ten/onboarding', [], $jefe, HUAYLAS);
+    check('P9 Empresas: la ficha legal trae representante legal y sedes', $st === 200 && array_key_exists('legal_rep_name', $j['data']['company'] ?? []) && array_key_exists('sites', $j['data']['company'] ?? []), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/reg/panel', [], $jefe, HUAYLAS);
+    check('P9 Registros: el panel lista a los miembros del comité que pueden firmar', $st === 200 && array_key_exists('committee', $j['data'] ?? []), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/pas/progress', [], $jefe, HUAYLAS);
+    check('P9 Programa anual: avance por área', $st === 200 && (($j['data'] ?? null) === null || array_key_exists('by_area', $j['data'])), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/internal/accounts', [], $owner);
+    check('P9 Panel: cada cuenta trae sus empresas cliente por invitación', $st === 200 && array_key_exists('invited_clients', $j['data'][0] ?? []), "HTTP {$st}");
+    $cols = array_column(DB::select("select column_name from information_schema.columns where table_name = 'change_requests' and column_name in ('pets_review', 'training_review')"), 'column_name');
+    check('P9 Gestión del cambio: PETS y capacitaciones al cerrar', count($cols) === 2 && in_array('pets_review', array_column(App\Modules\REC\Registry::resource('MOC', 'change_requests')['fields'], 'name'), true));
+    [$st] = req('GET', '/api/v1/act/report.xlsx', [], $jefe, HUAYLAS);
+    check('P9 Actos y condiciones: el reporte en Excel se genera (por sede, área, tipo y canal)', $st === 200, "HTTP {$st}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P10...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

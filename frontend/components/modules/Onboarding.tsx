@@ -21,6 +21,10 @@ import { BTN, errorText } from "./Wizard";
 type Company = {
   ruc: string; legal_name: string; trade_name: string | null; ciiu_code: string | null; economic_sector: string | null; risk_level: string | null;
   headcount_declared: number | null; fiscal_address: string | null; phone: string | null; email: string | null;
+  // TEN-03: representante legal (el documento llega enmascarado: ****1234) y datos para la ficha legal.
+  legal_rep_name?: string | null; legal_rep_document?: string | null; sst_model?: string | null;
+  district?: string | null; province?: string | null; department?: string | null;
+  sites?: { name: string; address: string | null; district: string | null; is_main: boolean }[];
 };
 type State = {
   company: Company;
@@ -165,6 +169,7 @@ function CompanyStep({ s, onSaved }: { s: State; onSaved: () => void }) {
   const [f, setF] = useState({
     trade_name: c.trade_name ?? "", ciiu_code: c.ciiu_code ?? "", economic_sector: c.economic_sector ?? "", risk_level: c.risk_level ?? "",
     headcount_declared: c.headcount_declared != null ? String(c.headcount_declared) : "", fiscal_address: c.fiscal_address ?? "", phone: c.phone ?? "", email: c.email ?? "",
+    legal_rep_name: c.legal_rep_name ?? "", legal_rep_document: "",
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<[string, boolean] | null>(null);
@@ -175,7 +180,9 @@ function CompanyStep({ s, onSaved }: { s: State; onSaved: () => void }) {
     try {
       await api("/ten/company", {
         method: "PATCH", withCompany: true,
-        body: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k === "headcount_declared" ? (v === "" ? null : Number(v)) : v.trim() || null])),
+        // El documento del representante solo se envía si se escribió uno nuevo (el guardado no se muestra).
+        body: Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== "legal_rep_document" || v.trim() !== "")
+          .map(([k, v]) => [k, k === "headcount_declared" ? (v === "" ? null : Number(v)) : v.trim() || null])),
       });
       setMsg(["Datos guardados.", true]);
       onSaved();
@@ -208,6 +215,10 @@ function CompanyStep({ s, onSaved }: { s: State; onSaved: () => void }) {
         <FormField label="Dirección fiscal"><input className="input" value={f.fiscal_address} maxLength={300} onChange={put("fiscal_address")} /></FormField>
         <FormField label="Teléfono"><input className="input" value={f.phone} maxLength={30} onChange={put("phone")} /></FormField>
         <FormField label="Correo"><input className="input" type="email" value={f.email} maxLength={200} onChange={put("email")} /></FormField>
+        <FormField label="Representante legal"><input className="input" value={f.legal_rep_name} maxLength={200} onChange={put("legal_rep_name")} /></FormField>
+        <FormField label="DNI o CE del representante" hint={c.legal_rep_document ? `Guardado: ${c.legal_rep_document}. Escribe uno nuevo solo para cambiarlo.` : "Se guarda cifrado."}>
+          <input className="input" value={f.legal_rep_document} maxLength={12} autoComplete="off" onChange={put("legal_rep_document")} />
+        </FormField>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" loading={busy} onClick={save}>Guardar datos</Button>
@@ -315,5 +326,53 @@ function PositionStep({ s, onSaved }: { s: State; onSaved: () => void }) {
       )}
       {msg && <p role="status" className={`text-sm ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</p>}
     </div>
+  );
+}
+
+const MODEL: Record<string, string> = { committee: "Comité SST", supervisor: "Supervisor SST" };
+
+/**
+ * TEN-03: ficha legal de la empresa en un solo lugar (RUC, razón social, representante, actividad, domicilio y sedes), para
+ * tenerla a mano en los registros obligatorios y ante una inspección. Quien puede editar la empresa la cambia aquí mismo.
+ */
+export function CompanyLegalCard() {
+  const [s, setS] = useState<State | null>(null);
+  const [edit, setEdit] = useState(false);
+  const load = useCallback(() => {
+    api<{ data: State }>("/ten/onboarding", { withCompany: true }).then((r) => setS(r.data)).catch(() => setS(null));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (!s) return null;
+  const c = s.company;
+  const sector = SECTORS.find(([v]) => v === c.economic_sector)?.[1];
+  const risk = RISKS.find(([v]) => v === c.risk_level)?.[1];
+  const place = [c.district, c.province, c.department].filter(Boolean).join(", ");
+  const rows: [string, string][] = [
+    ["RUC", c.ruc], ["Razón social", c.legal_name], ["Nombre comercial", c.trade_name ?? "—"],
+    ["Representante legal", c.legal_rep_name ? `${c.legal_rep_name}${c.legal_rep_document ? ` · ${c.legal_rep_document}` : ""}` : "—"],
+    ["Actividad (CIIU)", [c.ciiu_code, sector].filter(Boolean).join(" · ") || "—"], ["Nivel de riesgo", risk ?? "—"],
+    ["Trabajadores declarados", c.headcount_declared != null ? String(c.headcount_declared) : "—"],
+    ["Modelo SST", c.sst_model ? MODEL[c.sst_model] ?? c.sst_model : "—"],
+    ["Domicilio fiscal", [c.fiscal_address, place].filter(Boolean).join(" · ") || "—"],
+    ["Contacto", [c.phone, c.email].filter(Boolean).join(" · ") || "—"],
+  ];
+  return (
+    <section className="rounded-xl border border-line bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-base font-semibold">Ficha legal de la empresa</h2>
+        {s.can.company && <Button onClick={() => setEdit((e) => !e)}>{edit ? "Cerrar edición" : "Editar datos"}</Button>}
+      </div>
+      {edit ? <CompanyStep s={s} onSaved={() => { setEdit(false); load(); }} /> : (
+        <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+          {rows.map(([k, v]) => <div key={k} className="flex gap-2"><dt className="w-44 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}
+        </dl>
+      )}
+      {!edit && (c.sites?.length ?? 0) > 0 && (
+        <div className="mt-3 border-t border-line pt-2 text-sm">
+          <p className="mb-1 text-xs font-semibold text-muted">Sedes</p>
+          <ul className="space-y-0.5">{c.sites!.map((x) => <li key={x.name}>{x.name}{x.is_main ? " (principal)" : ""}{x.address ? ` · ${x.address}` : ""}{x.district ? `, ${x.district}` : ""}</li>)}</ul>
+        </div>
+      )}
+    </section>
   );
 }

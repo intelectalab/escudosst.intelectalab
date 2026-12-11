@@ -2,7 +2,23 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Core\Support\CompanySettings;
+use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\ACR\AutoAction;
+use App\Modules\COM\CommitteeAnnualReport;
+use App\Modules\DSH\Services\KpiService;
+use App\Modules\FIR\SignatureService;
+use App\Modules\IPC\Services\IpercReview;
+use App\Modules\NOT\Notify;
+use App\Modules\REC\AnnualPlanDocs;
+use App\Modules\REC\AuditToolsController;
+use App\Modules\REC\LinkedRecords;
+use App\Modules\REC\WorkerExposures;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Mejora y planificación: PLA plan anual, AUI auditorías, RVD revisión por la dirección, MAG monitoreo de agentes,
@@ -90,7 +106,7 @@ class ImprovementRules extends RecordRules
                 if (! DB::selectOne('select 1 as ok from committee_meetings where id = ? and quorum_reached and deleted_at is null', [$meeting])) {
                     $this->fail('committee_meeting_id', 'La sesión elegida no tiene quórum registrado: el plan se aprueba en una sesión con quórum.');
                 }
-            } elseif ($model === 'supervisor' && ! DB::selectOne("select 1 as ok from signatures where subject_type = 'annual_plans' and subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('signatures')."", [$current->id])) {
+            } elseif ($model === 'supervisor' && ! DB::selectOne("select 1 as ok from signatures where subject_type = 'annual_plans' and subject_id = ? and ".SignatureService::valid('signatures').'', [$current->id])) {
                 // RN-PLA-03: con Supervisor SST, la aprobación lleva su firma (se pide con «Pedir firma»).
                 $this->fail('status', 'La empresa tiene Supervisor SST: el plan necesita su firma antes de aprobarse (usa «Pedir firma»).');
             }
@@ -123,11 +139,11 @@ class ImprovementRules extends RecordRules
         if (! $policy || ! DB::selectOne("select 1 as ok from sst_policies where id = ? and status in ('current', 'review_required') and deleted_at is null", [$policy])) {
             $this->fail('policy_id', 'Vincula la política SST vigente.');
         }
-        if (! DB::selectOne("select 1 as ok from annual_plan_items where annual_plan_id = ? and objective_id is not null and deleted_at is null", [$current->id])
+        if (! DB::selectOne('select 1 as ok from annual_plan_items where annual_plan_id = ? and objective_id is not null and deleted_at is null', [$current->id])
             && ! DB::selectOne("select 1 as ok from sst_objectives where year = ? and status <> 'cancelled' and deleted_at is null", [$year])) {
             $this->fail('status', "El plan necesita al menos un objetivo SST del año {$year}.");
         }
-        $pas = DB::selectOne("select year from annual_programs where annual_plan_id = ? and deleted_at is null order by created_at desc limit 1", [$current->id])
+        $pas = DB::selectOne('select year from annual_programs where annual_plan_id = ? and deleted_at is null order by created_at desc limit 1', [$current->id])
             ?? DB::selectOne("select year from annual_programs where year = ? and deleted_at is null and status <> 'closed' limit 1", [$year]);
         if (! $pas) {
             $this->fail('status', "Falta el Programa Anual (PASST) del año {$year}.");
@@ -147,10 +163,10 @@ class ImprovementRules extends RecordRules
         $f = mb_strtolower(trim($from));
         $t = mb_strtolower(trim($to));
         $row = DB::selectOne(
-            "select id, factor, lower(trim(from_unit)) = ? as direct from unit_conversions
+            'select id, factor, lower(trim(from_unit)) = ? as direct from unit_conversions
               where deleted_at is null and ((lower(trim(from_unit)) = ? and lower(trim(to_unit)) = ?) or (lower(trim(from_unit)) = ? and lower(trim(to_unit)) = ?))
                 and (agent_type_id is null or agent_type_id = ?::uuid)
-              order by (agent_type_id is not null) desc, (company_id is not null) desc limit 1",
+              order by (agent_type_id is not null) desc, (company_id is not null) desc limit 1',
             [$f, $f, $t, $t, $f, $agent]);
 
         return $row ? (object) ['id' => $row->id, 'factor' => $row->direct ? (float) $row->factor : 1 / (float) $row->factor] : null;
@@ -183,7 +199,7 @@ class ImprovementRules extends RecordRules
             if (! $objective) {
                 $this->fail('objective_id', 'Un componente de tipo objetivo debe indicar el objetivo SST.');
             }
-            $o = \Illuminate\Support\Str::isUuid((string) $objective) ? DB::selectOne('select year, status from sst_objectives where id = ? and deleted_at is null', [$objective]) : null;
+            $o = Str::isUuid((string) $objective) ? DB::selectOne('select year, status from sst_objectives where id = ? and deleted_at is null', [$objective]) : null;
             if (! $o) {
                 $this->fail('objective_id', 'El objetivo no existe o es de otra empresa.');
             }
@@ -203,7 +219,7 @@ class ImprovementRules extends RecordRules
             if (! in_array($refType, ['annual_programs', 'training_programs'], true) || ! $refId) {
                 $this->fail('reference_id', 'Un componente de tipo programa debe vincular el PASST o el programa de capacitación.');
             }
-            $p = \Illuminate\Support\Str::isUuid((string) $refId) ? DB::selectOne("select year, status from {$refType} where id = ? and deleted_at is null", [$refId]) : null;
+            $p = Str::isUuid((string) $refId) ? DB::selectOne("select year, status from {$refType} where id = ? and deleted_at is null", [$refId]) : null;
             if (! $p) {
                 $this->fail('reference_id', 'El programa no existe o es de otra empresa.');
             }
@@ -232,7 +248,7 @@ class ImprovementRules extends RecordRules
             return;
         }
         $error = null;
-        $list = \App\Modules\REC\LinkedRecords::normalize($values['linked_records'], $error);
+        $list = LinkedRecords::normalize($values['linked_records'], $error);
         if ($list === null) {
             $this->fail('linked_records', (string) $error);
         }
@@ -349,7 +365,7 @@ class ImprovementRules extends RecordRules
         // RN-RVD-03: se cierra con la firma de gerencia (pedida con «Pedir firma» y firmada por un usuario de gerencia).
         if ($to === 'closed' && ! DB::selectOne(
             "select 1 as ok from signatures s join memberships m on m.user_id = s.signer_user_id and m.company_id = s.company_id and m.deleted_at is null
-               join roles r on r.id = m.role_id where s.subject_type = 'management_reviews' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'management'", [$current->id])) {
+               join roles r on r.id = m.role_id where s.subject_type = 'management_reviews' and s.subject_id = ? and ".SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'management'", [$current->id])) {
             $this->fail('status', 'La revisión se cierra con la firma de gerencia: pide la firma a gerencia («Pedir firma») antes de cerrarla.');
         }
     }
@@ -395,7 +411,7 @@ class ImprovementRules extends RecordRules
             'cambios_legales' => DB::selectOne('select count(*) as requisitos_por_revisar, count(*) filter (where reviewed_at is not null and reviewed_at::date between ? and ?) as revisados_en_el_periodo
                                                   from legal_requirements where deleted_at is null and (needs_review or (review_flagged_at::date between ? and ?))', [$from, $to, $from, $to]),
             // M-COM §11: informe anual del comité para la revisión (sesiones, acuerdos y su estado, inspecciones con el comité).
-            'comite' => \App\Modules\COM\CommitteeAnnualReport::reviewInputs($from, $to),
+            'comite' => CommitteeAnnualReport::reviewInputs($from, $to),
             // SCR-RVD-02: indicadores del tablero que la empresa eligió para la revisión (ajuste rvd_review_kpis), con su valor al iniciarla.
             'indicadores' => self::reviewKpis($year),
         ];
@@ -404,12 +420,12 @@ class ImprovementRules extends RecordRules
     /** @return list<array{codigo: string, nombre: string, valor: mixed, numerador: mixed, denominador: mixed, unidad: mixed, color: mixed}> */
     private static function reviewKpis(int $year): array
     {
-        $codes = \App\Core\Support\CompanySettings::value('rvd_review_kpis') ?? [];
+        $codes = CompanySettings::value('rvd_review_kpis') ?? [];
         if ($codes === []) {
             return [];
         }
         $out = [];
-        foreach (app(\App\Modules\DSH\Services\KpiService::class)->overview($year, null) as $k) {
+        foreach (app(KpiService::class)->overview($year, null) as $k) {
             if (in_array($k['code'], $codes, true) && empty($k['locked'])) {
                 $out[] = ['codigo' => $k['code'], 'nombre' => $k['name'], 'valor' => $k['value'] ?? null, 'numerador' => $k['numerator'] ?? null,
                     'denominador' => $k['denominator'] ?? null, 'unidad' => $k['unit'] ?? null, 'color' => $k['color'] ?? null];
@@ -497,7 +513,7 @@ class ImprovementRules extends RecordRules
         if ($limit?->limit_value !== null && (float) $limit->limit_value > 0) {
             $ratio = round((float) $value / (float) $limit->limit_value, 4);
             $values['ratio_to_limit'] = $ratio;
-            $action = (float) \App\Core\Support\LegalParams::number('action_level_ratio', 0.5);
+            $action = (float) LegalParams::number('action_level_ratio', 0.5);
             $values['result'] = $ratio > 1 ? 'exceeds_limit' : ($ratio >= $action ? 'action_level' : 'within_limit');
         }
     }
@@ -547,27 +563,27 @@ class ImprovementRules extends RecordRules
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
         // RN-AUI-07: la auditoría ISO 45001 nace con los ítems de la plantilla del checklist, si la empresa o la plataforma la escribió.
-        if ($res['table'] === 'audits' && $op === 'create' && ($values['standard'] ?? null) === 'iso_45001' && \App\Modules\REC\AuditToolsController::isoTemplate()) {
+        if ($res['table'] === 'audits' && $op === 'create' && ($values['standard'] ?? null) === 'iso_45001' && AuditToolsController::isoTemplate()) {
             $a = DB::selectOne('select id, company_id from audits where id = ?', [$id]);
             if ($a) {
-                \App\Modules\REC\AuditToolsController::preloadIso($a, auth()->id() ? (string) auth()->id() : null);
+                AuditToolsController::preloadIso($a, auth()->id() ? (string) auth()->id() : null);
             }
         }
         // RN-PLA-04: al aprobarse, el PDF del plan se genera y se versiona en la gestión documental.
         // RN-PLA-08: al cerrarse, se genera el informe de cumplimiento con el avance final del PASST y de los objetivos.
         if ($res['table'] === 'annual_plans' && $op === 'update') {
             if (($values['status'] ?? null) === 'approved') {
-                \App\Modules\REC\AnnualPlanDocs::archive($id);
+                AnnualPlanDocs::archive($id);
             }
             if (($values['status'] ?? null) === 'closed') {
-                \App\Modules\REC\AnnualPlanDocs::closure($id);
+                AnnualPlanDocs::closure($id);
             }
         }
         // RN-RVD-02: toda decisión con responsable genera su acción en ACR al guardarse.
         if ($res['table'] === 'management_review_outputs') {
             $o = DB::selectOne('select o.*, r.company_id as rc from management_review_outputs o join management_reviews r on r.id = o.review_id where o.id = ?', [$id]);
             if ($o && $o->responsible_user_id && ! $o->corrective_action_id && $o->status !== 'cancelled') {
-                $action = \App\Modules\ACR\AutoAction::create($o->company_id, 'management_review', $o->review_id, mb_substr('Revisión por la dirección: '.$o->description, 0, 300),
+                $action = AutoAction::create($o->company_id, 'management_review', $o->review_id, mb_substr('Revisión por la dirección: '.$o->description, 0, 300),
                     $o->description, $o->responsible_user_id, $o->due_on, 'medium');
                 DB::update("update management_review_outputs set corrective_action_id = ?, status = case when status = 'open' then 'in_progress' else status end where id = ?", [$action, $id]);
             }
@@ -575,7 +591,7 @@ class ImprovementRules extends RecordRules
         // RN-MAG-03: una medición sobre el límite crea su acción correctiva (prioridad alta) para el responsable de la campaña.
         if ($res['table'] === 'measurements') {
             // RN-MAG-06 / §12: marca de exposición de los trabajadores (para EMO y VMD), al día con el estado de la medición.
-            \App\Modules\REC\WorkerExposures::sync($id);
+            WorkerExposures::sync($id);
             // M-PAS RN-PAS-05: la medición aprobada ejecuta la actividad del programa con regla automática de MAG.
             if (($values['status'] ?? null) === 'approved' && DB::selectOne("select 1 as ok from measurements where id = ? and status = 'approved'", [$id])) {
                 DocsFieldRules::programExecutionFor('measurements', $id, 'MAG');
@@ -585,11 +601,11 @@ class ImprovementRules extends RecordRules
                                   left join agent_types a on a.id = m.agent_type_id where m.id = ?', [$id]);
             // RN-MAG-06: aprobada sobre el límite, se avisa al médico ocupacional para la vigilancia de los expuestos (solo la marca).
             if ($m && $m->result === 'exceeds_limit' && $m->status === 'approved' && ($values['status'] ?? null) === 'approved') {
-                \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['occupational_doctor'], 'measurements', $id), 'mag.exposed', 'MAG', $id, 'Trabajadores expuestos sobre el límite',
+                Notify::users(Notify::roles(['occupational_doctor'], 'measurements', $id), 'mag.exposed', 'MAG', $id, 'Trabajadores expuestos sobre el límite',
                     'Medición de '.($m->agent ?? 'agente').' en '.($m->point ?? 'un punto').' sobre el límite: revisa la lista de expuestos para la vigilancia médica.', '/m/mag', 'high', 'mag.exposed:'.$id);
             }
             if ($m && $m->result === 'exceeds_limit' && ! $m->corrective_action_id) {
-                $action = \App\Modules\ACR\AutoAction::create($m->company_id, 'monitoring', $id,
+                $action = AutoAction::create($m->company_id, 'monitoring', $id,
                     'Controlar la exposición sobre el límite: '.trim(($m->agent ?? 'agente').' en '.($m->point ?? 'el punto medido')),
                     "Medido {$m->value} {$m->unit} (".round((float) $m->ratio_to_limit * 100).' % del límite).', $m->responsible_user_id, null, 'high', $m->site_id, $m->area_id);
                 DB::update('update measurements set corrective_action_id = ? where id = ?', [$action, $id]);
@@ -597,7 +613,7 @@ class ImprovementRules extends RecordRules
             // RN-MAG-03 / criterio 1: una medición aprobada sobre el límite (o en nivel de acción) deja el IPERC del área «por revisar».
             if ($m && $m->status === 'approved' && in_array($m->result, ['exceeds_limit', 'action_level'], true) && ($values['status'] ?? null) === 'approved' && $m->area_id) {
                 foreach (DB::select("select id from iperc_matrices where area_id = ? and deleted_at is null and status in ('active', 'review_overdue')", [$m->area_id]) as $mx) {
-                    \App\Modules\IPC\Services\IpercReview::flag($mx->id, ($m->result === 'exceeds_limit' ? 'Medición sobre el límite' : 'Medición en nivel de acción').' de '.($m->agent ?? 'un agente').' en '.($m->point ?? 'el área'), $id);
+                    IpercReview::flag($mx->id, ($m->result === 'exceeds_limit' ? 'Medición sobre el límite' : 'Medición en nivel de acción').' de '.($m->agent ?? 'un agente').' en '.($m->point ?? 'el área'), $id);
                 }
             }
         }
@@ -605,7 +621,7 @@ class ImprovementRules extends RecordRules
         if ($res['table'] === 'ergonomic_assessments') {
             $e = DB::selectOne('select e.*, p.name as position from ergonomic_assessments e left join positions p on p.id = e.position_id where e.id = ?', [$id]);
             if ($e && $e->status !== 'draft' && in_array($e->risk_level, ['high', 'very_high'], true) && ! $e->corrective_action_id) {
-                $action = \App\Modules\ACR\AutoAction::create($e->company_id, 'other', $id, 'Reducir el riesgo ergonómico'.($e->position ? " del puesto {$e->position}" : ''),
+                $action = AutoAction::create($e->company_id, 'other', $id, 'Reducir el riesgo ergonómico'.($e->position ? " del puesto {$e->position}" : ''),
                     $e->recommendations ?: $e->findings, $e->assessor_user_id, null, $e->risk_level === 'very_high' ? 'critical' : 'high', null, $e->area_id);
                 DB::update('update ergonomic_assessments set corrective_action_id = ? where id = ?', [$action, $id]);
             }
@@ -614,7 +630,7 @@ class ImprovementRules extends RecordRules
                 $mx = DB::select("select id from iperc_matrices where deleted_at is null and status in ('active', 'review_overdue')
                                    and ((?::uuid is not null and position_id = ?::uuid) or (position_id is null and ?::uuid is not null and area_id = ?::uuid))", [$e->position_id, $e->position_id, $e->area_id, $e->area_id]);
                 foreach ($mx as $x) {
-                    \App\Modules\IPC\Services\IpercReview::flag($x->id, 'Evaluación ergonómica de riesgo '.($e->risk_level === 'very_high' ? 'muy alto' : 'alto').($e->position ? " en el puesto {$e->position}" : ''), $id);
+                    IpercReview::flag($x->id, 'Evaluación ergonómica de riesgo '.($e->risk_level === 'very_high' ? 'muy alto' : 'alto').($e->position ? " en el puesto {$e->position}" : ''), $id);
                 }
             }
         }
@@ -624,7 +640,7 @@ class ImprovementRules extends RecordRules
                                   join change_requests c on c.id = r.change_request_id where r.id = ?', [$id]);
             if ($r->decision === 'approve_with_conditions' && trim((string) $r->conditions) !== ''
                 && ! DB::selectOne("select 1 as ok from corrective_actions where source_type = 'change' and source_id = ? and description = ? and deleted_at is null", [$r->change_request_id, $r->conditions])) {
-                \App\Modules\ACR\AutoAction::create($r->cid, 'change', $r->change_request_id, "Cumplir la condición del cambio {$r->code}", $r->conditions,
+                AutoAction::create($r->cid, 'change', $r->change_request_id, "Cumplir la condición del cambio {$r->code}", $r->conditions,
                     $r->requested_by, $r->planned_implementation_on, 'medium', $r->site_id, $r->area_id);
             }
         }
@@ -637,7 +653,7 @@ class ImprovementRules extends RecordRules
     public function afterDelete(array $res, object $current): void
     {
         if ($res['table'] === 'measurements') {
-            \App\Modules\REC\WorkerExposures::sync($current->id);
+            WorkerExposures::sync($current->id);
         }
     }
 
@@ -652,7 +668,7 @@ class ImprovementRules extends RecordRules
         }
         if (array_key_exists('decision', $values) && $values['decision'] !== null) {
             $reviewer = $this->value($values, $current, 'reviewer_user_id');
-            if ($reviewer && (string) $reviewer !== (string) auth()->id() && ! in_array('moc.change_reviews.approve', \App\Core\Auth\Permissions::effective(), true)) {
+            if ($reviewer && (string) $reviewer !== (string) auth()->id() && ! in_array('moc.change_reviews.approve', Permissions::effective(), true)) {
                 $this->fail('decision', 'Esta revisión la registra el revisor asignado.');
             }
             if ($values['decision'] === 'approve_with_conditions' && ! trim((string) $this->value($values, $current, 'conditions'))) {
@@ -709,12 +725,12 @@ class ImprovementRules extends RecordRules
             $this->fail('impact_level', 'Indica el nivel de impacto del cambio (bajo, medio o alto).');
         }
         // M-MOC §4: aprueba o rechaza quien tiene el permiso de aprobar cambios (Jefe SST o gerencia).
-        if (in_array($to, ['approved', 'rejected'], true) && ! in_array('moc.change_requests.approve', \App\Core\Auth\Permissions::effective(), true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no puede aprobar ni rechazar cambios: lo hace el Jefe SST (o gerencia en los de impacto alto).');
+        if (in_array($to, ['approved', 'rejected'], true) && ! in_array('moc.change_requests.approve', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no puede aprobar ni rechazar cambios: lo hace el Jefe SST (o gerencia en los de impacto alto).');
         }
         // RN-MOC-03: el cambio pendiente de gerencia solo lo aprueba o rechaza gerencia.
         if ($current->status === 'pending_management' && in_array($to, ['approved', 'rejected'], true) && ! $this->isManagement($current->company_id)) {
-            throw \App\Core\Http\ApiProblem::forbidden('El cambio está pendiente de gerencia: solo gerencia lo aprueba o rechaza.');
+            throw ApiProblem::forbidden('El cambio está pendiente de gerencia: solo gerencia lo aprueba o rechaza.');
         }
         if ($to === 'approved') {
             // RN-MOC-01: no se aprueba sin todas las revisiones obligatorias resueltas a favor.
@@ -758,6 +774,14 @@ class ImprovementRules extends RecordRules
             }
         }
         // RN-MOC-05: no se cierra con condiciones pendientes.
+        // MOC-03: al cerrar se verifica que se actualizaron los PETS y las capacitaciones (el IPERC se exige al implementar).
+        if ($to === 'closed') {
+            foreach (['pets_review' => 'los PETS', 'training_review' => 'las capacitaciones'] as $field => $what) {
+                if (! in_array($this->value($values, $current, $field), ['updated', 'not_applicable'], true)) {
+                    $this->fail($field, "Antes de cerrar el cambio, indica si se actualizaron {$what} (o marca «No aplica»).");
+                }
+            }
+        }
         if ($to === 'closed' && DB::selectOne("select 1 as ok from corrective_actions where source_type = 'change' and source_id = ? and deleted_at is null and status not in ('verified', 'closed', 'cancelled')", [$current->id])) {
             $this->fail('status', 'Hay condiciones del cambio (acciones correctivas) sin cumplir.');
         }
@@ -775,7 +799,7 @@ class ImprovementRules extends RecordRules
     /** Rol base de gerencia (también un rol propio de la cuenta creado a partir de «management»). */
     private function isManagement(string $companyId): bool
     {
-        $ctx = app(\App\Core\Tenancy\CompanyContext::class);
+        $ctx = app(CompanyContext::class);
         $base = DB::selectOne('select coalesce(base_role_code, code) as c from roles where code = ? and (account_id is null or account_id = (select account_id from companies where id = ?)) limit 1',
             [$ctx->roleCode, $companyId])?->c ?? $ctx->roleCode;
 

@@ -24,6 +24,7 @@ export type ShareLink = {
   allow_download: boolean;
   max_downloads: number | null;
   download_count: number;
+  has_password?: boolean;
   requires_approval: boolean;
   approved_at: string | null;
   approved_by_name: string | null;
@@ -127,7 +128,7 @@ function LinkRow({ l, meta, onChanged }: { l: ShareLink; meta: Meta; onChanged: 
           </b>
           <span className="block text-xs text-muted">
             {l.status === "pending_approval" ? `Vigencia de ${l.valid_days ?? "—"} día(s) desde la aprobación` : `Vence ${dt(l.expires_at)}`} · Visitas {l.view_count}
-            {l.max_views ? ` de ${l.max_views}` : ""} · {l.allow_download ? `Descargas ${l.download_count}${l.max_downloads ? ` de ${l.max_downloads}` : ""}` : "Sin descarga"}
+            {l.max_views ? ` de ${l.max_views}` : ""} · {l.allow_download ? `Descargas ${l.download_count}${l.max_downloads ? ` de ${l.max_downloads}` : ""}` : "Sin descarga"}{l.has_password ? " · Con clave" : ""}
             {l.approved_by_name ? ` · Aprobado por ${l.approved_by_name}` : ""}
           </span>
         </span>
@@ -156,7 +157,7 @@ function LinkRow({ l, meta, onChanged }: { l: ShareLink; meta: Meta; onChanged: 
 /** Panel de compartir del expediente: crear el enlace y la lista de enlaces con su historial. */
 export function DossierSharePanel({ dossierId, onChanged }: { dossierId: string; onChanged?: () => void }) {
   const { links, meta, error, load } = useLinks(dossierId);
-  const [f, setF] = useState({ name: "", days: "7", views: "", download: false, downloads: "" });
+  const [f, setF] = useState({ name: "", days: "7", views: "", download: false, downloads: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [created, setCreated] = useState<{ url: string; pending: boolean } | null>(null);
@@ -178,9 +179,11 @@ export function DossierSharePanel({ dossierId, onChanged }: { dossierId: string;
           max_views: f.views ? Number(f.views) : null,
           allow_download: f.download,
           max_downloads: f.download && f.downloads ? Number(f.downloads) : null,
+          password: f.password.trim() || null,
         },
       });
       setCreated({ url: r.data.url, pending: r.data.status === "pending_approval" });
+      setF((x) => ({ ...x, password: "" }));
       reload();
     } catch (e) {
       setMsg(errorText(e));
@@ -214,7 +217,12 @@ export function DossierSharePanel({ dossierId, onChanged }: { dossierId: string;
               </label>
             )}
           </div>
-          <Button variant="secondary" icon="link" loading={busy} disabled={!f.days} onClick={create}>Crear enlace</Button>
+          <label className="block text-xs">
+            Clave para abrir el enlace (opcional, mínimo 6 caracteres)
+            <input className="input mt-1 !h-8 max-w-xs" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+            <span className="mt-1 block text-muted">Dásela al inspector por otro medio (por ejemplo, en persona o por teléfono). No se vuelve a mostrar.</span>
+          </label>
+          <Button variant="secondary" icon="link" loading={busy} disabled={!f.days || (f.password.length > 0 && f.password.length < 6)} onClick={create}>Crear enlace</Button>
           {msg && <p className="text-sm text-bad">{msg}</p>}
           {created && (
             <div className="rounded-lg border border-line bg-ok-soft px-3 py-2 text-sm">

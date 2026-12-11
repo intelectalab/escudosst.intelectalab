@@ -8,10 +8,13 @@ use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\NOT\Notify;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -42,16 +45,16 @@ class ShareLinkController extends Controller
     {
         $this->dossier($dossier);
         $links = DB::select(
-            "select l.id, l.token_last4, l.recipient_name, l.status, l.expires_at, l.valid_days, l.max_views, l.view_count, l.allow_download, l.max_downloads,
+            'select l.id, l.token_last4, l.recipient_name, l.status, l.expires_at, l.valid_days, l.max_views, l.view_count, l.allow_download, l.max_downloads, l.password_hash is not null as has_password,
                     l.download_count, l.requires_approval, l.approved_at, l.revoked_at, l.last_accessed_at, l.created_at, l.created_by,
                     cu.full_name as created_by_name, au.full_name as approved_by_name
                from dossier_share_links l left join users cu on cu.id = l.created_by left join users au on au.id = l.approved_by
-              where l.dossier_id = ? and l.deleted_at is null order by l.created_at desc", [$dossier]);
+              where l.dossier_id = ? and l.deleted_at is null order by l.created_at desc', [$dossier]);
         $ids = array_column($links, 'id');
         $acc = $ids ? DB::select(
-            "select a.share_link_id, a.action, a.detail, a.ip_prefix, a.occurred_at, u.full_name as user_name
+            'select a.share_link_id, a.action, a.detail, a.ip_prefix, a.occurred_at, u.full_name as user_name
                from dossier_share_accesses a left join users u on u.id = a.user_id
-              where a.share_link_id = any(?::uuid[]) order by a.occurred_at desc, a.id desc", ['{'.implode(',', $ids).'}']) : [];
+              where a.share_link_id = any(?::uuid[]) order by a.occurred_at desc, a.id desc', ['{'.implode(',', $ids).'}']) : [];
         $byLink = [];
         foreach ($acc as $a) {
             $byLink[$a->share_link_id][] = ['occurred_at' => $a->occurred_at, 'from' => $a->user_name ?? $a->ip_prefix, 'action' => $a->action, 'detail' => $a->detail];
@@ -61,7 +64,7 @@ class ShareLinkController extends Controller
 
         return response()->json(['data' => array_map(fn ($l) => [
             'id' => $l->id, 'token_last4' => $l->token_last4, 'recipient_name' => $l->recipient_name, 'status' => $this->liveStatus($l),
-            'expires_at' => $l->status === 'pending_approval' ? null : $l->expires_at, 'valid_days' => $l->valid_days,
+            'expires_at' => $l->status === 'pending_approval' ? null : $l->expires_at, 'valid_days' => $l->valid_days, 'has_password' => (bool) $l->has_password,
             'max_views' => $l->max_views, 'view_count' => (int) $l->view_count, 'allow_download' => (bool) $l->allow_download,
             'max_downloads' => $l->max_downloads, 'download_count' => (int) $l->download_count, 'requires_approval' => (bool) $l->requires_approval,
             'approved_at' => $l->approved_at, 'approved_by_name' => $l->approved_by_name, 'created_at' => $l->created_at, 'created_by_name' => $l->created_by_name,
@@ -87,7 +90,9 @@ class ShareLinkController extends Controller
             'allow_download' => ['nullable', 'boolean'],
             'max_downloads' => ['nullable', 'integer', 'min:1', 'max:50'],
             'requires_approval' => ['nullable', 'boolean'],
-        ], ['days.max' => "El enlace puede durar como máximo {$max} días.", 'days.required' => 'Indica cuántos días estará disponible.',
+            // SUN-03: clave aparte para abrir el enlace (se guarda solo su hash; se entrega al inspector por otro medio).
+            'password' => ['nullable', 'string', 'min:6', 'max:64'],
+        ], ['password.min' => 'La clave del enlace tiene al menos 6 caracteres.', 'days.max' => "El enlace puede durar como máximo {$max} días.", 'days.required' => 'Indica cuántos días estará disponible.',
             'max_views.max' => 'Hasta 200 visitas.', 'max_downloads.max' => 'Hasta 50 descargas.']);
         $download = (bool) ($v['allow_download'] ?? false);
         // RN-SUN-09: todo enlace para el inspector necesita la aprobación de gerencia (o del administrador de la cuenta).
@@ -97,13 +102,15 @@ class ShareLinkController extends Controller
         $me = (string) auth()->id();
         $id = DB::selectOne(
             "insert into dossier_share_links (company_id, dossier_id, token_hash, token_last4, recipient_name, expires_at, valid_days, max_views, view_count,
-                                              allow_download, max_downloads, download_count, requires_approval, status, created_by, updated_by)
-             values (?, ?, decode(?, 'hex'), ?, ?, now() + make_interval(days => ?::int), ?, ?, 0, ?, ?, 0, ?, ?, ?, ?) returning id",
+                                              allow_download, max_downloads, download_count, requires_approval, status, password_hash, created_by, updated_by)
+             values (?, ?, decode(?, 'hex'), ?, ?, now() + make_interval(days => ?::int), ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, ?) returning id",
             [$company, $dossier, hash('sha256', $token), substr($token, -4), $v['recipient_name'] ?? null, $v['days'], $v['days'], $v['max_views'] ?? null,
-                $download, $download ? ($v['max_downloads'] ?? null) : null, $approval, $approval ? 'pending_approval' : 'active', $me, $me]
+                $download, $download ? ($v['max_downloads'] ?? null) : null, $approval, $approval ? 'pending_approval' : 'active',
+                empty($v['password']) ? null : Hash::make($v['password']), $me, $me]
         )->id;
         $this->log($id, 'created', $approval ? 'Pendiente de aprobación de gerencia' : null, $me);
-        $accounts->audit($me, 'sun_share_link_created', 'dossier_share_links', $id, ['days' => $v['days'], 'max_views' => $v['max_views'] ?? null, 'requires_approval' => $approval]);
+        $accounts->audit($me, 'sun_share_link_created', 'dossier_share_links', $id, ['days' => $v['days'], 'max_views' => $v['max_views'] ?? null, 'requires_approval' => $approval,
+            'with_password' => ! empty($v['password'])]);
 
         if ($approval) {
             $approvers = array_column(DB::select(
@@ -223,13 +230,13 @@ class ShareLinkController extends Controller
                 return $it;
             }
             $f = collect(DossierBuilder::frozenFiles($it))->firstWhere('id', $file);
-            if (! $f || ! \Illuminate\Support\Facades\Storage::disk($f->bucket)->exists($f->object_key)) {
+            if (! $f || ! Storage::disk($f->bucket)->exists($f->object_key)) {
                 return ApiProblem::notFound('El documento no está en este punto del expediente.');
             }
             $this->log($l->id, 'document', mb_substr("N.° {$it->number} · {$it->title} · {$f->original_name}", 0, 300), null, $ip, $ua, $company, $it->id);
             $name = preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name);
 
-            return response(\Illuminate\Support\Facades\Storage::disk($f->bucket)->get($f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
+            return response(Storage::disk($f->bucket)->get($f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
                 'Content-Disposition' => 'inline; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
         }, 'document');
     }
@@ -258,8 +265,9 @@ class ShareLinkController extends Controller
         }
         $ip = $this->ipPrefix((string) $request->ip());
         $ua = mb_substr((string) $request->userAgent(), 0, 200) ?: null;
+        $key = (string) $request->header('X-Dossier-Key', '');
         // Los rechazos se devuelven (no se lanzan) para que el intento quede guardado en el historial al cerrar la transacción.
-        $out = DB::transaction(function () use ($company, $token, $respond, $action, $ip, $ua) {
+        $out = DB::transaction(function () use ($company, $token, $respond, $action, $ip, $ua, $key) {
             DbContext::setCompany($company);
             $l = DB::selectOne("select * from dossier_share_links where token_hash = decode(?, 'hex') and deleted_at is null", [hash('sha256', strtoupper($token))]);
             if (! $l) {
@@ -276,6 +284,17 @@ class ShareLinkController extends Controller
                 $this->log($l->id, 'denied', $why, null, $ip, $ua, $company);
 
                 return new ApiProblem(410, 'gone', 'Enlace no disponible', $why.' Pide uno nuevo a la empresa.');
+            }
+            // SUN-03: si el enlace tiene clave, se pide antes de mostrar nada (la clave va en una cabecera, nunca en la dirección).
+            if ($l->password_hash !== null) {
+                if ($key === '') {
+                    return new ApiProblem(401, 'password_required', 'Clave requerida', 'Este enlace pide una clave. Escríbela para ver el expediente.');
+                }
+                if (! Hash::check($key, $l->password_hash)) {
+                    $this->log($l->id, 'denied', 'Clave incorrecta', null, $ip, $ua, $company);
+
+                    return new ApiProblem(401, 'password_invalid', 'Clave incorrecta', 'La clave no es correcta. Pídela a la empresa.');
+                }
             }
 
             if ($action === 'download') {
@@ -322,7 +341,7 @@ class ShareLinkController extends Controller
             try {
                 $l = DB::selectOne("select coalesce(recipient_name, 'el inspector') as who from dossier_share_links where id = ?", [$linkId]);
                 $to = array_column(DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'"), 'user_id');
-                \App\Modules\NOT\Notify::users($to, 'sun.inspector_access', 'SUN', $linkId, 'El inspector abrió el expediente', "{$l->who} entró hoy al expediente compartido.",
+                Notify::users($to, 'sun.inspector_access', 'SUN', $linkId, 'El inspector abrió el expediente', "{$l->who} entró hoy al expediente compartido.",
                     '/m/sun?t=dossier_share_links&open='.$linkId, 'normal', 'sun.inspector_access:'.$linkId.':'.now('America/Lima')->format('Ymd'), $company ?? app(CompanyContext::class)->companyId);
             } catch (\Throwable) {
             }

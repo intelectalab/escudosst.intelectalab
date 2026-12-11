@@ -21,6 +21,7 @@ import { BaselineCompare } from "@/components/modules/LbaExtras";
 import { AmbPanel } from "@/components/modules/AmbExtras";
 import { TenPanel } from "@/components/modules/TenExtras";
 import { TenTree } from "@/components/modules/TenTree";
+import { CompanyLegalCard } from "@/components/modules/Onboarding";
 import { NotRules } from "@/components/modules/NotRules";
 import { OffDevices } from "@/components/modules/OffDevices";
 import { ReportButton } from "@/components/modules/CtrExtras";
@@ -297,6 +298,7 @@ export default function ModulePage() {
         <ModuleWizards code={m.code} readOnly={m.mode === "read_only"} />
       ) : m.code === "TEN" ? (
         <div className="space-y-5">
+          <CompanyLegalCard />
           <TenPanel readOnly={m.mode === "read_only"} isAccountAdmin={company.role.code === "account_admin"} />
           <TenTree readOnly={m.mode === "read_only"} />
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />

@@ -133,7 +133,11 @@ it('un cambio temporal se revierte con constancia o se vuelve permanente con una
 
     // Revertir: se cierra con la constancia de cómo se revirtió.
     $this->patchJson("/api/v1/records/MOC/change_requests/{$revert}", ['status' => 'closed'], $h)->assertStatus(422)->assertJsonValidationErrors('closure_notes');
-    $this->patchJson("/api/v1/records/MOC/change_requests/{$revert}", ['status' => 'closed', 'closure_notes' => 'Se restituyó la ruta original el viernes'], $h)->assertOk();
+    // MOC-03: tampoco se cierra sin indicar si se actualizaron los PETS y las capacitaciones.
+    $this->patchJson("/api/v1/records/MOC/change_requests/{$revert}", ['status' => 'closed', 'closure_notes' => 'Se restituyó la ruta original el viernes'], $h)
+        ->assertStatus(422)->assertJsonValidationErrors('pets_review');
+    $this->patchJson("/api/v1/records/MOC/change_requests/{$revert}", ['status' => 'closed', 'closure_notes' => 'Se restituyó la ruta original el viernes',
+        'pets_review' => 'not_applicable', 'training_review' => 'updated'], $h)->assertOk();
 
     // Hacerlo permanente: vuelve a revisión y la revisión antigua no basta para aprobarlo.
     $this->patchJson("/api/v1/records/MOC/change_requests/{$perm}", ['is_temporary' => false], $h)->assertOk()->assertJsonPath('data.status', 'under_review');

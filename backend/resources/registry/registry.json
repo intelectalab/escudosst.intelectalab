@@ -9323,6 +9323,36 @@
      "name": "verification_notes",
      "label": "Notas de verificación",
      "type": "longtext"
+    },
+    {
+     "name": "pets_review",
+     "label": "PETS actualizados",
+     "type": "enum",
+     "options": [
+      {
+       "value": "updated",
+       "label": "Actualizado"
+      },
+      {
+       "value": "not_applicable",
+       "label": "No aplica"
+      }
+     ]
+    },
+    {
+     "name": "training_review",
+     "label": "Capacitaciones actualizadas",
+     "type": "enum",
+     "options": [
+      {
+       "value": "updated",
+       "label": "Actualizado"
+      },
+      {
+       "value": "not_applicable",
+       "label": "No aplica"
+      }
+     ]
     }
    ]
   },

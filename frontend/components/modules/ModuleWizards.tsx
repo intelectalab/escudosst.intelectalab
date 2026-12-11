@@ -46,7 +46,7 @@ export function ModuleWizards({ code, readOnly }: { code: string; readOnly: bool
           {/* M-ACC §11: eventos agrupados por tipo, gravedad, sede, parte del cuerpo y agente. */}
           {code === "ACC" && <AccReport />}
           {code === "PTR" && <ReportButton path="/ptr/stats.xlsx" file={`permisos-${new Date().getFullYear()}.xlsx`} label="Estadísticas y suspensiones en Excel" />}
-          {code === "ACT" && <ReportButton path="/act/report.xlsx" file={`reportes-${new Date().getFullYear()}.xlsx`} label="Reporte por área, tipo y tiempo de atención" />}
+          {code === "ACT" && <ReportButton path="/act/report.xlsx" file={`reportes-${new Date().getFullYear()}.xlsx`} label="Reporte por sede, área, tipo y tiempo de atención" />}
           {a && can && !readOnly && (
             <Button variant={code === "TRB" ? "secondary" : "primary"} icon={a.icon} onClick={() => setOpen(true)}>
               {a.label}

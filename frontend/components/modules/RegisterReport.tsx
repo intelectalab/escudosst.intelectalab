@@ -28,7 +28,7 @@ type Version = {
   signatures: Sig[];
 };
 
-const ROLE: Record<string, string> = { responsible: "Responsable del registro", approver: "Empleador" };
+const ROLE: Record<string, string> = { responsible: "Responsable del registro", approver: "Empleador", committee_member: "Miembro del Comité SST" };
 const STATUS: Record<Version["status"], string | null> = {
   generated: "GENERADO · SIN FIRMAS",
   pending_signature: "PENDIENTE DE FIRMA",

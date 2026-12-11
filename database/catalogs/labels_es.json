@@ -1339,7 +1339,9 @@
   "credentials.observations": "Observaciones (periodo de gracia)",
   "inspection_overdue": "Inspección vencida",
   "extinguisher_minimum_id": "Tipo de riesgo (mínimo de extintores)",
-  "risk_type": "Tipo de riesgo"
+  "risk_type": "Tipo de riesgo",
+  "pets_review": "PETS actualizados",
+  "training_review": "Capacitaciones actualizadas"
  },
  "values": {
   "A": "Tipo A",

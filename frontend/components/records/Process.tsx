@@ -1348,9 +1348,10 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
       { from: ["pending_management"], label: "Rechazar (gerencia)", body: { status: "rejected" } },
       { from: ["approved"], label: "Marcar implementado", body: { status: "implemented" }, primary: true },
       { from: ["implemented"], label: "Verificar eficacia", body: { status: "verified" }, primary: true, ask: "verification_notes" },
-      { from: ["verified"], label: "Cerrar", body: { status: "closed" }, primary: true },
+      // MOC-03: al cerrar se indica si se actualizaron los PETS y las capacitaciones (o «No aplica»).
+      { from: ["verified"], label: "Cerrar", body: { status: "closed" }, primary: true, ask: "moc_closure" },
       // RN-MOC-04: el cambio temporal se revierte (y se cierra) o se vuelve permanente con una nueva revisión.
-      { from: ["implemented"], label: "Revertir y cerrar", body: { status: "closed" }, ask: "closure_notes", when: (r) => !!r.is_temporary },
+      { from: ["implemented"], label: "Revertir y cerrar", body: { status: "closed" }, ask: "moc_closure", when: (r) => !!r.is_temporary },
       { from: ["approved", "implemented", "verified"], label: "Hacer permanente (nueva revisión)", body: { is_temporary: false }, when: (r) => !!r.is_temporary },
     ],
   },
@@ -1420,6 +1421,7 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
   const [msg, setMsg] = useState<string | null>(null);
   const [asking, setAsking] = useState<Step | null>(null);
   const [text, setText] = useState("");
+  const [moc, setMoc] = useState({ pets_review: "", training_review: "" });
   const [gas, setGas] = useState<GasValues | null>(null);
   // M-PTR: si el tipo de permiso exige medición de gases y sus rangos permitidos (parámetros de la empresa).
   const [permitCtx, setPermitCtx] = useState<{ requires_gas_test: boolean; gas_limits: GasLimit[] } | null>(null);
@@ -1517,7 +1519,28 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
             </div>
           </div>
         )}
-        {asking && asking.ask !== "gas_measurements" && asking.ask !== "policy_otp" && (
+        {asking?.ask === "moc_closure" && (
+          <div className="space-y-2 rounded-lg border border-line p-3">
+            <p className="font-semibold">Antes de cerrar: ¿se actualizaron los documentos que el cambio afecta?</p>
+            <div className="flex flex-wrap gap-3">
+              {([["pets_review", "PETS"], ["training_review", "Capacitaciones"]] as const).map(([k, l]) => (
+                <label key={k} className="text-sm"><span className="mb-1 block text-xs font-semibold text-muted">{l}</span>
+                  <select className="input" value={moc[k]} onChange={(e) => setMoc({ ...moc, [k]: e.target.value })}>
+                    <option value="">Elige…</option><option value="updated">Actualizado</option><option value="not_applicable">No aplica</option>
+                  </select></label>
+              ))}
+            </div>
+            {st === "implemented" && (
+              <input className="input w-full" placeholder="Cómo se revirtió el cambio temporal" aria-label="Cómo se revirtió" value={text} onChange={(e) => setText(e.target.value)} />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" disabled={!moc.pets_review || !moc.training_review || (st === "implemented" && !text.trim())}
+                onClick={() => run(asking, { ...moc, ...(st === "implemented" ? { closure_notes: text } : {}) })}>{asking.label}</Button>
+              <Button onClick={() => setAsking(null)}>Cancelar</Button>
+            </div>
+          </div>
+        )}
+        {asking && asking.ask !== "gas_measurements" && asking.ask !== "policy_otp" && asking.ask !== "moc_closure" && (
           <div className="flex flex-wrap gap-2">
             <input autoFocus className="input flex-1" placeholder="Motivo" aria-label="Motivo" value={text} onChange={(e) => setText(e.target.value)} />
             <Button variant="danger" disabled={!text.trim()} onClick={() => run(asking, { [asking.ask!]: text })}>

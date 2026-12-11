@@ -29,7 +29,7 @@ export function AmbPanel({ readOnly }: { readOnly: boolean }) {
         <p className="font-semibold">Criterios de significancia</p>
         <span className="flex flex-wrap gap-2">
           <ReportButton path="/amb/reports.xlsx?kind=aspects" file="matriz-aspectos.xlsx" label="Matriz de aspectos en Excel" />
-          <ReportButton path={`/amb/reports.xlsx?kind=waste&year=${year}`} file={`residuos-${year}.xlsx`} label={`Residuos por tipo y mes ${year}`} />
+          <ReportButton path={`/amb/reports.xlsx?kind=waste&year=${year}`} file={`residuos-${year}.xlsx`} label={`Residuos por sede, tipo y mes ${year}`} />
         </span>
       </div>
       <p className="text-muted">Puntaje = severidad × probabilidad. Es significativo desde el umbral. Hoy: severidad 1 a {c.severity_max}, probabilidad 1 a {c.probability_max}, umbral {c.threshold}.</p>

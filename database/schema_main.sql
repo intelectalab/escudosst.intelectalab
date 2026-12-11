@@ -18043,3 +18043,9 @@ ALTER TABLE einvoice_accounts FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rls_einvoice_accounts_company ON einvoice_accounts;
 CREATE POLICY rls_einvoice_accounts_company ON einvoice_accounts TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
 GRANT SELECT, INSERT, UPDATE ON einvoice_accounts TO escudo_app;
+
+-- 2026_12_11_000200_moc_closure_checks: MOC-03, al cerrar el cambio se verifican PETS y capacitaciones.
+ALTER TABLE change_requests ADD COLUMN IF NOT EXISTS pets_review text CHECK (pets_review IN ('updated', 'not_applicable'));
+ALTER TABLE change_requests ADD COLUMN IF NOT EXISTS training_review text CHECK (training_review IN ('updated', 'not_applicable'));
+COMMENT ON COLUMN change_requests.pets_review IS 'MOC-03: PETS actualizados al cerrar el cambio (updated / not_applicable)';
+COMMENT ON COLUMN change_requests.training_review IS 'MOC-03: capacitaciones actualizadas al cerrar el cambio (updated / not_applicable)';

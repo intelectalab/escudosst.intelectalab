@@ -4,7 +4,6 @@ namespace App\Modules\PAS;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
-use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\Rules\ProgramRules;
@@ -48,9 +47,9 @@ class ProgramToolsController extends Controller
         $this->can('pas.activity_executions.verify', 'Tu rol no valida ejecuciones del programa.');
 
         return response()->json(['data' => DB::select(
-            "select x.id, x.executed_on, x.status, x.description, x.evidence_file_id, x.source_module, a.code, a.title as activity, u.full_name as recorded_by
+            'select x.id, x.executed_on, x.status, x.description, x.evidence_file_id, x.source_module, a.code, a.title as activity, u.full_name as recorded_by
                from activity_executions x join program_activities a on a.id = x.activity_id left join users u on u.id = x.recorded_by
-              where x.deleted_at is null and x.verified_at is null order by x.executed_on")]);
+              where x.deleted_at is null and x.verified_at is null order by x.executed_on')]);
     }
 
     public function validateExecution(string $id): JsonResponse
@@ -92,21 +91,27 @@ class ProgramToolsController extends Controller
             $done = round(array_sum(array_map(fn ($x) => (float) $x->value, $c)), 2);
             $byMonth[] = ['month' => $i, 'planned' => $planned, 'executed' => $done, 'pct' => $planned ? (int) round($done * 100 / $planned) : null];
         }
-        $byResp = [];
-        foreach ($cells as $c) {
-            if ((int) $c->month > $cut) {
-                continue;
+        // Avance a la fecha de corte por responsable y por área (PAS-03).
+        $group = function (string $key) use ($cells, $cut): array {
+            $out = [];
+            foreach ($cells as $c) {
+                if ((int) $c->month > $cut) {
+                    continue;
+                }
+                $out[$c->{$key}] ??= [$key => $c->{$key}, 'planned' => 0, 'executed' => 0.0];
+                $out[$c->{$key}]['planned']++;
+                $out[$c->{$key}]['executed'] += (float) $c->value;
             }
-            $byResp[$c->responsible] ??= ['responsible' => $c->responsible, 'planned' => 0, 'executed' => 0.0];
-            $byResp[$c->responsible]['planned']++;
-            $byResp[$c->responsible]['executed'] += (float) $c->value;
-        }
-        $byResp = array_map(fn ($r) => $r + ['pct' => $r['planned'] ? (int) round($r['executed'] * 100 / $r['planned']) : null], array_values($byResp));
+
+            return array_map(fn ($r) => $r + ['pct' => $r['planned'] ? (int) round($r['executed'] * 100 / $r['planned']) : null], array_values($out));
+        };
+        $byResp = $group('responsible');
+        $byArea = $group('area');
         $total = ProgramProgress::total($p->id, (int) $p->year);
 
         return response()->json(['data' => ['program' => $p, 'cut_month' => $cut, 'partial_weight' => $w,
             'total' => ['planned' => $total['planned'], 'executed' => $total['executed'], 'pct' => $total['pct'] === null ? null : (int) round($total['pct'])],
-            'by_month' => $byMonth, 'by_responsible' => $byResp]]);
+            'by_month' => $byMonth, 'by_responsible' => $byResp, 'by_area' => $byArea]]);
     }
 
     public function newVersion(string $id): JsonResponse
