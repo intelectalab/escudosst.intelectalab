@@ -18018,3 +18018,28 @@ ALTER TABLE support_tickets FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rls_support_tickets_platform ON support_tickets;
 CREATE POLICY rls_support_tickets_platform ON support_tickets TO escudo_platform USING (true) WITH CHECK (true);
 ALTER TABLE legal_norms FORCE ROW LEVEL SECURITY;
+
+-- 2026_12_10_000100_providers_google_email: proveedores Google y correo saliente en el panel.
+ALTER TABLE platform_providers DROP CONSTRAINT IF EXISTS platform_providers_code_check;
+ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'));
+
+-- 2026_12_10_000200_einvoice_accounts: cuenta del proveedor de comprobantes de la empresa vendedora (RN-VTA-17).
+CREATE TABLE IF NOT EXISTS einvoice_accounts (
+    company_id uuid not null references companies (id),
+    provider text not null default 'nubefact' check (provider in ('nubefact')),
+    api_url text,
+    token_enc text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    updated_by uuid references users (id),
+    primary key (company_id),
+    constraint ck_einvoice_accounts_url check (api_url is null or api_url ~ '^https://')
+);
+ALTER TABLE einvoice_accounts OWNER TO escudo_owner;
+COMMENT ON TABLE einvoice_accounts IS '[VTA] Cuenta del proveedor de comprobantes electrónicos de la empresa vendedora (ruta y token; el token cifrado por la aplicación)';
+COMMENT ON COLUMN einvoice_accounts.token_enc IS '[CIFRADO EN APLICACIÓN] token del proveedor de comprobantes';
+ALTER TABLE einvoice_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE einvoice_accounts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_einvoice_accounts_company ON einvoice_accounts;
+CREATE POLICY rls_einvoice_accounts_company ON einvoice_accounts TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+GRANT SELECT, INSERT, UPDATE ON einvoice_accounts TO escudo_app;
