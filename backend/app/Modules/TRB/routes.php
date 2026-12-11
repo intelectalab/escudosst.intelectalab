@@ -1,17 +1,23 @@
 <?php
 
+use App\Modules\TRB\WorkerAppAuthController;
+use App\Modules\TRB\WorkerConsentController;
+use App\Modules\TRB\WorkerFileController;
+use App\Modules\TRB\WorkerHealthController;
 use App\Modules\TRB\WorkerImport;
+use App\Modules\TRB\WorkerPortalController;
 use App\Modules\TRB\WorkerRequirements;
+use App\Modules\TRB\WorkerSelfController;
 use Illuminate\Support\Facades\Route;
 
 // Trabajadores (M-TRB): semáforo de requisitos y carga desde Excel. La ficha y el legajo: /records/TRB/...
 Route::middleware(['auth:sanctum', 'company', 'module:TRB'])->prefix('trb')->group(function () {
     Route::get('workers/requirements', WorkerRequirements::class)->middleware('permission:trb.workers.read');
-    Route::get('workers/{id}/legajo', [\App\Modules\TRB\WorkerFileController::class, 'legajo'])->whereUuid('id');
+    Route::get('workers/{id}/legajo', [WorkerFileController::class, 'legajo'])->whereUuid('id');
     // SCR-TRB-03: consentimiento de datos del trabajador (worker_consents) con la versión del texto vigente.
-    Route::get('consent-text', [\App\Modules\TRB\WorkerConsentController::class, 'text']);
-    Route::get('workers/{id}/consents', [\App\Modules\TRB\WorkerConsentController::class, 'index'])->whereUuid('id');
-    Route::post('workers/{id}/consents', [\App\Modules\TRB\WorkerConsentController::class, 'store'])->whereUuid('id')->middleware('throttle:30,1');
+    Route::get('consent-text', [WorkerConsentController::class, 'text']);
+    Route::get('workers/{id}/consents', [WorkerConsentController::class, 'index'])->whereUuid('id');
+    Route::post('workers/{id}/consents', [WorkerConsentController::class, 'store'])->whereUuid('id')->middleware('throttle:30,1');
     Route::middleware('permission:trb.workers.create')->group(function () {
         Route::get('imports/template', [WorkerImport::class, 'template']);
         Route::post('imports/preview', [WorkerImport::class, 'preview'])->middleware('throttle:30,1');
@@ -26,43 +32,50 @@ Route::middleware(['auth:sanctum', 'company', 'module:TRB'])->prefix('trb')->gro
 
 // App del trabajador (docs/07 §5.2): activación con DNI + código o enlace, luego ingreso con DNI + PIN en su equipo.
 Route::middleware('throttle:login')->prefix('auth/worker')->group(function () {
-    Route::get('activation', [\App\Modules\TRB\WorkerAppAuthController::class, 'preview']);
-    Route::post('activate', [\App\Modules\TRB\WorkerAppAuthController::class, 'activate']);
+    Route::get('activation', [WorkerAppAuthController::class, 'preview']);
+    Route::post('activate', [WorkerAppAuthController::class, 'activate']);
 });
-Route::middleware('throttle:20,1')->post('auth/worker/pin', [\App\Modules\TRB\WorkerAppAuthController::class, 'pin']);
+Route::middleware('throttle:20,1')->post('auth/worker/pin', [WorkerAppAuthController::class, 'pin']);
 // Nombre de docs/08-api.md §1.
-Route::middleware('throttle:20,1')->post('auth/worker/pin-login', [\App\Modules\TRB\WorkerAppAuthController::class, 'pin']);
+Route::middleware('throttle:20,1')->post('auth/worker/pin-login', [WorkerAppAuthController::class, 'pin']);
 Route::middleware(['auth:sanctum', 'company', 'module:TRB'])->prefix('trb/workers/{id}/app-access')->whereUuid('id')->group(function () {
-    Route::get('/', [\App\Modules\TRB\WorkerAppAuthController::class, 'status']);
-    Route::post('/', [\App\Modules\TRB\WorkerAppAuthController::class, 'issue'])->middleware('throttle:20,1');
-    Route::delete('devices/{device}', [\App\Modules\TRB\WorkerAppAuthController::class, 'revokeDevice']);
+    Route::get('/', [WorkerAppAuthController::class, 'status']);
+    Route::post('/', [WorkerAppAuthController::class, 'issue'])->middleware('throttle:20,1');
+    Route::delete('devices/{device}', [WorkerAppAuthController::class, 'revokeDevice']);
 });
 
 // Lo mío en la app del trabajador: solo los datos del trabajador vinculado a la membresía activa.
 Route::middleware(['auth:sanctum', 'company'])->prefix('me/worker')->group(function () {
-    Route::get('/', [\App\Modules\TRB\WorkerSelfController::class, 'home']);
-    Route::patch('profile', [\App\Modules\TRB\WorkerSelfController::class, 'profile']);
-    Route::get('credential', [\App\Modules\TRB\WorkerSelfController::class, 'credential']);
-    Route::get('pending', [\App\Modules\TRB\WorkerSelfController::class, 'pending']);
-    Route::get('notifications', [\App\Modules\TRB\WorkerSelfController::class, 'notifications']);
-    Route::post('notifications/read-all', [\App\Modules\TRB\WorkerSelfController::class, 'readNotifications']);
-    Route::get('items/{kind}/{id}', [\App\Modules\TRB\WorkerSelfController::class, 'item'])->where('kind', '[a-z]{3,12}');
-    Route::post('sign', [\App\Modules\TRB\WorkerSelfController::class, 'sign'])->middleware('throttle:20,1');
-    Route::get('trainings', [\App\Modules\TRB\WorkerSelfController::class, 'trainings']);
-    Route::get('iperc', [\App\Modules\TRB\WorkerSelfController::class, 'iperc']);
-    Route::get('risst', [\App\Modules\TRB\WorkerSelfController::class, 'risst']);
-    Route::get('maps', [\App\Modules\TRB\WorkerSelfController::class, 'maps']);
-    Route::get('surveys/{id}', [\App\Modules\TRB\WorkerSelfController::class, 'survey'])->whereUuid('id');
-    Route::post('surveys/{id}', [\App\Modules\TRB\WorkerSelfController::class, 'answerSurvey'])->whereUuid('id')->middleware('throttle:20,1');
-    Route::get('ppe', [\App\Modules\TRB\WorkerSelfController::class, 'ppe']);
-    Route::post('ppe/{id}/replacement', [\App\Modules\TRB\WorkerSelfController::class, 'ppeReplacement'])->whereUuid('id')->middleware('throttle:20,1');
-    Route::get('reports', [\App\Modules\TRB\WorkerSelfController::class, 'reports']);
-    Route::get('actions', [\App\Modules\TRB\WorkerSelfController::class, 'actions']);
-    Route::get('accesses', [\App\Modules\TRB\WorkerSelfController::class, 'accesses']);
-    Route::post('actions/{id}/evidence', [\App\Modules\TRB\WorkerSelfController::class, 'actionEvidence'])->whereUuid('id')->middleware('throttle:30,1');
-    Route::get('health', [\App\Modules\TRB\WorkerHealthController::class, 'summary']);
-    Route::post('health/reauth', [\App\Modules\TRB\WorkerHealthController::class, 'reauth'])->middleware('throttle:10,1');
-    Route::get('health/results', [\App\Modules\TRB\WorkerHealthController::class, 'results']);
-    Route::get('health/shared', [\App\Modules\TRB\WorkerHealthController::class, 'shared']);
-    Route::get('health/files/{file}', [\App\Modules\TRB\WorkerHealthController::class, 'file'])->whereUuid('file');
+    Route::get('/', [WorkerSelfController::class, 'home']);
+    Route::patch('profile', [WorkerSelfController::class, 'profile']);
+    Route::get('credential', [WorkerSelfController::class, 'credential']);
+    Route::get('pending', [WorkerSelfController::class, 'pending']);
+    Route::get('notifications', [WorkerSelfController::class, 'notifications']);
+    Route::post('notifications/read-all', [WorkerSelfController::class, 'readNotifications']);
+    Route::get('items/{kind}/{id}', [WorkerSelfController::class, 'item'])->where('kind', '[a-z]{3,12}');
+    Route::post('sign', [WorkerSelfController::class, 'sign'])->middleware('throttle:20,1');
+    Route::get('trainings', [WorkerSelfController::class, 'trainings']);
+    Route::get('iperc', [WorkerSelfController::class, 'iperc']);
+    Route::get('risst', [WorkerSelfController::class, 'risst']);
+    Route::get('maps', [WorkerSelfController::class, 'maps']);
+    Route::get('surveys/{id}', [WorkerSelfController::class, 'survey'])->whereUuid('id');
+    Route::post('surveys/{id}', [WorkerSelfController::class, 'answerSurvey'])->whereUuid('id')->middleware('throttle:20,1');
+    Route::get('ppe', [WorkerSelfController::class, 'ppe']);
+    Route::post('ppe/{id}/replacement', [WorkerSelfController::class, 'ppeReplacement'])->whereUuid('id')->middleware('throttle:20,1');
+    Route::get('reports', [WorkerSelfController::class, 'reports']);
+    Route::get('actions', [WorkerSelfController::class, 'actions']);
+    Route::get('accesses', [WorkerSelfController::class, 'accesses']);
+    Route::post('actions/{id}/evidence', [WorkerSelfController::class, 'actionEvidence'])->whereUuid('id')->middleware('throttle:30,1');
+    Route::get('health', [WorkerHealthController::class, 'summary']);
+    Route::post('health/reauth', [WorkerHealthController::class, 'reauth'])->middleware('throttle:10,1');
+    Route::get('health/results', [WorkerHealthController::class, 'results']);
+    Route::get('health/shared', [WorkerHealthController::class, 'shared']);
+    Route::get('health/files/{file}', [WorkerHealthController::class, 'file'])->whereUuid('file');
+    // Historias pendientes, grupo 2 (TRB-04, SEC-03, PTR-04).
+    Route::get('documents', [WorkerPortalController::class, 'documents']);
+    Route::get('documents/{id}/file', [WorkerPortalController::class, 'documentFile'])->whereUuid('id')->middleware('throttle:30,1');
+    Route::get('privacy', [WorkerPortalController::class, 'privacy']);
+    Route::post('consents', [WorkerPortalController::class, 'consent'])->middleware('throttle:20,1');
+    Route::post('arco', [WorkerPortalController::class, 'arco'])->middleware('throttle:10,1');
+    Route::get('permits', [WorkerPortalController::class, 'permits']);
 });

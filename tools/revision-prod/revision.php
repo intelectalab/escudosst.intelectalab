@@ -183,7 +183,18 @@ try {
     [$st] = req('GET', '/api/v1/act/report.xlsx', [], $jefe, HUAYLAS);
     check('P9 Actos y condiciones: el reporte en Excel se genera (por sede, área, tipo y canal)', $st === 200, "HTTP {$st}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P10...).
+    // ------------------------------------------------ Paso 10 · portal del trabajador (legajo, datos personales, PETAR, incidente, ayuda y novedades)
+    $routes = collect(app('router')->getRoutes()->getRoutes())->map(fn ($r) => $r->methods()[0].' '.$r->uri())->all();
+    foreach (['GET api/v1/me/worker/documents' => 'legajo', 'GET api/v1/me/worker/privacy' => 'datos personales', 'POST api/v1/me/worker/consents' => 'consentimiento',
+        'POST api/v1/me/worker/arco' => 'ARCO', 'GET api/v1/me/worker/permits' => 'PETAR vigentes'] as $route => $what) {
+        check("P10 Portal del trabajador: ruta de {$what}", in_array($route, $routes, true));
+    }
+    $perms = array_column(DB::select("select p.code from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id where r.code = 'worker'"), 'code');
+    check('P10 Rol Trabajador: puede reportar eventos, pedir ARCO y dar consentimientos', ! array_diff(['acc.sst_events.create', 'trb.arco_requests.create', 'trb.worker_consents.create', 'trb.worker_documents.read'], $perms));
+    [$st] = req('GET', '/api/v1/me/product-updates', [], $jefe);
+    check('P10 Novedades del producto disponibles para cualquier usuario con sesión', $st === 200, "HTTP {$st}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P11...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

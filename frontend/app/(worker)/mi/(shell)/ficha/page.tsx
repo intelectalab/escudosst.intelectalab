@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { Alert, BigButton, Panel, Title } from "@/components/worker/WorkerUi";
+import { NotificationPrefs } from "@/components/NotificationPrefs";
 import { useWorker } from "@/components/worker/WorkerContext";
 import { errorText, fmtDate, workerApi } from "@/lib/workerApp";
 
@@ -61,6 +62,11 @@ export default function MyProfilePage() {
         </label>
         {msg && <Alert tone={msg.ok ? "ok" : "bad"}>{msg.text}</Alert>}
         <BigButton onClick={save} loading={busy}>Guardar</BigButton>
+      </Panel>
+      {/* NOT-02: el trabajador elige si recibe los avisos por correo, WhatsApp o solo en la app. */}
+      <Panel title="Cómo recibir mis avisos">
+        <p className="text-sm text-muted">En la app siempre verás todos tus avisos. Aquí eliges si además te llegan por correo o WhatsApp.</p>
+        <NotificationPrefs />
       </Panel>
     </>
   );

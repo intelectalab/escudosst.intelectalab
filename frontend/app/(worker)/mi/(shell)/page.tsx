@@ -35,7 +35,8 @@ export default function WorkerHomePage() {
         {m.IPC && <BigCard href="/mi/iperc" icon="shield" title="Mi IPERC" line="Los peligros de tu puesto y cómo cuidarte" />}
         {m.RIS && <BigCard href="/mi/risst" icon="book" title="RISST" line="El reglamento interno de SST: léelo y firma «Recibí el RISST»" />}
         {m.MAP && <BigCard href="/mi/mapa" icon="map" title="Mapa de riesgos" line="El mapa de tu sede: toca un pictograma para ver el riesgo" />}
-        {m.ACT && <BigCard href="/mi/reportar" icon="megaphone" title="Reportar" tone="amber" line="Acto o condición insegura, con foto" />}
+        {(m.ACT || m.ACC) && <BigCard href="/mi/reportar" icon="megaphone" title="Reportar" tone="amber" line={m.ACC ? "Acto o condición insegura, incidente o accidente, con foto" : "Acto o condición insegura, con foto"} />}
+        {m.PTR && <BigCard href="/mi/petar" icon="shield" title="Mis permisos de trabajo" line="Los PETAR vigentes en los que estás autorizado" />}
         {m.ACR && <BigCard href="/mi/acciones" icon="checklist" title="Mis acciones" line="Las acciones a tu cargo y su evidencia con la cámara" />}
         {(m.CAP || m.AUL) && (
           <BigCard href="/mi/capacitaciones" icon="graduation" title={m.AUL ? "Mis capacitaciones y cursos" : "Mis capacitaciones"}
@@ -53,7 +54,9 @@ export default function WorkerHomePage() {
           <BigCard href="/mi/comite" icon="people" title="Elección del comité" tone={e.has_voted ? "ok" : "brand"}
             line={e.has_voted ? "Ya votaste. ¡Gracias!" : `Vota hasta el ${fmtDate(e.voting_closes_at, true)}`} />
         )}
-        <BigCard href="/mi/ficha" icon="user" title="Mi ficha" line="Tus datos, tu celular y tu contacto de emergencia" />
+        <BigCard href="/mi/ficha" icon="user" title="Mi ficha" line="Tus datos, tu celular, tu contacto de emergencia y cómo recibir avisos" />
+        <BigCard href="/mi/legajo" icon="book" title="Mi legajo" line="Tus documentos y hasta cuándo valen" />
+        <BigCard href="/mi/privacidad" icon="shield" title="Mis datos personales" line="Tus consentimientos y tus derechos ARCO" />
         <BigCard href="/mi/accesos" icon="shield" title="Mis accesos" line="Quién consultó tus datos sensibles" />
       </nav>
     </>

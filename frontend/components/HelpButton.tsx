@@ -42,7 +42,8 @@ const fmt = (d: string) => new Intl.DateTimeFormat("es-PE", { dateStyle: "medium
 /** Evento para abrir el panel de Ayuda desde otra parte: detail.view = "write" | "mine". */
 export const HELP_OPEN_EVENT = "escudo:help-open";
 
-export function HelpButton({ screenCode, screenName }: { screenCode?: string; screenName?: string } = {}) {
+/** noSupport: en el portal del trabajador no se escribe al equipo de EscudoSST (docs/10 §1.4: se deriva a su empleador). */
+export function HelpButton({ screenCode, screenName, noSupport }: { screenCode?: string; screenName?: string; noSupport?: boolean } = {}) {
   const pathname = usePathname();
   const code = screenCode ?? screenCodeFor(pathname);
   const [open, setOpen] = useState(false);
@@ -225,12 +226,18 @@ export function HelpButton({ screenCode, screenName }: { screenCode?: string; sc
               <button onClick={showTopics} className="flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2.5 text-sm font-semibold hover:bg-bg">
                 <Icon name="book" size={16} /> Todos los temas
               </button>
-              <button onClick={() => setView({ k: "write" })} className="flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2.5 text-sm font-semibold text-white hover:bg-brand-strong">
-                <Icon name="chat" size={16} /> Escribir al equipo
-              </button>
-              <button onClick={() => setView({ k: "mine" })} className="col-span-2 text-center text-xs font-semibold text-brand hover:underline">
-                Ver mis consultas
-              </button>
+              {noSupport ? (
+                <p className="text-center text-xs text-muted">¿Sigues con dudas? Consulta al responsable de SST o a Recursos Humanos de tu empresa.</p>
+              ) : (
+                <>
+                  <button onClick={() => setView({ k: "write" })} className="flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2.5 text-sm font-semibold text-white hover:bg-brand-strong">
+                    <Icon name="chat" size={16} /> Escribir al equipo
+                  </button>
+                  <button onClick={() => setView({ k: "mine" })} className="col-span-2 text-center text-xs font-semibold text-brand hover:underline">
+                    Ver mis consultas
+                  </button>
+                </>
+              )}
             </footer>
           </aside>
         </div>

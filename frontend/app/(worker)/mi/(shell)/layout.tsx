@@ -10,12 +10,22 @@ import { AppContext, type AppState } from "@/components/AppContext";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
 import { Icon } from "@/components/ui/Icon";
+import { HelpButton } from "@/components/HelpButton";
+import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
 import { WorkerContext } from "@/components/worker/WorkerContext";
 import { api, ApiError } from "@/lib/api";
 import { pendingCount } from "@/lib/offline";
 import { session } from "@/lib/session";
 import type { CompanyOption, ModuleItem, User } from "@/lib/types";
 import { errorText, workerApi, workerDevice, type WorkerHome } from "@/lib/workerApp";
+
+/** Nombre de cada pantalla del portal, para la ayuda contextual (WEB-32). */
+const WORKER_SCREENS: Record<string, string> = {
+  "/mi": "Mi espacio", "/mi/fotocheck": "Mi fotocheck", "/mi/pendientes": "Mis pendientes", "/mi/avisos": "Mis avisos", "/mi/iperc": "Mi IPERC",
+  "/mi/risst": "RISST", "/mi/mapa": "Mapa de riesgos", "/mi/reportar": "Reportar", "/mi/acciones": "Mis acciones", "/mi/capacitaciones": "Mis capacitaciones",
+  "/mi/epp": "Mi EPP", "/mi/salud": "Mis resultados médicos", "/mi/comite": "Elección del comité", "/mi/ficha": "Mi ficha", "/mi/accesos": "Mis accesos",
+  "/mi/legajo": "Mi legajo", "/mi/privacidad": "Mis datos personales", "/mi/petar": "Mis permisos de trabajo",
+};
 
 export default function WorkerLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -88,6 +98,9 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
                 <p className="truncate font-display font-semibold leading-tight">{home.company.name}</p>
                 <p className="truncate text-sm text-muted">{home.worker.full_name}</p>
               </div>
+              {/* WEB-62 y WEB-32: novedades del producto y ayuda de la pantalla, como en la app de la empresa. */}
+              <ProductUpdatesButton />
+              <HelpButton noSupport screenName={WORKER_SCREENS[pathname.split("/").slice(0, 3).join("/")]} />
               <button onClick={logout} className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-semibold hover:border-brand">
                 <Icon name="logout" size={18} /> Salir
               </button>

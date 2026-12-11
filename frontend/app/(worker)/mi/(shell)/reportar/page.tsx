@@ -19,13 +19,21 @@ const TYPES = [
   { v: "unsafe_act", l: "Acto inseguro", hint: "Una forma de trabajar que pone en riesgo" },
   { v: "near_miss", l: "Casi accidente", hint: "Pudo pasar algo y no pasó" },
 ];
+// ACC-04: el trabajador también reporta un incidente o un accidente; queda como evento «Reportado» y el área de SST lo clasifica.
+const EVENTS = [
+  { v: "ev:incident", type: "incident", l: "Incidente", hint: "Pasó algo que pudo lastimar o dañar, sin personas lesionadas" },
+  { v: "ev:minor_accident", type: "minor_accident", l: "Accidente", hint: "Una persona se lastimó. El área de SST confirma su gravedad" },
+];
 const STATUS: Record<string, [string, Tone]> = {
   received: ["Recibido", "brand"], triaged: ["En revisión", "amber"], action_assigned: ["Con acción asignada", "amber"], closed: ["Atendido", "ok"], rejected: ["Descartado", "na"],
 };
 
 export default function ReportPage() {
   const { home, reload } = useWorker();
-  const [type, setType] = useState("unsafe_condition");
+  const m = home.modules;
+  const options = [...(m.ACT ? TYPES : []), ...(m.ACC ? EVENTS : [])];
+  const [type, setType] = useState(options[0]?.v ?? "unsafe_condition");
+  const ev = EVENTS.find((e) => e.v === type);
   const [desc, setDesc] = useState("");
   const [place, setPlace] = useState(home.worker.site ?? "");
   const [anon, setAnon] = useState(false);
@@ -49,29 +57,33 @@ export default function ReportPage() {
 
   async function send() {
     if (desc.trim().length < 5) return setMsg({ tone: "bad", text: "Cuéntanos qué viste (al menos unas palabras)." });
+    if (ev && !home.worker.site_id) return setMsg({ tone: "bad", text: "Tu ficha no tiene sede: pide a Recursos Humanos que la registre para reportar eventos." });
     setBusy(true);
     setMsg(null);
     try {
       let photoId: string | null = null;
       if (photo) {
         // Con señal se sube ya; sin señal la foto queda cifrada en el equipo y se sube junto con el reporte.
-        if (navigator.onLine) photoId = await uploadFile(photo, "ACT").then((f) => f.id).catch((e) => (canQueue("substandard_reports") && (e instanceof TypeError || e?.status === 0) ? queueFile(photo, "ACT") : Promise.reject(e)));
-        else if (canQueue("substandard_reports")) photoId = await queueFile(photo, "ACT");
+        const [mod, tbl] = ev ? ["ACC", "sst_events"] : ["ACT", "substandard_reports"];
+        if (navigator.onLine) photoId = await uploadFile(photo, mod).then((f) => f.id).catch((e) => (canQueue(tbl) && (e instanceof TypeError || e?.status === 0) ? queueFile(photo, mod) : Promise.reject(e)));
+        else if (canQueue(tbl)) photoId = await queueFile(photo, mod);
       }
-      const body: Record<string, unknown> = { report_type: type, description: desc.trim(), location_text: place.trim() || null, is_anonymous: anon, origin: "app",
-        occurred_at: new Date().toISOString(), ...(photoId ? { photo_file_id: photoId } : {}) };
-      const r = await records.create("ACT", "substandard_reports", body);
+      const r = ev
+        ? await records.create("ACC", "sst_events", { event_type: ev.type, origin: "app", occurred_at: new Date().toISOString(), site_id: home.worker.site_id,
+            description: desc.trim(), exact_location: place.trim() || null, ...(photoId ? { photo_file_ids: [photoId] } : {}) })
+        : await records.create("ACT", "substandard_reports", { report_type: type, description: desc.trim(), location_text: place.trim() || null, is_anonymous: anon, origin: "app",
+            occurred_at: new Date().toISOString(), ...(photoId ? { photo_file_id: photoId } : {}) });
       const queued = (r.data as { offline_pending?: boolean }).offline_pending;
       setMsg({ tone: "ok", text: queued
         ? `Sin señal: tu reporte${photo ? " y su foto quedaron guardados" : " quedó guardado"} en este equipo y se enviará${photo ? "n" : ""} solo cuando vuelva la conexión.`
-        : "Reporte enviado. Lo recibe el área de SST. ¡Gracias por cuidarnos!" });
+        : ev ? "Evento reportado. El área de SST lo revisa y lo clasifica. ¡Gracias por avisar!" : "Reporte enviado. Lo recibe el área de SST. ¡Gracias por cuidarnos!" });
       setDesc("");
       setPhoto(null);
       setAnon(false);
       void loadMine();
       void reload();
     } catch (e) {
-      setMsg({ tone: "bad", text: !navigator.onLine && !canQueue("substandard_reports") ? "No tienes señal. Inténtalo de nuevo cuando tengas conexión." : errorText(e) });
+      setMsg({ tone: "bad", text: !navigator.onLine && !canQueue(ev ? "sst_events" : "substandard_reports") ? "No tienes señal. Inténtalo de nuevo cuando tengas conexión." : errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -79,10 +91,10 @@ export default function ReportPage() {
 
   return (
     <>
-      <Title sub="Lo recibe el área de SST al instante. Puedes enviarlo sin tu nombre.">Reportar</Title>
+      <Title sub={m.ACT ? "Lo recibe el área de SST al instante. Los actos y condiciones puedes enviarlos sin tu nombre." : "Lo recibe el área de SST al instante."}>Reportar</Title>
       <Panel>
         <div className="space-y-2" role="radiogroup" aria-label="Qué quieres reportar">
-          {TYPES.map((t) => (
+          {options.map((t) => (
             <button key={t.v} type="button" role="radio" aria-checked={type === t.v} onClick={() => setType(t.v)}
               className={`flex min-h-12 w-full flex-col items-start rounded-xl border px-4 py-2 text-left ${type === t.v ? "border-brand bg-brand-soft" : "border-line hover:border-brand/50"}`}>
               <b>{t.l}</b>
@@ -110,10 +122,12 @@ export default function ReportPage() {
           <input id="rep-place" value={place} onChange={(e) => setPlace(e.target.value)} maxLength={300}
             className="h-12 w-full rounded-xl border border-line bg-surface px-4 text-base focus:border-brand focus:outline-none" />
         </label>
-        <label className="flex min-h-12 items-center gap-3 text-sm">
-          <input type="checkbox" className="h-5 w-5" checked={anon} onChange={(e) => setAnon(e.target.checked)} />
-          Enviar sin mi nombre (anónimo)
-        </label>
+        {!ev && (
+          <label className="flex min-h-12 items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5" checked={anon} onChange={(e) => setAnon(e.target.checked)} />
+            Enviar sin mi nombre (anónimo)
+          </label>
+        )}
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <BigButton onClick={send} loading={busy}>Enviar reporte</BigButton>
       </Panel>

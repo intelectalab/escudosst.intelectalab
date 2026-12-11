@@ -3,12 +3,18 @@
 namespace App\Modules\TRB;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\ACT\ReportPointController;
 use App\Modules\FIR\SignatureController;
 use App\Modules\FIR\SignatureImages;
 use App\Modules\FIR\SignatureService;
+use App\Modules\MAP\LegendController;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\NOT\Notify;
 use App\Modules\PSI\PsychosocialSurvey;
+use App\Modules\REC\AtsTrainingController;
 use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
@@ -45,7 +51,7 @@ class WorkerSelfController extends Controller
         $ctx = app(CompanyContext::class);
         $today = WorkerSelf::today();
         $mods = [];
-        foreach (['FOT', 'FIR', 'DOC', 'RIS', 'CAP', 'AUL', 'EPP', 'EMO', 'ACT', 'COM', 'PSI', 'OFF', 'IPC', 'ACR', 'MAP'] as $c) {
+        foreach (['FOT', 'FIR', 'DOC', 'RIS', 'CAP', 'AUL', 'EPP', 'EMO', 'ACT', 'COM', 'PSI', 'OFF', 'IPC', 'ACR', 'MAP', 'ACC', 'PTR'] as $c) {
             $mods[$c] = WorkerSelf::usable($c);
         }
         $cred = $mods['FOT'] ? DB::selectOne("select status, expires_on from credentials where worker_id = ? and deleted_at is null and status <> 'revoked' order by issued_at desc nulls last limit 1", [$w->id]) : null;
@@ -59,7 +65,7 @@ class WorkerSelfController extends Controller
         return response()->json(['data' => [
             'worker' => [
                 'id' => $w->id, 'full_name' => $w->full_name, 'first_name' => Str::before(trim((string) $w->first_name), ' ') ?: $w->first_name,
-                'document_masked' => $w->document_last4 ? '****'.$w->document_last4 : null, 'position' => $w->position, 'area' => $w->area, 'site' => $w->site,
+                'document_masked' => $w->document_last4 ? '****'.$w->document_last4 : null, 'position' => $w->position, 'area' => $w->area, 'site' => $w->site, 'site_id' => $w->current_site_id,
                 'hire_on' => $w->hire_on, 'phone' => WorkerAppAccess::decrypt($w->phone_e164),
                 'emergency_contact_name' => WorkerAppAccess::decrypt($w->emergency_contact_name), 'emergency_contact_phone' => WorkerAppAccess::decrypt($w->emergency_contact_phone),
             ],
@@ -68,8 +74,8 @@ class WorkerSelfController extends Controller
             'summary' => [
                 'credential' => $cred ? ['status' => $cred->status, 'expires_on' => $cred->expires_on] : null,
                 'pending' => count($this->pendingItems($w)),
-                'notices' => (int) DB::selectOne("select count(*) as n from notifications where (recipient_worker_id = ? or recipient_user_id = ?) and read_at is null
-                                                    and dismissed_at is null and deleted_at is null and coalesce(scheduled_for, created_at) <= now()", [$w->id, (string) auth()->id()])->n,
+                'notices' => (int) DB::selectOne('select count(*) as n from notifications where (recipient_worker_id = ? or recipient_user_id = ?) and read_at is null
+                                                    and dismissed_at is null and deleted_at is null and coalesce(scheduled_for, created_at) <= now()', [$w->id, (string) auth()->id()])->n,
                 'ppe' => $ppe ? ['total' => (int) $ppe->n, 'unsigned' => (int) $ppe->unsigned, 'expiring' => (int) $ppe->expiring] : null,
                 'fitness' => $fit ? ['status' => $fit->status, 'valid_until' => $fit->valid_until] : null,
                 'certificates' => $certs, 'courses' => $courses, 'reports' => $reports,
@@ -153,9 +159,9 @@ class WorkerSelfController extends Controller
     {
         $w = WorkerSelf::row();
         $rows = DB::select(
-            "select id, event_code, title, body, priority, read_at, coalesce(scheduled_for, created_at) as at from notifications
+            'select id, event_code, title, body, priority, read_at, coalesce(scheduled_for, created_at) as at from notifications
               where (recipient_worker_id = ? or recipient_user_id = ?) and deleted_at is null and dismissed_at is null and coalesce(scheduled_for, created_at) <= now()
-              order by coalesce(scheduled_for, created_at) desc limit 30",
+              order by coalesce(scheduled_for, created_at) desc limit 30',
             [$w->id, (string) auth()->id()]
         );
 
@@ -203,8 +209,8 @@ class WorkerSelfController extends Controller
             throw new ApiProblem(409, 'conflict', 'Ya firmaste', 'Este pendiente ya está firmado.');
         }
         // M-ATS RN-ATS-03: con ats_block_untrained activo, quien no tiene la capacitación exigida no firma el ATS.
-        if ($kind === 'ats' && \App\Core\Support\LegalParams::flag('ats_block_untrained', false)
-            && ($miss = \App\Modules\REC\AtsTrainingController::missing((string) $row->ats_form_id, $w->id))) {
+        if ($kind === 'ats' && LegalParams::flag('ats_block_untrained', false)
+            && ($miss = AtsTrainingController::missing((string) $row->ats_form_id, $w->id))) {
             throw new ApiProblem(409, 'conflict', 'Falta capacitación', 'No puedes firmar este ATS: te falta la capacitación «'.implode('», «', $miss).'». Consulta con el área de SST.');
         }
         // SCR-FIR-01: «He leído» antes de firmar. RN-FIR-08: con PIN, o solo con el trazo si el método mínimo del tipo de registro lo permite.
@@ -227,7 +233,7 @@ class WorkerSelfController extends Controller
             }
             $sig = $this->signature($ctx->companyId, $meta['request']->id, $table, $row->id, $w, $uid, $hash, $image, $method);
             DB::update("update signature_requests set status = 'signed', signed_at = now(), updated_by = ? where id = ?", [$uid, $meta['request']->id]);
-            \App\Modules\NOT\FichaEvents::signed($meta['request']->id);
+            FichaEvents::signed($meta['request']->id);
         } else {
             $hash = SignatureService::hash($table, $row);
             $order = (int) DB::selectOne('select coalesce(max(sequence_order), 0) + 1 as n from signature_requests where subject_type = ? and subject_id = ? and deleted_at is null', [$table, $row->id])->n;
@@ -314,7 +320,7 @@ class WorkerSelfController extends Controller
         $out = [];
         if ($site) {
             foreach (DB::select("select id from risk_maps where site_id = ? and status in ('approved', 'effective') and deleted_at is null order by title, floor_label", [$site]) as $m) {
-                $out[] = app(\App\Modules\MAP\LegendController::class)($m->id)->getData(true)['data'];
+                $out[] = app(LegendController::class)($m->id)->getData(true)['data'];
             }
         }
 
@@ -330,7 +336,7 @@ class WorkerSelfController extends Controller
         }
         $rows = DB::select(
             "select v.id as version_id, m.code, m.title, v.version_number, v.effective_on, v.approved_at,
-                    (select s.signed_at from signatures s where s.subject_type = 'iperc_versions' and s.subject_id = v.id and s.signer_worker_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at desc limit 1) as signed_at
+                    (select s.signed_at from signatures s where s.subject_type = 'iperc_versions' and s.subject_id = v.id and s.signer_worker_id = ? and ".SignatureService::valid('s')." order by s.signed_at desc limit 1) as signed_at
                from iperc_matrices m join iperc_versions v on v.id = m.current_version_id and v.status = 'current' and v.deleted_at is null
               where m.deleted_at is null and m.status <> 'archived'
                 and exists (select 1 from iperc_rows r where r.iperc_version_id = v.id and r.deleted_at is null and coalesce(r.position_id, m.position_id) = ?)
@@ -346,9 +352,9 @@ class WorkerSelfController extends Controller
     {
         $pos = DB::selectOne('select current_position_id from workers where id = ?', [$w->id])?->current_position_id;
         $rows = DB::select(
-            "select r.id, r.activity, r.task, r.is_routine, r.hazard, r.risk, r.consequence, r.risk_level, r.is_significant, r.residual_level
+            'select r.id, r.activity, r.task, r.is_routine, r.hazard, r.risk, r.consequence, r.risk_level, r.is_significant, r.residual_level
                from iperc_rows r join iperc_versions v on v.id = r.iperc_version_id join iperc_matrices m on m.id = v.iperc_matrix_id
-              where r.iperc_version_id = ? and r.deleted_at is null and coalesce(r.position_id, m.position_id) = ? order by r.row_number", [$versionId, $pos]);
+              where r.iperc_version_id = ? and r.deleted_at is null and coalesce(r.position_id, m.position_id) = ? order by r.row_number', [$versionId, $pos]);
         foreach ($rows as $r) {
             $r->controls = DB::select('select hierarchy, description, is_existing from iperc_controls where iperc_row_id = ? and deleted_at is null order by is_existing desc, hierarchy', [$r->id]);
             unset($r->id);
@@ -414,7 +420,7 @@ class WorkerSelfController extends Controller
     {
         $this->module('EPP');
         $w = WorkerSelf::row();
-        $d = Str::isUuid($id) ? DB::selectOne("select d.id, d.ppe_item_id, i.name from ppe_deliveries d join ppe_items i on i.id = d.ppe_item_id where d.id = ? and d.worker_id = ? and d.deleted_at is null", [$id, $w->id]) : null;
+        $d = Str::isUuid($id) ? DB::selectOne('select d.id, d.ppe_item_id, i.name from ppe_deliveries d join ppe_items i on i.id = d.ppe_item_id where d.id = ? and d.worker_id = ? and d.deleted_at is null', [$id, $w->id]) : null;
         if (! $d) {
             throw ApiProblem::notFound('No encontramos esa entrega de EPP.');
         }
@@ -425,7 +431,7 @@ class WorkerSelfController extends Controller
         $uid = (string) auth()->id();
         $rid = DB::selectOne('insert into ppe_replacement_requests (company_id, worker_id, ppe_delivery_id, ppe_item_id, reason, notes, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?) returning id',
             [app(CompanyContext::class)->companyId, $w->id, $d->id, $d->ppe_item_id, $in['reason'], $in['notes'] ?? null, $uid, $uid])->id;
-        \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['sst_manager', 'sst_supervisor'], 'workers', $w->id), 'epp.replacement_requested', 'EPP', $rid, 'Solicitud de reposición de EPP',
+        Notify::users(Notify::roles(['sst_manager', 'sst_supervisor'], 'workers', $w->id), 'epp.replacement_requested', 'EPP', $rid, 'Solicitud de reposición de EPP',
             "{$w->full_name} pide reponer «{$d->name}».", '/m/epp', 'normal', 'epp.replacement:'.$rid);
 
         return response()->json(['data' => ['id' => $rid]], 201);
@@ -483,7 +489,7 @@ class WorkerSelfController extends Controller
         $in = $request->validate(['photo' => ['nullable', 'image', 'max:8192'], 'file_id' => ['nullable', 'uuid'], 'description' => ['nullable', 'string', 'max:1000'], 'done' => ['nullable', 'boolean']],
             ['photo.image' => 'La foto debe ser una imagen.']);
         $company = app(CompanyContext::class)->companyId;
-        $file = $request->hasFile('photo') ? \App\Modules\ACT\ReportPointController::cleanPhoto($company, $request->file('photo'))
+        $file = $request->hasFile('photo') ? ReportPointController::cleanPhoto($company, $request->file('photo'))
             : (! empty($in['file_id']) && DB::selectOne('select 1 as ok from files where id = ? and created_by = ? and deleted_at is null', [$in['file_id'], $uid]) ? $in['file_id'] : null);
         if ($file) {
             DB::update("update files set module_code = 'ACR', entity_type = 'action_evidences', original_name = 'evidencia-accion.jpg' where id = ?", [$file]);
@@ -491,13 +497,13 @@ class WorkerSelfController extends Controller
         if (! $file && trim((string) ($in['description'] ?? '')) === '') {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Toma una foto o describe lo que hiciste.', ['errors' => ['photo' => ['Toma una foto o describe lo que hiciste.']]]);
         }
-        $eid = DB::selectOne("insert into action_evidences (company_id, corrective_action_id, evidence_type, description, file_id, submitted_by, submitted_at, created_by, updated_by)
-                              values (?, ?, ?, ?, ?, ?, now(), ?, ?) returning id",
+        $eid = DB::selectOne('insert into action_evidences (company_id, corrective_action_id, evidence_type, description, file_id, submitted_by, submitted_at, created_by, updated_by)
+                              values (?, ?, ?, ?, ?, ?, now(), ?, ?) returning id',
             [$company, $a->id, $file ? 'photo' : 'other', trim((string) ($in['description'] ?? '')) ?: null, $file, $uid, $uid, $uid])->id;
         $status = ! empty($in['done']) ? 'pending_verification' : ($a->status === 'open' ? 'in_progress' : $a->status);
         DB::update('update corrective_actions set status = ?, completed_at = case when ? then now() else completed_at end, updated_by = ?, updated_at = now() where id = ?',
             [$status, $status === 'pending_verification' ? 'true' : 'false', $uid, $a->id]);
-        \App\Modules\NOT\Notify::users([$a->created_by, ...\App\Modules\NOT\Notify::roles(['sst_manager'], 'corrective_actions', $a->id)], 'acr.evidence', 'ACR', $a->id, 'Evidencia de acción para verificar',
+        Notify::users([$a->created_by, ...Notify::roles(['sst_manager'], 'corrective_actions', $a->id)], 'acr.evidence', 'ACR', $a->id, 'Evidencia de acción para verificar',
             "{$w->full_name} subió evidencia de {$a->code} · {$a->title}.", '/m/acr?t=corrective_actions&open='.$a->id, 'normal', 'acr.evidence:'.$eid);
 
         return response()->json(['data' => ['evidence_id' => $eid, 'status' => $status]], 201);
@@ -558,8 +564,8 @@ class WorkerSelfController extends Controller
         }
         if (WorkerSelf::usable('CH5')) {
             foreach (DB::select(
-                "select a.id, t.topic, t.talk_on from talk_attendances a join safety_talks t on t.id = a.safety_talk_id
-                  where a.worker_id = ? and a.signature_id is null and a.deleted_at is null and t.deleted_at is null order by t.talk_on", [$w->id]) as $r) {
+                'select a.id, t.topic, t.talk_on from talk_attendances a join safety_talks t on t.id = a.safety_talk_id
+                  where a.worker_id = ? and a.signature_id is null and a.deleted_at is null and t.deleted_at is null order by t.talk_on', [$w->id]) as $r) {
                 $items[] = ['kind' => 'talk', 'id' => $r->id, 'title' => 'Firmar asistencia a la charla', 'detail' => $r->topic.($r->talk_on ? ' · '.date('d/m/Y', strtotime($r->talk_on)) : ''), 'due' => null, 'at' => $r->talk_on];
             }
         }
@@ -683,8 +689,8 @@ class WorkerSelfController extends Controller
                     'content_html' => $html, 'file_id' => null]];
             case 'ats':
                 $this->module('ATS');
-                $p = DB::selectOne("select p.*, f.code, f.task, f.work_location, f.performed_on, f.status as form_status from ats_participants p join ats_forms f on f.id = p.ats_form_id
-                                     where p.id = ? and p.worker_id = ? and p.deleted_at is null", [$id, $w->id]) ?? throw $nf();
+                $p = DB::selectOne('select p.*, f.code, f.task, f.work_location, f.performed_on, f.status as form_status from ats_participants p join ats_forms f on f.id = p.ats_form_id
+                                     where p.id = ? and p.worker_id = ? and p.deleted_at is null', [$id, $w->id]) ?? throw $nf();
                 $txt = fn ($v) => e(is_string($v) ? $v : implode(', ', array_map('strval', (array) json_decode((string) json_encode($v), true))));
                 $steps = DB::select('select step_number, description, hazards, controls from ats_steps where ats_form_id = ? and deleted_at is null order by step_number', [$p->ats_form_id]);
                 $html = $steps ? '<ol>'.implode('', array_map(fn ($st) => '<li>'.e((string) $st->description)

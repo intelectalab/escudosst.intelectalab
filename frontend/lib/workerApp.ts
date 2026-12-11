@@ -51,7 +51,7 @@ export const workerDevice = {
 
 export type WorkerHome = {
   worker: {
-    id: string; full_name: string; first_name: string; document_masked: string | null; position: string | null; area: string | null; site: string | null;
+    id: string; full_name: string; first_name: string; document_masked: string | null; position: string | null; area: string | null; site: string | null; site_id?: string | null;
     hire_on: string | null; phone: string | null; emergency_contact_name: string | null; emergency_contact_phone: string | null;
   };
   company: { id: string; name: string };
