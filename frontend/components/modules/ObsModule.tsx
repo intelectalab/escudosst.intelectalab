@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
+import { canQueue, enqueue, readPackage } from "@/lib/offline";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
 
@@ -18,6 +19,9 @@ type Opt = { id: string; name: string; site_id?: string | null };
 
 const CAT: Record<string, string> = { ppe: "EPP", body_position: "Posición del cuerpo", tools: "Herramientas y equipos", procedures: "Procedimientos", housekeeping: "Orden y limpieza", communication: "Comunicación", other: "Otros" };
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
+// Sin señal: el error de red llega como ApiError con status 0 (o TypeError si el navegador corta antes).
+const offlineError = (e: unknown) => e instanceof TypeError || (e as ApiError)?.status === 0;
+type Pkg = { sites?: Opt[]; areas?: Opt[]; behavior_list?: { id: string; version_number: number; items: Item[] } | null };
 const fail = (e: unknown) => { const err = e as ApiError; return err.errors ? Object.values(err.errors).flat()[0] : (err.detail ?? err.title); };
 
 function PctTable({ title, rows, label, alert }: { title: string; rows: Bucket[]; label: (k: string | number) => string; alert: number }) {
@@ -50,24 +54,38 @@ export function ObsModule({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
   const [edit, setEdit] = useState<{ items: Item[]; summary: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const loadLists = useCallback(() => api<{ data: Lists }>("/obs/lists", { withCompany: true }).then((r) => setLists(r.data)).catch(() => setLists(null)), []);
+  // OBS-03: sin señal, la lista vigente, las sedes y las áreas salen del paquete guardado en el equipo.
+  const loadLists = useCallback(() => api<{ data: Lists }>("/obs/lists", { withCompany: true }).then((r) => setLists(r.data)).catch(async (e) => {
+    const l = offlineError(e) ? (await readPackage<Pkg>())?.behavior_list : null;
+    setLists(l ? { current: { ...l, status: "current", change_summary: null, published_at: null, published_by: null }, draft: null, history: [] } : null);
+  }), []);
   useEffect(() => { void loadLists(); }, [loadLists]);
   useEffect(() => { api<{ data: Trends }>(`/obs/trends?year=${year}`, { withCompany: true }).then((r) => setTrends(r.data)).catch(() => setTrends(null)); }, [year, msg]);
   useEffect(() => {
-    api<{ data: Opt[] }>("/records/TEN/sites?per_page=100", { withCompany: true }).then((r) => setSites(r.data ?? [])).catch(() => setSites([]));
-    api<{ data: Opt[] }>("/records/TEN/areas?per_page=100", { withCompany: true }).then((r) => setAreas(r.data ?? [])).catch(() => setAreas([]));
+    const fromPkg = (k: "sites" | "areas", set: (v: Opt[]) => void) => (e: unknown) =>
+      offlineError(e) ? readPackage<Pkg>().then((p) => set(p?.[k] ?? [])) : set([]);
+    api<{ data: Opt[] }>("/records/TEN/sites?per_page=100", { withCompany: true }).then((r) => setSites(r.data ?? [])).catch(fromPkg("sites", setSites));
+    api<{ data: Opt[] }>("/records/TEN/areas?per_page=100", { withCompany: true }).then((r) => setAreas(r.data ?? [])).catch(fromPkg("areas", setAreas));
   }, []);
 
   const items = lists?.current?.items ?? [];
   const submit = async () => {
     setBusy(true);
     setMsg(null);
+    const body = {
+      site_id: obs.site, area_id: obs.area || null, task_observed: obs.task || null, observed_worker_count: obs.count ? Number(obs.count) : null,
+      feedback_given: obs.feedback, comments: obs.comments || null, items: items.map((it, i) => ({ ...it, result: answers[i] || "not_observed" })),
+    };
     try {
-      const r = await api<{ data: { safe: number; at_risk: number } }>("/obs/observe", { method: "POST", withCompany: true, body: {
-        site_id: obs.site, area_id: obs.area || null, task_observed: obs.task || null, observed_worker_count: obs.count ? Number(obs.count) : null,
-        feedback_given: obs.feedback, comments: obs.comments || null, items: items.map((it, i) => ({ ...it, result: answers[i] ?? "not_observed" })),
-      } });
-      setMsg({ ok: true, text: `Observación enviada: ${r.data.safe} seguro(s) y ${r.data.at_risk} en riesgo.` });
+      try {
+        const r = await api<{ data: { safe: number; at_risk: number } }>("/obs/observe", { method: "POST", withCompany: true, body });
+        setMsg({ ok: true, text: `Observación enviada: ${r.data.safe} seguro(s) y ${r.data.at_risk} en riesgo.` });
+      } catch (e) {
+        // OBS-03: sin señal y con la app offline, queda en el equipo con la fecha de hoy y se envía al volver la conexión.
+        if (!offlineError(e) || !canQueue("behavior_observations")) throw e;
+        await enqueue({ entity: "behavior_observations", payload: { ...body, observed_on: new Date().toLocaleDateString("en-CA") } });
+        setMsg({ ok: true, text: "Sin señal: la observación quedó guardada en este equipo y se enviará sola al volver la conexión." });
+      }
       setAnswers({});
       setObs({ ...obs, task: "", count: "", comments: "" });
       onSaved();

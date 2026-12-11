@@ -24,7 +24,7 @@ dataset('preguntas de módulos', [
     ['¿Cómo funciona la portería con QR?', 'Abrir portería'],
     ['¿Se puede hacer la elección del comité de forma electrónica?', 'voto es secreto'],
     ['¿Puedo vender cursos?', 'número de operación'],
-    ['¿Funciona sin internet?', 'Próximamente'],
+    ['¿Funciona sin internet?', 'al volver la señal'],
     ['¿Emiten factura electrónica?', 'pendientes'],
     ['¿Tiene matriz IPERC?', 'controles por jerarquía'],
     ['¿Se integra con Moodle?', 'Moodle'],

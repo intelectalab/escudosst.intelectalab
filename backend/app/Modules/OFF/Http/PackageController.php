@@ -2,6 +2,8 @@
 
 namespace App\Modules\OFF\Http;
 
+use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +19,7 @@ class PackageController extends Controller
     public function __invoke(): JsonResponse
     {
         // docs/16: solo los trabajadores del alcance de la membresía (App\Core\Auth\Scope: sedes y áreas con subáreas).
-        $where = \App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id', true);
+        $where = Scope::andSql('w.current_site_id', 'w.current_area_id', true);
         $bind = [];
         $workers = DB::select("select w.id, w.full_name, w.document_last4, w.status, w.current_site_id as site_id, w.current_area_id as area_id, w.current_position_id as position_id
                                  from workers w where w.deleted_at is null and w.status in ('active', 'on_leave'){$where} order by w.full_name", $bind);
@@ -38,14 +40,24 @@ class PackageController extends Controller
         $credentials = $ids ? DB::select('select id, worker_id, credential_number, status, expires_on, blocking_reasons from credentials where worker_id = any(?::uuid[]) and deleted_at is null', [$arr($ids)]) : [];
 
         // Sedes del alcance: para elegir dónde ocurrió un evento o una inspección sin señal.
-        $sites = DB::select("select s.id, s.name from sites s where s.deleted_at is null and s.status = 'active'".\App\Core\Auth\Scope::andTable('sites', 's').' order by s.name');
+        $sites = DB::select("select s.id, s.name from sites s where s.deleted_at is null and s.status = 'active'".Scope::andTable('sites', 's').' order by s.name');
+        // OBS-03: áreas de esas sedes y la lista vigente de comportamientos, para observar conductas sin señal (solo si puede observar).
+        $areas = [];
+        $behaviors = null;
+        if (in_array('obs.behavior_observations.create', Permissions::effective(), true)) {
+            $areas = $sites ? DB::select("select a.id, a.site_id, a.name from areas a where a.deleted_at is null and a.status = 'active' and a.site_id = any(?::uuid[]) order by a.name",
+                [$arr(array_column($sites, 'id'))]) : [];
+            $list = DB::selectOne("select id, version_number, items from behavior_lists where status = 'current' and deleted_at is null");
+            $behaviors = $list ? ['id' => $list->id, 'version_number' => (int) $list->version_number, 'items' => json_decode((string) $list->items, true) ?: []] : null;
+        }
 
         $data = ['generated_at' => now()->toIso8601String(), 'workers' => $workers, 'sites' => $sites, 'inspection_templates' => $templates, 'inspection_template_items' => $items,
-            'iperc' => $iperc, 'ppe_items' => $ppe, 'ppe_position_requirements' => $ppeReq, 'credentials' => $credentials];
+            'iperc' => $iperc, 'ppe_items' => $ppe, 'ppe_position_requirements' => $ppeReq, 'credentials' => $credentials,
+            'areas' => $areas, 'behavior_list' => $behaviors];
         $size = strlen((string) json_encode($data, JSON_UNESCAPED_UNICODE));
 
         return response()->json(['data' => $data, 'meta' => ['size_bytes' => $size, 'counts' => [
             'workers' => count($workers), 'sites' => count($sites), 'inspection_templates' => count($templates), 'iperc_rows' => count($iperc), 'ppe_items' => count($ppe), 'credentials' => count($credentials),
-        ], 'scoped' => \App\Core\Auth\Scope::restricted()]]);
+        ], 'scoped' => Scope::restricted()]]);
     }
 }

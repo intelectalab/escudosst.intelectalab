@@ -7,11 +7,15 @@ use App\Core\Http\Middleware\FeatureGate;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\INS\Services\InspectionService;
+use App\Modules\NOT\Notify;
+use App\Modules\REC\BehaviorObservations;
+use App\Modules\REC\PermitFieldController;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Sincronización de la app offline (M-OFF, docs/16 §4-§6).
@@ -43,6 +47,8 @@ class SyncService
         // docs/16 §2 PTR en campo: verificación de condiciones; inicio, suspensión y cierre como edición del permiso.
         'work_permits' => 'PTR',
         'permit_checks' => 'PTR',
+        // OBS-03: observación de conducta con sus comportamientos, en una sola operación (como la captura rápida en línea).
+        'behavior_observations' => 'OBS',
     ];
 
     /**
@@ -340,6 +346,19 @@ class SyncService
                 if ($entity === 'inspection_answers') {
                     return $this->answer($base, $payload, $op);
                 }
+                // Captura rápida (con «items»); sin ítems es un alta común del formulario de la lista.
+                if ($entity === 'behavior_observations' && array_key_exists('items', $payload)) {
+                    $this->records->authorize(Registry::resource('OBS', 'behavior_observation_items'), 'create');
+                    try {
+                        $d = BehaviorObservations::validate($payload);
+                    } catch (ValidationException $e) {
+                        throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La observación no es válida.', ['errors' => $e->errors()]);
+                    }
+                    $id = BehaviorObservations::create($this->records, $d);
+                    $this->stamp($entity, $id, $base[2], $batch->id, $device->id, $captured);
+
+                    return $this->store($base, 'applied', $id);
+                }
                 if (isset(self::APPEND_ONLY[$entity]) && $this->duplicate($entity, $payload)) {
                     return $this->conflict($base, null, 'duplicate', null, null, $op, null);
                 }
@@ -351,7 +370,8 @@ class SyncService
         } catch (ApiProblem $e) {
             $reason = $e->detail ?? $e->title;
             if ($e->status === 422 && ! empty($e->extra['errors'])) {
-                $reason .= ' '.implode(' ', array_map(fn ($m) => is_array($m) ? implode(' ', $m) : (string) $m, $e->extra['errors']));
+                $more = array_diff(array_unique(array_merge(...array_map(fn ($m) => (array) $m, array_values($e->extra['errors'])))), [$reason]);
+                $reason .= $more ? ' '.implode(' ', array_map('strval', $more)) : '';
             }
             // Un cierre bloqueado por un conflicto pendiente (docs/16 §6) se rechaza con su motivo; no abre otro conflicto.
             if ($e->status === 409 && empty($e->extra['open_conflicts'])) {
@@ -376,7 +396,7 @@ class SyncService
             throw new ApiProblem(422, 'validation_failed', 'Se hace en línea', 'Sin conexión el permiso solo se inicia, se suspende o se cierra; el resto se hace con conexión.');
         }
         $p = $id ? DB::selectOne('select id, status, requested_by, executor_leader_worker_id, crew from work_permits where id = ? and deleted_at is null', [$this->translateId($id)]) : null;
-        if ($p && $payload['status'] === 'suspended' && \App\Modules\REC\PermitFieldController::maySuspend($p)) {
+        if ($p && $payload['status'] === 'suspended' && PermitFieldController::maySuspend($p)) {
             return;
         }
         $this->records->authorize($res, 'update');
@@ -444,7 +464,7 @@ class SyncService
         );
         // M-OFF §10: conflicto de sincronización → usuario del dispositivo y Jefe SST.
         try {
-            \App\Modules\NOT\Notify::users([$batch->user_id ?? null, ...\App\Modules\NOT\Notify::roles(['sst_manager'])], 'off.sync_conflict', 'OFF', $batch->id, 'Conflicto de sincronización',
+            Notify::users([$batch->user_id ?? null, ...Notify::roles(['sst_manager'])], 'off.sync_conflict', 'OFF', $batch->id, 'Conflicto de sincronización',
                 'Un registro hecho sin conexión chocó con un cambio en el servidor: revísalo en la cola de sincronización.', '/inicio', 'normal', 'off.sync_conflict:'.$batch->id, null, true);
         } catch (\Throwable) {
         }

@@ -157,7 +157,19 @@ try {
     [$st, $j] = req('GET', '/api/v1/company-settings/USR', [], $jefe, HUAYLAS);
     check('P7 Usuarios: minutos de la clave médica (visible si el rol ve roles)', $st === 200, "HTTP {$st}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P8...).
+    // ------------------------------------------------ Paso 8 · app móvil offline a la venta y observación de conducta sin señal (OBS-03)
+    check('P8 Complementos: la app móvil offline ya se puede vender', (bool) DB::connection('platform')->selectOne("select available_in_v1 from addons where code = 'OFF'")->available_in_v1);
+    check('P8 Sin señal: la observación de conducta está entre los registros de campo', isset(App\Modules\OFF\Services\SyncService::ENTITIES['behavior_observations']));
+    [$st, $j] = req('GET', '/api/v1/sync/package', [], $jefe, HUAYLAS);
+    check('P8 Paquete del equipo: trae áreas y lista de conductas', $st === 200 && array_key_exists('areas', $j['data'] ?? []) && array_key_exists('behavior_list', $j['data'] ?? []), "HTTP {$st}");
+    $op = ['idempotency_key' => (string) Illuminate\Support\Str::uuid7(), 'op' => 'create', 'entity' => 'behavior_observations', 'entity_id' => (string) Illuminate\Support\Str::uuid7(),
+        'created_at_device' => now()->toIso8601String(), 'payload' => ['site_id' => (string) Illuminate\Support\Str::uuid7(), 'feedback_given' => true,
+            'items' => [['category' => 'ppe', 'behavior' => 'Revisión', 'result' => 'not_observed']]]];
+    [$st, $j] = req('POST', '/api/v1/sync/batches', ['batch_uuid' => (string) Illuminate\Support\Str::uuid7(), 'device_uid' => 'revision-prod-p8', 'platform' => 'web_pwa', 'operations' => [$op]], $jefe, HUAYLAS);
+    check('P8 Sincronización: valida la observación como en línea (sin conductas marcadas se rechaza)', $st === 200 && ($j['data']['results'][0]['result'] ?? '') === 'rejected'
+        && str_contains((string) ($j['data']['results'][0]['reason'] ?? ''), 'al menos un comportamiento'), "HTTP {$st} ".json_encode($j['data']['results'][0] ?? null, JSON_UNESCAPED_UNICODE));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P9...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

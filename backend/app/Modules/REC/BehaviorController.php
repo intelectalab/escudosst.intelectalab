@@ -3,6 +3,7 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
@@ -10,7 +11,6 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Observación de conducta segura (M-OBS):
@@ -23,13 +23,13 @@ use Illuminate\Support\Str;
  */
 class BehaviorController extends Controller
 {
-    private const CATEGORIES = ['ppe', 'body_position', 'tools', 'procedures', 'housekeeping', 'communication', 'other'];
+    private const CATEGORIES = BehaviorObservations::CATEGORIES;
 
     public function lists(): JsonResponse
     {
         $this->can('obs.behavior_observations.read');
-        $rows = DB::select("select l.id, l.version_number, l.status, l.items, l.change_summary, l.published_at, u.full_name as published_by
-                              from behavior_lists l left join users u on u.id = l.published_by where l.deleted_at is null order by l.version_number desc");
+        $rows = DB::select('select l.id, l.version_number, l.status, l.items, l.change_summary, l.published_at, u.full_name as published_by
+                              from behavior_lists l left join users u on u.id = l.published_by where l.deleted_at is null order by l.version_number desc');
         foreach ($rows as $r) {
             $r->items = json_decode((string) $r->items, true) ?: [];
         }
@@ -84,41 +84,8 @@ class BehaviorController extends Controller
     {
         $this->can('obs.behavior_observations.create');
         $this->can('obs.behavior_observation_items.create');
-        $d = $request->validate([
-            'site_id' => ['required', 'uuid'],
-            'area_id' => ['nullable', 'uuid'],
-            'task_observed' => ['nullable', 'string', 'max:300'],
-            'observed_worker_count' => ['nullable', 'integer', 'min:1', 'max:500'],
-            'feedback_given' => ['required', 'boolean'],
-            'comments' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.category' => ['required', 'in:'.implode(',', self::CATEGORIES)],
-            'items.*.behavior' => ['required', 'string', 'max:300'],
-            'items.*.result' => ['required', 'in:safe,at_risk,not_observed'],
-        ], ['site_id.required' => 'Elige la sede.', 'feedback_given.required' => 'Indica si diste retroalimentación.']);
-        if (! array_filter($d['items'], fn ($i) => $i['result'] !== 'not_observed')) {
-            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Marca al menos un comportamiento como seguro o en riesgo.', ['errors' => ['items' => ['Marca al menos un comportamiento como seguro o en riesgo.']]]);
-        }
-        $list = DB::selectOne("select id from behavior_lists where status = 'current' and deleted_at is null")?->id;
-        $resObs = Registry::resource('OBS', 'behavior_observations');
-        $resItem = Registry::resource('OBS', 'behavior_observation_items');
-        $id = DB::transaction(function () use ($records, $resObs, $resItem, $d, $list) {
-            $o = $records->create($resObs, array_filter([
-                'observed_on' => now('America/Lima')->format('Y-m-d'), 'observer_user_id' => (string) auth()->id(), 'site_id' => $d['site_id'], 'area_id' => $d['area_id'] ?? null,
-                'task_observed' => $d['task_observed'] ?? null, 'observed_worker_count' => $d['observed_worker_count'] ?? null, 'feedback_given' => $d['feedback_given'],
-                'comments' => $d['comments'] ?? null,
-            ], fn ($x) => $x !== null));
-            // RN-OBS-05: la observación guarda la versión de la lista con que se hizo (la pone el sistema).
-            DB::update('update behavior_observations set behavior_list_id = ? where id = ?', [$list, $o['id']]);
-            foreach ($d['items'] as $i) {
-                if ($i['result'] !== 'not_observed') {
-                    $records->create($resItem, ['observation_id' => $o['id'], 'category' => $i['category'], 'behavior' => $i['behavior'], 'result' => $i['result']]);
-                }
-            }
-            $records->update($resObs, $o['id'], ['status' => 'submitted']);
-
-            return $o['id'];
-        });
+        $d = BehaviorObservations::validate($request->except('observed_on'));
+        $id = DB::transaction(fn () => BehaviorObservations::create($records, $d));
         $c = DB::selectOne('select safe_count, at_risk_count from behavior_observations where id = ?', [$id]);
 
         return response()->json(['data' => ['id' => $id, 'safe' => (int) $c->safe_count, 'at_risk' => (int) $c->at_risk_count]], 201);
@@ -131,7 +98,7 @@ class BehaviorController extends Controller
         $base = "from behavior_observation_items i join behavior_observations o on o.id = i.observation_id and o.deleted_at is null and o.status in ('submitted', 'reviewed')
                  left join areas a on a.id = o.area_id
                  where i.deleted_at is null and i.result in ('safe', 'at_risk') and extract(year from o.observed_on) = ?"
-                 .\App\Core\Auth\Scope::andTable('behavior_observations', 'o');
+                 .Scope::andTable('behavior_observations', 'o');
         $pct = fn ($rows) => array_map(function ($r) {
             $r->safe = (int) $r->safe;
             $r->total = (int) $r->total;
@@ -149,7 +116,7 @@ class BehaviorController extends Controller
             'by_month' => $pct(DB::select("select extract(month from o.observed_on)::int as key, count(*) filter (where i.result = 'safe') as safe, count(*) as total {$base}
                                            group by 1 order by 1", [$year])),
             'observations' => (int) DB::selectOne("select count(*) as n from behavior_observations o where deleted_at is null and status in ('submitted', 'reviewed') and extract(year from observed_on) = ?"
-                .\App\Core\Auth\Scope::andTable('behavior_observations', 'o'), [$year])->n,
+                .Scope::andTable('behavior_observations', 'o'), [$year])->n,
         ]]);
     }
 

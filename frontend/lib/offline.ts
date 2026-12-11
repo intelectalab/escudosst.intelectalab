@@ -25,6 +25,8 @@ export const OFFLINE_ENTITIES: Record<string, { module: string; label: string }>
   // PETAR en campo (docs/16 §2): inicio, suspensión y cierre (edición del permiso) y verificación de condiciones.
   work_permits: { module: "PTR", label: "Permiso de trabajo (PETAR)" },
   permit_checks: { module: "PTR", label: "Verificación del PETAR" },
+  // OBS-03: observación de conducta con sus comportamientos (captura rápida), en una sola operación.
+  behavior_observations: { module: "OBS", label: "Observación de conducta" },
 };
 
 /** Tablas que sin señal solo admiten ediciones (la solicitud y la aprobación del PETAR se hacen en línea). */
