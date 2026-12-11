@@ -194,7 +194,19 @@ try {
     [$st] = req('GET', '/api/v1/me/product-updates', [], $jefe);
     check('P10 Novedades del producto disponibles para cualquier usuario con sesión', $st === 200, "HTTP {$st}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P11...).
+    // ------------------------------------------------ Paso 11 · panel y sitio (responsables, conversión a prueba, horario de Soporte, aceptaciones, comprobantes)
+    [$st, $j] = req('GET', '/api/v1/internal/site/leads', [], $owner);
+    check('P11 Interesados: responsable en la bandeja y equipo para asignar', $st === 200 && array_key_exists('team', $j ?? []) && (($j['data'] ?? []) === [] || array_key_exists('assigned_to', $j['data'][0])), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/internal/site/requests', [], $owner);
+    check('P11 Solicitudes: responsable y cuenta convertida en la bandeja', $st === 200 && (($j['data'] ?? []) === [] || array_key_exists('converted_account_id', $j['data'][0])), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/internal/site/demos', [], $owner);
+    check('P11 Agenda: indica el anfitrión de quien entra (horario propio de Soporte)', $st === 200 && array_key_exists('my_host_id', $j['data'] ?? []), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/me/legal-acceptances', [], $jefe, HUAYLAS);
+    check('P11 Mi cuenta: historial de aceptaciones', $st === 200 && array_key_exists('account_admin', $j ?? []), "HTTP {$st}");
+    [$st, $j] = req('GET', '/api/v1/me/subscription/detail', [], $jefe, HUAYLAS);
+    check('P11 Mi suscripción: comprobantes', in_array($st, [200, 403], true) && ($st === 403 || array_key_exists('invoices', $j['data'] ?? [])), "HTTP {$st}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P12...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

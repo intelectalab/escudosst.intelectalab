@@ -52,6 +52,15 @@ class MySubscriptionController extends Controller
         ] : null]);
     }
 
+    /** Comprobantes de la cuenta de la empresa activa (más recientes primero). Mientras la facturación sea manual pueden estar sin serie. */
+    private function invoices(string $company): array
+    {
+        return DB::connection('platform')->select(
+            'select i.id, i.document_type, i.series, i.number, i.issue_on, i.due_on, i.currency, i.total, i.status, i.sunat_status
+               from invoices i join companies c on c.account_id = i.account_id and c.id = ?
+              where i.deleted_at is null order by coalesce(i.issue_on, i.created_at::date) desc limit 50', [$company]);
+    }
+
     /**
      * GET /me/subscription/detail — SCR-SUS-05 «Mi suscripción» (administrador de la cuenta): plan, complementos y cada módulo
      * con su estado; los precios se muestran «Por definir» (criterio de aceptación 2 de M-SUS).
@@ -77,6 +86,8 @@ class MySubscriptionController extends Controller
             // docs/03 §5: uso de cada límite del plan frente a su tope (null = sin límite; almacenamiento en GB).
             'usage' => $s ? $this->usage() : null,
             'addons' => $addons, 'modules' => $modules,
+            // SUS-04 (M-SUS §3: el administrador de cuenta ve sus comprobantes): comprobantes de la suscripción de su cuenta.
+            'invoices' => $this->invoices($company),
         ]]);
     }
 

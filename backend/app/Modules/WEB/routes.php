@@ -2,6 +2,7 @@
 
 use App\Core\Http\Middleware\FlushChatbotIndex;
 use App\Modules\WEB\Http\Controllers\AnalyticsController;
+use App\Modules\WEB\Http\Controllers\BlogPostsController;
 use App\Modules\WEB\Http\Controllers\CampaignsController;
 use App\Modules\WEB\Http\Controllers\ChatbotController;
 use App\Modules\WEB\Http\Controllers\ComplaintsController;
@@ -34,6 +35,7 @@ use App\Modules\WEB\Http\Controllers\SiteAssetsController;
 use App\Modules\WEB\Http\Controllers\SiteContentController;
 use App\Modules\WEB\Http\Controllers\SiteMenuController;
 use App\Modules\WEB\Http\Controllers\SitePagesController;
+use App\Modules\WEB\Http\Controllers\SiteReportsController;
 use App\Modules\WEB\Http\Controllers\SiteSettingsController;
 use App\Modules\WEB\Http\Controllers\SuccessStoriesController;
 use App\Modules\WEB\Http\Controllers\SuccessStoryInvitesController;
@@ -44,8 +46,8 @@ use Illuminate\Support\Facades\Route;
 // Métricas propias: solo llegan si el visitante aceptó cookies analíticas (lo controla el sitio).
 Route::middleware('throttle:web-events')->post('public/events', [AnalyticsController::class, 'store']);
 // M-WEB §11 y RN-WEB-10: 404 del sitio (agregado por ruta) y Core Web Vitals (solo con consentimiento analítico).
-Route::middleware('throttle:web-events')->post('public/not-found', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'notFound']);
-Route::middleware('throttle:web-events')->post('public/web-vitals', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'webVitals']);
+Route::middleware('throttle:web-events')->post('public/not-found', [SiteReportsController::class, 'notFound']);
+Route::middleware('throttle:web-events')->post('public/web-vitals', [SiteReportsController::class, 'webVitals']);
 
 // Chatbot: conversación con límite propio (cada mensaje es una llamada).
 Route::middleware('throttle:web-chat')->prefix('public/chatbot')->group(function () {
@@ -62,7 +64,7 @@ Route::middleware('throttle:web-chat')->prefix('public/chatbot')->group(function
 Route::middleware('throttle:web-read')->prefix('public')->group(function () {
     Route::get('site', [PublicSiteController::class, 'site']);
     Route::get('home', [HomeEditorController::class, 'publicShow']);
-    Route::get('blog-posts', [\App\Modules\WEB\Http\Controllers\BlogPostsController::class, 'index']);
+    Route::get('blog-posts', [BlogPostsController::class, 'index']);
     Route::get('pricing', [PublicSiteController::class, 'pricing']);
     Route::get('modules', [PublicSiteController::class, 'modules']);
     Route::get('legal/{slug}', [LegalDocumentsController::class, 'publicPage'])->where('slug', '[a-z0-9-]+');
@@ -218,6 +220,8 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::post('legal/{document}/versions', [LegalDocumentsController::class, 'newVersion'])->whereUuid('document');
     Route::get('requests', [DemoRequestsController::class, 'index']);
     Route::patch('requests/{id}', [DemoRequestsController::class, 'update'])->whereUuid('id');
+    Route::post('requests/{id}/assign', [DemoRequestsController::class, 'assign'])->whereUuid('id')->middleware('platform.owner');
+    Route::post('requests/{id}/convert', [DemoRequestsController::class, 'convert'])->whereUuid('id')->middleware(['platform.owner', 'throttle:20,1']);
     Route::post('assets/{kind}', [SiteAssetsController::class, 'store'])->whereIn('kind', ['logo', 'logo_dark', 'favicon']);
     Route::delete('assets/{kind}', [SiteAssetsController::class, 'destroy'])->whereIn('kind', ['logo', 'logo_dark', 'favicon']);
     Route::get('menu', [SiteMenuController::class, 'show']);
@@ -247,11 +251,11 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::delete('media/{id}', [MediaController::class, 'destroy'])->whereUuid('id')->middleware('platform.owner');
     Route::get('success-stories/{id}/gallery', [SuccessStoriesController::class, 'gallery'])->whereUuid('id');
     Route::put('success-stories/{id}/gallery', [SuccessStoriesController::class, 'saveGallery'])->whereUuid('id');
-    Route::get('reports/links', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'links']);
-    Route::post('reports/links/{id}/resolve', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'resolveLink'])->whereUuid('id')->middleware('platform.owner');
-    Route::get('reports/cookie-consents', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'cookieConsents']);
-    Route::get('reports/media', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'media']);
-    Route::get('reports/web-vitals', [\App\Modules\WEB\Http\Controllers\SiteReportsController::class, 'webVitalsReport']);
+    Route::get('reports/links', [SiteReportsController::class, 'links']);
+    Route::post('reports/links/{id}/resolve', [SiteReportsController::class, 'resolveLink'])->whereUuid('id')->middleware('platform.owner');
+    Route::get('reports/cookie-consents', [SiteReportsController::class, 'cookieConsents']);
+    Route::get('reports/media', [SiteReportsController::class, 'media']);
+    Route::get('reports/web-vitals', [SiteReportsController::class, 'webVitalsReport']);
     Route::get('redirects', [SeoController::class, 'index']);
     Route::post('redirects', [SeoController::class, 'store'])->middleware('platform.owner');
     Route::patch('redirects/{id}', [SeoController::class, 'update'])->whereUuid('id')->middleware('platform.owner');
@@ -280,6 +284,8 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::post('demos/hosts', [DemoBookingController::class, 'saveHost'])->middleware('platform.owner');
     Route::patch('demos/hosts/{id}', [DemoBookingController::class, 'saveHost'])->whereUuid('id')->middleware('platform.owner');
     Route::post('demos/blackouts', [DemoBookingController::class, 'addBlackout'])->middleware('platform.owner');
+    Route::put('demos/my-availability', [DemoBookingController::class, 'myAvailability']);
+    Route::post('demos/my-blackouts', [DemoBookingController::class, 'myBlackout']);
     Route::get('demos/hosts/{id}/google/connect', [DemoBookingController::class, 'googleConnect'])->whereUuid('id');
     Route::delete('demos/hosts/{id}/google', [DemoBookingController::class, 'googleDisconnect'])->whereUuid('id');
     Route::delete('demos/blackouts/{id}', [DemoBookingController::class, 'deleteBlackout'])->whereUuid('id')->middleware('platform.owner');
@@ -347,6 +353,7 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::post('pages/{id}/archive', [SitePagesController::class, 'archive'])->whereUuid('id')->middleware('platform.owner');
     Route::get('leads', [LeadsController::class, 'index']);
     Route::get('leads/export', [LeadsController::class, 'export'])->middleware('platform.owner');
+    Route::post('leads/assign', [LeadsController::class, 'assign'])->middleware('platform.owner');
     Route::get('leads/{id}', [LeadsController::class, 'show'])->whereUuid('id');
     Route::patch('leads/{id}', [LeadsController::class, 'update'])->whereUuid('id');
     Route::get('complaints', [ComplaintsController::class, 'index']);
@@ -362,3 +369,5 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('me/product-updates', [ProductUpdatesController::class, 'inApp'])->middleware('throttle:web-help');
     Route::post('me/legal-accept', [LegalAcceptanceController::class, 'accept']);
 });
+// WEB-14: historial de aceptaciones (las propias y, para el administrador de cuenta, las de su cuenta).
+Route::middleware(['auth:sanctum', 'company'])->get('me/legal-acceptances', [LegalAcceptanceController::class, 'history']);

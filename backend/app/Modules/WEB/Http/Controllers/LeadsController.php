@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Interesados (leads) del sitio (SCR-WEB-39 y 40): una ficha por correo, alimentada por todos los formularios
@@ -16,31 +17,64 @@ use Illuminate\Support\Facades\DB;
  *  GET   /internal/site/leads          bandeja con filtros en el cliente
  *  GET   /internal/site/leads/{id}     ficha con consentimientos y línea de tiempo (sus solicitudes)
  *  PATCH /internal/site/leads/{id}     estado, nota y motivo de descarte
- *  GET   /internal/site/leads/export   CSV con quienes aceptaron recibir novedades (para el boletín)
+ *  POST  /internal/site/leads/assign   WEB-22: asigna (o quita) el responsable a uno o varios leads (solo el Dueño)
+ *  GET   /internal/site/leads/export   CSV de todos los leads con la columna de consentimiento comercial (solo el Dueño, RN-WEB-33)
+ * RN-WEB-33: Soporte ve y actualiza solo los leads que tiene asignados.
  */
 class LeadsController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        [$mine, $bind] = self::onlyAssigned($request, 'l');
         $rows = DB::connection('platform')->select(
             "select l.id, l.email, l.full_name, l.company_name, trim(l.ruc) as ruc, l.phone, l.sector, l.source, l.last_source,
-                    l.last_activity_at, l.marketing_consent, l.status, l.created_at,
+                    l.last_activity_at, l.marketing_consent, l.status, l.created_at, l.assigned_to, u.full_name as assigned_name,
                     (select count(*) from demo_requests d where lower(d.email) = l.email and d.deleted_at is null) as requests
-               from marketing_leads l where l.deleted_at is null
-              order by (l.status = 'new') desc, l.last_activity_at desc limit 500"
+               from marketing_leads l left join users u on u.id = l.assigned_to where l.deleted_at is null{$mine}
+              order by (l.status = 'new') desc, l.last_activity_at desc limit 500", $bind
         );
 
-        return response()->json(['data' => $rows]);
+        return response()->json(['data' => $rows, 'team' => self::team()]);
     }
 
-    public function show(string $id): JsonResponse
+    /** RN-WEB-33: el rol Soporte solo ve lo que tiene asignado; el Dueño (y los roles propios) ven todo. */
+    public static function onlyAssigned(Request $request, string $alias): array
+    {
+        return $request->user()?->platform_role === 'support' ? [" and {$alias}.assigned_to = ?", [$request->user()->id]] : ['', []];
+    }
+
+    /** Equipo de la plataforma activo, para elegir responsable. */
+    public static function team(): array
+    {
+        return DB::connection('platform')->select("select id, full_name, platform_role from users where is_platform_staff and status = 'active' and deleted_at is null order by full_name");
+    }
+
+    public function assign(Request $request, AccountsService $accounts): JsonResponse
+    {
+        $d = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['uuid'],
+            'user_id' => ['nullable', 'uuid'],
+        ], ['ids.required' => 'Elige al menos un interesado.']);
+        $db = DB::connection('platform');
+        if (! empty($d['user_id']) && ! $db->selectOne("select 1 as ok from users where id = ? and is_platform_staff and status = 'active' and deleted_at is null", [$d['user_id']])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige a una persona del equipo de la plataforma.', ['errors' => ['user_id' => ['Elige a una persona del equipo de la plataforma.']]]);
+        }
+        $n = $db->table('marketing_leads')->whereIn('id', $d['ids'])->whereNull('deleted_at')->update(['assigned_to' => $d['user_id'] ?? null, 'updated_by' => $request->user()->id]);
+        $accounts->audit($request->user()->id, 'leads_assigned', 'marketing_leads', null, ['ids' => $d['ids'], 'assigned_to' => $d['user_id'] ?? null]);
+
+        return response()->json(['data' => ['updated' => $n]]);
+    }
+
+    public function show(Request $request, string $id): JsonResponse
     {
         $db = DB::connection('platform');
+        [$mine, $bind] = self::onlyAssigned($request, 'l');
         $l = $db->selectOne(
             "select l.*, v.version_label as privacy_version from marketing_leads l
                left join legal_document_versions v on v.id = l.privacy_version_id
-              where l.id = ? and l.deleted_at is null",
-            [$id]
+              where l.id = ? and l.deleted_at is null{$mine}",
+            [$id, ...$bind]
         ) ?? throw ApiProblem::notFound('El interesado no existe.');
         $row = (array) $l;
         unset($row['ip_hash']);
@@ -63,7 +97,8 @@ class LeadsController extends Controller
             'withdraw_marketing' => ['boolean'],
         ], ['discard_reason.required_if' => 'Escribe por qué se descarta.']);
         $db = DB::connection('platform');
-        $l = $db->selectOne('select id, status, marketing_consent from marketing_leads where id = ? and deleted_at is null', [$id])
+        [$mine, $bind] = self::onlyAssigned($request, 'l');
+        $l = $db->selectOne("select l.id, l.status, l.marketing_consent from marketing_leads l where l.id = ? and l.deleted_at is null{$mine}", [$id, ...$bind])
             ?? throw ApiProblem::notFound('El interesado no existe.');
 
         $row = [
@@ -82,22 +117,33 @@ class LeadsController extends Controller
         return response()->noContent();
     }
 
-    /** Solo quienes aceptaron recibir novedades y no lo retiraron (Ley 29733). */
-    public function export(): \Symfony\Component\HttpFoundation\StreamedResponse
+    /**
+     * RN-WEB-33 / SCR-WEB-39: todos los leads con su origen, estado, responsable y la columna de consentimiento comercial (para
+     * enviar publicidad solo se usa a quienes dicen «Sí»); cada exportación queda en la bitácora. Opcional ?consent=1: solo con consentimiento.
+     */
+    public function export(Request $request, AccountsService $accounts): StreamedResponse
     {
+        $onlyConsent = $request->boolean('consent');
         $rows = DB::connection('platform')->select(
-            "select email, full_name, company_name, to_char(marketing_consent_at at time zone 'America/Lima', 'DD/MM/YYYY') as since
-               from marketing_leads where marketing_consent and marketing_consent_withdrawn_at is null and deleted_at is null order by email"
+            "select l.email, l.full_name, l.company_name, trim(l.ruc) as ruc, l.phone, l.source, l.utm_source, l.utm_medium, l.utm_campaign, l.sector, l.status,
+                    u.full_name as assigned, (l.marketing_consent and l.marketing_consent_withdrawn_at is null) as consent,
+                    to_char(l.marketing_consent_at at time zone 'America/Lima', 'DD/MM/YYYY') as since, to_char(l.created_at at time zone 'America/Lima', 'DD/MM/YYYY') as created
+               from marketing_leads l left join users u on u.id = l.assigned_to where l.deleted_at is null"
+                .($onlyConsent ? ' and l.marketing_consent and l.marketing_consent_withdrawn_at is null' : '').' order by l.email'
         );
+        $accounts->audit($request->user()->id, 'leads_exported', 'marketing_leads', null, ['rows' => count($rows), 'only_consent' => $onlyConsent]);
+        $status = ['new' => 'Nuevo', 'contacted' => 'Contactado', 'qualified' => 'Calificado', 'converted' => 'Convertido', 'discarded' => 'Descartado'];
 
-        return response()->streamDownload(function () use ($rows) {
+        return response()->streamDownload(function () use ($rows, $status) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Correo', 'Nombre', 'Empresa', 'Aceptó novedades desde'], ';');
+            fputcsv($out, ['Correo', 'Nombre', 'Empresa', 'RUC', 'Teléfono', 'Origen', 'UTM fuente', 'UTM medio', 'UTM campaña', 'Sector', 'Estado', 'Responsable',
+                'Consentimiento comercial', 'Aceptó desde', 'Registrado'], ';');
             foreach ($rows as $r) {
-                fputcsv($out, [$r->email, $r->full_name, $r->company_name, $r->since], ';');
+                fputcsv($out, [$r->email, $r->full_name, $r->company_name, $r->ruc, $r->phone, $r->source, $r->utm_source, $r->utm_medium, $r->utm_campaign, $r->sector,
+                    $status[$r->status] ?? $r->status, $r->assigned, $r->consent ? 'Sí' : 'No', $r->consent ? $r->since : '', $r->created], ';');
             }
             fclose($out);
-        }, 'interesados-con-novedades-'.now('America/Lima')->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, ($onlyConsent ? 'interesados-con-novedades-' : 'interesados-').now('America/Lima')->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

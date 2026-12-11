@@ -8,11 +8,15 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { CompanyModuleSwitches } from "@/components/modules/CompanyModuleSwitches";
 
+const INV_TYPE: Record<string, string> = { invoice: "Factura", receipt: "Boleta", credit_note: "Nota de crédito", debit_note: "Nota de débito" };
+const INV_STATUS: Record<string, string> = { draft: "Borrador", issued: "Emitido", overdue: "Vencido", paid: "Pagado", voided: "Anulado", refunded: "Reembolsado" };
+
 type Detail = {
   plan: { code: string; name: string; status: string; billing_period: string | null; period_label?: string; started_at: string | null; trial_ends_at: string | null; current_period_end: string | null;
     limits: { workers: number | null; sites: number | null; companies: number | null }; price: string } | null;
   usage: Record<string, { used: number; limit: number | null }> | null;
   addons: { code: string; name: string; status: string }[];
+  invoices?: { id: string; document_type: string; series: string | null; number: number | string | null; issue_on: string | null; due_on: string | null; currency: string; total: string | number; status: string; sunat_status: string }[];
   modules: { code: string; name: string; group_number: number; is_addon: boolean; mode: string; company_enabled: boolean }[];
 };
 const MODE: Record<string, [string, string]> = {
@@ -73,6 +77,23 @@ export default function MySubscriptionPage() {
       <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
         <p className="font-semibold">Complementos</p>
         {d.addons.length === 0 ? <p className="text-muted">Sin complementos contratados.</p> : <ul>{d.addons.map((a) => <li key={a.code}>{a.name} · {a.status === "active" ? "Activo" : a.status}</li>)}</ul>}
+      </section>
+      {/* SUS-04: comprobantes de la suscripción de la cuenta. */}
+      <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
+        <p className="font-semibold">Comprobantes</p>
+        {!d.invoices?.length ? <p className="text-muted">Aún no hay comprobantes de tu suscripción.</p> : (
+          <table className="w-full text-left">
+            <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Comprobante</th><th>Fecha</th><th>Total</th><th>Estado</th></tr></thead>
+            <tbody>{d.invoices.map((i) => (
+              <tr key={i.id} className="border-b border-line last:border-0">
+                <td className="py-1.5">{INV_TYPE[i.document_type] ?? i.document_type} {i.series && i.number ? `${i.series}-${i.number}` : <span className="text-muted">(serie y número al emitirse)</span>}</td>
+                <td>{i.issue_on ? new Date(`${i.issue_on}T12:00:00-05:00`).toLocaleDateString("es-PE") : "—"}</td>
+                <td>{i.currency === "PEN" ? "S/" : i.currency} {Number(i.total).toFixed(2)}</td>
+                <td>{INV_STATUS[i.status] ?? i.status}{i.sunat_status === "accepted" ? " · aceptado por SUNAT" : ""}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
       </section>
       <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
         <p className="font-semibold">Módulos</p>

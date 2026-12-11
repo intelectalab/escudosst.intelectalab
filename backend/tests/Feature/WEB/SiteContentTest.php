@@ -73,5 +73,7 @@ it('la bandeja de interesados agrupa por correo, cambia estado y registra el ret
     site('PATCH', "leads/{$lead}", ['status' => 'contacted', 'notes' => 'Llamar el lunes', 'withdraw_marketing' => true])->assertNoContent();
     $l = $db->selectOne('select status, marketing_consent, marketing_consent_withdrawn_at from marketing_leads where id = ?', [$lead]);
     expect($l->status)->toBe('contacted')->and($l->marketing_consent)->toBeFalse()->and($l->marketing_consent_withdrawn_at)->not->toBeNull();
-    expect($this->get('/api/v1/internal/site/leads/export', authHeaders(tokenFor(ADMIN_EMAIL)))->streamedContent())->not->toContain('lead.qa@prueba.test');
+    // Tras retirar el consentimiento ya no sale en la lista para el boletín; la descarga completa lo trae con «No» (RN-WEB-33).
+    expect($this->get('/api/v1/internal/site/leads/export?consent=1', authHeaders(tokenFor(ADMIN_EMAIL)))->streamedContent())->not->toContain('lead.qa@prueba.test');
+    expect($this->get('/api/v1/internal/site/leads/export', authHeaders(tokenFor(ADMIN_EMAIL)))->streamedContent())->toContain('lead.qa@prueba.test')->toContain('Consentimiento comercial');
 });

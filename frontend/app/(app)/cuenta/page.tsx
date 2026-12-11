@@ -7,6 +7,7 @@ import { AccountPanel } from "@/components/AccountPanel";
 import { useApp } from "@/components/AppContext";
 import { MySignature } from "@/components/addons/SignaturePad";
 import { NotificationPrefs } from "@/components/NotificationPrefs";
+import { LegalHistory } from "@/components/legal/LegalHistory";
 
 export default function CuentaPage() {
   const { user, company } = useApp();
@@ -20,6 +21,7 @@ export default function CuentaPage() {
         <MySignature />
       </div>
       <NotificationPrefs />
+      <LegalHistory />
     </div>
   );
 }

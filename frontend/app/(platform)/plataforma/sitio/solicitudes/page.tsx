@@ -13,6 +13,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { SECTORS } from "@/lib/accounts";
 import { api, ApiError } from "@/lib/api";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 
 type Status = "new" | "contacted" | "demo_scheduled" | "converted" | "discarded";
 type Req = {
@@ -35,7 +36,12 @@ type Req = {
   discard_reason: string | null;
   notes: string | null;
   created_at: string;
+  assigned_to?: string | null;
+  assigned_name?: string | null;
+  converted_account_id?: string | null;
+  converted_account?: string | null;
 };
+type Member = { id: string; full_name: string; platform_role: string | null };
 
 const STATUS: Record<Status, { label: string; tone: ChipTone; icon: string }> = {
   new: { label: "Nueva", tone: "brand", icon: "bell" },
@@ -54,10 +60,11 @@ export default function SolicitudesPage() {
   const [filter, setFilter] = useState<"open" | Status>("open");
   const [open, setOpen] = useState<Req | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [team, setTeam] = useState<Member[]>([]);
 
   const load = useCallback(() => {
-    api<{ data: Req[] }>("/internal/site/requests")
-      .then((r) => setRows(r.data))
+    api<{ data: Req[]; team?: Member[] }>("/internal/site/requests")
+      .then((r) => { setRows(r.data); setTeam(r.team ?? []); })
       .catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
@@ -136,7 +143,7 @@ export default function SolicitudesPage() {
                   <Chip tone={STATUS[r.status].tone} dot>
                     {STATUS[r.status].label}
                   </Chip>
-                  <span className="text-xs text-muted">{when(r.created_at)}</span>
+                  <span className="text-xs text-muted">{when(r.created_at)}{r.assigned_name ? ` · ${r.assigned_name}` : ""}</span>
                 </span>
               </button>
             </li>
@@ -147,6 +154,7 @@ export default function SolicitudesPage() {
       {open && (
         <RequestModal
           req={open}
+          team={team}
           onClose={() => setOpen(null)}
           onSaved={(msg) => {
             setOpen(null);
@@ -160,7 +168,38 @@ export default function SolicitudesPage() {
   );
 }
 
-function RequestModal({ req, onClose, onSaved }: { req: Req; onClose: () => void; onSaved: (msg: string) => void }) {
+function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[]; onClose: () => void; onSaved: (msg: string) => void }) {
+  const me = usePlatformUser();
+  const owner = canManage(me, "site");
+  const [assignee, setAssignee] = useState(req.assigned_to ?? "");
+  const [conv, setConv] = useState<{ ruc: string; legal_name: string; headcount: string; admin_name: string; admin_email: string } | null>(null);
+  const [converting, setConverting] = useState(false);
+  // WEB-21: responsable de la solicitud (lo elige el Dueño).
+  async function assign(v: string) {
+    setAssignee(v);
+    try {
+      await api(`/internal/site/requests/${req.id}/assign`, { method: "POST", body: { user_id: v || null } });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo asignar.");
+    }
+  }
+  // WEB-21: convertir en cuenta de prueba (Profesional, docs/03 §9); se invita al administrador por correo.
+  async function convert() {
+    if (!conv) return;
+    setConverting(true);
+    setError(null);
+    try {
+      await api(`/internal/site/requests/${req.id}/convert`, { method: "POST", body: { ...conv, headcount: Number(conv.headcount) || null } });
+      onSaved(`${req.company_name}: cuenta de prueba creada. Le llegó la invitación a ${conv.admin_email}.`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrors(err.errors ?? {});
+        setError(err.errors ? null : err.message);
+      } else setError("No se pudo crear la cuenta.");
+    } finally {
+      setConverting(false);
+    }
+  }
   const [status, setStatus] = useState<Status>(req.status === "new" ? "contacted" : req.status);
   const [scheduled, setScheduled] = useState(req.demo_scheduled_at ? new Date(req.demo_scheduled_at).toLocaleString("sv-SE", { timeZone: "America/Lima" }).slice(0, 16).replace(" ", "T") : "");
   const [reason, setReason] = useState(req.discard_reason ?? "");
@@ -249,6 +288,39 @@ function RequestModal({ req, onClose, onSaved }: { req: Req; onClose: () => void
           )}
         </section>
 
+        <section className="form-section space-y-3">
+          <FormField label="Responsable" hint={owner ? "Quién del equipo atiende esta solicitud." : "Lo asigna el Dueño de la plataforma."}>
+            <select className="input" value={assignee} disabled={!owner} onChange={(e) => void assign(e.target.value)}>
+              <option value="">Sin asignar</option>
+              {team.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+            </select>
+          </FormField>
+          {req.converted_account_id ? (
+            <p className="rounded-lg bg-ok-soft px-3 py-2 text-sm">Convertida en la cuenta <Link className="font-semibold text-brand-strong hover:underline" href={`/plataforma/cuentas/${req.converted_account_id}`}>{req.converted_account ?? "ver cuenta"}</Link>.</p>
+          ) : owner && req.status !== "discarded" && (
+            conv ? (
+              <div className="space-y-2 rounded-xl border border-line p-3">
+                <p className="text-sm font-semibold">Convertir en cuenta de prueba (plan Profesional, sin complementos)</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <FormField label="RUC" error={errors.ruc?.[0]}><input className="input" inputMode="numeric" maxLength={11} value={conv.ruc} onChange={(e) => setConv({ ...conv, ruc: e.target.value.replace(/\D/g, "") })} /></FormField>
+                  <FormField label="Razón social" error={errors.legal_name?.[0]}><input className="input" maxLength={160} value={conv.legal_name} onChange={(e) => setConv({ ...conv, legal_name: e.target.value })} /></FormField>
+                  <FormField label="Trabajadores" error={errors.headcount?.[0]}><input className="input" type="number" min={1} value={conv.headcount} onChange={(e) => setConv({ ...conv, headcount: e.target.value })} /></FormField>
+                  <FormField label="Administrador" error={errors.admin_name?.[0]}><input className="input" maxLength={120} value={conv.admin_name} onChange={(e) => setConv({ ...conv, admin_name: e.target.value })} /></FormField>
+                  <FormField label="Correo del administrador" error={errors.admin_email?.[0]}><input className="input" type="email" maxLength={160} value={conv.admin_email} onChange={(e) => setConv({ ...conv, admin_email: e.target.value })} /></FormField>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" icon="check" loading={converting} onClick={() => void convert()}>Crear cuenta de prueba e invitar</Button>
+                  <Button onClick={() => setConv(null)}>Cancelar</Button>
+                </div>
+              </div>
+            ) : (
+              <Button icon="plus" onClick={() => setConv({ ruc: req.ruc ?? "", legal_name: req.company_name, headcount: req.headcount ? String(req.headcount) : "", admin_name: req.full_name, admin_email: req.email })}>
+                Convertir en cuenta de prueba
+              </Button>
+            )
+          )}
+        </section>
+
         <section className="form-section space-y-4">
           <p className="text-sm font-semibold">¿En qué quedó?</p>
           <ChoiceCards
@@ -268,7 +340,7 @@ function RequestModal({ req, onClose, onSaved }: { req: Req; onClose: () => void
               <input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: no responde, eligió otra solución" />
             </FormField>
           )}
-          {status === "converted" && <p className="text-xs text-muted">Si pagó por una cotización, su cuenta se crea sola al confirmar el pago. Si no, créala en «Cuentas y suscripciones».</p>}
+          {status === "converted" && <p className="text-xs text-muted">Si pagó por una cotización, su cuenta se crea sola al confirmar el pago. Si es una prueba gratuita, usa «Convertir en cuenta de prueba».</p>}
           <FormField label="Nota interna (opcional)" hint="Solo la ve el equipo." error={errors.notes?.[0]}>
             <textarea className="input min-h-[80px]" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </FormField>

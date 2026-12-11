@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { SECTORS } from "@/lib/accounts";
 import { api, ApiError } from "@/lib/api";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { session } from "@/lib/session";
 
 type Status = "new" | "contacted" | "qualified" | "converted" | "discarded";
@@ -28,7 +29,10 @@ type Lead = {
   marketing_consent: boolean;
   status: Status;
   requests: number;
+  assigned_to?: string | null;
+  assigned_name?: string | null;
 };
+type Member = { id: string; full_name: string };
 type Detail = Lead & {
   notes: string | null;
   discard_reason: string | null;
@@ -64,7 +68,12 @@ const REQUEST: Record<string, string> = { demo: "Pidió una demo", quote: "Pidi�
 const when = (d: string) => new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(d));
 
 export default function InteresadosPage() {
+  const me = usePlatformUser();
+  const owner = canManage(me, "site");
   const [rows, setRows] = useState<Lead[] | null>(null);
+  const [team, setTeam] = useState<Member[]>([]);
+  const [who, setWho] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
   const [filter, setFilter] = useState<"open" | Status>("open");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -76,8 +85,8 @@ export default function InteresadosPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api<{ data: Lead[] }>("/internal/site/leads")
-      .then((r) => setRows(r.data))
+    api<{ data: Lead[]; team?: Member[] }>("/internal/site/leads")
+      .then((r) => { setRows(r.data); setTeam(r.team ?? []); setPicked([]); })
       .catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
@@ -90,17 +99,29 @@ export default function InteresadosPage() {
   const term = q.trim().toLowerCase();
   const list = (rows ?? [])
     .filter((r) => (filter === "open" ? ["new", "contacted", "qualified"].includes(r.status) : r.status === filter))
-    .filter((r) => !term || [r.email, r.full_name, r.company_name, r.ruc].some((v) => v?.toLowerCase().includes(term)));
+    .filter((r) => !term || [r.email, r.full_name, r.company_name, r.ruc].some((v) => v?.toLowerCase().includes(term)))
+    .filter((r) => !who || (who === "none" ? !r.assigned_to : r.assigned_to === who));
 
-  async function exportCsv() {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/internal/site/leads/export`, { headers: { Authorization: `Bearer ${session.getToken()}` } });
+  // RN-WEB-33: exporta todo con la columna de consentimiento comercial, o solo quienes aceptaron (lista para el boletín).
+  async function exportCsv(onlyConsent: boolean) {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/internal/site/leads/export${onlyConsent ? "?consent=1" : ""}`, { headers: { Authorization: `Bearer ${session.getToken()}` } });
     if (!res.ok) return setToast("No se pudo descargar.");
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = "interesados-con-novedades.csv";
+    a.download = onlyConsent ? "interesados-con-novedades.csv" : "interesados.csv";
     a.click();
     URL.revokeObjectURL(url);
+  }
+  // WEB-22: asigna el responsable a los marcados (solo el Dueño).
+  async function assign(userId: string) {
+    try {
+      const r = await api<{ data: { updated: number } }>("/internal/site/leads/assign", { method: "POST", body: { ids: picked, user_id: userId || null } });
+      setToast(`${r.data.updated} interesado(s) ${userId ? "asignado(s)" : "sin responsable"}.`);
+      load();
+    } catch (e) {
+      setToast(e instanceof ApiError ? e.message : "No se pudo asignar.");
+    }
   }
 
   return (
@@ -124,10 +145,31 @@ export default function InteresadosPage() {
           <Icon name="search" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input className="filter-control pl-9" placeholder="Buscar por nombre, empresa, correo o RUC" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <Button icon="file" onClick={exportCsv} title="Solo quienes aceptaron recibir novedades y no se dieron de baja">
-          Descargar lista para el boletín
-        </Button>
+        <select className="filter-control !w-auto" aria-label="Responsable" value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">Todos los responsables</option>
+          <option value="none">Sin asignar</option>
+          {team.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+        </select>
+        {owner && (
+          <>
+            <Button icon="file" onClick={() => void exportCsv(false)} title="Todos, con su origen, estado, responsable y si aceptaron publicidad">Descargar todos</Button>
+            <Button icon="file" onClick={() => void exportCsv(true)} title="Solo quienes aceptaron recibir novedades y no se dieron de baja">Lista para el boletín</Button>
+          </>
+        )}
       </div>
+      {owner && picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand/30 bg-brand-soft px-4 py-2 text-sm">
+          <b>{picked.length} marcado(s)</b>
+          <label className="flex items-center gap-2">Asignar a
+            <select className="filter-control !w-auto" defaultValue="" onChange={(e) => { if (e.target.value) void assign(e.target.value === "none" ? "" : e.target.value); }}>
+              <option value="" disabled>Elige…</option>
+              <option value="none">Sin responsable</option>
+              {team.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+            </select>
+          </label>
+          <Button onClick={() => setPicked([])}>Quitar marcas</Button>
+        </div>
+      )}
 
       {rows === null ? (
         <p className="text-sm text-muted">Cargando…</p>
@@ -136,7 +178,11 @@ export default function InteresadosPage() {
       ) : (
         <ul className="grid grid-cols-1 gap-3">
           {list.map((r) => (
-            <li key={r.id}>
+            <li key={r.id} className="flex items-center gap-2">
+              {owner && (
+                <input type="checkbox" className="h-5 w-5 shrink-0" aria-label={`Marcar a ${r.full_name ?? r.email}`} checked={picked.includes(r.id)}
+                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.id] : p.filter((x) => x !== r.id)))} />
+              )}
               <button type="button" onClick={() => setOpenId(r.id)} className="group flex w-full flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-md sm:flex-row sm:items-center sm:p-5">
                 <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full font-display text-base font-bold ${r.status === "new" ? "bg-brand text-white" : "bg-brand-soft text-brand-strong"}`}>
                   {(r.full_name ?? r.email).slice(0, 1).toUpperCase()}
@@ -155,7 +201,7 @@ export default function InteresadosPage() {
                     {r.requests > 1 ? ` · ${r.requests} solicitudes` : ""}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-muted">{when(r.last_activity_at)}</span>
+                <span className="shrink-0 text-right text-xs text-muted">{when(r.last_activity_at)}{r.assigned_name ? <span className="block">Responsable: {r.assigned_name}</span> : <span className="block">Sin responsable</span>}</span>
               </button>
             </li>
           ))}

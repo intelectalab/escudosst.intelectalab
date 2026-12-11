@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Sectors;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Services\DemoService;
@@ -27,7 +28,6 @@ use Illuminate\Support\Str;
 class DemoBookingController extends Controller
 {
     public const OUTCOMES = ['interested' => 'Interesado', 'not_interested' => 'No interesado', 'follow_up' => 'Seguimiento', 'converted' => 'Se volvió cliente'];
-
 
     private const MESSAGES = [
         'required' => 'Completa este campo.',
@@ -87,7 +87,7 @@ class DemoBookingController extends Controller
             'company_name' => ['required', 'string', 'min:2', 'max:160'],
             'ruc' => ['nullable', 'regex:/^(10|15|17|20)\d{9}$/'],
             'headcount' => ['nullable', 'integer', 'min:1', 'max:1000000'],
-            'economic_sector' => ['nullable', 'in:'.\App\Core\Support\Sectors::csv()],
+            'economic_sector' => ['nullable', 'in:'.Sectors::csv()],
             'is_consultancy' => ['boolean'],
             'meeting_provider' => ['required', 'in:'.implode(',', array_keys(DemoService::PROVIDERS))],
             'message' => ['nullable', 'string', 'max:2000'],
@@ -288,6 +288,8 @@ class DemoBookingController extends Controller
         return response()->json(['data' => [
             'meetings' => $meetings, 'pending' => $pending, 'hosts' => $this->hosts(), 'settings' => $this->svc->settings(),
             'providers' => DemoService::PROVIDERS, 'outcomes' => self::OUTCOMES,
+            // WEB-48: el anfitrión de la persona (Soporte mantiene su propia disponibilidad y sus bloqueos).
+            'my_host_id' => $this->db()->selectOne('select id from demo_hosts where user_id = ? and deleted_at is null', [$request->user()->id])?->id,
         ]]);
     }
 
@@ -399,6 +401,57 @@ class DemoBookingController extends Controller
         $accounts->audit($request->user()->id, 'demo_blackout_added', 'demo_blackouts', $id, []);
 
         return response()->json(['data' => ['id' => $id]], 201);
+    }
+
+    /** WEB-48 (M-WEB §3): Soporte cambia su propia disponibilidad semanal; no toca a otros anfitriones ni los ajustes de la agenda. */
+    public function myAvailability(Request $request, AccountsService $accounts): JsonResponse
+    {
+        $d = $request->validate([
+            'rules' => ['present', 'array', 'max:21'],
+            'rules.*.weekday' => ['required', 'integer', 'between:1,7'],
+            'rules.*.start_time' => ['required', 'date_format:H:i'],
+            'rules.*.end_time' => ['required', 'date_format:H:i'],
+        ], self::MESSAGES);
+        foreach ($d['rules'] as $i => $r) {
+            if ($r['end_time'] <= $r['start_time']) {
+                $this->fail("rules.{$i}.end_time", 'La hora de fin debe ser después del inicio.');
+            }
+        }
+        $host = $this->myHost($request);
+        $db = $this->db();
+        $db->transaction(function () use ($db, $host, $d, $request) {
+            $db->delete('delete from demo_availability_rules where host_id = ?', [$host]);
+            foreach ($d['rules'] as $r) {
+                $db->insert('insert into demo_availability_rules (host_id, weekday, start_time, end_time, created_by) values (?, ?, ?, ?, ?)', [$host, $r['weekday'], $r['start_time'], $r['end_time'], $request->user()->id]);
+            }
+        });
+        $accounts->audit($request->user()->id, 'demo_host_availability_saved', 'demo_hosts', $host, ['rules' => count($d['rules'])]);
+
+        return response()->json(['data' => ['id' => $host]]);
+    }
+
+    /** WEB-48: Soporte agrega un bloqueo a su propia agenda (no los borra: eso queda para el Dueño). */
+    public function myBlackout(Request $request, AccountsService $accounts): JsonResponse
+    {
+        $d = $request->validate([
+            'starts_at' => ['required', 'date'],
+            'ends_at' => ['required', 'date', 'after:starts_at'],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ], self::MESSAGES + ['ends_at.after' => 'El fin debe ser después del inicio.']);
+        $host = $this->myHost($request);
+        $id = $this->db()->table('demo_blackouts')->insertGetId([
+            'host_id' => $host, 'starts_at' => Carbon::parse($d['starts_at']), 'ends_at' => Carbon::parse($d['ends_at']),
+            'reason' => $d['reason'] ?? null, 'created_by' => $request->user()->id, 'updated_by' => $request->user()->id,
+        ]);
+        $accounts->audit($request->user()->id, 'demo_blackout_added', 'demo_blackouts', $id, ['own' => true]);
+
+        return response()->json(['data' => ['id' => $id]], 201);
+    }
+
+    private function myHost(Request $request): string
+    {
+        return $this->db()->selectOne('select id from demo_hosts where user_id = ? and deleted_at is null', [$request->user()->id])?->id
+            ?? throw ApiProblem::notFound('No eres anfitrión de demos: pide al Dueño que te agregue en la agenda.');
     }
 
     public function deleteBlackout(Request $request, string $id): Response

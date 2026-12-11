@@ -42,6 +42,8 @@ type Rule = { weekday: number; start_time: string; end_time: string };
 type Host = { id: string; user_id: string; display_name: string; email: string; color: string | null; max_per_day: number | null; is_active: boolean; calendar_provider: string; calendar_account: string | null; calendar_error: string | null; user_name: string | null; rules: Rule[] };
 type Settings = { public_booking_enabled: boolean; duration_minutes: number; buffer_minutes: number; min_notice_hours: number; max_days_ahead: number; default_meeting_provider: string; reminder_24h: boolean; reminder_1h: boolean };
 type Data = {
+  /** WEB-48: anfitrión de quien entra (Soporte mantiene su propia disponibilidad y bloqueos). */
+  my_host_id?: string | null;
   meetings: Meeting[];
   pending: Pending[];
   hosts: { google_ready: boolean; list: Host[]; blackouts: { id: string; host_id: string | null; starts_at: string; ends_at: string; reason: string | null }[]; team: { id: string; full_name: string; email: string }[] };
@@ -680,12 +682,31 @@ function ProposeModal({ p, data, onClose, onDone }: { p: Pending; data: Data; on
 function HostsTab({ data, owner, onEdit, onDone, onError }: { data: Data; owner: boolean; onEdit: (h: Host | "new") => void; onDone: (t: string) => void; onError: (t: string) => void }) {
   const [b, setB] = useState({ host_id: "", starts_at: "", ends_at: "", reason: "" });
   const [saving, setSaving] = useState(false);
+  const [mine, setMine] = useState<Rule[] | null>(null);
+  const myHost = data.my_host_id ?? null;
+
+  // WEB-48: Soporte guarda su propio horario semanal.
+  async function saveMine() {
+    if (!mine) return;
+    setSaving(true);
+    try {
+      await api("/internal/site/demos/my-availability", { method: "PUT", body: { rules: mine } });
+      setMine(null);
+      onDone("Tu horario quedó guardado.");
+    } catch (x) {
+      onError(errText(x));
+    }
+    setSaving(false);
+  }
 
   async function addBlock(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await api("/internal/site/demos/blackouts", { method: "POST", body: { host_id: b.host_id || null, starts_at: new Date(b.starts_at).toISOString(), ends_at: new Date(b.ends_at).toISOString(), reason: b.reason || null } });
+      const body = { starts_at: new Date(b.starts_at).toISOString(), ends_at: new Date(b.ends_at).toISOString(), reason: b.reason || null };
+      // El Dueño bloquea para cualquiera; Soporte solo en su propia agenda (WEB-48).
+      if (owner) await api("/internal/site/demos/blackouts", { method: "POST", body: { ...body, host_id: b.host_id || null } });
+      else await api("/internal/site/demos/my-blackouts", { method: "POST", body });
       setB({ host_id: "", starts_at: "", ends_at: "", reason: "" });
       onDone("Bloqueo agregado: esas horas ya no se ofrecen.");
     } catch (x) {
@@ -751,6 +772,30 @@ function HostsTab({ data, owner, onEdit, onDone, onError }: { data: Data; owner:
                     Editar
                   </Button>
                 )}
+                {!owner && h.id === myHost && (mine ? (
+                  <div className="mt-3 space-y-2 rounded-lg border border-line p-2 text-xs">
+                    <p className="font-semibold">Mi horario semanal (hora de Lima)</p>
+                    {mine.map((x, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-1">
+                        <select className="input !h-8 !w-auto" value={x.weekday} aria-label="Día" onChange={(e) => setMine(mine.map((y, j) => (j === i ? { ...y, weekday: Number(e.target.value) } : y)))}>
+                          {WEEKDAYS.map((w, k) => <option key={w} value={k + 1}>{w}</option>)}
+                        </select>
+                        <input className="input !h-8 !w-auto" type="time" value={x.start_time} aria-label="Desde" onChange={(e) => setMine(mine.map((y, j) => (j === i ? { ...y, start_time: e.target.value } : y)))} />
+                        <input className="input !h-8 !w-auto" type="time" value={x.end_time} aria-label="Hasta" onChange={(e) => setMine(mine.map((y, j) => (j === i ? { ...y, end_time: e.target.value } : y)))} />
+                        <button type="button" className="text-muted hover:text-bad" aria-label="Quitar tramo" onClick={() => setMine(mine.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" icon="plus" onClick={() => setMine([...mine, { weekday: 1, start_time: "09:00", end_time: "13:00" }])}>Agregar tramo</Button>
+                      <Button size="sm" variant="primary" loading={saving} onClick={() => void saveMine()}>Guardar mi horario</Button>
+                      <Button size="sm" onClick={() => setMine(null)}>Cancelar</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button size="sm" variant="ghost" icon="pen" className="mt-2" onClick={() => setMine(h.rules.map((x) => ({ weekday: x.weekday, start_time: x.start_time, end_time: x.end_time })))}>
+                    Editar mi horario
+                  </Button>
+                ))}
               </li>
             ))}
           </ul>
@@ -776,16 +821,20 @@ function HostsTab({ data, owner, onEdit, onDone, onError }: { data: Data; owner:
             </li>
           ))}
         </ul>
-        {owner && (
+        {(owner || myHost) && (
           <form onSubmit={addBlock} className="mt-4 space-y-2 border-t border-line pt-3">
-            <select className="input" value={b.host_id} onChange={(e) => setB({ ...b, host_id: e.target.value })} aria-label="A quién aplica">
-              <option value="">Todos los anfitriones</option>
-              {data.hosts.list.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.display_name}
-                </option>
-              ))}
-            </select>
+            {owner ? (
+              <select className="input" value={b.host_id} onChange={(e) => setB({ ...b, host_id: e.target.value })} aria-label="A quién aplica">
+                <option value="">Todos los anfitriones</option>
+                {data.hosts.list.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.display_name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs text-muted">El bloqueo se aplica a tu agenda. Para quitarlo, pídelo al Dueño.</p>
+            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="text-xs text-muted">
                 Desde
