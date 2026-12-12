@@ -3,6 +3,8 @@
 namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
@@ -39,8 +41,8 @@ class CapToolsController extends Controller
         $d = $request->validate(['image' => ['required', 'string', 'starts_with:data:image/png;base64,', 'max:400000'], 'signer_name' => ['nullable', 'string', 'max:150']],
             ['image.required' => 'Falta la firma.']);
         $a = Str::isUuid($id) ? DB::selectOne(
-            "select a.*, s.status as session_status, w.full_name from training_attendances a join training_sessions s on s.id = a.session_id
-               left join workers w on w.id = a.worker_id where a.id = ? and a.deleted_at is null", [$id]) : null;
+            'select a.*, s.status as session_status, w.full_name from training_attendances a join training_sessions s on s.id = a.session_id
+               left join workers w on w.id = a.worker_id where a.id = ? and a.deleted_at is null', [$id]) : null;
         if (! $a) {
             throw ApiProblem::notFound('La asistencia no existe.');
         }
@@ -190,7 +192,7 @@ class CapToolsController extends Controller
         // RN-CAP-04: permanencia real en el aula (tiempo activo, no la ventana abierta), por curso, de las matrículas del año.
         $permanence = array_map(fn ($r) => ['course' => $r->title, 'enrolled' => (int) $r->enrolled, 'completed' => (int) $r->completed, 'passed' => (int) $r->passed,
             'avg_minutes' => round((float) $r->avg_seconds / 60, 1), 'total_hours' => round((float) $r->total_seconds / 3600, 1)], DB::select(
-            "select c.title, count(*) as enrolled, count(*) filter (where e.status = 'completed') as completed, count(*) filter (where e.passed) as passed,
+                "select c.title, count(*) as enrolled, count(*) filter (where e.status = 'completed') as completed, count(*) filter (where e.passed) as passed,
                     coalesce(avg(e.active_seconds_total) filter (where e.active_seconds_total > 0), 0) as avg_seconds, coalesce(sum(e.active_seconds_total), 0) as total_seconds
                from course_enrollments e join courses c on c.id = e.course_id
               where e.deleted_at is null and e.status <> 'cancelled' and extract(year from e.enrolled_at) = ?
@@ -210,7 +212,7 @@ class CapToolsController extends Controller
                left join lateral (select id, expires_on from training_certificates where worker_id = w.id and training_id = t.id and deleted_at is null and status = 'validated'
                                     order by expires_on desc nulls first limit 1) c on true
                left join lateral (select id from training_certificates where worker_id = w.id and training_id = t.id and deleted_at is null and status in ('validated', 'expired') limit 1) x on true
-              where w.deleted_at is null and w.status = 'active'".\App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id'), [$soon]);
+              where w.deleted_at is null and w.status = 'active'".Scope::andSql('w.current_site_id', 'w.current_area_id'), [$soon]);
         $group = function (string $key) use ($items): array {
             $g = [];
             foreach ($items as $r) {
@@ -318,6 +320,7 @@ class CapToolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden();
         }
     }

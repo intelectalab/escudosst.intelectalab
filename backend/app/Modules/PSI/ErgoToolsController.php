@@ -3,8 +3,11 @@
 namespace App\Modules\PSI;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
@@ -125,16 +128,16 @@ class ErgoToolsController extends Controller
         $this->can('psi.ergonomic_assessments.read');
         $rows = DB::select(
             "select p.id as position_id, p.name as position,
-                    (select count(*) from workers w where w.current_position_id = p.id and w.status = 'active' and w.deleted_at is null".\App\Core\Auth\Scope::andTable('workers', 'w').") as workers,
+                    (select count(*) from workers w where w.current_position_id = p.id and w.status = 'active' and w.deleted_at is null".Scope::andTable('workers', 'w').") as workers,
                     e.id, e.method, e.assessed_on, e.score, e.risk_level, e.recommendations, u.full_name as assessor, c.code as action_code, c.status as action_status
                from positions p
-               left join lateral (select * from ergonomic_assessments x where x.position_id = p.id and x.deleted_at is null and x.status <> 'draft'".\App\Core\Auth\Scope::andTable('ergonomic_assessments', 'x')." order by x.assessed_on desc, x.created_at desc limit 1) e on true
+               left join lateral (select * from ergonomic_assessments x where x.position_id = p.id and x.deleted_at is null and x.status <> 'draft'".Scope::andTable('ergonomic_assessments', 'x')." order by x.assessed_on desc, x.created_at desc limit 1) e on true
                left join users u on u.id = e.assessor_user_id left join corrective_actions c on c.id = e.corrective_action_id
-              where p.deleted_at is null and p.status = 'active'".\App\Core\Auth\Scope::andTable('positions', 'p')." order by (e.risk_level = 'very_high') desc nulls last, (e.risk_level = 'high') desc nulls last, p.name");
+              where p.deleted_at is null and p.status = 'active'".Scope::andTable('positions', 'p')." order by (e.risk_level = 'very_high') desc nulls last, (e.risk_level = 'high') desc nulls last, p.name");
         $evaluated = array_filter($rows, fn ($r) => $r->id !== null);
         $high = array_filter($evaluated, fn ($r) => in_array($r->risk_level, ['high', 'very_high'], true));
         $closed = array_filter($high, fn ($r) => in_array($r->action_status, ['verified', 'closed'], true));
-        $c = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId]);
+        $c = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
 
         return response()->json(['data' => [
             'company' => ['name' => $c->trade_name ?: $c->legal_name, 'legal_name' => $c->legal_name, 'ruc' => trim((string) $c->ruc)],
@@ -150,6 +153,7 @@ class ErgoToolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer evaluaciones ergonómicas.');
         }
     }

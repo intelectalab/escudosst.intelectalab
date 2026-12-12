@@ -3,6 +3,7 @@
 namespace App\Modules\FOT;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
@@ -73,7 +74,9 @@ class FotToolsController extends Controller
                 $d['latitude'] ?? null, $d['longitude'] ?? null]);
 
         return response()->json(['data' => ['result' => $result, 'missing' => $missing, 'observations' => $observations,
-            'label' => match ($result) { 'enabled' => $observations ? 'Habilitado con observación' : 'Habilitado', 'revoked' => 'Revocado', default => 'No habilitado' }]], 201);
+            'label' => match ($result) {
+                'enabled' => $observations ? 'Habilitado con observación' : 'Habilitado', 'revoked' => 'Revocado', default => 'No habilitado'
+            }]], 201);
     }
 
     public function history(string $id): JsonResponse
@@ -143,6 +146,7 @@ class FotToolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden();
         }
     }

@@ -3,8 +3,11 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
 use App\Modules\TRB\SheetReader;
@@ -13,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Monitoreo de agentes (M-MAG):
@@ -55,7 +59,7 @@ class MeasurementsController extends Controller
         }
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-        \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
+        UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
         try {
             $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
         } catch (\Throwable) {
@@ -121,7 +125,7 @@ class MeasurementsController extends Controller
                     $row['result'] = $m['result'] ?? null;
                 } catch (ApiProblem $e) {
                     $row['errors'][] = ! empty($e->extra['errors']) ? implode(' ', array_merge(...array_values($e->extra['errors']))) : ($e->detail ?? $e->title);
-                } catch (\Illuminate\Validation\ValidationException $e) {
+                } catch (ValidationException $e) {
                     $row['errors'][] = implode(' ', array_merge(...array_values($e->errors())));
                 }
             }
@@ -141,7 +145,7 @@ class MeasurementsController extends Controller
         if (! Str::isUuid($point)) {
             throw ApiProblem::badRequest('Elige el punto de monitoreo.');
         }
-        \App\Core\Auth\Scope::assertRecord('monitoring_points', $point);   // alcance por sede/área: 404 fuera de él
+        Scope::assertRecord('monitoring_points', $point);   // alcance por sede/área: 404 fuera de él
         $agent = $request->query('agent_type_id');
         $rows = DB::select(
             "select m.measured_at, m.value, m.unit, m.ratio_to_limit, m.result, a.name as agent, l.limit_value, l.unit as limit_unit
@@ -159,6 +163,7 @@ class MeasurementsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con las mediciones.');
         }
     }
@@ -168,10 +173,10 @@ class MeasurementsController extends Controller
         throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => [$field => [$msg]]]);
     }
 
-    public function exposed(): \Illuminate\Http\JsonResponse
+    public function exposed(): JsonResponse
     {
-        if (! in_array('mag.measurements.read', \App\Core\Auth\Permissions::effective(), true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no ve el monitoreo de agentes.');
+        if (! in_array('mag.measurements.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve el monitoreo de agentes.');
         }
         $months = (int) LegalParams::number('monitoring_frequency_months', 12);
         // Marcas vigentes de exposición (worker_exposures): las mismas que usan EMO y VMD.
@@ -181,17 +186,17 @@ class MeasurementsController extends Controller
         return response()->json(['data' => ['months' => $months, 'workers' => $rows]]);
     }
 
-    public function gaps(): \Illuminate\Http\JsonResponse
+    public function gaps(): JsonResponse
     {
-        if (! in_array('mag.measurements.read', \App\Core\Auth\Permissions::effective(), true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no ve el monitoreo de agentes.');
+        if (! in_array('mag.measurements.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve el monitoreo de agentes.');
         }
         $months = (int) LegalParams::number('monitoring_frequency_months', 12);
         $rows = DB::select(
             "select p.id, p.code, p.name, s.name as site, a.name as agent, x.last_at
                from monitoring_points p left join sites s on s.id = p.site_id left join agent_types a on a.id = p.agent_type_id
                left join lateral (select max(m.measured_at) as last_at from measurements m where m.monitoring_point_id = p.id and m.deleted_at is null and m.status = 'approved') x on true
-              where p.deleted_at is null and p.status = 'active' and (x.last_at is null or x.last_at < now() - make_interval(months => ?::int))".\App\Core\Auth\Scope::andSql('p.site_id', 'p.area_id').'
+              where p.deleted_at is null and p.status = 'active' and (x.last_at is null or x.last_at < now() - make_interval(months => ?::int))".Scope::andSql('p.site_id', 'p.area_id').'
               order by x.last_at nulls first, p.name', [$months]);
 
         return response()->json(['data' => ['months' => $months, 'never' => array_values(array_filter($rows, fn ($r) => $r->last_at === null)),

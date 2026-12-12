@@ -3,13 +3,17 @@
 namespace App\Modules\Consultora;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureImages;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -47,7 +51,7 @@ class WhiteLabelController extends Controller
         $current = $this->db()->selectOne('select * from white_label_settings where account_id = ? and deleted_at is null', [$account]);
         $key = $current?->logo_file_key;
         if (! empty($d['logo'])) {
-            [$bytes, $mime] = \App\Modules\FIR\SignatureImages::decode($d['logo']);   // PNG o JPG verificados por contenido
+            [$bytes, $mime] = SignatureImages::decode($d['logo']);   // PNG o JPG verificados por contenido
             $key = 'white-label/'.$account.'.'.($mime === 'image/png' ? 'png' : 'jpg');
             Storage::disk('local')->put($key, $bytes);
         } elseif (! empty($d['remove_logo'])) {
@@ -115,7 +119,7 @@ class WhiteLabelController extends Controller
             $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
             $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
             if ($to) {
-                \Illuminate\Support\Facades\Mail::to($to)->send(new \App\Modules\WEB\Mail\SiteRequestMail('equipo',
+                Mail::to($to)->send(new SiteRequestMail('equipo',
                     'Dominio de consultora verificado: '.$w->custom_domain, 'Una consultora verificó su dominio propio. El publicador automático del servidor lo publica en unos 10 minutos; si no está activo, publícalo con el comando de abajo.',
                     [['Dominio', $w->custom_domain], ['Comando', './deploy/escudo.sh domain '.$w->custom_domain]], null, null, null));
             }
@@ -185,6 +189,7 @@ class WhiteLabelController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('La marca blanca la configura el administrador de la cuenta de la consultora (plan Consultora).');
         }
     }

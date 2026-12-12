@@ -3,10 +3,12 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -35,7 +37,7 @@ class PlanWizardController extends Controller
                    from sst_objectives o left join users u on u.id = o.responsible_user_id where o.year = ? and o.status <> 'cancelled' and o.deleted_at is null order by o.code", [$year]),
             'programs' => DB::select("select id, title, status, annual_plan_id from annual_programs where year = ? and deleted_at is null and status <> 'closed' order by created_at desc", [$year]),
             'training_programs' => DB::select("select id, title, status from training_programs where year = ? and deleted_at is null and status <> 'closed' order by created_at desc", [$year]),
-            'budgets' => DB::select("select id, title, total_planned, currency from budgets where deleted_at is null and (year = ? or year is null) order by created_at desc limit 10", [$year]),
+            'budgets' => DB::select('select id, title, total_planned, currency from budgets where deleted_at is null and (year = ? or year is null) order by created_at desc limit 10', [$year]),
             'plans' => DB::select('select id, title, version_number, status, approved_at from annual_plans where year = ? and deleted_at is null order by version_number desc', [$year]),
         ]]);
     }
@@ -59,7 +61,7 @@ class PlanWizardController extends Controller
             ], fn ($x) => $x !== null));
             $items = Registry::resource('PLA', 'annual_plan_items');
             $n = 0;
-            foreach (DB::select("select id, code, title, indicator, target_value, unit, responsible_user_id from sst_objectives where id = any(?::uuid[]) and year = ? and deleted_at is null order by code",
+            foreach (DB::select('select id, code, title, indicator, target_value, unit, responsible_user_id from sst_objectives where id = any(?::uuid[]) and year = ? and deleted_at is null order by code',
                 ['{'.implode(',', $d['objective_ids'] ?? []).'}', $d['year']]) as $o) {
                 $records->create($items, array_filter(['annual_plan_id' => $plan['id'], 'item_type' => 'objective', 'objective_id' => $o->id,
                     'reference_type' => 'sst_objectives', 'reference_id' => $o->id, 'code' => $o->code ?: sprintf('C%02d', $n + 1),
@@ -159,7 +161,7 @@ class PlanWizardController extends Controller
     }
 
     /** M-PLA §11 y criterio 4: Plan Anual en PDF (política, objetivos, programas vinculados y acta). */
-    public function pdf(string $id): \Illuminate\Http\Response
+    public function pdf(string $id): Response
     {
         $this->can('pla.annual_plans.read');
         $this->plan($id);
@@ -190,6 +192,7 @@ class PlanWizardController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con el Plan Anual.');
         }
     }

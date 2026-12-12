@@ -3,6 +3,8 @@
 namespace App\Modules\TRB;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\PersonalAccessToken;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Providers;
 use App\Core\Tenancy\CompanyContext;
@@ -69,7 +71,7 @@ class WorkerAppAuthController extends Controller
         // Las sesiones abiertas del trabajador se cierran: si el celular se perdió, nadie sigue dentro.
         $userIds = array_column(DB::select('select user_id from memberships where worker_id = ? and user_id is not null', [$w->id]), 'user_id');
         if ($userIds) {
-            \App\Core\Auth\PersonalAccessToken::query()->whereIn('tokenable_id', $userIds)->delete();
+            PersonalAccessToken::query()->whereIn('tokenable_id', $userIds)->delete();
         }
 
         return response()->json(['data' => ['revoked' => true]]);
@@ -256,6 +258,7 @@ class WorkerAppAuthController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede activar la app de los trabajadores.');
         }
     }

@@ -133,3 +133,12 @@ it('la línea base y el mapa de riesgos se aprueban con su permiso; sin él, el 
     $opt = collect(collect($m['fields'])->firstWhere('name', 'status')['options'])->firstWhere('value', 'approved');
     expect($m['can']['approve'])->toBeFalse()->and($opt['disabled'])->toBeTrue();
 });
+
+it('un «no permitido» por rol nombra el rol que hace la acción y el rol propio', function () {
+    g5Perm('sst_manager', 'mag.measurements.create', false);
+    $this->postJson('/api/v1/records/MAG/measurements', ['value' => 1], $this->h)->assertForbidden()
+        ->assertJsonPath('detail', fn ($d) => str_contains($d, 'Esto lo registra el rol «') && str_contains($d, 'Tu rol es «'))
+        ->assertJsonPath('allowed_roles', fn ($r) => $r !== [] && ! in_array('Jefe SST / Responsable del SG-SST', $r, true));
+    // Si el motivo no es el rol (portal del contratista), no se agrega.
+    $this->getJson('/api/v1/ctr/portal', $this->h)->assertForbidden()->assertJsonMissingPath('allowed_roles');
+});

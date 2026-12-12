@@ -3,9 +3,13 @@
 namespace App\Modules\SCT;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\UploadGuard;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\DOC\FilesController;
+use App\Modules\NOT\Notify;
 use App\Modules\TRB\SheetReader;
 use App\Modules\TRB\WorkerAppAccess;
 use Illuminate\Http\JsonResponse;
@@ -95,9 +99,9 @@ class ReconcileController extends Controller
             $company = app(CompanyContext::class)->companyId;
             // SCR-SCT-02: la lista de asegurados que se subió queda guardada como sustento de las coberturas del periodo.
             if ($f = $request->file('file')) {
-                $mime = \App\Core\Support\UploadGuard::realMime($f);
+                $mime = UploadGuard::realMime($f);
                 $ext = strtolower($f->getClientOriginalExtension()) === 'csv' ? 'csv' : 'xlsx';
-                $fileId = \App\Modules\DOC\FilesController::put($f, $ext === 'csv' ? 'text/csv' : $mime, $ext, 'SCT', 'sctr_policies', $p->id);
+                $fileId = FilesController::put($f, $ext === 'csv' ? 'text/csv' : $mime, $ext, 'SCT', 'sctr_policies', $p->id);
             }
             DB::transaction(function () use ($matched, $p, $from, $to, $uid, $company, $fileId, &$created) {
                 foreach ($matched as $m) {
@@ -115,7 +119,7 @@ class ReconcileController extends Controller
         // M-SCT §10: «Trabajador sin cobertura» → jefe de área y Jefe SST al conciliar (al guardar la conciliación del periodo).
         if ($apply) {
             foreach ($missing as $w) {
-                \App\Modules\NOT\Notify::users(array_filter([$w->manager_user_id, ...\App\Modules\NOT\Notify::roles(['sst_manager'])]), 'sct.worker_uncovered', 'SCT', $w->id,
+                Notify::users(array_filter([$w->manager_user_id, ...Notify::roles(['sst_manager'])]), 'sct.worker_uncovered', 'SCT', $w->id,
                     'Trabajador sin SCTR', "{$w->full_name} requiere SCTR y no figura como asegurado en la constancia del periodo ".date('d/m/Y', strtotime($from)).' al '.date('d/m/Y', strtotime($to)).'.',
                     '/m/sct?t=sctr_coverages&worker='.$w->id, 'high', 'sct.worker_uncovered:'.$w->id.':'.$from);
             }
@@ -162,7 +166,7 @@ class ReconcileController extends Controller
         if ($d['from'] < $p->starts_on || $d['to'] > $p->ends_on) {
             $this->fail('from', 'El periodo está fuera de la vigencia de la póliza ('.date('d/m/Y', strtotime($p->starts_on)).' al '.date('d/m/Y', strtotime($p->ends_on)).').');
         }
-        $mime = \App\Core\Support\UploadGuard::assertType($request->file('file'), ['application/pdf'], 'file', 'La constancia debe ser un PDF.');
+        $mime = UploadGuard::assertType($request->file('file'), ['application/pdf'], 'file', 'La constancia debe ser un PDF.');
         $ids = array_values(array_unique($d['worker_ids']));
         $found = (int) DB::selectOne('select count(*) as n from workers where deleted_at is null and id = any(?::uuid[])', ['{'.implode(',', $ids).'}'])->n;
         if ($found !== count($ids)) {
@@ -170,7 +174,7 @@ class ReconcileController extends Controller
         }
         $uid = (string) auth()->id();
         $company = app(CompanyContext::class)->companyId;
-        $fileId = \App\Modules\DOC\FilesController::put($request->file('file'), $mime, 'pdf', 'SCT', 'sctr_policies', $p->id);
+        $fileId = FilesController::put($request->file('file'), $mime, 'pdf', 'SCT', 'sctr_policies', $p->id);
         $created = 0;
         $skipped = 0;
         DB::transaction(function () use ($ids, $p, $d, $uid, $company, $fileId, &$created, &$skipped) {
@@ -207,7 +211,7 @@ class ReconcileController extends Controller
         $cells = [];
         if ($file = $request->file('file')) {
             // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-            \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube la lista en Excel (.xlsx) o CSV.');
+            UploadGuard::spreadsheet($file, 'file', 'Sube la lista en Excel (.xlsx) o CSV.');
             try {
                 $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
             } catch (\Throwable) {
@@ -234,6 +238,7 @@ class ReconcileController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede conciliar el SCTR.');
         }
     }

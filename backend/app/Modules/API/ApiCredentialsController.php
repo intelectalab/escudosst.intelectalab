@@ -3,11 +3,15 @@
 namespace App\Modules\API;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\Rules\ApiRules;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
@@ -69,7 +73,7 @@ class ApiCredentialsController extends Controller
     }
 
     /** M-API §11: uso de la API por cliente (consultas por recurso y rechazadas) entre dos fechas, en Excel. */
-    public function usage(\Illuminate\Http\Request $request): \Illuminate\Http\Response
+    public function usage(Request $request): Response
     {
         $this->can('api.api_clients.read');
         $from = (string) ($request->query('from') ?: now('America/Lima')->startOfMonth()->toDateString());
@@ -92,7 +96,7 @@ class ApiCredentialsController extends Controller
             $out[] = [$f->name, '', '', (int) $f->n];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Uso API', $out, 4), 200, [
+        return response(Xlsx::build('Uso API', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"uso-api-{$from}-{$to}.xlsx\"",
         ]);
@@ -126,6 +130,7 @@ class ApiCredentialsController extends Controller
     private function can(string $permission): void
     {
         if (! in_array($permission, Permissions::effective(), true)) {
+            RoleHint::remember($permission);
             throw ApiProblem::forbidden();
         }
     }

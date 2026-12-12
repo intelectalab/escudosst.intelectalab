@@ -3,6 +3,7 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
@@ -36,10 +37,10 @@ class RisstToolsController extends Controller
     {
         $this->can('ris.risst_versions.read', 'Tu rol no ve el RISST.');
         $rows = DB::select(
-            "select v.id, v.version_number, v.title, v.status, v.effective_on, v.approved_at, v.content_outline, v.committee_meeting_id, v.file_id, u.full_name as approved_by,
+            'select v.id, v.version_number, v.title, v.status, v.effective_on, v.approved_at, v.content_outline, v.committee_meeting_id, v.file_id, u.full_name as approved_by,
                     m.held_at as meeting_on
                from risst_versions v left join users u on u.id = v.approved_by left join committee_meetings m on m.id = v.committee_meeting_id
-              where v.deleted_at is null order by v.version_number desc");
+              where v.deleted_at is null order by v.version_number desc');
         foreach ($rows as $r) {
             $o = $r->content_outline;
             for ($i = 0; $i < 2 && is_string($o); $i++) {
@@ -65,7 +66,7 @@ class RisstToolsController extends Controller
         }
 
         // RN-RIS-01: obligatorio con comité SST (sst_model = committee); en empresas menores, recomendado.
-        $required = DB::selectOne('select sst_model from companies where id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId])?->sst_model === 'committee';
+        $required = DB::selectOne('select sst_model from companies where id = ?', [app(CompanyContext::class)->companyId])?->sst_model === 'committee';
 
         return response()->json(['data' => [
             'required' => $required,
@@ -183,6 +184,7 @@ class RisstToolsController extends Controller
     private function can(string $perm, string $msg): void
     {
         if (! in_array($perm, Permissions::effective(), true)) {
+            RoleHint::remember($perm);
             throw ApiProblem::forbidden($msg);
         }
     }

@@ -3,6 +3,7 @@
 namespace App\Modules\PAS;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -148,6 +149,7 @@ class ProgramToolsController extends Controller
     private function can(string $perm, string $msg): void
     {
         if (! in_array($perm, Permissions::effective(), true)) {
+            RoleHint::remember($perm);
             throw ApiProblem::forbidden($msg);
         }
     }

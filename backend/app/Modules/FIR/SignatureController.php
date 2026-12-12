@@ -3,11 +3,18 @@
 namespace App\Modules\FIR;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\NOT\FichaEvents;
 use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\WorkerRules;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\TRB\WorkerAppAccess;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,7 +41,7 @@ class SignatureController extends Controller
     /** RN-FIR-08: orden de los métodos, de menor a mayor exigencia. */
     public const RANK = ['stroke' => 1, 'assisted_in_person' => 2, 'pin' => 3, 'otp' => 4];
 
-    private const ROLES =['attendee', 'responsible', 'approver', 'reviewer', 'worker', 'witness', 'committee_member', 'doctor'];
+    private const ROLES = ['attendee', 'responsible', 'approver', 'reviewer', 'worker', 'witness', 'committee_member', 'doctor'];
 
     public function subject(string $table, string $id): JsonResponse
     {
@@ -104,7 +111,7 @@ class SignatureController extends Controller
 
                 return $voidId;
             });
-        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+        } catch (UniqueConstraintViolationException) {
             throw new ApiProblem(409, 'conflict', 'Firma ya anulada', 'Esta firma ya fue anulada.');
         }
         $accounts->audit($uid, 'signature_voided', $s->subject_type, $s->subject_id, ['signature' => $s->id, 'void' => $voidId, 'request' => $s->signature_request_id], $reason);
@@ -125,7 +132,7 @@ class SignatureController extends Controller
         ], ['*.required_without' => 'Elige a quién se le pide la firma.', 'role_in_document.in' => 'Elige en calidad de qué firma.']);
         [$res, $row] = $this->subjectRow($d['subject_table'], $d['subject_id']);
         // Alcance por sede/área: solo se piden firmas de registros del alcance (docs/05 §2).
-        \App\Core\Auth\Scope::assertRecord($d['subject_table'], $d['subject_id']);
+        Scope::assertRecord($d['subject_table'], $d['subject_id']);
         $company = app(CompanyContext::class)->companyId;
         if (! empty($d['signer_user_id']) && ! DB::selectOne("select 1 as ok from memberships where user_id = ? and company_id = ? and status = 'active' and deleted_at is null", [$d['signer_user_id'], $company])) {
             $this->fail('signer_user_id', 'Esa persona no es usuaria de la empresa.');
@@ -143,7 +150,7 @@ class SignatureController extends Controller
                 $d['role_in_document'], $order, $d['expires_days'] ?? null, $d['expires_days'] ?? null, (string) auth()->id(), (string) auth()->id(), (string) auth()->id()]
         )->id;
         $accounts->audit((string) auth()->id(), 'signature_requested', $d['subject_table'], $d['subject_id'], ['request' => $id]);
-        \App\Modules\NOT\FichaEvents::signatureRequested($id);
+        FichaEvents::signatureRequested($id);
 
         return response()->json(['data' => ['id' => $id]], 201);
     }
@@ -182,11 +189,11 @@ class SignatureController extends Controller
             $doc = $w->document_last4 ? '****'.$w->document_last4 : null;
             if ($request->filled('pin')) {
                 $dni = preg_replace('/\D/', '', (string) $request->input('dni'));
-                if (! $dni || ! hash_equals(bin2hex(self::bytes($w->document_number_hash)), \App\Modules\REC\Rules\WorkerRules::documentHash('DNI', $dni))) {
+                if (! $dni || ! hash_equals(bin2hex(self::bytes($w->document_number_hash)), WorkerRules::documentHash('DNI', $dni))) {
                     $this->fail('dni', 'El DNI no corresponde al trabajador que firma.');
                 }
-                if (! \App\Modules\TRB\WorkerAppAccess::checkPin($w->id, $w->pin_hash, (string) $request->input('pin'))) {
-                    \App\Modules\TRB\WorkerAppAccess::assertNotLocked($w->id);
+                if (! WorkerAppAccess::checkPin($w->id, $w->pin_hash, (string) $request->input('pin'))) {
+                    WorkerAppAccess::assertNotLocked($w->id);
                     $this->fail('pin', 'El PIN no es correcto.');
                 }
                 $identity = 'dni_pin';
@@ -202,7 +209,7 @@ class SignatureController extends Controller
         $offline = $request->input('offline_captured_at');
         if ($offline) {
             $ts = strtotime((string) $offline);
-            $maxH = (int) \App\Core\Support\LegalParams::number('offline_signature_max_age', 72);
+            $maxH = (int) LegalParams::number('offline_signature_max_age', 72);
             if (! $ts || $ts > time() + 300) {
                 $this->fail('offline_captured_at', 'La hora de captura de la firma no es válida.');
             }
@@ -233,7 +240,7 @@ class SignatureController extends Controller
         // Imagen de la firma en el documento: la guardada del usuario, o la que el trabajador dibujó en la pantalla.
         SignatureImages::stamp($sigId, $r->company_id, $r->signer_user_id ? $uid : null, $request->input('image') ?: null);
         DB::update("update signature_requests set status = 'signed', signed_at = now(), updated_by = ? where id = ?", [$uid, $r->id]);
-        \App\Modules\NOT\FichaEvents::signed($r->id);
+        FichaEvents::signed($r->id);
         $accounts->audit($uid, 'signature_signed', $r->subject_type, $r->subject_id, ['request' => $r->id, 'method' => $method]);
 
         return response()->json(['data' => ['status' => 'signed', 'method' => $method]]);
@@ -250,6 +257,7 @@ class SignatureController extends Controller
         if ((string) $r->signer_user_id !== $uid) {
             throw ApiProblem::forbidden('El código se envía solo a la persona a quien se pidió la firma.');
         }
+
         return response()->json(['data' => Otp::send("fir-otp:{$r->id}:{$uid}", $uid, 'firmar')]);
     }
 
@@ -272,7 +280,7 @@ class SignatureController extends Controller
     /** RN-FIR-08: método mínimo configurado para el tipo de registro (fir_min_method_by_type), o null si no hay. */
     public static function minMethod(string $table): ?string
     {
-        $min = (json_decode(\App\Core\Support\LegalParams::text('fir_min_method_by_type', '{}'), true) ?: [])[$table] ?? null;
+        $min = (json_decode(LegalParams::text('fir_min_method_by_type', '{}'), true) ?: [])[$table] ?? null;
 
         return is_string($min) && isset(self::RANK[$min]) ? $min : null;
     }
@@ -343,6 +351,7 @@ class SignatureController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con las firmas.');
         }
     }

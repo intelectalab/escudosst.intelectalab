@@ -3,6 +3,7 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\RichText;
@@ -184,16 +185,18 @@ final class RecordsService
             return;
         }
         if (! in_array(strtolower($res['module']).'.'.$res['table'].'.approve', Permissions::effective(), true)) {
-            throw ApiProblem::forbidden('Tu rol no aprueba este registro: puedes prepararlo y enviarlo a revisión, pero lo aprueba quien tiene ese permiso (por ejemplo el comité, la gerencia o el Jefe SST, según el módulo).');
+            RoleHint::remember(strtolower($res['module']).'.'.$res['table'].'.approve');
+            throw ApiProblem::forbidden('Tu rol no aprueba este registro: puedes prepararlo y enviarlo a revisión.');
         }
     }
 
     public function authorize(array $res, string $action): void
     {
         if (! ($this->abilities($res)[$action] ?? false)) {
+            RoleHint::remember(strtolower($res['module']).'.'.$res['table'].'.'.$action);
             throw ApiProblem::forbidden($action === 'read'
                 ? 'Tu rol no puede ver estos registros.'
-                : 'Tu rol no puede hacer este cambio. Pídelo al responsable SST o al administrador.');
+                : 'Tu rol no puede hacer este cambio.');
         }
     }
 

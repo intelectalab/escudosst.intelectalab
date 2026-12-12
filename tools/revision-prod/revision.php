@@ -243,7 +243,11 @@ try {
         isset(App\Modules\REC\RecordsService::APPROVAL_STATES['baseline_assessments'], App\Modules\REC\RecordsService::APPROVAL_STATES['risk_maps'])
         && $rp('sst_supervisor', 'lba.baseline_assessments.approve') && $rp('committee_member', 'map.risk_maps.approve') && $rp('sst_manager', 'map.risk_maps.approve'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P15...).
+    // ------------------------------------------------ P15: el «no permitido» dice qué rol hace la acción.
+    check('P15 No permitido: nombra el rol que hace la acción (datos médicos → Médico ocupacional)',
+        in_array('Médico ocupacional', array_column(App\Core\Auth\RoleHint::rolesFor(['vmd.surveillance_cases.read']), 'name'), true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P16...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

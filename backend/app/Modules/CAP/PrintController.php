@@ -3,14 +3,22 @@
 namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
+use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureImages;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Impresión y verificación pública de certificados (CAP) y fotochecks (FOT):
@@ -44,7 +52,7 @@ class PrintController extends Controller
             'public_verification_enabled' => (bool) $c->public_verification_enabled, 'instructor' => $t?->instructor_name ?: $t?->provider_name,
             'company' => $this->company(),
             // Firma de quien validó el certificado (si guardó su firma en «Mi firma»): se pega sola en el certificado.
-            'signature' => \App\Modules\FIR\SignatureImages::userDataUrl($c->validated_by),
+            'signature' => SignatureImages::userDataUrl($c->validated_by),
             'signer_name' => $c->validated_by ? DB::selectOne('select full_name from users where id = ?', [$c->validated_by])?->full_name : null,
             // SCR-CAP-12: el QR lleva a la verificación desde la página de la empresa (su texto y su límite de consultas).
             'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.$c->verification_code.'?empresa='.$c->company_id,
@@ -107,17 +115,17 @@ class PrintController extends Controller
     public function verifyPage(string $company): JsonResponse
     {
         $c = DB::transaction(function () use ($company) {
-            \App\Core\Tenancy\DbContext::setCompany($company);
+            DbContext::setCompany($company);
 
             return DB::selectOne("select coalesce(trade_name, legal_name) as name from companies where id = ? and deleted_at is null and status = 'active'", [$company]);
         });
         if (! $c) {
             return response()->json(['data' => ['result' => 'invalid']]);
         }
-        $on = filter_var(\App\Core\Support\LegalParams::forCompany($company, 'certificate_public_verification'), FILTER_VALIDATE_BOOLEAN);
+        $on = filter_var(LegalParams::forCompany($company, 'certificate_public_verification'), FILTER_VALIDATE_BOOLEAN);
 
         return response()->json(['data' => ['result' => 'ok', 'company' => $c->name, 'enabled' => $on,
-            'text' => $on ? trim((string) \App\Core\Support\LegalParams::forCompany($company, 'certificate_verification_page_text')) : '']]);
+            'text' => $on ? trim((string) LegalParams::forCompany($company, 'certificate_verification_page_text')) : '']]);
     }
 
     /** Campos de diseño de la plantilla del certificado; null si el certificado no tiene plantilla (diseño estándar). */
@@ -154,7 +162,7 @@ class PrintController extends Controller
         // y el intento con token inexistente queda registrado (la tabla de verificaciones exige un fotocheck, así que va a la bitácora técnica).
         if (in_array($data['result'] ?? 'invalid', ['invalid', 'revoked'], true)) {
             if (($data['result'] ?? 'invalid') === 'invalid') {
-                \Illuminate\Support\Facades\Log::notice('fot.verify_unknown_token', ['ip_hash' => hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')),
+                Log::notice('fot.verify_unknown_token', ['ip_hash' => hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')),
                     'token_prefix' => mb_substr(strtoupper($token), 0, 4)]);
             }
 
@@ -171,7 +179,7 @@ class PrintController extends Controller
         if (($data['result'] ?? 'invalid') !== 'invalid' && ! empty($data['name']) && ($extra = self::credentialExtras($token, $data))) {
             $data['credential_type'] = $extra['type'];
             if ($extra['photo']) {
-                $data['photo_url'] = \Illuminate\Support\Facades\URL::temporarySignedRoute('public.credential.photo', now()->addMinutes(10), ['token' => strtoupper($token)]);
+                $data['photo_url'] = URL::temporarySignedRoute('public.credential.photo', now()->addMinutes(10), ['token' => strtoupper($token)]);
             }
         }
 
@@ -179,7 +187,7 @@ class PrintController extends Controller
     }
 
     /** Foto del titular del fotocheck para la verificación pública (enlace firmado de 10 minutos; solo si el tipo muestra foto). */
-    public function credentialPhoto(string $token): \Symfony\Component\HttpFoundation\Response
+    public function credentialPhoto(string $token): Response
     {
         $extra = self::credentialExtras($token, null);
         if (! $extra || ! $extra['photo']) {
@@ -187,7 +195,7 @@ class PrintController extends Controller
         }
         $f = $extra['photo'];
 
-        return \Illuminate\Support\Facades\Storage::disk($f->bucket)->response($f->object_key, 'foto', [
+        return Storage::disk($f->bucket)->response($f->object_key, 'foto', [
             'Content-Type' => $f->mime_type, 'Content-Disposition' => 'inline; filename="foto"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, max-age=600',
         ]);
     }
@@ -195,6 +203,7 @@ class PrintController extends Controller
     /**
      * Tipo y foto del fotocheck a partir del token del QR. El token es la huella de empresa + número (PeopleRules::credentialToken),
      * así que se confirma la empresa comparando la huella antes de usar nada de ella.
+     *
      * @return array{type: ?string, photo: ?object, status: string, expires_on: ?string}|null
      */
     private static function credentialExtras(string $token, ?array $verified): ?array
@@ -204,11 +213,11 @@ class PrintController extends Controller
             $verified ? [$verified['company'] ?? ''] : []);
         foreach ($find as $c) {
             $out = DB::transaction(function () use ($c, $token) {
-                \App\Core\Tenancy\DbContext::setCompany($c->id);
+                DbContext::setCompany($c->id);
                 $cr = DB::selectOne("select c.credential_number, c.token_rotation, c.status, c.expires_on, t.name as type, t.shows_photo, w.photo_file_id from credentials c join credential_types t on t.id = c.credential_type_id
                                        left join workers w on w.id = c.worker_id
                                       where c.deleted_at is null and c.token_hash = sha256(convert_to(?, 'UTF8'))", [$token]);
-                if (! $cr || \App\Modules\REC\Rules\PeopleRules::credentialToken($c->id, $cr->credential_number, (int) $cr->token_rotation) !== $token) {
+                if (! $cr || PeopleRules::credentialToken($c->id, $cr->credential_number, (int) $cr->token_rotation) !== $token) {
                     return null;
                 }
                 $photo = $cr->shows_photo && $cr->photo_file_id
@@ -243,6 +252,7 @@ class PrintController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden();
         }
     }

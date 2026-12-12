@@ -3,6 +3,7 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
@@ -116,6 +117,7 @@ class VtaConversionController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no ve las ventas.');
         }
     }

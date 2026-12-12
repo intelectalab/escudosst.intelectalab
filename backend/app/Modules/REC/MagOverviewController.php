@@ -3,7 +3,10 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,7 +32,7 @@ final class MagOverviewController
         $points = DB::select(
             "select p.id, p.code, p.name, p.latitude, p.longitude, p.site_id, s.name as site, a.name as area
                from monitoring_points p left join sites s on s.id = p.site_id left join areas a on a.id = p.area_id
-              where p.deleted_at is null and coalesce(p.status, 'active') = 'active'".\App\Core\Auth\Scope::andSql('p.site_id', 'p.area_id').' order by s.name nulls last, p.code');
+              where p.deleted_at is null and coalesce(p.status, 'active') = 'active'".Scope::andSql('p.site_id', 'p.area_id').' order by s.name nulls last, p.code');
         $last = DB::select(
             "select distinct on (m.monitoring_point_id, m.agent_type_id) m.monitoring_point_id, t.name as agent, m.value, m.unit, m.result, m.ratio_to_limit, m.measured_at
                from measurements m join agent_types t on t.id = m.agent_type_id
@@ -65,17 +68,17 @@ final class MagOverviewController
             throw ApiProblem::badRequest('Elige un año válido.');
         }
         $campaigns = DB::select(
-            "select id, title, provider_name, starts_on, ends_on, status, report_file_id is not null as has_report from monitoring_campaigns
-              where deleted_at is null and (extract(year from coalesce(starts_on, ends_on)) = ? or extract(year from ends_on) = ? or year = ?) order by starts_on nulls last", [$year, $year, $year]);
+            'select id, title, provider_name, starts_on, ends_on, status, report_file_id is not null as has_report from monitoring_campaigns
+              where deleted_at is null and (extract(year from coalesce(starts_on, ends_on)) = ? or extract(year from ends_on) = ? or year = ?) order by starts_on nulls last', [$year, $year, $year]);
         // RN-MAG-07: cada punto con agente debe medirse cada monitoring_frequency_months; vence a partir de su última medición aprobada.
-        $freq = (int) \App\Core\Support\LegalParams::number('monitoring_frequency_months', 12);
+        $freq = (int) LegalParams::number('monitoring_frequency_months', 12);
         $due = DB::select(
             "select p.id, p.code, p.name, s.name as site, max(m.measured_at)::date as last_on,
                     (coalesce(max(m.measured_at)::date, current_date) + make_interval(months => ?))::date as due_on, max(m.measured_at) is null as never
                from monitoring_points p left join sites s on s.id = p.site_id
                left join measurements m on m.monitoring_point_id = p.id and m.deleted_at is null and m.status = 'approved'
-              where p.deleted_at is null and coalesce(p.status, 'active') = 'active'".\App\Core\Auth\Scope::andSql('p.site_id', 'p.area_id')."
-              group by p.id, p.code, p.name, s.name order by due_on", [$freq]);
+              where p.deleted_at is null and coalesce(p.status, 'active') = 'active'".Scope::andSql('p.site_id', 'p.area_id').'
+              group by p.id, p.code, p.name, s.name order by due_on', [$freq]);
         $months = array_fill(1, 12, ['campaigns' => [], 'due' => []]);
         foreach ($campaigns as $c) {
             $from = $c->starts_on ? (int) date('n', strtotime($c->starts_on)) : ($c->ends_on ? (int) date('n', strtotime($c->ends_on)) : null);
@@ -105,11 +108,11 @@ final class MagOverviewController
     {
         $this->can('mag.exposure_limits.read');
         $rows = DB::select(
-            "select l.id, t.name as agent, t.family, l.substance_name, l.cas_number, l.limit_type, l.limit_value, l.unit, l.exposure_hours,
+            'select l.id, t.name as agent, t.family, l.substance_name, l.cas_number, l.limit_type, l.limit_value, l.unit, l.exposure_hours,
                     l.legal_reference, n.number as norm_number, n.title as norm_title, l.valid_from, l.valid_to, l.to_confirm, l.company_id is null as global
                from exposure_limits l join agent_types t on t.id = l.agent_type_id left join legal_norms n on n.id = l.legal_norm_id
               where l.deleted_at is null and (l.valid_from is null or l.valid_from <= current_date) and (l.valid_to is null or l.valid_to >= current_date)
-              order by t.name, l.substance_name nulls first, l.limit_type");
+              order by t.name, l.substance_name nulls first, l.limit_type');
 
         return response()->json(['data' => array_map(fn ($l) => [
             'id' => $l->id, 'agent' => $l->agent, 'family' => $l->family, 'substance' => $l->substance_name, 'cas_number' => $l->cas_number,
@@ -124,8 +127,8 @@ final class MagOverviewController
         $this->can('mag.measurements.read');
 
         return response()->json(['data' => DB::select(
-            "select u.id, u.from_unit, u.to_unit, u.factor, u.source, u.company_id is null as global, t.name as agent
-               from unit_conversions u left join agent_types t on t.id = u.agent_type_id where u.deleted_at is null order by t.name nulls first, u.from_unit, u.to_unit")]);
+            'select u.id, u.from_unit, u.to_unit, u.factor, u.source, u.company_id is null as global, t.name as agent
+               from unit_conversions u left join agent_types t on t.id = u.agent_type_id where u.deleted_at is null order by t.name nulls first, u.from_unit, u.to_unit')]);
     }
 
     public function storeConversion(Request $request): JsonResponse
@@ -170,6 +173,7 @@ final class MagOverviewController
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden();
         }
     }

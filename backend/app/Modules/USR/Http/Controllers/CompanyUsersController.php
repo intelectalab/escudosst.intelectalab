@@ -3,11 +3,13 @@
 namespace App\Modules\USR\Http\Controllers;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Auth\Roles;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\PlanLimits;
+use App\Modules\TRB\WorkerAppAccess;
 use App\Modules\USR\Services\InvitationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -153,9 +155,10 @@ class CompanyUsersController extends Controller
             ['worker_ids.required' => 'Elige a los trabajadores.']);
         $out = [];
         foreach (DB::select('select id, full_name, personal_email from workers where id = any(?::uuid[]) and deleted_at is null', ['{'.implode(',', array_unique($d['worker_ids'])).'}']) as $w) {
-            $email = $w->personal_email ? \App\Modules\TRB\WorkerAppAccess::decrypt($w->personal_email) : null;
+            $email = $w->personal_email ? WorkerAppAccess::decrypt($w->personal_email) : null;
             if (! $email || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $out[] = ['worker_id' => $w->id, 'name' => $w->full_name, 'ok' => false, 'reason' => 'Sin correo en su ficha'];
+
                 continue;
             }
             try {
@@ -376,6 +379,7 @@ class CompanyUsersController extends Controller
     private function can(string $permission): void
     {
         if (! in_array($permission, Permissions::effective(), true)) {
+            RoleHint::remember($permission);
             throw ApiProblem::forbidden('Tu rol no gestiona los usuarios de la empresa.');
         }
     }

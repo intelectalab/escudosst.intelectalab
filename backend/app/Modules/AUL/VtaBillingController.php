@@ -3,13 +3,13 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\AUL\Invoicing\InvoiceResult;
 use App\Modules\AUL\Invoicing\Invoicing;
-use App\Modules\AUL\Payments\FakeGateway;
 use App\Modules\AUL\Payments\Gateways;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -124,9 +124,9 @@ class VtaBillingController extends Controller
             }
 
             return DB::selectOne(
-                "insert into payment_gateways (company_id, provider, mode, name, public_key, merchant_id, allowed_methods, secrets_enc, is_active, is_default, updated_by,
+                'insert into payment_gateways (company_id, provider, mode, name, public_key, merchant_id, allowed_methods, secrets_enc, is_active, is_default, updated_by,
                     secret_key_ref, webhook_secret_ref, created_by)
-                 values (?, ?, ?, ?, ?, ?, ?::text[], ?, ?::boolean, ?::boolean, ?, ?, ?, ?) returning id",
+                 values (?, ?, ?, ?, ?, ?, ?::text[], ?, ?::boolean, ?::boolean, ?, ?, ?, ?) returning id',
                 array_merge([app(CompanyContext::class)->companyId, $d['provider'], $d['mode']], $vals, [Gateways::ref('secret_key'), Gateways::ref('webhook_secret'), $me]))->id;
         });
         // En la bitácora: qué cambió, nunca las llaves.
@@ -165,11 +165,11 @@ class VtaBillingController extends Controller
     {
         $this->can('vta.sales_documents.read');
         $docs = DB::select(
-            "select d.id, d.order_id, o.order_number, d.document_type, d.series, d.number, d.issue_date, d.customer_name, d.total, d.provider, d.sunat_description,
+            'select d.id, d.order_id, o.order_number, d.document_type, d.series, d.number, d.issue_date, d.customer_name, d.total, d.provider, d.sunat_description,
                     d.status, d.retry_count, d.next_retry_at, d.last_error, d.sent_at, d.accepted_at, d.related_document_id,
                     (d.pdf_file_id is not null) as has_pdf, (d.xml_file_id is not null) as has_xml, (d.cdr_file_id is not null) as has_cdr
                from sales_documents d join orders o on o.id = d.order_id
-              where d.deleted_at is null order by d.created_at desc limit 200");
+              where d.deleted_at is null order by d.created_at desc limit 200');
         $missing = DB::select(
             "select o.id, o.order_number, o.paid_at, o.total, o.billing_document_type, coalesce(o.buyer_legal_name, o.buyer_name) as buyer from orders o
               where o.deleted_at is null and o.status in ('paid', 'fulfilled', 'partially_refunded', 'refunded')
@@ -510,7 +510,7 @@ class VtaBillingController extends Controller
         return ['id' => $d->id, 'document_type' => $d->document_type, 'type_label' => Invoicing::TYPES[$d->document_type] ?? $d->document_type, 'series' => $d->series, 'number' => (int) $d->number,
             'issue_date' => $d->issue_date, 'total' => (float) $d->total, 'provider' => $d->provider,
             'status_label' => Invoicing::STATUS[$d->status] ?? $d->status, 'status' => $d->status, 'sunat_description' => $d->sunat_description,
- 'retry_count' => (int) $d->retry_count, 'next_retry_at' => $d->next_retry_at,
+            'retry_count' => (int) $d->retry_count, 'next_retry_at' => $d->next_retry_at,
             'last_error' => $d->last_error, 'related_document_id' => $d->related_document_id, 'has_pdf' => (bool) $d->pdf_file_id, 'has_xml' => (bool) $d->xml_file_id, 'has_cdr' => (bool) $d->cdr_file_id];
     }
 
@@ -543,6 +543,7 @@ class VtaBillingController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto en la venta de cursos.');
         }
     }

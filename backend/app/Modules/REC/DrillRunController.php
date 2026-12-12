@@ -3,8 +3,11 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\Rules\FieldOpsRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +51,7 @@ class DrillRunController extends Controller
             'zone_counts.*.zone' => ['required', 'string', 'max:120'],
             'zone_counts.*.count' => ['required', 'integer', 'min:0', 'max:100000'],
         ], ['zone_counts.*.count.min' => 'El conteo de una zona segura no puede ser negativo.', 'zone_counts.*.zone.required' => 'Pon el nombre de la zona segura.',
-'alarm_time.required' => 'Marca la hora de la alarma.', 'evacuation_complete_time.required' => 'Marca la hora en que terminó la evacuación.',
+            'alarm_time.required' => 'Marca la hora de la alarma.', 'evacuation_complete_time.required' => 'Marca la hora en que terminó la evacuación.',
             'evacuation_complete_time.after_or_equal' => 'La evacuación no puede terminar antes de la alarma.']);
         $alarm = new \DateTimeImmutable($v['alarm_time']);
         $done = new \DateTimeImmutable($v['evacuation_complete_time']);
@@ -117,8 +120,8 @@ class DrillRunController extends Controller
         $this->can('sim.drills.read');
         $d = $this->drill($id);
         $c = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [$d->company_id]);
-        $present = DB::select("select w.full_name, p.role from drill_participants p join workers w on w.id = p.worker_id
-                                where p.drill_id = ? and p.attended and p.deleted_at is null order by w.full_name", [$d->id]);
+        $present = DB::select('select w.full_name, p.role from drill_participants p join workers w on w.id = p.worker_id
+                                where p.drill_id = ? and p.attended and p.deleted_at is null order by w.full_name', [$d->id]);
 
         return response()->json(['data' => $this->payload($d) + [
             'company' => ['name' => $c->trade_name ?: $c->legal_name, 'legal_name' => $c->legal_name, 'ruc' => trim((string) $c->ruc)],
@@ -161,9 +164,9 @@ class DrillRunController extends Controller
         }
         $v = $request->validate(['site_id' => ['nullable', 'uuid']]);
         $brigades = DB::select(
-            "select b.id, b.name, b.brigade_type, b.status, b.site_id, s.name as site_name, lw.full_name as leader
+            'select b.id, b.name, b.brigade_type, b.status, b.site_id, s.name as site_name, lw.full_name as leader
                from brigades b join sites s on s.id = b.site_id left join workers lw on lw.id = b.leader_worker_id
-              where b.deleted_at is null and (?::uuid is null or b.site_id = ?::uuid) order by s.name, b.name", [$v['site_id'] ?? null, $v['site_id'] ?? null]);
+              where b.deleted_at is null and (?::uuid is null or b.site_id = ?::uuid) order by s.name, b.name', [$v['site_id'] ?? null, $v['site_id'] ?? null]);
         $members = $brigades ? collect(DB::select(
             "select m.brigade_id, m.worker_id, m.role, m.training_id, w.full_name, w.status as worker_status, t.title as training
                from brigade_members m join workers w on w.id = m.worker_id left join trainings t on t.id = m.training_id
@@ -173,7 +176,7 @@ class DrillRunController extends Controller
         return response()->json(['data' => array_map(fn ($b) => [...(array) $b, 'members' => ($members[$b->id] ?? collect())->map(fn ($m) => [
             'worker_id' => $m->worker_id, 'full_name' => $m->full_name, 'role' => $m->role, 'training' => $m->training,
             'worker_active' => $m->worker_status === 'active',
-            'trained' => \App\Modules\REC\Rules\FieldOpsRules::brigadeTrainingValid($m->worker_id, $b->brigade_type, $m->training_id),
+            'trained' => FieldOpsRules::brigadeTrainingValid($m->worker_id, $b->brigade_type, $m->training_id),
         ])->values()->all()], $brigades)]);
     }
 
@@ -203,7 +206,7 @@ class DrillRunController extends Controller
             'met' => $target !== null && $d->evacuation_time_seconds !== null ? (int) $d->evacuation_time_seconds <= (int) $target : null,
             'workers' => array_map(fn ($w) => ['id' => $w->id, 'full_name' => $w->full_name, 'document' => $w->document, 'area' => $w->area,
                 'attended' => $w->attended === null ? null : (bool) $w->attended, 'role' => $w->role], $workers),
-            'criteria' => array_values(array_filter((array) (json_decode(\App\Core\Support\LegalParams::text('drill_evaluation_criteria', '[]'), true) ?: []), 'is_string')),
+            'criteria' => array_values(array_filter((array) (json_decode(LegalParams::text('drill_evaluation_criteria', '[]'), true) ?: []), 'is_string')),
             'evaluation' => $d->evaluation ? json_decode((string) $d->evaluation, true) : null,
             'not_participated' => $d->status === 'planned' ? [] : array_values(array_map(fn ($w) => $w->full_name, array_filter($workers, fn ($w) => ! $w->attended))),
         ];
@@ -217,6 +220,7 @@ class DrillRunController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede registrar la ejecución del simulacro.');
         }
     }

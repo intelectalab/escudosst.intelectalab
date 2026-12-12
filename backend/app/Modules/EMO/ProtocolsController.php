@@ -3,10 +3,12 @@
 namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\WorkerExposures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,7 +66,7 @@ class ProtocolsController extends Controller
         }
         // Exposiciones medidas (MAG, RN-MAG-06): agentes con marca vigente sobre el límite en trabajadores del puesto y cuántos son.
         $mag = [];
-        foreach (\App\Modules\REC\WorkerExposures::active() as $e) {
+        foreach (WorkerExposures::active() as $e) {
             if ($e->current_position_id) {
                 $mag[$e->current_position_id][$e->agent] = ($mag[$e->current_position_id][$e->agent] ?? 0) + 1;
             }
@@ -96,7 +98,7 @@ class ProtocolsController extends Controller
         $exposures = array_map(fn ($e) => ['agent' => $e->agent, 'agent_family' => $e->agent_family, 'point' => $e->point, 'site' => $e->site, 'level' => $e->level,
             'ratio_to_limit' => $e->ratio_to_limit === null ? null : (float) $e->ratio_to_limit, 'value' => $e->value === null ? null : (float) $e->value, 'unit' => $e->unit,
             'personal' => (bool) $e->personal, 'measured_at' => $e->measured_at, 'valid_until' => $e->valid_until, 'measurement_id' => $e->measurement_id],
-            \App\Modules\REC\WorkerExposures::active(['worker_id' => $o->worker_id]));
+            WorkerExposures::active(['worker_id' => $o->worker_id]));
 
         return response()->json(['data' => ['order_id' => $o->id, 'exam_type' => $o->exam_type, 'position' => $o->position, 'protocol' => $protocol, 'exposures' => $exposures]]);
     }
@@ -168,6 +170,7 @@ class ProtocolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no gestiona los protocolos de exámenes médicos.');
         }
     }

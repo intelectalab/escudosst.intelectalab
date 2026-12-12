@@ -3,6 +3,7 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -81,7 +82,6 @@ class VtaExtrasController extends Controller
         }
         if (! in_array($order->status, ['paid', 'fulfilled'], true)) {   // fulfilled: idempotente, responde «ya entregado»
             throw new ApiProblem(409, 'conflict', 'Pedido sin pago', 'Solo se reintenta la entrega de un pedido pagado.');
-
         }
         $actor = (string) auth()->id();
         $out = [];
@@ -118,6 +118,7 @@ class VtaExtrasController extends Controller
     /**
      * Entrega una línea pagada si aún no se entregó (idempotente por order_item_id): la matrícula del comprador o los cupos de la
      * empresa. No toca el aforo vendido ni el cupón: se contaron al pagarse el pedido.
+     *
      * @return array{item: string, result: string, enrollment_id?: string, license_id?: string}
      */
     public static function deliverItem(object $order, string $itemId, ?string $actor): array
@@ -156,6 +157,7 @@ class VtaExtrasController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no gestiona ventas.');
         }
     }

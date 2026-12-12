@@ -3,7 +3,10 @@
 namespace App\Modules\ISO;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\CompanySettings;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\RecordsService;
@@ -12,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Sistema integrado ISO (ISO) y paquetes sectoriales (PSE):
@@ -59,7 +63,7 @@ class IsoPseController extends Controller
         return response()->json(['data' => $this->matrixData((string) $request->query('standard', ''))]);
     }
 
-    public function matrixXlsx(Request $request): \Symfony\Component\HttpFoundation\Response
+    public function matrixXlsx(Request $request): Response
     {
         $this->can('iso.iso_evidences.read');
         $d = $this->matrixData((string) $request->query('standard', ''));
@@ -70,7 +74,7 @@ class IsoPseController extends Controller
             $out[] = [$c['clause'], $c['title'], $cov[$c['coverage']] ?? $c['coverage'], $c['shared'] ? 'Sí' : 'No', $c['evidence'], (string) $c['reviewed_on']];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Matriz ISO', $out, 4), 200, [
+        return response(Xlsx::build('Matriz ISO', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="matriz-'.strtolower(preg_replace('/\W+/', '-', $d['code'])).'.xlsx"',
         ]);
@@ -83,7 +87,7 @@ class IsoPseController extends Controller
      */
     private static function obsolete(): \Closure
     {
-        $months = \App\Core\Support\CompanySettings::value('iso_record_evidence_max_age_months');
+        $months = CompanySettings::value('iso_record_evidence_max_age_months');
         $limit = $months ? now('America/Lima')->subMonths($months)->toDateString() : null;
 
         return fn ($e) => $e->document_id
@@ -100,10 +104,10 @@ class IsoPseController extends Controller
         }
         $out = [];
         foreach (DB::select('select id, clause_code, title from iso_clauses where iso_standard_id = ? and deleted_at is null order by sort_order', [$std->id]) as $c) {
-            $ev = DB::select("select e.status, e.description, e.last_reviewed_on, e.created_at, e.iso_clause_id = ? as own, e.document_id, e.source_type, d.status as doc_status, d.deleted_at as doc_deleted
+            $ev = DB::select('select e.status, e.description, e.last_reviewed_on, e.created_at, e.iso_clause_id = ? as own, e.document_id, e.source_type, d.status as doc_status, d.deleted_at as doc_deleted
                                 from iso_evidences e left join documents d on d.id = e.document_id
                                where e.deleted_at is null and (e.iso_clause_id = ? or (e.iso_clause_id in (select x.id from iso_clauses x where x.clause_code = ? and x.deleted_at is null)
-                                     and (e.source_type is not null or e.document_id is not null)))", [$c->id, $c->id, $c->clause_code]);
+                                     and (e.source_type is not null or e.document_id is not null)))', [$c->id, $c->id, $c->clause_code]);
             $auto = collect($ev)->first(fn ($e) => $e->own && $e->source_type === null && $e->document_id === null);
             $obsolete = self::obsolete();
             $valid = array_filter($ev, fn ($e) => in_array($e->status, ['implemented', 'verified', 'in_progress'], true) && ! $obsolete($e));
@@ -155,10 +159,10 @@ class IsoPseController extends Controller
             $final = $ev && in_array($ev->status, ['verified', 'not_applicable'], true) ? $ev->status : $status;
             // RN-ISO-01/03: cubierta con al menos una evidencia vigente; «por revisar» si su evidencia quedó obsoleta (documento
             // obsoleto o eliminado); si no, sin evidencia. Cuentan la evidencia automática y las que la persona vinculó.
-            $manual = DB::select("select e.status, e.document_id, e.source_type, e.last_reviewed_on, e.created_at, d.status as doc_status, d.deleted_at as doc_deleted from iso_evidences e
+            $manual = DB::select('select e.status, e.document_id, e.source_type, e.last_reviewed_on, e.created_at, d.status as doc_status, d.deleted_at as doc_deleted from iso_evidences e
                                     left join documents d on d.id = e.document_id
                                    where e.iso_clause_id in (select x.id from iso_clauses x where x.clause_code = ? and x.deleted_at is null) and e.deleted_at is null
-                                     and (e.source_type is not null or e.document_id is not null)", [$c->clause_code]);
+                                     and (e.source_type is not null or e.document_id is not null)', [$c->clause_code]);
             $obsolete = self::obsolete();
             $current = in_array($final, ['implemented', 'verified'], true) || ($found && $final !== 'not_applicable')
                 || array_filter($manual, fn ($m) => in_array($m->status, ['implemented', 'verified'], true) && ! $obsolete($m));
@@ -220,6 +224,7 @@ class IsoPseController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto.');
         }
     }

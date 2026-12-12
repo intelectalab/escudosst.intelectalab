@@ -3,13 +3,16 @@
 namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
-use App\Modules\REC\Registry;
 use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
 use App\Modules\TRB\SheetReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -29,14 +32,14 @@ final class MatrixImportController
 {
     private const LEVELS = ['obligatorio' => 'mandatory', 'obligatoria' => 'mandatory', 'mandatory' => 'mandatory', 'sugerido' => 'suggested', 'sugerida' => 'suggested', 'suggested' => 'suggested'];
 
-    public function template(): \Illuminate\Http\Response
+    public function template(): Response
     {
         $this->can('cap.position_training_requirements.read');
         $rows = [['MATRIZ DE CAPACITACIÓN POR CARGO'], ['Escribe el código o el nombre del cargo y del tema tal como están en EscudoSST. Nivel: obligatorio o sugerido.'], [],
             ['Cargo', 'Tema', 'Nivel', 'Renovación (meses)', 'Plazo desde el ingreso (días)']];
-        foreach (DB::select("select coalesce(p.code, p.name) as pos, coalesce(t.code, t.title) as tr, q.requirement_level, q.renewal_months, q.due_within_days
+        foreach (DB::select('select coalesce(p.code, p.name) as pos, coalesce(t.code, t.title) as tr, q.requirement_level, q.renewal_months, q.due_within_days
                                from position_training_requirements q join positions p on p.id = q.position_id join trainings t on t.id = q.training_id
-                              where q.deleted_at is null order by p.name, t.title") as $r) {
+                              where q.deleted_at is null order by p.name, t.title') as $r) {
             $rows[] = [$r->pos, $r->tr, $r->requirement_level === 'suggested' ? 'sugerido' : 'obligatorio', $r->renewal_months, $r->due_within_days];
         }
 
@@ -52,7 +55,7 @@ final class MatrixImportController
         $request->validate(['file' => ['required', 'file', 'max:5120']], ['file.required' => 'Elige el archivo de Excel.']);
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-        \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
+        UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
         try {
             $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
         } catch (\Throwable $e) {
@@ -240,6 +243,7 @@ final class MatrixImportController
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto en la matriz de capacitación.');
         }
     }

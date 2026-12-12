@@ -3,6 +3,7 @@
 namespace App\Modules\CTR;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
@@ -73,8 +74,8 @@ class CtrToolsController extends Controller
         }
         $ids = trim((string) $a->contractor_worker_ids, '{}');
         $workers = DB::select(
-            "select id, first_name, paternal_last_name, document_last4, position_text from contractor_workers
-              where contractor_id = ? and deleted_at is null".($ids !== '' ? ' and id = any(?::uuid[])' : " and status = 'active'").' order by paternal_last_name, first_name',
+            'select id, first_name, paternal_last_name, document_last4, position_text from contractor_workers
+              where contractor_id = ? and deleted_at is null'.($ids !== '' ? ' and id = any(?::uuid[])' : " and status = 'active'").' order by paternal_last_name, first_name',
             $ids !== '' ? [$a->contractor_id, $a->contractor_worker_ids] : [$a->contractor_id]);
         $sites = trim((string) $a->site_ids, '{}') !== '' ? array_column(DB::select('select name from sites where id = any(?::uuid[]) order by name', [$a->site_ids]), 'name') : [];
 
@@ -184,6 +185,7 @@ class CtrToolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no ve esta información de contratistas.');
         }
     }

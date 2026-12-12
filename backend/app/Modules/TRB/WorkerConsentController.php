@@ -3,6 +3,8 @@
 namespace App\Modules\TRB;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -39,10 +41,10 @@ class WorkerConsentController extends Controller
         $this->can('trb.worker_consents.read');
         $this->worker($id);
         $rows = DB::select(
-            "select c.id, c.consent_type, c.text_version, c.granted, c.granted_at, c.method, c.file_id, c.revoked_at, c.revocation_reason, c.created_at,
+            'select c.id, c.consent_type, c.text_version, c.granted, c.granted_at, c.method, c.file_id, c.revoked_at, c.revocation_reason, c.created_at,
                     u.full_name as registered_by
                from worker_consents c left join users u on u.id = c.created_by
-              where c.worker_id = ? and c.deleted_at is null order by c.granted_at desc", [$id]);
+              where c.worker_id = ? and c.deleted_at is null order by c.granted_at desc', [$id]);
 
         return response()->json(['data' => $rows]);
     }
@@ -113,12 +115,13 @@ class WorkerConsentController extends Controller
         if ($ctx->roleCode === 'worker' && DB::selectOne('select worker_id from memberships where id = ?', [$ctx->membershipId])?->worker_id !== $id) {
             throw ApiProblem::notFound('El trabajador no existe o es de otra empresa.');
         }
-        \App\Core\Auth\Scope::assertRecord('workers', $id);
+        Scope::assertRecord('workers', $id);
     }
 
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede ver o registrar consentimientos.');
         }
     }

@@ -3,12 +3,21 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Xlsx;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\AssistedSignature;
+use App\Modules\FIR\SignatureService;
+use Dompdf\Dompdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Charlas de 5 minutos (M-CH5):
@@ -34,7 +43,7 @@ class TalksController extends Controller
     {
         $this->can('ch5.talk_attendances.read');
         $area = (string) $request->query('area_id');
-        \App\Core\Auth\Scope::assertRecord('areas', $area);
+        Scope::assertRecord('areas', $area);
         if (! Str::isUuid($area)) {
             throw ApiProblem::badRequest('Elige el área.');
         }
@@ -178,7 +187,7 @@ class TalksController extends Controller
             $id = $d['id'];
         } else {
             $id = DB::selectOne('insert into talk_topics (company_id, title, content, hazard_keywords, duration_minutes, is_active, created_by, updated_by) values (?, ?, ?, ?::text[], ?, ?, ?, ?) returning id',
-                [app(\App\Core\Tenancy\CompanyContext::class)->companyId, $d['title'], $d['content'] ?? null, $kw, $d['duration_minutes'] ?? null, $d['is_active'] ?? true, $uid, $uid])->id;
+                [app(CompanyContext::class)->companyId, $d['title'], $d['content'] ?? null, $kw, $d['duration_minutes'] ?? null, $d['is_active'] ?? true, $uid, $uid])->id;
         }
 
         return response()->json(['data' => ['id' => $id]], empty($d['id']) ? 201 : 200);
@@ -209,7 +218,7 @@ class TalksController extends Controller
                         and (t.signature_id is not null or t.method = 'qr_scan'){$shiftSql}) as attended,
                     (select count(*) from safety_talks k where k.area_id = a.id and k.talk_on = ?::date and k.status <> 'cancelled' and k.deleted_at is null) as talks
                from areas a left join sites s on s.id = a.site_id
-              where a.deleted_at is null and coalesce(a.status, 'active') = 'active'".\App\Core\Auth\Scope::andTable('areas', 'a').'
+              where a.deleted_at is null and coalesce(a.status, 'active') = 'active'".Scope::andTable('areas', 'a').'
               order by s.name nulls last, a.name', array_merge($shiftArgs, [$date], $shiftArgs, [$date]));
         foreach ($rows as $r) {
             $r->workers = (int) $r->workers;
@@ -246,7 +255,7 @@ class TalksController extends Controller
     }
 
     /** GET /ch5/report.pdf?from=&to= — M-CH5 §11: el mismo registro en PDF, con los asistentes de cada charla y su firma. */
-    public function reportPdf(Request $request): \Symfony\Component\HttpFoundation\Response
+    public function reportPdf(Request $request): Response
     {
         $this->can('ch5.safety_talks.read');
         [$from, $to] = $this->period($request);
@@ -257,16 +266,16 @@ class TalksController extends Controller
                 "select t.safety_talk_id, coalesce(w.full_name, trim(concat_ws(' ', cw.first_name, cw.paternal_last_name, cw.maternal_last_name))) as name,
                         coalesce(w.document_last4, cw.document_last4) as last4, t.method, s.signed_at
                    from talk_attendances t left join workers w on w.id = t.worker_id left join contractor_workers cw on cw.id = t.contractor_worker_id
-                   left join signatures s on s.id = t.signature_id and ".\App\Modules\FIR\SignatureService::valid('s')."
-                  where t.deleted_at is null and t.safety_talk_id = any(?::uuid[]) order by 2", ['{'.implode(',', array_column($talks, 'id')).'}']) as $a) {
+                   left join signatures s on s.id = t.signature_id and ".SignatureService::valid('s').'
+                  where t.deleted_at is null and t.safety_talk_id = any(?::uuid[]) order by 2', ['{'.implode(',', array_column($talks, 'id')).'}']) as $a) {
                 $att[$a->safety_talk_id][] = ['name' => $a->name, 'document' => $a->last4 ? '****'.$a->last4 : '', 'signed' => $a->signed_at !== null || $a->method === 'qr_scan',
-                    'how' => $a->signed_at ? 'Firma '.\Illuminate\Support\Carbon::parse($a->signed_at)->timezone('America/Lima')->format('d/m/Y H:i') : ($a->method === 'qr_scan' ? 'QR' : 'Sin firma')];
+                    'how' => $a->signed_at ? 'Firma '.Carbon::parse($a->signed_at)->timezone('America/Lima')->format('d/m/Y H:i') : ($a->method === 'qr_scan' ? 'QR' : 'Sin firma')];
             }
         }
-        $company = DB::selectOne('select legal_name, ruc from companies where id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId]);
+        $company = DB::selectOne('select legal_name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
         $html = view('reports.safety_talks', ['company' => $company, 'from' => $from, 'to' => $to, 'talks' => $talks, 'att' => $att, 'status' => self::STATUS,
             'date' => fn ($v) => $v ? date('d/m/Y', strtotime($v)) : '—'])->render();
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper('A4');
         $dompdf->render();
@@ -295,12 +304,12 @@ class TalksController extends Controller
                     (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan')) as signed
                from safety_talks k left join areas a on a.id = k.area_id left join sites s on s.id = k.site_id left join work_shifts ws on ws.id = k.work_shift_id
                left join users u on u.id = k.speaker_user_id left join workers w on w.id = k.speaker_worker_id
-              where k.deleted_at is null and k.talk_on between ?::date and ?::date".\App\Core\Auth\Scope::andTable('safety_talks', 'k').'
+              where k.deleted_at is null and k.talk_on between ?::date and ?::date".Scope::andTable('safety_talks', 'k').'
               order by k.talk_on, a.name, k.topic', [$from, $to]);
     }
 
     /** GET /ch5/report.xlsx?from=&to= — M-CH5 §11: charlas del periodo con tema, área, expositor, duración y asistentes con firma. */
-    public function report(Request $request): \Symfony\Component\HttpFoundation\Response
+    public function report(Request $request): Response
     {
         $this->can('ch5.safety_talks.read');
         [$from, $to] = $this->period($request);
@@ -311,7 +320,7 @@ class TalksController extends Controller
                     (select count(*) from talk_attendances t where t.safety_talk_id = k.id and t.deleted_at is null and (t.signature_id is not null or t.method = 'qr_scan')) as signed
                from safety_talks k left join areas a on a.id = k.area_id left join sites s on s.id = k.site_id
                left join users u on u.id = k.speaker_user_id left join workers w on w.id = k.speaker_worker_id
-              where k.deleted_at is null and k.talk_on between ?::date and ?::date".\App\Core\Auth\Scope::andTable('safety_talks', 'k').'
+              where k.deleted_at is null and k.talk_on between ?::date and ?::date".Scope::andTable('safety_talks', 'k').'
               order by k.talk_on, a.name', [$from, $to]);
         $status = self::STATUS;
         $out = [['Charlas de cinco minutos'], ["Del {$from} al {$to}."], [], ['Fecha', 'Tema', 'Sede', 'Área', 'Expositor', 'Minutos', 'Asistentes', 'Con firma', 'Estado']];
@@ -323,7 +332,7 @@ class TalksController extends Controller
             $out[] = ['Sin charlas en el periodo'];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Charlas', $out, 4), 200, [
+        return response(Xlsx::build('Charlas', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"charlas-{$from}-{$to}.xlsx\"",
         ]);
@@ -340,8 +349,8 @@ class TalksController extends Controller
             "select t.id, t.worker_id, coalesce(w.full_name, trim(concat_ws(' ', cw.first_name, cw.paternal_last_name, cw.maternal_last_name))) as full_name, coalesce(w.document_last4, cw.document_last4) as document_last4,
                     s.id is not null as signed, s.method as signature_method, s.signed_at
                from talk_attendances t left join workers w on w.id = t.worker_id left join contractor_workers cw on cw.id = t.contractor_worker_id
-               left join signatures s on s.id = t.signature_id and ".\App\Modules\FIR\SignatureService::valid('s')."
-              where t.safety_talk_id = ? and t.deleted_at is null order by (t.signature_id is not null), 3", [$id]);
+               left join signatures s on s.id = t.signature_id and ".SignatureService::valid('s').'
+              where t.safety_talk_id = ? and t.deleted_at is null order by (t.signature_id is not null), 3', [$id]);
 
         return response()->json(['data' => ['talk' => $talk, 'attendances' => $rows]]);
     }
@@ -365,7 +374,7 @@ class TalksController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La firma asistida es para trabajadores de la empresa.', ['errors' => ['worker_id' => ['La firma asistida es para trabajadores de la empresa.']]]);
         }
         $sig = DB::transaction(function () use ($request, $a) {
-            $sig = \App\Modules\FIR\AssistedSignature::sign($request, 'talk_attendances', $a->id, $a->worker_id, 'attendee');
+            $sig = AssistedSignature::sign($request, 'talk_attendances', $a->id, $a->worker_id, 'attendee');
             DB::update("update talk_attendances set signature_id = ?, method = 'signature', updated_by = ?, updated_at = now() where id = ?", [$sig, (string) auth()->id(), $a->id]);
             // RN-CH5-01: con la primera firma de un asistente, la charla en borrador se cierra («realizada»).
             DB::update("update safety_talks set status = 'closed', updated_at = now() where status = 'draft' and id = (select safety_talk_id from talk_attendances where id = ?)", [$a->id]);
@@ -379,6 +388,7 @@ class TalksController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con las charlas.');
         }
     }

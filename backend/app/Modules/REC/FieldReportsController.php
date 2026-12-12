@@ -3,9 +3,11 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -33,9 +35,9 @@ class FieldReportsController extends Controller
             unset($a->photo_file_id);
         }
         $findings = DB::select(
-            "select f.finding_type, f.description, f.severity, f.status, f.photo_file_id, c.code as action_code, c.due_on as action_due
+            'select f.finding_type, f.description, f.severity, f.status, f.photo_file_id, c.code as action_code, c.due_on as action_due
                from findings f left join corrective_actions c on c.id = f.corrective_action_id
-              where f.inspection_id = ? and f.deleted_at is null order by f.created_at", [$id]);
+              where f.inspection_id = ? and f.deleted_at is null order by f.created_at', [$id]);
         foreach ($findings as $f) {
             $f->photo = $this->image($f->photo_file_id);
             unset($f->photo_file_id);
@@ -135,6 +137,7 @@ class FieldReportsController extends Controller
     protected function can(string $perm): void
     {
         if (! in_array($perm, Permissions::effective(), true)) {
+            RoleHint::remember($perm);
             throw ApiProblem::forbidden('Tu rol no ve este registro.');
         }
     }
@@ -169,7 +172,7 @@ class FieldReportsController extends Controller
         $rows = DB::select(
             "select s.signer_name, s.signed_at, s.method, k.mime_type, encode(k.image, 'base64') as image
                from signatures s left join signature_strokes k on k.signature_id = s.id
-              where s.subject_type = ? and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at", [$table, $id]);
+              where s.subject_type = ? and s.subject_id = ? and ".SignatureService::valid('s').' order by s.signed_at', [$table, $id]);
         foreach ($rows as $s) {
             $s->image = $s->image ? 'data:'.$s->mime_type.';base64,'.str_replace(["\n", "\r"], '', $s->image) : null;
             unset($s->mime_type);

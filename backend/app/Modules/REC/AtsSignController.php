@@ -3,7 +3,10 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
+use App\Modules\FIR\AssistedSignature;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,13 +65,13 @@ class AtsSignController
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La firma asistida es para trabajadores de la empresa.', ['errors' => ['worker_id' => ['La firma asistida es para trabajadores de la empresa.']]]);
         }
         // RN-ATS-03: con ats_block_untrained activo, quien no tiene la capacitación exigida no firma (igual que desde su app).
-        if (\App\Core\Support\LegalParams::flag('ats_block_untrained', false)
+        if (LegalParams::flag('ats_block_untrained', false)
             && ($miss = AtsTrainingController::missing((string) $p->ats_form_id, (string) $p->worker_id))) {
             throw new ApiProblem(409, 'conflict', 'Falta capacitación', 'Este trabajador no puede firmar el ATS: le falta la capacitación «'.implode('», «', $miss).'».');
         }
 
         $sig = DB::transaction(function () use ($request, $p) {
-            $sig = \App\Modules\FIR\AssistedSignature::sign($request, 'ats_participants', $p->id, $p->worker_id, 'worker');
+            $sig = AssistedSignature::sign($request, 'ats_participants', $p->id, $p->worker_id, 'worker');
             // RN-ATS-02: si el ATS ya estaba firmado o en ejecución, o ya pasó la hora de inicio, queda como firma tardía.
             DB::update("update ats_participants p set signature_id = ?, signed_at = now(), updated_by = ?, updated_at = now(),
                     late_signature = exists (select 1 from ats_forms f where f.id = p.ats_form_id and (f.status in ('signed_by_team', 'active') or f.started_at < now()))
@@ -83,6 +86,7 @@ class AtsSignController
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con las firmas del ATS.');
         }
     }

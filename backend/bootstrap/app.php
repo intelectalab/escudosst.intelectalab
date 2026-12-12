@@ -1,7 +1,11 @@
 <?php
 
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Http\Middleware\AuditExports;
 use App\Core\Http\Middleware\FeatureGate;
+use App\Core\Http\Middleware\Idempotency;
+use App\Core\Http\Middleware\PublicFormShield;
 use App\Core\Http\Middleware\RequirePermission;
 use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Core\Http\Middleware\RequirePlatformStaff;
@@ -32,7 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => RequirePermission::class,
             'platform' => RequirePlatformStaff::class,
             'platform.owner' => RequirePlatformOwner::class,
-            'form.shield' => \App\Core\Http\Middleware\PublicFormShield::class,
+            'form.shield' => PublicFormShield::class,
         ]);
 
         // La API no redirige a una pantalla de inicio de sesión (no existe): responde 401 en problem+json aunque el
@@ -41,10 +45,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // la red local o de Docker (sin esto, todos los visitantes compartirían la IP del proxy y su límite anti-abuso).
         $middleware->trustProxies(
             at: ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
-            headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_FOR | \Illuminate\Http\Request::HEADER_X_FORWARDED_HOST | \Illuminate\Http\Request::HEADER_X_FORWARDED_PORT | \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO,
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO,
         );
         // docs/08 §8: Idempotency-Key en los POST (si la trae, repetir la misma petición devuelve la respuesta original).
-        $middleware->appendToGroup('api', \App\Core\Http\Middleware\Idempotency::class);
+        $middleware->appendToGroup('api', Idempotency::class);
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/login');
 
         // Empresa activa: valida membresía y fija RLS (docs/01-arquitectura.md §4).
@@ -52,7 +56,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ResolveCompany::class,
             SetTenantContext::class,
             // M-AUD RN-AUD-05: cada exportación (Excel, PDF, imprimible) queda en la bitácora con filtros y filas.
-            \App\Core\Http\Middleware\AuditExports::class,
+            AuditExports::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -61,10 +65,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Un 4xx (no existe, sin permiso, datos inválidos) es una respuesta esperada, no un error del sistema: no se
         // registra en el log, así los errores reales (5xx) no se pierden entre el ruido.
-        $exceptions->dontReportWhen(fn (\Throwable $e) => $e instanceof ApiProblem && $e->status < 500);
+        $exceptions->dontReportWhen(fn (Throwable $e) => $e instanceof ApiProblem && $e->status < 500);
 
         $exceptions->render(function (ApiProblem $e, Request $request) {
-            return $e->toResponse((string) Str::ulid());
+            // Un «no permitido» dice qué rol sí hace la acción (App\Core\Auth\RoleHint).
+            return RoleHint::enrich($e, $request)->toResponse((string) Str::ulid());
         });
 
         $exceptions->render(function (AuthenticationException $e, Request $request) use ($isApi) {

@@ -3,9 +3,10 @@
 namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
-use App\Modules\REC\Registry;
 use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +88,7 @@ final class ProgramTopicsController
     private function program(string $id, string $perm): object
     {
         if (! in_array($perm, Permissions::effective(), true)) {
+            RoleHint::remember($perm);
             throw ApiProblem::forbidden();
         }
         $p = Str::isUuid($id) ? DB::selectOne('select id, status from training_programs where id = ? and deleted_at is null', [$id]) : null;

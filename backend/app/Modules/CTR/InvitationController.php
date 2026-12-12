@@ -3,6 +3,7 @@
 namespace App\Modules\CTR;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Ruc;
 use App\Core\Tenancy\CompanyContext;
@@ -144,6 +145,7 @@ class InvitationController extends Controller
     private function can(string $permission): void
     {
         if (! in_array($permission, Permissions::effective(), true)) {
+            RoleHint::remember($permission);
             throw ApiProblem::forbidden('Tu rol no gestiona contratistas.');
         }
     }

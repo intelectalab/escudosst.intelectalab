@@ -3,13 +3,21 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\Invoicing\Invoicing;
+use App\Modules\AUL\Payments\Gateways;
+use App\Modules\REC\Rules\PeopleRules;
+use App\Modules\TRB\SheetReader;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -49,7 +57,7 @@ class VtaSalesController extends Controller
         $why = "Reembolso del pedido {$o->order_number}: ".trim($d['reason']);
         // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
         // pasarela no está integrada), se registra el reembolso manual.
-        $gw = \App\Modules\AUL\Payments\Gateways::refund($o, $amount, trim($d['reason']));
+        $gw = Gateways::refund($o, $amount, trim($d['reason']));
         if ($gw && $gw->status === 'failed') {
             throw new ApiProblem(409, 'conflict', 'Reembolso rechazado', 'La pasarela rechazó el reembolso'.($gw->message ? ": {$gw->message}" : '.').' No se cambió el pedido.');
         }
@@ -60,8 +68,8 @@ class VtaSalesController extends Controller
             if ($full) {
                 foreach ($items as $it) {
                     $enr = array_column(DB::select(
-                        "select e.id from course_enrollments e left join license_assignments a on a.id = e.license_assignment_id
-                          where e.deleted_at is null and (e.order_item_id = ? or (a.course_license_id is not null and a.course_license_id = ?))", [$it->id, $it->course_license_id]), 'id');
+                        'select e.id from course_enrollments e left join license_assignments a on a.id = e.license_assignment_id
+                          where e.deleted_at is null and (e.order_item_id = ? or (a.course_license_id is not null and a.course_license_id = ?))', [$it->id, $it->course_license_id]), 'id');
                     if ($enr) {
                         $ids = '{'.implode(',', $enr).'}';
                         $out['certificates_voided'] += DB::update("update training_certificates set status = 'voided', voided_by = ?, voided_at = now(), void_reason = ?, updated_at = now()
@@ -69,7 +77,7 @@ class VtaSalesController extends Controller
                         $out['enrollments_cancelled'] += DB::update("update course_enrollments set status = 'cancelled', updated_at = now(), updated_by = ? where id = any(?::uuid[]) and status <> 'cancelled'", [$me, $ids]);
                         // RN-CAP-10: reevalúa en el momento los fotochecks de quienes perdieron el certificado.
                         $who = DB::select('select worker_id, contractor_worker_id from course_enrollments where id = any(?::uuid[])', [$ids]);
-                        \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor(array_column($who, 'worker_id'), array_column($who, 'contractor_worker_id'));
+                        PeopleRules::refreshCredentialsFor(array_column($who, 'worker_id'), array_column($who, 'contractor_worker_id'));
                     }
                     if ($it->course_license_id) {
                         DB::update("update license_assignments set status = 'released', revoked_at = now(), revoke_reason = ?, updated_at = now() where course_license_id = ? and status <> 'released'", [$why, $it->course_license_id]);
@@ -101,7 +109,7 @@ class VtaSalesController extends Controller
             [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode(['refund' => $amount, 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out)]);
         // RN-VTA-17: al confirmarse el reembolso se pide la nota de crédito ligada al comprobante original.
         try {
-            $cn = DB::transaction(fn () => \App\Modules\AUL\Invoicing\Invoicing::creditNote($o->id, $amount, trim($d['reason'])));
+            $cn = DB::transaction(fn () => Invoicing::creditNote($o->id, $amount, trim($d['reason'])));
         } catch (\Throwable $e) {
             report($e);
             $cn = ['document' => null, 'note' => 'No se pudo pedir la nota de crédito: inténtalo desde Comprobantes.'];
@@ -109,7 +117,7 @@ class VtaSalesController extends Controller
         // M-VTA §10: «Reembolso confirmado» → comprador, por correo, al confirmarse.
         if ($o->buyer_email) {
             $seller = DB::selectOne('select coalesce(trade_name, legal_name) as name from companies where id = ?', [$o->company_id])?->name ?? 'la empresa';
-            \Illuminate\Support\Facades\Mail::to($o->buyer_email)->send(new \App\Modules\WEB\Mail\SiteRequestMail(
+            Mail::to($o->buyer_email)->send(new SiteRequestMail(
                 explode(' ', trim((string) $o->buyer_name))[0] ?: 'Hola',
                 'Reembolso confirmado de tu pedido',
                 "{$seller} confirmó el reembolso de tu pedido. El abono se verá en tu medio de pago según los plazos de tu banco o billetera.",
@@ -127,11 +135,11 @@ class VtaSalesController extends Controller
         $lic = $this->license($id);
         VtaSales::syncAssignments(DB::connection(), $lic->id);   // assigned → started → completed según la matrícula
         $rows = DB::select(
-            "select a.id, a.status, a.assigned_at, a.revoked_at, a.revoke_reason, l.first_name, l.last_name, l.email, l.document_last4,
+            'select a.id, a.status, a.assigned_at, a.revoked_at, a.revoke_reason, l.first_name, l.last_name, l.email, l.document_last4,
                     e.status as enrollment_status, e.progress_pct, e.final_score, e.passed, e.certificate_id
                from license_assignments a join external_learners l on l.id = a.external_learner_id
                left join course_enrollments e on e.id = a.enrollment_id
-              where a.course_license_id = ? and a.deleted_at is null order by a.assigned_at desc", [$lic->id]);
+              where a.course_license_id = ? and a.deleted_at is null order by a.assigned_at desc', [$lic->id]);
 
         return response()->json(['data' => ['license' => ['id' => $lic->id, 'code' => $lic->license_code, 'buyer' => $lic->buyer_legal_name, 'seats' => (int) $lic->seats_purchased,
             'used' => (int) $lic->seats_used, 'expires_at' => $lic->expires_at, 'status' => $lic->status], 'assignments' => $rows]]);
@@ -162,7 +170,7 @@ class VtaSalesController extends Controller
         $rows = [['ASIGNACIÓN DE CUPOS · '.$lic->license_code], ['Tipo de documento: DNI, CE, PTP o PASSPORT. Una persona por fila.'], [],
             ['Tipo de documento', 'Número de documento', 'Nombres', 'Apellidos', 'Correo']];
 
-        return response(\App\Core\Support\Xlsx::build('Cupos', $rows, 4), 200, [
+        return response(Xlsx::build('Cupos', $rows, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="asignar-cupos.xlsx"',
         ]);
@@ -179,9 +187,9 @@ class VtaSalesController extends Controller
         $request->validate(['file' => ['required', 'file', 'max:5120']], ['file.required' => 'Elige el archivo de Excel.']);
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-        \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
+        UploadGuard::spreadsheet($file, 'file', 'Sube el archivo en Excel (.xlsx) o CSV.');
         try {
-            $sheet = \App\Modules\TRB\SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
+            $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
         } catch (\Throwable) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'No pudimos leer el archivo.', ['errors' => ['file' => ['No pudimos leer el archivo.']]]);
         }
@@ -303,8 +311,8 @@ class VtaSalesController extends Controller
             throw ApiProblem::forbidden('Tu rol no libera cupos.');
         }
         $d = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:300']], ['reason.required' => 'Escribe el motivo.']);
-        $a = Str::isUuid($id) ? DB::selectOne("select a.*, e.status as enr_status, e.started_at, e.progress_pct from license_assignments a left join course_enrollments e on e.id = a.enrollment_id
-                                                 where a.id = ? and a.deleted_at is null", [$id]) : null;
+        $a = Str::isUuid($id) ? DB::selectOne('select a.*, e.status as enr_status, e.started_at, e.progress_pct from license_assignments a left join course_enrollments e on e.id = a.enrollment_id
+                                                 where a.id = ? and a.deleted_at is null', [$id]) : null;
         if (! $a) {
             throw ApiProblem::notFound('El cupo asignado no existe.');
         }
@@ -414,6 +422,7 @@ class VtaSalesController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no gestiona ventas.');
         }
     }

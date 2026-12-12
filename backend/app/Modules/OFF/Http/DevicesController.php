@@ -3,10 +3,12 @@
 namespace App\Modules\OFF\Http;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -81,7 +83,7 @@ class DevicesController extends Controller
         }
 
         // M-OFF §11: conflictos por tipo y operaciones rechazadas del periodo.
-        $title = fn (string $t) => \App\Modules\REC\Registry::data()['resources'][$t]['title'] ?? $t;
+        $title = fn (string $t) => Registry::data()['resources'][$t]['title'] ?? $t;
         $types = ['version_mismatch' => 'Editado también en el servidor', 'deleted_on_server' => 'Archivado en el servidor',
             'state_transition' => 'Cambió de estado en el servidor', 'duplicate' => 'Persona ya registrada'];
         $conflicts = DB::select("select c.entity_type, c.conflict_type, count(*) as total, count(*) filter (where c.resolution = 'pending') as open
@@ -116,6 +118,7 @@ class DevicesController extends Controller
     private function can(string $permission): void
     {
         if (! in_array($permission, Permissions::effective(), true)) {
+            RoleHint::remember($permission);
             throw ApiProblem::forbidden('Tu rol no administra los dispositivos.');
         }
     }

@@ -3,15 +3,18 @@
 namespace App\Modules\VMD;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\REC\WorkerExposures;
 use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 /**
@@ -59,7 +62,7 @@ class VmdController extends Controller
                    from surveillance_programs p left join surveillance_cases c on c.program_id = p.id
                   where p.deleted_at is null group by p.id order by p.status, p.name");
             // M-MAG §12 / RN-MAG-06: expuestos vigentes que corresponden al programa (por agente o puesto) y cuántos aún no tienen caso abierto.
-            $all = \App\Modules\REC\WorkerExposures::active();
+            $all = WorkerExposures::active();
             foreach ($rows as $r) {
                 $r->target_positions = $this->uuids($r->target_positions);
                 $ids = $this->programWorkers($r, $all);
@@ -81,7 +84,7 @@ class VmdController extends Controller
     {
         $this->can('vmd.surveillance_programs.read');
         $by = [];
-        foreach (\App\Modules\REC\WorkerExposures::active() as $e) {
+        foreach (WorkerExposures::active() as $e) {
             $k = $e->agent_code;
             $by[$k] ??= ['agent_code' => $e->agent_code, 'agent' => $e->agent, 'agent_family' => $e->agent_family, 'workers' => [], 'positions' => []];
             $by[$k]['workers'][$e->worker_id] = true;
@@ -104,7 +107,7 @@ class VmdController extends Controller
         $rows = $this->med($reauth, function ($db) use ($id) {
             $p = $this->find($db, 'surveillance_programs', $id, 'El programa no existe.');
             $p->target_positions = $this->uuids($p->target_positions);
-            $all = \App\Modules\REC\WorkerExposures::active();
+            $all = WorkerExposures::active();
             $ids = $this->programWorkers($p, $all);
             $open = $this->openCaseWorkers($db, $p->id, $ids);
             $this->log($db, 'surveillance_program', $p->id, null, 'read', 'Expuestos del programa');
@@ -262,7 +265,7 @@ class VmdController extends Controller
             'program_id' => ['required', 'uuid'], 'worker_id' => ['required', 'uuid'], 'opened_on' => ['nullable', 'date'],
             'reason' => ['nullable', 'string', 'max:2000'], 'risk_classification' => ['nullable', 'in:low,medium,high'], 'next_control_on' => ['nullable', 'date'],
         ], [], ['program_id' => 'programa', 'worker_id' => 'trabajador', 'next_control_on' => 'próximo control']);
-        if (! DB::selectOne("select 1 as ok from workers where id = ? and deleted_at is null", [$d['worker_id']])) {
+        if (! DB::selectOne('select 1 as ok from workers where id = ? and deleted_at is null', [$d['worker_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El trabajador no existe.', ['errors' => ['worker_id' => ['El trabajador no existe.']]]);
         }
         $id = $this->med($reauth, function ($db) use ($d) {
@@ -345,7 +348,7 @@ class VmdController extends Controller
     }
 
     /** §11: el mismo informe agregado en Excel. */
-    public function reportXlsx(): \Illuminate\Http\Response
+    public function reportXlsx(): Response
     {
         $d = $this->aggregate('Informe agregado en Excel (comité / revisión por la dirección)');
         $c = DB::selectOne('select legal_name, ruc from companies where id = ?', [$this->company()]);
@@ -364,7 +367,7 @@ class VmdController extends Controller
         }
         $out[] = ['Informe anónimo: no contiene nombres, documentos ni datos médicos de ninguna persona.'];
 
-        return response(\App\Core\Support\Xlsx::build('Vigilancia', $out, 5), 200, [
+        return response(Xlsx::build('Vigilancia', $out, 5), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="vigilancia-medica-agregado.xlsx"',
         ]);
@@ -380,7 +383,7 @@ class VmdController extends Controller
         if (! in_array('vmd.surveillance_programs.read', Permissions::effective(), true) && ! in_array($role, ['sst_manager', 'management'], true)) {
             throw ApiProblem::forbidden('Tu rol no ve los indicadores de vigilancia médica.');
         }
-        $min = (int) \App\Core\Support\LegalParams::number('min_group_size', 5);
+        $min = (int) LegalParams::number('min_group_size', 5);
         $db = DB::connection('medical');
         // Solo conteos: la sesión de lectura es propia de esta consulta y queda registrada como acceso agregado.
         $rows = $db->transaction(function () use ($db, $reason) {
@@ -388,8 +391,8 @@ class VmdController extends Controller
                 [$this->company(), $this->uid(), (string) Str::uuid()]);
             $db->select('select med_log_access(?, null, ?, null, ?, ?, ?::inet)', ['surveillance_program', 'read', app(CompanyContext::class)->roleCode, $reason, request()->ip()]);
 
-            return $db->select("select p.name as program, c.worker_id, c.status, c.risk_classification, (c.next_control_on < current_date) as overdue
-                                  from surveillance_cases c join surveillance_programs p on p.id = c.program_id where c.deleted_at is null and p.deleted_at is null");
+            return $db->select('select p.name as program, c.worker_id, c.status, c.risk_classification, (c.next_control_on < current_date) as overdue
+                                  from surveillance_cases c join surveillance_programs p on p.id = c.program_id where c.deleted_at is null and p.deleted_at is null');
         });
         $where = collect(DB::select("select w.id, coalesce(a.name, 'Sin área') as area, coalesce(s.name, 'Sin sede') as site
                                        from workers w left join areas a on a.id = w.current_area_id left join sites s on s.id = coalesce(a.site_id, w.current_site_id)
@@ -506,7 +509,7 @@ class VmdController extends Controller
             if (! $next) {
                 return;
             }
-            $days = (int) \App\Core\Support\LegalParams::number('followup_notice_days', 2);
+            $days = (int) LegalParams::number('followup_notice_days', 2);
             $w = DB::selectOne('select user_id from workers where id = ?', [$workerId]);
             $company = $this->company();
             $key = date('Ymd', strtotime($next));
@@ -589,6 +592,7 @@ class VmdController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden();
         }
     }

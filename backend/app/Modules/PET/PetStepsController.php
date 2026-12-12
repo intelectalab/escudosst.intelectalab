@@ -3,8 +3,10 @@
 namespace App\Modules\PET;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +53,7 @@ class PetStepsController extends Controller
     public function current(string $procedureId): JsonResponse
     {
         $this->can('pet.procedure_versions.read');
-        $p = \Illuminate\Support\Str::isUuid($procedureId) ? DB::selectOne('select current_version_id from procedures where id = ? and deleted_at is null', [$procedureId]) : null;
+        $p = Str::isUuid($procedureId) ? DB::selectOne('select current_version_id from procedures where id = ? and deleted_at is null', [$procedureId]) : null;
         if (! $p) {
             throw ApiProblem::notFound('El procedimiento no existe o es de otra empresa.');
         }
@@ -65,11 +67,11 @@ class PetStepsController extends Controller
     private function payload(string $versionId): array
     {
         $v = DB::selectOne(
-            "select v.*, p.id as procedure_id, p.code, p.title, p.procedure_type, p.is_critical_task, p.next_review_on, p.current_version_id, s.name as site, a.name as area, ps.name as position,
+            'select v.*, p.id as procedure_id, p.code, p.title, p.procedure_type, p.is_critical_task, p.next_review_on, p.current_version_id, s.name as site, a.name as area, ps.name as position,
                     up.full_name as prepared_by_name, ur.full_name as reviewed_by_name, ua.full_name as approved_by_name
                from procedure_versions v join procedures p on p.id = v.procedure_id left join sites s on s.id = p.site_id left join areas a on a.id = p.area_id left join positions ps on ps.id = p.position_id
                left join users up on up.id = v.prepared_by left join users ur on ur.id = v.reviewed_by left join users ua on ua.id = v.approved_by
-              where v.id = ?", [$versionId]);
+              where v.id = ?', [$versionId]);
         $c = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [$v->company_id]);
         $trainings = $this->ids($v->required_training_ids);
 
@@ -82,7 +84,7 @@ class PetStepsController extends Controller
                 'content_html' => $v->content_html, 'required_ppe' => json_decode((string) $v->required_ppe, true) ?: [], 'change_summary' => $v->change_summary],
             'steps' => json_decode((string) $v->steps, true) ?: [],
             'trainings' => $trainings ? array_column(DB::select('select title from trainings where id = any(?::uuid[]) order by title', ['{'.implode(',', $trainings).'}']), 'title') : [],
-            'signatures' => DB::select("select signer_name, signed_at, method from signatures where subject_type = 'procedure_versions' and subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('signatures')." order by signed_at", [$v->id]),
+            'signatures' => DB::select("select signer_name, signed_at, method from signatures where subject_type = 'procedure_versions' and subject_id = ? and ".SignatureService::valid('signatures').' order by signed_at', [$v->id]),
         ];
     }
 
@@ -128,6 +130,7 @@ class PetStepsController extends Controller
     /**
      * Puestos vinculados al PETS (M-PET §5 y SCR-PET-02): el puesto del procedimiento y los puestos de las filas del IPERC
      * vinculadas a la versión.
+     *
      * @return list<string>
      */
     public static function linkedPositions(string $versionId): array
@@ -192,6 +195,7 @@ class PetStepsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con el PETS.');
         }
     }

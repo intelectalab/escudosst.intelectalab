@@ -3,15 +3,18 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
 use App\Modules\USR\Http\Controllers\CompanyUsersController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Auditorías (M-AUI):
@@ -53,6 +56,7 @@ class AuditToolsController extends Controller
     /**
      * SCR-AUI-02: requisitos del autodiagnóstico SUNAFIL guardado (cada obligación con su módulo y tabla) enlazados a los registros
      * del sistema: la lista del módulo y los 5 registros más recientes de esa tabla, si el rol puede leerla.
+     *
      * @return list<array<string, mixed>>
      */
     private function requirements(string $diagnosticId): array
@@ -93,7 +97,7 @@ class AuditToolsController extends Controller
     }
 
     /** Checklist de la auditoría con su evidencia: texto, archivo y registros del sistema vinculados (RN-AUI-07). */
-    public function checklistXlsx(string $id): \Symfony\Component\HttpFoundation\Response
+    public function checklistXlsx(string $id): Response
     {
         $this->can('aui.audit_checklist_items.read');
         $a = $this->audit($id);
@@ -112,7 +116,7 @@ class AuditToolsController extends Controller
             $out[] = ['Sin ítems en el checklist'];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Checklist', $out, 4), 200, [
+        return response(Xlsx::build('Checklist', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"checklist-{$a->code}.xlsx\"",
         ]);
@@ -188,7 +192,7 @@ class AuditToolsController extends Controller
     }
 
     /** GET /aui/findings.xlsx?year= — M-AUI §11: hallazgos del año por cláusula y tipo, con cuántos siguen abiertos. */
-    public function findingsByClause(Request $request): \Symfony\Component\HttpFoundation\Response
+    public function findingsByClause(Request $request): Response
     {
         $this->can('aui.audit_findings.read');
         $year = (int) $request->query('year', now('America/Lima')->format('Y'));
@@ -208,7 +212,7 @@ class AuditToolsController extends Controller
             $out[] = ['Sin hallazgos en el año'];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Hallazgos', $out, 4), 200, [
+        return response(Xlsx::build('Hallazgos', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"hallazgos-por-clausula-{$year}.xlsx\"",
         ]);
@@ -294,6 +298,7 @@ class AuditToolsController extends Controller
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no puede hacer esto con las auditorías.');
         }
     }

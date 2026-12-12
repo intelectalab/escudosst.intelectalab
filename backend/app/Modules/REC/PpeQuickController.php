@@ -3,10 +3,13 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\RoleHint;
+use App\Core\Auth\ScopeRoutes;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Modules\FIR\AssistedSignature;
 use App\Modules\ING\GateController;
+use App\Modules\REC\Rules\PpeCommitteeRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,11 +37,11 @@ final class PpeQuickController
         if (! $who || $who['type'] !== 'worker') {
             throw ApiProblem::notFound($who ? 'Es personal de un contratista: su EPP lo entrega su empresa.' : 'No encontramos a un trabajador con ese DNI o fotocheck.');
         }
-        \App\Core\Auth\ScopeRoutes::assertWorker($who['id']);   // el trabajador debe estar en el alcance de la membresía
+        ScopeRoutes::assertWorker($who['id']);   // el trabajador debe estar en el alcance de la membresía
         $w = DB::selectOne(
-            "select w.id, w.full_name, w.document_last4, w.status, w.current_site_id as site_id, w.current_position_id as position_id, p.name as position, s.name as site,
+            'select w.id, w.full_name, w.document_last4, w.status, w.current_site_id as site_id, w.current_position_id as position_id, p.name as position, s.name as site,
                     w.pin_hash is not null as has_pin
-               from workers w left join positions p on p.id = w.current_position_id left join sites s on s.id = w.current_site_id where w.id = ?", [$who['id']]);
+               from workers w left join positions p on p.id = w.current_position_id left join sites s on s.id = w.current_site_id where w.id = ?', [$who['id']]);
         if ($w->status === 'terminated') {
             throw new ApiProblem(409, 'conflict', 'Trabajador cesado', 'El trabajador está cesado: no se le entrega EPP.');
         }
@@ -58,7 +61,7 @@ final class PpeQuickController
             return ['ppe_item_id' => $i->ppe_item_id, 'code' => $i->code, 'name' => $i->name, 'quantity' => (int) $i->quantity, 'mandatory' => (bool) $i->is_mandatory,
                 'state' => $state, 'until' => $i->until === '9999-12-31' ? null : $i->until, 'pending_signature' => (bool) $i->pending_signature,
                 'sizes' => array_values(array_filter(json_decode((string) $i->sizes, true) ?: [])),
-                'stock' => \App\Modules\REC\Rules\PpeCommitteeRules::stock($i->ppe_item_id, $w->site_id)];
+                'stock' => PpeCommitteeRules::stock($i->ppe_item_id, $w->site_id)];
         }, $items);
 
         return response()->json(['data' => ['worker' => ['id' => $w->id, 'full_name' => $w->full_name, 'document' => $w->document_last4 ? '****'.$w->document_last4 : null,
@@ -80,7 +83,7 @@ final class PpeQuickController
         if (! Str::isUuid($d['worker_id']) || ! DB::selectOne('select 1 as ok from workers where id = ? and deleted_at is null', [$d['worker_id']])) {
             throw ApiProblem::notFound('El trabajador no existe.');
         }
-        \App\Core\Auth\ScopeRoutes::assertWorker($d['worker_id']);
+        ScopeRoutes::assertWorker($d['worker_id']);
         $res = Registry::resource('EPP', 'ppe_deliveries');
         $ids = DB::transaction(function () use ($records, $res, $d, $request) {
             $ids = [];
@@ -106,6 +109,7 @@ final class PpeQuickController
     private function can(string $p): void
     {
         if (! in_array($p, Permissions::effective(), true)) {
+            RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no entrega EPP.');
         }
     }
