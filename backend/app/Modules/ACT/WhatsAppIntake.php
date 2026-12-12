@@ -2,9 +2,12 @@
 
 namespace App\Modules\ACT;
 
+use App\Core\Support\ImageClean;
 use App\Core\Support\Providers;
 use App\Core\Tenancy\DbContext;
+use App\Modules\NOT\Notify;
 use App\Modules\NOT\WhatsAppCloud;
+use App\Modules\REC\RecordsService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -174,10 +177,10 @@ final class WhatsAppIntake
                     reported_at, is_anonymous, reporter_contact, whatsapp_conversation_id, status)
                  values (?, ?, ?, 'whatsapp', ?, ?, ?, ?, ?, ?, now(), ?, ?, ?, 'received')",
                 [$s['company'], $code, $s['type'], $p->id, $p->site_id, $p->area_id, $s['description'], $p->location_description, $photo,
-                    $s['anonymous'] ? 'true' : 'false', $s['anonymous'] ? null : \App\Modules\REC\RecordsService::encryptValue($s['name'].' · +'.preg_replace('/\D/', '', $from)), self::phoneHash($from)]
+                    $s['anonymous'] ? 'true' : 'false', $s['anonymous'] ? null : RecordsService::encryptValue($s['name'].' · +'.preg_replace('/\D/', '', $from)), self::phoneHash($from)]
             );
             DB::update('update report_points set report_count = report_count + 1, last_used_at = now() where id = ?', [$p->id]);
-            \App\Modules\NOT\Notify::newReport($s['company'], $code);
+            Notify::newReport($s['company'], $code);
 
             return $code;
         });
@@ -197,13 +200,17 @@ final class WhatsAppIntake
             if (! $ext || empty($meta['url']) || (int) ($meta['file_size'] ?? 0) > 15 * 1024 * 1024) {
                 return null;
             }
-            $bytes = Http::timeout(30)->withToken($token)->get($meta['url'])->body();
+            // RN-ACT-04: la foto se guarda re-codificada, sin EXIF (ubicación del celular).
+            $bytes = ImageClean::bytes(Http::timeout(30)->withToken($token)->get($meta['url'])->body(), $mime);
+            if ($bytes === null) {
+                return null;
+            }
             $id = (string) Str::uuid7();
             $disk = config('escudo.files_disk', 'local');
             $path = "company/{$companyId}/".date('Y/m')."/{$id}.{$ext}";
             Storage::disk($disk)->put($path, $bytes);
             DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, status, exif_stripped)
-                        values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', false)",
+                        values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', true)",
                 [$id, $companyId, $disk, $path, "whatsapp.{$ext}", $mime, strlen($bytes), hash('sha256', $bytes)]);
 
             return $id;

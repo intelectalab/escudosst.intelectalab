@@ -4,14 +4,23 @@ namespace App\Modules\DOC;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\LegalParams;
+use App\Core\Support\UploadGuard;
 use App\Core\Tenancy\CompanyContext;
+use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\SUS\Services\PlanLimits;
+use App\Modules\TRB\WorkerSelf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -20,7 +29,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *  GET  /files/{id}   ver o descargar (solo la empresa dueña, por RLS)
  *
  * - Tipos permitidos: PDF, imágenes (JPG, PNG, WEBP), Word, Excel; hasta file_max_size_mb (sin valor, 15 MB).
- * - Se guarda su huella SHA-256 (integridad) y quién lo subió.
+ * - Se guarda su huella SHA-256 (integridad) y quién lo subió. Las fotos se re-codifican sin EXIF (docs/10 §6).
  * - Los archivos de módulos médicos se marcan is_medical y solo los descargan roles con permiso sensible.
  */
 class FilesController extends Controller
@@ -37,7 +46,7 @@ class FilesController extends Controller
         if (! $file || ! $file->isValid()) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Elige un archivo.', ['errors' => ['file' => ['Elige un archivo.']]]);
         }
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         $ext = self::TYPES[$mime] ?? null;
         if (! $ext) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Solo se aceptan PDF, imágenes (JPG, PNG, WEBP), Word o Excel.',
@@ -50,7 +59,7 @@ class FilesController extends Controller
         $module = strtoupper(substr((string) $request->input('module', ''), 0, 3)) ?: null;
         $id = self::put($file, $mime, $ext, $module);
 
-        return response()->json(['data' => ['id' => $id, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $mime, 'size_bytes' => $file->getSize()]], 201);
+        return response()->json(['data' => ['id' => $id, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $mime, 'size_bytes' => (int) filesize((string) $file->getRealPath())]], 201);
     }
 
     /**
@@ -59,7 +68,7 @@ class FilesController extends Controller
      */
     public static function maxSizeMb(): int
     {
-        $v = trim(\App\Core\Support\LegalParams::text('file_max_size_mb', ''));
+        $v = trim(LegalParams::text('file_max_size_mb', ''));
 
         return preg_match('/^\d{1,4}$/', $v) && (int) $v > 0 ? (int) $v : 15;
     }
@@ -71,8 +80,11 @@ class FilesController extends Controller
     public static function put(UploadedFile $file, string $mime, string $ext, ?string $module = null, ?string $entityType = null, ?string $entityId = null): string
     {
         // docs/03 §8: con el almacenamiento del plan lleno no se suben más archivos (los ya subidos siguen disponibles).
-        \App\Modules\SUS\Services\PlanLimits::assertCanCreate('storage', (int) $file->getSize());
+        PlanLimits::assertCanCreate('storage', (int) $file->getSize());
         $medical = $module && in_array($module, Permissions::MEDICAL_MODULES, true);
+        // docs/10 §6: las fotos se guardan re-codificadas, sin EXIF (ubicación, equipo, fecha).
+        $clean = ImageClean::uploaded($file, $mime);
+        $size = (int) filesize((string) $file->getRealPath());   // ya re-codificada
         $ctx = app(CompanyContext::class);
         $disk = config('escudo.files_disk', 'local');
         $id = (string) Str::uuid7();
@@ -84,9 +96,9 @@ class FilesController extends Controller
         DB::insert(
             "insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped,
                                 uploaded_by, is_medical, created_by, updated_by)
-             values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), ?, ?, ?, 'available', false, ?, ?, ?, ?)",
-            [$id, $ctx->companyId, $disk, $path, mb_substr($file->getClientOriginalName(), 0, 200), $mime, $file->getSize(), hash_file('sha256', $file->getRealPath()),
-                $module, $entityType, $entityId, (string) auth()->id(), $medical ? 'true' : 'false', (string) auth()->id(), (string) auth()->id()]
+             values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), ?, ?, ?, 'available', ?, ?, ?, ?, ?)",
+            [$id, $ctx->companyId, $disk, $path, mb_substr($file->getClientOriginalName(), 0, 200), $mime, $size, hash_file('sha256', $file->getRealPath()),
+                $module, $entityType, $entityId, $clean ? 'true' : 'false', (string) auth()->id(), $medical ? 'true' : 'false', (string) auth()->id(), (string) auth()->id()]
         );
 
         return $id;
@@ -102,7 +114,7 @@ class FilesController extends Controller
      * Una imagen se entrega tal cual; de un PDF se dibuja la primera página en PNG (pdftoppm), de w píxeles de ancho
      * (miniaturas de SCR-MAP-01 con w pequeño; el plano del editor, del teléfono y del afiche con el ancho por defecto).
      */
-    public function preview(Request $request, string $id): \Symfony\Component\HttpFoundation\Response
+    public function preview(Request $request, string $id): Response
     {
         $f = $this->readable($id);
         if ($f->mime_type !== 'application/pdf') {
@@ -127,7 +139,7 @@ class FilesController extends Controller
         @mkdir($dir, 0700);
         file_put_contents("{$dir}/in.pdf", $pdf);
         try {
-            $r = \Illuminate\Support\Facades\Process::timeout(60)->run(['/usr/bin/pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to-x', (string) $width, '-scale-to-y', '-1', "{$dir}/in.pdf", "{$dir}/p"]);
+            $r = Process::timeout(60)->run(['/usr/bin/pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to-x', (string) $width, '-scale-to-y', '-1', "{$dir}/in.pdf", "{$dir}/p"]);
             $out = "{$dir}/p.png";
 
             return $r->successful() && is_file($out) ? (string) file_get_contents($out) : null;
@@ -159,7 +171,7 @@ class FilesController extends Controller
      * sin la sesión (p. ej. en otra pestaña o en el celular). Pasado el tiempo deja de funcionar. Los archivos médicos no
      * tienen enlace: se abren con la reautenticación médica.
      */
-    public function link(string $id): \Illuminate\Http\JsonResponse
+    public function link(string $id): JsonResponse
     {
         $f = Str::isUuid($id) ? DB::selectOne("select * from files where id = ? and deleted_at is null and status = 'available'", [$id]) : null;
         if (! $f) {
@@ -171,9 +183,9 @@ class FilesController extends Controller
         if (app(CompanyContext::class)->roleCode === 'worker' && ! $this->workerMayRead($f)) {
             throw ApiProblem::forbidden('Este archivo no es tuyo.');
         }
-        $minutes = max(1, (int) \App\Core\Support\LegalParams::number('signed_url_ttl', 10));
+        $minutes = max(1, (int) LegalParams::number('signed_url_ttl', 10));
         $expires = now()->addMinutes($minutes);
-        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('public.files.signed', $expires, ['company' => $f->company_id, 'id' => $f->id]);
+        $url = URL::temporarySignedRoute('public.files.signed', $expires, ['company' => $f->company_id, 'id' => $f->id]);
         $ctx = app(CompanyContext::class);
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'export', 'DOC', 'files', ?, ?::jsonb)",
             [$ctx->companyId, (string) auth()->id(), $ctx->roleCode, $f->id, json_encode(['signed_link_minutes' => $minutes])]);
@@ -189,7 +201,7 @@ class FilesController extends Controller
         }
 
         return DB::transaction(function () use ($company, $id) {
-            \App\Core\Tenancy\DbContext::setCompany($company);
+            DbContext::setCompany($company);
             $f = DB::selectOne("select * from files where id = ? and deleted_at is null and status = 'available' and not is_medical", [$id]);
             if (! $f) {
                 throw ApiProblem::notFound('El archivo ya no está disponible.');
@@ -216,7 +228,7 @@ class FilesController extends Controller
         if ((string) $f->uploaded_by === (string) auth()->id()) {
             return true;
         }
-        $workerId = \App\Modules\TRB\WorkerSelf::id();
+        $workerId = WorkerSelf::id();
         if ($f->entity_type === 'workers' && (string) $f->entity_id === $workerId) {
             return true;
         }

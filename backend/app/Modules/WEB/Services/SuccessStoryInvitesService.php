@@ -3,6 +3,8 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\UploadGuard;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Http\Controllers\SuccessStoriesController;
 use App\Modules\WEB\Mail\SiteRequestMail;
@@ -198,7 +200,8 @@ class SuccessStoryInvitesService
             ]);
 
             if ($logo) {
-                $logoId = $this->storeAsset('story_logo', \App\Core\Support\UploadGuard::realMime($logo), file_get_contents($logo->getRealPath()), $logo->getClientOriginalName(), $logo->getSize());
+                ImageClean::uploaded($logo, UploadGuard::realMime($logo), 'logo');   // docs/10 §6: sin EXIF
+                $logoId = $this->storeAsset('story_logo', UploadGuard::realMime($logo), file_get_contents($logo->getRealPath()), $logo->getClientOriginalName(), $logo->getSize());
                 $db->update('update success_stories set logo_file_id = ? where id = ?', [$logoId, $storyId]);
             }
 
@@ -341,10 +344,10 @@ class SuccessStoryInvitesService
     {
         $like = '%'.str_replace(['%', '_'], ['\%', '\_'], trim($q)).'%';
         $rows = $this->db()->select(
-            "select c.id, c.legal_name, c.trade_name, trim(c.ruc) as ruc, c.economic_sector
+            'select c.id, c.legal_name, c.trade_name, trim(c.ruc) as ruc, c.economic_sector
                from companies c
               where c.deleted_at is null and (c.legal_name ilike ? or c.trade_name ilike ? or c.ruc like ?)
-              order by c.legal_name limit 12",
+              order by c.legal_name limit 12',
             [$like, $like, $like]
         );
 
@@ -484,7 +487,7 @@ class SuccessStoryInvitesService
             .'En el enlace puedes escribir tu historia en pocos minutos y autorizar su publicación. Nada se publica sin que el equipo lo revise.';
         try {
             Mail::to($i->contact_email)->send(new SiteRequestMail(
-                $i->contact_name, "Cuéntanos tu historia con EscudoSST", $intro,
+                $i->contact_name, 'Cuéntanos tu historia con EscudoSST', $intro,
                 [['Empresa', $i->client_name], ['El enlace vence', now()->parse($i->expires_at)->timezone('America/Lima')->format('d/m/Y')]],
                 $i->message, 'Contar mi historia', $this->url("/casos/compartir/{$token}")
             ));

@@ -3,6 +3,8 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\UploadGuard;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
@@ -185,12 +187,14 @@ class MediaController extends Controller
     /** [extensión, tipo] según el contenido real del archivo. */
     private function type(UploadedFile $file, bool $asIcon): array
     {
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         if (! isset(self::TYPES[$mime])) {
             $real = strtoupper(explode('/', $mime)[1] ?? 'desconocido');
             $this->fail('file', "Este archivo es {$real} por dentro. Se aceptan imágenes PNG, JPG, WEBP o AVIF, documentos PDF y videos MP4 o WEBM (SVG no, por seguridad).");
         }
         [$ext, $kind] = self::TYPES[$mime];
+        // docs/10 §6: las imágenes se publican re-codificadas, sin EXIF.
+        ImageClean::uploaded($file, $mime);
         if ($asIcon && $kind === 'image' && in_array($ext, ['png', 'webp'], true)) {
             $kind = 'icon';
         }
@@ -233,7 +237,7 @@ class MediaController extends Controller
         is_resource($stream) && fclose($stream);
         $this->db()->insert(
             "insert into site_assets (id, kind, disk, path, mime_type, size_bytes, width, height, original_name, created_by) values (?, 'media', ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$id, $disk, $path, \App\Core\Support\UploadGuard::realMime($file), $file->getSize(), $w ?: null, $h ?: null, mb_substr($file->getClientOriginalName(), 0, 200), $actor]
+            [$id, $disk, $path, UploadGuard::realMime($file), $file->getSize(), $w ?: null, $h ?: null, mb_substr($file->getClientOriginalName(), 0, 200), $actor]
         );
 
         return ['id' => $id, 'w' => $w ?: null, 'h' => $h ?: null];

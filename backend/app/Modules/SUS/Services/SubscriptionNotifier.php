@@ -6,6 +6,7 @@ use App\Core\Support\SystemPulse;
 use App\Modules\SUS\Mail\SubscriptionNoticeMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -90,7 +91,7 @@ class SubscriptionNotifier
 
     private function notifyOwners(object $sub, ?string $end): void
     {
-        $owners = \Illuminate\Support\Facades\DB::connection('platform')->select(
+        $owners = DB::connection('platform')->select(
             "select email, full_name from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null"
         );
         $url = rtrim(config('escudo.frontend_url'), '/').'/plataforma/cuentas/'.$sub->company_id;
@@ -142,6 +143,26 @@ class SubscriptionNotifier
             'blocked' => [
                 'Tu cuenta quedó en solo lectura',
                 "No se registró el pago de {$company} dentro del plazo. Puedes ver y descargar tus registros, pero no crear ni editar. Se desbloquea al momento en que se registre el pago.",
+                'danger',
+                'critical',
+            ],
+            'cancel_requested' => [
+                'Baja de la suscripción programada',
+                "Se pidió dar de baja la suscripción de {$company}. Sigue activa hasta el {$end}; luego quedará en solo lectura y exportación. Puedes revertirla antes de esa fecha en Configuración › Mi suscripción.",
+                'warning',
+                'high',
+            ],
+            'cancel_reverted' => [
+                'Se revirtió la baja de la suscripción',
+                "La suscripción de {$company} sigue activa: se anuló la baja programada. El periodo actual termina el {$end}.",
+                'success',
+                'normal',
+            ],
+            'cancelled' => [
+                'Tu suscripción terminó',
+                "La suscripción de {$company} terminó el {$end}. La cuenta quedó en solo lectura: puedes ver y descargar tus registros"
+                    .(! empty($data['retention_until']) ? ' hasta el '.$this->date($data['retention_until']).'; después se borrarán los datos según la política de conservación.' : '.')
+                    .' Para volver a registrar, contrata un plan.',
                 'danger',
                 'critical',
             ],

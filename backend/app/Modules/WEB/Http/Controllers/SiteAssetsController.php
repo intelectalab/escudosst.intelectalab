@@ -3,6 +3,9 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\LegalParams;
+use App\Core\Support\UploadGuard;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -30,7 +33,7 @@ class SiteAssetsController extends Controller
         $column = self::COLUMN[$kind] ?? throw ApiProblem::notFound('Tipo de archivo desconocido.');
         $isFavicon = $kind === 'favicon';
         // RN-WEB-05: peso máximo del logo por parámetro (web.logo_max_kb, por definir); sin valor rige el tope técnico de 1024 KB.
-        $logoKb = trim(\App\Core\Support\LegalParams::text('web.logo_max_kb', ''));
+        $logoKb = trim(LegalParams::text('web.logo_max_kb', ''));
         $logoKb = preg_match('/^\d{1,5}$/', $logoKb) && (int) $logoKb > 0 ? (int) $logoKb : 1024;
         $request->validate([
             'file' => ['required', 'file', $isFavicon ? 'max:200' : 'max:'.$logoKb],
@@ -42,7 +45,7 @@ class SiteAssetsController extends Controller
 
         // Se mira el contenido real, no la terminación del nombre: muchas imágenes bajadas de internet dicen
         // «.png» pero por dentro son AVIF o WEBP.
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         $allowed = $isFavicon
             ? ['image/png' => 'png', 'image/x-icon' => 'ico', 'image/vnd.microsoft.icon' => 'ico']
             : ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/avif' => 'avif'];
@@ -50,10 +53,11 @@ class SiteAssetsController extends Controller
             $real = strtoupper(explode('/', $mime)[1] ?? 'desconocido');
             $name = strtolower($file->getClientOriginalName());
             $msg = ($isFavicon ? 'El favicon debe ser PNG o ICO.' : 'El logo debe ser PNG, JPG, WEBP o AVIF.')
-                .(str_contains($name, '.') ? " Este archivo es {$real} por dentro, aunque su nombre diga «.".pathinfo($name, PATHINFO_EXTENSION)."»." : '');
+                .(str_contains($name, '.') ? " Este archivo es {$real} por dentro, aunque su nombre diga «.".pathinfo($name, PATHINFO_EXTENSION).'».' : '');
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', $msg, ['errors' => ['file' => [$msg]]]);
         }
         $ext = $allowed[$mime];
+        ImageClean::uploaded($file, $mime);   // docs/10 §6: sin EXIF
         [$w, $h] = @getimagesize($file->getRealPath()) ?: [null, null];
         if ($ext !== 'ico' && $ext !== 'avif' && ! $w) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'No es una imagen válida.', ['errors' => ['file' => ['No es una imagen válida.']]]);

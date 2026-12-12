@@ -10,6 +10,7 @@ use App\Core\Http\Middleware\RequirePermission;
 use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Core\Http\Middleware\RequirePlatformStaff;
 use App\Core\Http\Middleware\ResolveCompany;
+use App\Core\Http\Middleware\ScanUploads;
 use App\Core\Http\Middleware\SetTenantContext;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -49,6 +50,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
         // docs/08 §8: Idempotency-Key en los POST (si la trae, repetir la misma petición devuelve la respuesta original).
         $middleware->appendToGroup('api', Idempotency::class);
+        $middleware->appendToGroup('api', ScanUploads::class);   // docs/10 §6: antivirus
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/login');
 
         // Empresa activa: valida membresía y fija RLS (docs/01-arquitectura.md §4).

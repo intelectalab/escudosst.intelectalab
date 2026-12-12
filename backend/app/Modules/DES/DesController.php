@@ -2,7 +2,14 @@
 
 namespace App\Modules\DES;
 
+use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\LegalParams;
+use App\Core\Support\UploadGuard;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\DOC\FilesController;
 use App\Modules\EMO\MedicalCipher;
 use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
@@ -53,7 +60,7 @@ class DesController extends Controller
 
         // Días perdidos por mes, área y tipo (solo la parte de cada ausencia que cae en el mes). RN-DES-01: en días calendario o,
         // si la plataforma fija lost_days_mode = business (a confirmar), en días hábiles (sin sábados, domingos ni feriados nacionales).
-        $business = \App\Core\Support\LegalParams::text('lost_days_mode', 'calendar') === 'business';
+        $business = LegalParams::text('lost_days_mode', 'calendar') === 'business';
         $workday = "extract(isodow from g.d) < 6 and not exists (select 1 from holidays h where h.holiday_on = g.d::date and h.scope = 'national' and h.is_non_working and h.deleted_at is null)";
         $daysSql = $business
             ? "sum((select count(*) from generate_series(greatest(a.starts_on, m.ms), least(a.ends_on, (m.ms + interval '1 month - 1 day')::date), interval '1 day') g(d) where {$workday}))"
@@ -65,9 +72,9 @@ class DesController extends Controller
                     {$daysSql} as days
                from m join absences a on a.starts_on <= (m.ms + interval '1 month - 1 day')::date and a.ends_on >= m.ms
                join workers w on w.id = a.worker_id
-              where a.deleted_at is null and a.status <> 'cancelled'".\App\Core\Auth\Scope::andTable('workers', 'w')."
-              group by 1, 2, 3", [$from, $start]);
-        $heads = DB::select("select current_area_id as area_id, count(*) as n from workers w where deleted_at is null and status in ('active', 'on_leave')".\App\Core\Auth\Scope::andTable('workers', 'w')." group by 1");
+              where a.deleted_at is null and a.status <> 'cancelled'".Scope::andTable('workers', 'w').'
+              group by 1, 2, 3', [$from, $start]);
+        $heads = DB::select("select current_area_id as area_id, count(*) as n from workers w where deleted_at is null and status in ('active', 'on_leave')".Scope::andTable('workers', 'w').' group by 1');
         $headByArea = [];
         foreach ($heads as $h) {
             $headByArea[$h->area_id ?? ''] = (int) $h->n;
@@ -137,10 +144,10 @@ class DesController extends Controller
     {
         MedicalAccess::can('des.absences.read', 'Tu rol no ve el ausentismo.');
         $rows = DB::select(
-            "select a.id, a.worker_id, w.full_name as worker, ar.name as area, a.absence_type, a.starts_on, a.ends_on, a.days, a.status, a.is_work_related,
+            'select a.id, a.worker_id, w.full_name as worker, ar.name as area, a.absence_type, a.starts_on, a.ends_on, a.days, a.status, a.is_work_related,
                     a.sst_event_id, a.certificate_received, (a.medical_leave_ref is not null) as has_medical
                from absences a join workers w on w.id = a.worker_id left join areas ar on ar.id = w.current_area_id
-              where a.deleted_at is null".\App\Core\Auth\Scope::andTable('workers', 'w')." order by a.starts_on desc limit 100");
+              where a.deleted_at is null'.Scope::andTable('workers', 'w').' order by a.starts_on desc limit 100');
 
         return response()->json(['data' => array_map(fn ($a) => (array) $a + ['type_label' => self::TYPES[$a->absence_type] ?? $a->absence_type,
             'active' => $a->status !== 'cancelled' && $a->starts_on <= date('Y-m-d') && $a->ends_on >= date('Y-m-d')], $rows)]);
@@ -185,7 +192,7 @@ class DesController extends Controller
     public function saveMedical(Request $request, string $id): JsonResponse
     {
         $a = $this->absence($id);
-        if (! array_intersect(['des.medical_leave_details.create', 'des.medical_leave_details.update'], \App\Core\Auth\Permissions::effective())) {
+        if (! array_intersect(['des.medical_leave_details.create', 'des.medical_leave_details.update'], Permissions::effective())) {
             throw ApiProblem::forbidden(self::NO_MEDICAL);
         }
         $d = $request->validate([
@@ -199,7 +206,7 @@ class DesController extends Controller
         ], ['diagnosis_code.regex' => 'El código CIE-10 no es válido (ej.: S61.4).'], ['diagnosis_code' => 'código CIE-10', 'issuing_entity' => 'entidad emisora']);
         $reauth = MedicalAccess::reauthId($request);
         $workRelated = (bool) ($d['is_work_related'] ?? in_array($a->absence_type, ['occupational_accident', 'occupational_disease'], true));
-        $validate = app(\App\Core\Tenancy\CompanyContext::class)->roleCode === 'occupational_doctor';   // el médico valida el detalle
+        $validate = app(CompanyContext::class)->roleCode === 'occupational_doctor';   // el médico valida el detalle
 
         [$detailId, $created] = MedicalAccess::med($reauth, function ($db) use ($a, $d, $workRelated, $validate) {
             $cur = $db->selectOne('select id from medical_leave_details where absence_ref = ? and deleted_at is null for update', [$a->id]);
@@ -240,11 +247,11 @@ class DesController extends Controller
         if (! $file || ! $file->isValid()) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Elige un archivo.', ['errors' => ['file' => ['Elige un archivo.']]]);
         }
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         if (! in_array($mime, self::FILE_TYPES, true)) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Solo se aceptan PDF o imágenes (JPG, PNG).', ['errors' => ['file' => ['Tipo de archivo no permitido.']]]);
         }
-        $maxMb = \App\Modules\DOC\FilesController::maxSizeMb();
+        $maxMb = FilesController::maxSizeMb();
         if ($file->getSize() > $maxMb * 1024 * 1024) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', "El archivo pesa más de {$maxMb} MB.", ['errors' => ['file' => ["Máximo {$maxMb} MB."]]]);
         }
@@ -252,6 +259,7 @@ class DesController extends Controller
         if (! $detail) {
             throw new ApiProblem(409, 'conflict', 'Falta el detalle médico', 'Guarda primero el diagnóstico del descanso y luego adjunta el certificado.');
         }
+        ImageClean::uploaded($file, $mime);   // docs/10 §6: fotos sin EXIF
         MedicalAccess::audit('medical_file', $detail->id, $a->worker_id, 'create', $reauth, 'Certificado de descanso');
         $payload = json_encode(['name' => mb_substr($file->getClientOriginalName(), 0, 200), 'mime' => $mime, 'data' => base64_encode((string) file_get_contents($file->getRealPath()))]);
         Storage::disk($this->disk())->put($this->certKey($detail->id), MedicalCipher::encrypter()->encryptString($payload));

@@ -5,6 +5,7 @@ namespace App\Modules\Consultora;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\FIR\SignatureImages;
@@ -52,6 +53,7 @@ class WhiteLabelController extends Controller
         $key = $current?->logo_file_key;
         if (! empty($d['logo'])) {
             [$bytes, $mime] = SignatureImages::decode($d['logo']);   // PNG o JPG verificados por contenido
+            $bytes = ImageClean::bytes($bytes, $mime) ?? $bytes;   // docs/10 §6: sin EXIF
             $key = 'white-label/'.$account.'.'.($mime === 'image/png' ? 'png' : 'jpg');
             Storage::disk('local')->put($key, $bytes);
         } elseif (! empty($d['remove_logo'])) {

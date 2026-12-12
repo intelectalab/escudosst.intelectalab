@@ -2,6 +2,7 @@
 
 // SCR-SUS-05 · Mi suscripción (administrador de la cuenta): plan, complementos y módulos con su estado; los bloqueados
 // tienen «Solicitar mejora», que llega como consulta al equipo de EscudoSST. Los precios se muestran «Por definir».
+// docs/06 §20 · Baja: el administrador de la cuenta la programa (sigue activa hasta el fin del periodo) o la revierte.
 // SCR-SUS-06 · Módulos opcionales por empresa (docs/03 §7.1): interruptores del aula y de la venta de cursos, alcanzables aunque estén apagados.
 
 import { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ const INV_STATUS: Record<string, string> = { draft: "Borrador", issued: "Emitido
 
 type Detail = {
   plan: { code: string; name: string; status: string; billing_period: string | null; period_label?: string; started_at: string | null; trial_ends_at: string | null; current_period_end: string | null;
+    cancel_at?: string | null; cancel_reason?: string | null; data_retention_until?: string | null; can_cancel?: boolean;
     limits: { workers: number | null; sites: number | null; companies: number | null }; price: string } | null;
   usage: Record<string, { used: number; limit: number | null }> | null;
   addons: { code: string; name: string; status: string }[];
@@ -22,7 +24,7 @@ type Detail = {
 const MODE: Record<string, [string, string]> = {
   enabled: ["Activo", "text-ok"], read_only: ["Solo lectura", "text-amber-ink"], disabled_by_company: ["Desactivado por la empresa", "text-muted"], locked: ["No incluido", "text-muted"],
 };
-const STATUS: Record<string, string> = { trialing: "En prueba", active: "Activa", past_due: "Pago pendiente", grace: "En periodo de gracia", read_only: "Solo lectura", cancelled: "Cancelada" };
+const STATUS: Record<string, string> = { trialing: "En prueba", active: "Activa", past_due: "Pago pendiente", grace: "En periodo de gracia", read_only: "Solo lectura", cancelled: "Cancelada", pending_cancellation: "Baja programada", trial_expired: "Prueba terminada" };
 // Límites del plan (docs/03 §5): al llegar al tope no se crean más; lo existente sigue igual.
 const USAGE: [string, string, string?][] = [
   ["workers", "Trabajadores"], ["sites", "Sedes"], ["management_users", "Usuarios de gestión"], ["qr_points", "Puntos de reporte QR"], ["storage", "Almacenamiento", "GB"],
@@ -37,6 +39,17 @@ export default function MySubscriptionPage() {
   useEffect(() => {
     api<{ data: Detail }>("/me/subscription/detail", { withCompany: true }).then((r) => setD(r.data)).catch((e) => setError(e instanceof ApiError ? e.detail ?? e.title : "No se pudo cargar."));
   }, []);
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = () => api<{ data: Detail }>("/me/subscription/detail", { withCompany: true }).then((r) => setD(r.data));
+  const cancelAction = (revert: boolean) => {
+    setBusy(true);
+    api(revert ? "/me/subscription/cancel/revert" : "/me/subscription/cancel", { method: "POST", withCompany: true, body: revert ? {} : { reason } })
+      .then(() => { setMsg(revert ? "Se revirtió la baja: tu suscripción sigue activa." : "Baja programada: tu suscripción sigue activa hasta el fin del periodo."); setConfirming(false); setReason(""); return load(); })
+      .catch((e) => setMsg(e instanceof ApiError ? e.detail ?? e.title : "No se pudo completar."))
+      .finally(() => setBusy(false));
+  };
   const ask = (code?: string) => api<{ data: { code: string } }>("/me/subscription/upgrade", { method: "POST", withCompany: true, body: code ? { module_code: code } : {} })
     .then((r) => setMsg(`Solicitud enviada (${r.data.code}). El equipo de EscudoSST te responderá en «Ayuda».`)).catch((e) => setMsg(e instanceof ApiError ? e.detail ?? e.title : "No se pudo enviar."));
   if (error) return <p className="rounded-xl border border-line bg-surface p-6 text-muted">{error}</p>;
@@ -108,6 +121,40 @@ export default function MySubscriptionPage() {
           );
         })}</ul>
       </section>
+      {d.plan?.status === "pending_cancellation" && (
+        <section className="space-y-2 rounded-xl border border-amber bg-amber-soft p-4 text-sm">
+          <p className="font-semibold">Baja programada</p>
+          <p>Tu suscripción sigue activa hasta el <b>{day(d.plan.cancel_at ?? d.plan.current_period_end)}</b>. Después la cuenta quedará en solo lectura: podrás ver y descargar tus registros durante el periodo de conservación, pero no crear ni editar.</p>
+          {d.plan.cancel_reason && <p className="text-muted">Motivo: {d.plan.cancel_reason}</p>}
+          {d.plan.can_cancel && <button type="button" disabled={busy} className="rounded-lg bg-brand px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={() => cancelAction(true)}>Revertir la baja</button>}
+        </section>
+      )}
+      {d.plan?.status === "cancelled" && (
+        <section className="space-y-1 rounded-xl border border-line bg-surface p-4 text-sm">
+          <p className="font-semibold">Suscripción cancelada</p>
+          <p className="text-muted">La cuenta está en solo lectura: puedes ver y exportar tus registros{d.plan.data_retention_until ? ` hasta el ${day(d.plan.data_retention_until)}` : ""}. Para volver a registrar, usa «Solicitar mejora del plan».</p>
+        </section>
+      )}
+      {d.plan?.status === "active" && d.plan.can_cancel && (
+        <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
+          <p className="font-semibold">Dar de baja la suscripción</p>
+          {!confirming ? (
+            <>
+              <p className="text-muted">La suscripción seguirá activa hasta el {day(d.plan.current_period_end)}. Luego la cuenta queda en solo lectura y exportación durante el periodo de conservación. Puedes revertir la baja antes de esa fecha.</p>
+              <button type="button" className="rounded-lg border border-bad px-4 py-2 font-semibold text-bad" onClick={() => setConfirming(true)}>Dar de baja…</button>
+            </>
+          ) : (
+            <>
+              <label className="block text-xs font-semibold text-muted" htmlFor="cancel-reason">Motivo de la baja *</label>
+              <textarea id="cancel-reason" className="w-full rounded-lg border border-line bg-bg p-2" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: cerramos la operación en Perú" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy || reason.trim().length < 5} className="rounded-lg bg-bad px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={() => cancelAction(false)}>Confirmar la baja</button>
+                <button type="button" className="rounded-lg border border-line px-4 py-2 font-semibold" onClick={() => { setConfirming(false); setReason(""); }}>Cancelar</button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
       <CompanyModuleSwitches title="Módulos opcionales por empresa: aula virtual y venta de cursos" withCases />
     </div>
   );

@@ -2,6 +2,7 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Support\LegalParams;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -15,6 +16,11 @@ use Illuminate\Support\Facades\DB;
  *     Durante la gracia la empresa sigue trabajando normalmente.
  *  3. Prueba terminada: trialing → trial_expired (solo lectura).
  *  4. Gracia terminada sin pago: past_due → read_only (toda la empresa en solo lectura; exportación disponible).
+ *  5. Baja programada al terminar el periodo: pending_cancellation → cancelled (docs/06 §20). La empresa queda en solo
+ *     lectura y exportación; companies.data_retention_until = hoy + subscription_cancelled_retention_days (por definir:
+ *     sin valor, sin fecha de fin).
+ *  6. Fin de retención de una empresa en solo lectura o con la prueba terminada: read_only/trial_expired → cancelled,
+ *     cuando pasan subscription_inactive_retention_days (por definir: sin valor no pasa sola).
  *
  * Registrar el pago (SubscriptionService::registerPayment) devuelve la suscripción a active al momento.
  * Es idempotente: correrlo dos veces el mismo día no repite avisos ni cambios.
@@ -31,14 +37,14 @@ class RenewalService
         return DB::connection('platform');
     }
 
-    /** @return array{reminders: int, past_due: int, trial_expired: int, blocked: int} */
+    /** @return array{reminders: int, past_due: int, trial_expired: int, blocked: int, cancelled: int} */
     public function run(): array
     {
-        $summary = ['reminders' => 0, 'past_due' => 0, 'trial_expired' => 0, 'blocked' => 0];
+        $summary = ['reminders' => 0, 'past_due' => 0, 'trial_expired' => 0, 'blocked' => 0, 'cancelled' => 0];
 
         // 1. Avisos antes del vencimiento.
         // M-SUS §10: días de aviso del parámetro renewal_notice_days (si no existe, la configuración del servidor).
-        $param = json_decode(\App\Core\Support\LegalParams::text('renewal_notice_days', ''), true);
+        $param = json_decode(LegalParams::text('renewal_notice_days', ''), true);
         $days = '{'.implode(',', array_map('intval', is_array($param) && $param ? $param : config('escudo.subscriptions.reminder_days'))).'}';
         foreach ($this->rows("s.status in ('active', 'trialing') and days_left = any(?::int[])", [$days]) as $sub) {
             $kind = $sub->status === 'trialing' ? 'trial_reminder' : 'reminder';
@@ -73,7 +79,36 @@ class RenewalService
             $summary['blocked']++;
         }
 
+        // 5. Baja programada: termina el periodo pagado.
+        foreach ($this->rows("s.status = 'pending_cancellation' and coalesce(s.cancel_at, s.current_period_end) <= now()") as $sub) {
+            $this->cancel($sub, 'subscription_cancelled');
+            $summary['cancelled']++;
+        }
+
+        // 6. Fin de retención de una empresa en solo lectura o con la prueba terminada.
+        $inactive = LegalParams::number('subscription_inactive_retention_days', -1);
+        if ($inactive >= 0) {
+            $where = "(s.status = 'read_only' and coalesce(s.grace_until, s.current_period_end) + make_interval(days => ?) <= now())
+                      or (s.status = 'trial_expired' and s.trial_ends_at + make_interval(days => ?) <= now())";
+            foreach ($this->rows($where, [(int) $inactive, (int) $inactive]) as $sub) {
+                $this->cancel($sub, 'subscription_retention_ended');
+                $summary['cancelled']++;
+            }
+        }
+
         return $summary;
+    }
+
+    /** → cancelled: solo lectura y exportación; fecha de fin de la retención si el parámetro tiene valor. */
+    private function cancel(object $sub, string $action): void
+    {
+        $days = LegalParams::number('subscription_cancelled_retention_days', -1);
+        $until = $days >= 0 ? now('America/Lima')->addDays((int) $days)->toDateString() : null;
+        $this->db()->transaction(function () use ($sub, $until) {
+            $this->db()->update('update companies set data_retention_until = ?::date where id = ?', [$until, $sub->company_id]);
+        });
+        $this->transition($sub, 'cancelled', $action, ['cancelled_at' => now()->toIso8601String()], 'cancelled',
+            ['end' => (string) ($sub->cancel_at ?? $sub->current_period_end ?? $sub->trial_ends_at ?? now()->toIso8601String()), 'retention_until' => $until]);
     }
 
     private function transition(object $sub, string $status, string $action, array $extra, string $kind, array $data): void
@@ -104,6 +139,18 @@ class RenewalService
             "select 1 from audit_logs where company_id is null and entity_id = ? and action = 'subscription_reminder' and changes->>'key' = ?",
             [$subscriptionId, $key]
         );
+    }
+
+    /** Una suscripción de empresa con los datos de los avisos (para las acciones del cliente). */
+    public function row(string $subscriptionId): ?object
+    {
+        return $this->rows('s.id = ?', [$subscriptionId])[0] ?? null;
+    }
+
+    /** Aviso de una acción del cliente sobre su suscripción (baja programada o revertida). */
+    public function notifyAction(object $sub, string $kind): void
+    {
+        $this->notifier->notify($sub, $kind, ['end' => (string) $sub->current_period_end], "{$kind}:".now()->format('YmdHis'));
     }
 
     /** Suscripciones de empresa con los datos que necesitan los avisos. */

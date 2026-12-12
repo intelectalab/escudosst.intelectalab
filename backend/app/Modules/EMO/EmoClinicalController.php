@@ -4,16 +4,21 @@ namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\LegalParams;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Watermark;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\REC\Rules\DocsFieldRules;
 use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -105,13 +110,13 @@ class EmoClinicalController extends Controller
         // puesto o emo_periodic_months); el médico puede fijar una menor, nunca una mayor.
         if (in_array($fitness, ['fit', 'fit_with_restrictions'], true)) {
             $paramKey = $o->position_id ? (DB::selectOne('select emo_periodicity_param from positions where id = ?', [$o->position_id])?->emo_periodicity_param ?: null) : null;
-            $months = max(1, (int) \App\Core\Support\LegalParams::number($paramKey ?: 'emo_periodic_months', (float) \App\Core\Support\LegalParams::number('emo_periodic_months', 24)));
+            $months = max(1, (int) LegalParams::number($paramKey ?: 'emo_periodic_months', (float) LegalParams::number('emo_periodic_months', 24)));
             $max = date('Y-m-d', strtotime($d['exam_on'].' +'.$months.' months'));
             if (empty($d['fitness_valid_until'])) {
                 $d['fitness_valid_until'] = $max;
             } elseif ($d['fitness_valid_until'] > $max) {
                 throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', "La vigencia no puede pasar de {$months} meses desde el examen (hasta el ".date('d/m/Y', strtotime($max)).').',
-                    ['errors' => ['fitness_valid_until' => ["Como máximo hasta el ".date('d/m/Y', strtotime($max)).'.']]]);
+                    ['errors' => ['fitness_valid_until' => ['Como máximo hasta el '.date('d/m/Y', strtotime($max)).'.']]]);
             }
         }
         $reauth = $this->reauthId($request);
@@ -171,11 +176,11 @@ class EmoClinicalController extends Controller
             DB::update("update medical_exam_orders set status = 'closed' where id = ?", [$o->id]);
         }
         // M-PAS RN-PAS-05: el examen realizado ejecuta la actividad del programa con regla automática de EMO (solo la orden, sin datos clínicos).
-        \App\Modules\REC\Rules\DocsFieldRules::emoOrderExecuted((string) $o->id);
+        DocsFieldRules::emoOrderExecuted((string) $o->id);
         if ($publish) {
             if ($fid = DB::selectOne('select id from fitness_status where worker_id = ? and is_current and deleted_at is null order by created_at desc limit 1', [$o->worker_id])?->id) {
                 try {
-                    \App\Modules\NOT\FichaEvents::fitness($fid, [], null);
+                    FichaEvents::fitness($fid, [], null);
                 } catch (\Throwable) {
                 }
             }
@@ -183,7 +188,7 @@ class EmoClinicalController extends Controller
         }
         // M-VMD §7 paso 2: un resultado que cumple el criterio (aptitudes del parámetro vmd_auto_case_fitness) abre caso en los
         // programas activos del puesto del trabajador, si no tiene ya uno abierto en ese programa.
-        $auto = json_decode(\App\Core\Support\LegalParams::text('vmd_auto_case_fitness', '[]'), true);
+        $auto = json_decode(LegalParams::text('vmd_auto_case_fitness', '[]'), true);
         if (is_array($auto) && in_array($fitness, $auto, true)
             && ($pos = DB::selectOne('select current_position_id from workers where id = ?', [$o->worker_id])?->current_position_id)) {
             $this->med($reauth, function ($db) use ($o, $pos, $d) {
@@ -211,13 +216,14 @@ class EmoClinicalController extends Controller
         if (! $file || ! $file->isValid()) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Elige un archivo.', ['errors' => ['file' => ['Elige un archivo.']]]);
         }
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         if (! isset(self::FILE_TYPES[$mime])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'Solo se aceptan PDF o imágenes (JPG, PNG).', ['errors' => ['file' => ['Tipo de archivo no permitido.']]]);
         }
         if ($file->getSize() > 15 * 1024 * 1024) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'El archivo pesa más de 15 MB.', ['errors' => ['file' => ['Máximo 15 MB.']]]);
         }
+        ImageClean::uploaded($file, $mime);   // docs/10 §6: fotos sin EXIF
         $disk = (string) config('escudo.medical.files_disk', 'local');
         $id = (string) Str::uuid7();
         $key = "medical/{$this->company()}/".date('Y/m')."/{$id}.bin";
@@ -283,9 +289,9 @@ class EmoClinicalController extends Controller
         });
         $this->audit('medical_file', $f->id, $f->worker_id, 'download', $reauth, $request->input('purpose'));
         $this->med($reauth, fn ($db) => $this->log($db, 'medical_file', $f->id, $f->worker_id, 'download', $request->input('purpose')));
-        $minutes = max(1, (int) \App\Core\Support\LegalParams::number('medical_signed_url_ttl', 10));
+        $minutes = max(1, (int) LegalParams::number('medical_signed_url_ttl', 10));
         $expires = now()->addMinutes($minutes);
-        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('emo.files.signed', $expires,
+        $url = URL::temporarySignedRoute('emo.files.signed', $expires,
             ['company' => $this->company(), 'file' => $f->id, 'u' => $this->uid(), 'r' => $reauth, 'role' => (string) app(CompanyContext::class)->roleCode]);
 
         return response()->json(['data' => ['url' => $url, 'expires_at' => $expires->toIso8601String(), 'minutes' => $minutes]]);
@@ -453,7 +459,7 @@ class EmoClinicalController extends Controller
     private function can(string $p): void
     {
         if (! $this->has($p)) {
-            \App\Modules\VUL\MedicalAccess::denied("Sin permiso {$p}");
+            MedicalAccess::denied("Sin permiso {$p}");
             throw ApiProblem::forbidden('Solo el médico ocupacional ve y registra resultados clínicos; tu rol ve solo la aptitud.');
         }
     }
@@ -461,7 +467,7 @@ class EmoClinicalController extends Controller
     private function canAny(array $perms): void
     {
         if (! array_intersect($perms, Permissions::effective())) {
-            \App\Modules\VUL\MedicalAccess::denied('Sin permiso '.implode(' / ', $perms));
+            MedicalAccess::denied('Sin permiso '.implode(' / ', $perms));
             throw ApiProblem::forbidden('Solo el médico ocupacional ve y registra resultados clínicos; tu rol ve solo la aptitud.');
         }
     }

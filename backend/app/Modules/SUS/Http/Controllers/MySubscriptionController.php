@@ -2,10 +2,13 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\PlanLimits;
+use App\Modules\SUS\Services\RenewalService;
 use App\Modules\SUS\Services\SubscriptionNotifier;
 use App\Modules\SUS\Support\BillingPeriods;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  *  GET  /me/notifications                    avisos de la persona en esta empresa (campana)
  *  POST /me/notifications/{id}/read          marcar uno como leído
  *  POST /me/notifications/read-all           marcar todos como leídos
+ *  POST /me/subscription/cancel              programar la baja (solo el administrador de la cuenta)
+ *  POST /me/subscription/cancel/revert       revertir la baja programada
  */
 class MySubscriptionController extends Controller
 {
@@ -27,7 +32,7 @@ class MySubscriptionController extends Controller
     {
         $context = app(CompanyContext::class);
         $s = DB::selectOne(
-            "select s.status, s.billing_period, s.period_months, s.trial_ends_at, s.current_period_end, s.grace_until, p.code as plan_code, p.name as plan_name,
+            "select s.status, s.billing_period, s.period_months, s.trial_ends_at, s.current_period_end, s.grace_until, s.cancel_at, p.code as plan_code, p.name as plan_name,
                     ((case when s.status = 'trialing' then s.trial_ends_at else s.current_period_end end) at time zone 'America/Lima')::date
                       - (now() at time zone 'America/Lima')::date as days_left
                from subscriptions s join plans p on p.id = s.plan_id
@@ -45,6 +50,7 @@ class MySubscriptionController extends Controller
             'trial_ends_at' => $s->trial_ends_at,
             'current_period_end' => $s->current_period_end,
             'grace_until' => $s->grace_until,
+            'cancel_at' => $s->cancel_at,
             'days_left' => $s->days_left !== null ? (int) $s->days_left : null,
             'reminder_days' => max(config('escudo.subscriptions.reminder_days')),
             // Los avisos de pago se muestran a quien administra o paga; el de solo lectura, a todos.
@@ -69,7 +75,7 @@ class MySubscriptionController extends Controller
     {
         $this->billingOnly();
         $company = app(CompanyContext::class)->companyId;
-        $s = DB::selectOne("select s.id, s.status, s.billing_period, s.period_months, s.started_at, s.trial_ends_at, s.current_period_end, p.code, p.name, p.max_workers, p.max_sites, p.max_companies
+        $s = DB::selectOne("select s.id, s.status, s.billing_period, s.period_months, s.started_at, s.trial_ends_at, s.current_period_end, s.cancel_at, s.cancel_reason, p.code, p.name, p.max_workers, p.max_sites, p.max_companies
                               from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null
                              order by (s.status not in ('cancelled')) desc, s.started_at desc limit 1", [$company]);
         $addons = $s ? DB::select('select a.code, a.name, sa.status from subscription_addons sa join addons a on a.id = sa.addon_id
@@ -81,7 +87,9 @@ class MySubscriptionController extends Controller
         return response()->json(['data' => [
             'plan' => $s ? ['code' => $s->code, 'name' => $s->name, 'status' => $s->status, 'billing_period' => $s->billing_period,
                 'period_months' => $months = BillingPeriods::monthsFor($s->billing_period, (int) $s->period_months), 'period_label' => BillingPeriods::label($months), 'started_at' => $s->started_at,
-                'trial_ends_at' => $s->trial_ends_at, 'current_period_end' => $s->current_period_end, 'limits' => ['workers' => $s->max_workers, 'sites' => $s->max_sites, 'companies' => $s->max_companies],
+                'trial_ends_at' => $s->trial_ends_at, 'current_period_end' => $s->current_period_end, 'cancel_at' => $s->cancel_at, 'cancel_reason' => $s->cancel_reason,
+                'data_retention_until' => DB::selectOne('select data_retention_until from companies where id = ?', [$company])?->data_retention_until,
+                'can_cancel' => app(CompanyContext::class)->roleCode === 'account_admin' && $s->code !== 'K', 'limits' => ['workers' => $s->max_workers, 'sites' => $s->max_sites, 'companies' => $s->max_companies],
                 'price' => 'Por definir'] : null,
             // docs/03 §5: uso de cada límite del plan frente a su tope (null = sin límite; almacenamiento en GB).
             'usage' => $s ? $this->usage() : null,
@@ -107,6 +115,57 @@ class MySubscriptionController extends Controller
             [$code, $company, (string) auth()->id(), $subject, mb_substr($msg, 0, 4000)]);
 
         return response()->json(['data' => $row], 201);
+    }
+
+    /**
+     * POST /me/subscription/cancel {reason} — docs/06 §20 «active → pending_cancellation» (Cancelar, AC): solo el
+     * administrador de la cuenta. La suscripción sigue activa hasta el fin del periodo pagado; luego el proceso diario la
+     * pasa a «cancelada» (solo lectura y exportación durante la retención).
+     */
+    public function cancel(Request $request): JsonResponse
+    {
+        $d = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']],
+            ['reason.required' => 'Cuéntanos el motivo de la baja.', 'reason.min' => 'Cuéntanos el motivo de la baja.']);
+
+        return $this->changeCancellation('active', 'pending_cancellation', trim($d['reason']), 'subscription_cancel_requested', 'cancel_requested');
+    }
+
+    /** POST /me/subscription/cancel/revert — docs/06 §20 «pending_cancellation → active: revierte». */
+    public function revertCancel(): JsonResponse
+    {
+        return $this->changeCancellation('pending_cancellation', 'active', null, 'subscription_cancel_reverted', 'cancel_reverted');
+    }
+
+    private function changeCancellation(string $from, string $to, ?string $reason, string $action, string $kind): JsonResponse
+    {
+        $ctx = app(CompanyContext::class);
+        if ($ctx->roleCode !== 'account_admin') {
+            RoleHint::remember('sus.subscriptions.update');
+            throw ApiProblem::forbidden('Dar de baja la suscripción o revertir la baja lo hace solo el Administrador de cuenta.');
+        }
+        $db = DB::connection('platform');
+        $sub = $db->selectOne("select s.id, s.status, s.current_period_end, s.cancel_at, p.code as plan_code from subscriptions s join plans p on p.id = s.plan_id
+                                where s.company_id = ? and s.deleted_at is null order by (s.status not in ('cancelled')) desc, s.started_at desc limit 1", [$ctx->companyId]);
+        if (! $sub || $sub->status !== $from || $sub->plan_code === 'K') {
+            throw new ApiProblem(409, 'conflict', 'No se puede', $from === 'active'
+                ? 'Solo se puede dar de baja una suscripción activa (no una prueba, una con pago pendiente ni una que ya tiene la baja programada).'
+                : 'La suscripción no tiene una baja programada.');
+        }
+        $after = $to === 'pending_cancellation'
+            ? ['status' => $to, 'cancel_at' => $sub->current_period_end, 'cancel_reason' => $reason]
+            : ['status' => $to, 'cancel_at' => null, 'cancel_reason' => null];
+        $db->transaction(function () use ($db, $sub, $after, $action, $ctx) {
+            $db->update('update subscriptions set status = ?, cancel_at = ?, cancel_reason = ?, updated_by = ?, updated_at = now() where id = ?',
+                [$after['status'], $after['cancel_at'], $after['cancel_reason'], (string) auth()->id(), $sub->id]);
+            app(AccountsService::class)->audit((string) auth()->id(), $action, 'subscriptions', $sub->id,
+                ['company_id' => $ctx->companyId, 'before' => ['status' => $sub->status], 'after' => $after]);
+        });
+        $renewal = app(RenewalService::class);
+        if ($row = $renewal->row($sub->id)) {
+            $renewal->notifyAction($row, $kind);
+        }
+
+        return response()->json(['data' => ['status' => $to, 'cancel_at' => $after['cancel_at'], 'current_period_end' => $sub->current_period_end]]);
     }
 
     /** @return array<string, array{used: int|float, limit: ?int}> */

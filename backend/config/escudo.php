@@ -82,6 +82,15 @@ return [
         'reauth_minutes' => (int) env('MEDICAL_REAUTH_MINUTES', 15),
     ],
 
+    // Antivirus de los archivos subidos (docs/10 §6, docs/15 §2.2 contenedor «clamav»). Sin CLAMAV_HOST no se revisa
+    // (servidor sin el contenedor). Con él, todo archivo que llega a la API pasa por clamd antes de guardarse; si clamd no
+    // responde, la subida se rechaza («no pudimos revisar el archivo») en vez de guardar algo sin revisar.
+    'antivirus' => [
+        'host' => env('CLAMAV_HOST', ''),
+        'port' => (int) env('CLAMAV_PORT', 3310),
+        'timeout' => (int) env('CLAMAV_TIMEOUT', 30),
+    ],
+
     // Copias de seguridad lógicas cifradas (docs/15 §9). Las llaves y la contraseña viven solo en backend/.env.
     'backups' => [
         'disk' => env('BACKUP_DISK', 'backups'),

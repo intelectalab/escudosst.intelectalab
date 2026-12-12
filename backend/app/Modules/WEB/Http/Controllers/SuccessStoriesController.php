@@ -3,6 +3,8 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\UploadGuard;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -86,9 +88,9 @@ class SuccessStoriesController extends Controller
         $this->find($id);
 
         return response()->json(['data' => DB::connection('platform')->select(
-            "select g.media_id, g.caption, m.file_id, m.title, m.alt_text, m.width, m.height
+            'select g.media_id, g.caption, m.file_id, m.title, m.alt_text, m.width, m.height
                from success_story_media g join site_media m on m.id = g.media_id and m.deleted_at is null
-              where g.success_story_id = ? and g.deleted_at is null order by g.sort_order",
+              where g.success_story_id = ? and g.deleted_at is null order by g.sort_order',
             [$id]
         )]);
     }
@@ -242,7 +244,7 @@ class SuccessStoriesController extends Controller
             'file.max' => $isConsent ? 'La autorización debe pesar menos de 5 MB.' : 'El logo debe pesar menos de 1 MB.',
         ]);
         $file = $request->file('file');
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         $allowed = $isConsent
             ? ['application/pdf' => 'pdf', 'image/png' => 'png', 'image/jpeg' => 'jpg']
             : ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/avif' => 'avif'];
@@ -251,6 +253,7 @@ class SuccessStoriesController extends Controller
             $this->fail('file', ($isConsent ? 'La autorización debe ser PDF, PNG o JPG.' : 'El logo debe ser PNG, JPG, WEBP o AVIF.')." Este archivo es {$real} por dentro.");
         }
         $ext = $allowed[$mime];
+        ImageClean::uploaded($file, $mime);   // docs/10 §6: sin EXIF
         [$w, $h] = $ext === 'pdf' ? [null, null] : (@getimagesize($file->getRealPath()) ?: [null, null]);
 
         $assetKind = $isConsent ? 'story_consent' : 'story_logo';

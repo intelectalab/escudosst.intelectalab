@@ -124,6 +124,19 @@ services:
     restart: unless-stopped
     networks: [interna]
 
+  # Antivirus de las subidas (docs/10 §6, docs/15 §2.2). Opcional: necesita ~1,5 GB de memoria para sus firmas, así que
+  # no arranca solo. Se enciende con COMPOSE_PROFILES=antivirus y CLAMAV_HOST=clamav en deploy/backend.env; sin él la API
+  # guarda los archivos sin esta revisión (el resto de controles de subida siguen: tipo real, tamaño y re-codificación).
+  clamav:
+    <<: *hardening
+    image: clamav/clamav:1.4
+    profiles: ["antivirus"]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    mem_limit: ${MEM_CLAMAV:-2g}
+    restart: unless-stopped
+    networks: [interna]
+
   api:
     <<: *api-base
     command: ["php-fpm"]
@@ -202,3 +215,4 @@ volumes:
   redis_data:
   api_storage:
   medical_files:
+  clamav_db:

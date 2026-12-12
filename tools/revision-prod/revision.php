@@ -252,7 +252,17 @@ try {
         && in_array('PUT api/v1/internal/catalogs/company-roles/{code}', $routes, true));
     check('P16 Roles de las empresas: catálogo de permisos sin empresa', count(app(App\Modules\USR\Services\CustomRolesService::class)->catalog(false)) > 30);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P17...).
+    // ------------------------------------------------ P17: fotos sin EXIF, antivirus y baja de la suscripción (docs/10, docs/06 §20).
+    check('P17 La imagen del servidor lee WebP y la orientación EXIF', function_exists('imagecreatefromwebp') && function_exists('exif_read_data'));
+    $jpg = (function () { $i = imagecreatetruecolor(4, 4); ob_start(); imagejpeg($i); return (string) ob_get_clean(); })();
+    $exif = "\xFF\xD8\xFF\xE1".pack('n', 16)."Exif\0\0II*\0".pack('V', 8).substr($jpg, 2);
+    $clean = App\Core\Support\ImageClean::bytes($exif, 'image/jpeg');
+    check('P17 Las fotos se re-codifican sin EXIF', $clean !== null && ! str_contains($clean, "Exif\0\0"));
+    check('P17 Control de antivirus en las subidas (se enciende con CLAMAV_HOST)', class_exists(App\Core\Http\Middleware\ScanUploads::class));
+    check('P17 Mi suscripción: dar de baja y revertir', in_array('POST api/v1/me/subscription/cancel', $routes, true) && in_array('POST api/v1/me/subscription/cancel/revert', $routes, true));
+    check('P17 Plazos de retención de la baja (por definir)', (int) DB::connection('platform')->selectOne("select count(*) as n from legal_parameters where company_id is null and deleted_at is null and key in ('subscription_cancelled_retention_days', 'subscription_inactive_retention_days')")->n === 2);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P18...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

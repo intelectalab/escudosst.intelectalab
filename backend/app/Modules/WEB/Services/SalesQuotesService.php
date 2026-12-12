@@ -3,11 +3,15 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
 use App\Core\Support\Ruc;
+use App\Core\Support\UploadGuard;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\SubscriptionService;
 use App\Modules\SUS\Support\Pricing;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use Carbon\Carbon;
+use Dompdf\Dompdf;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -186,12 +190,12 @@ class SalesQuotesService
             }
             $this->db()->select("select pg_advisory_xact_lock(hashtext('sales_quotes_number'))");
             $year = now()->format('Y');
-            $next = (int) $this->db()->selectOne("select coalesce(max(substring(number from 10)::int), 0) + 1 as n from sales_quotes where number like ?", ["COT-{$year}-%"])->n;
+            $next = (int) $this->db()->selectOne('select coalesce(max(substring(number from 10)::int), 0) + 1 as n from sales_quotes where number like ?', ["COT-{$year}-%"])->n;
             $number = sprintf('COT-%s-%04d', $year, $next);
             $newId = $this->db()->selectOne(
-                "insert into sales_quotes (demo_request_id, contact_name, contact_email, contact_phone, billing_period, companies, annual_discount_pct,
+                'insert into sales_quotes (demo_request_id, contact_name, contact_email, contact_phone, billing_period, companies, annual_discount_pct,
                                            subtotal, discount_amount, total, valid_until, client_notes, internal_notes, created_by, number)
-                 values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::date, ?, ?, ?, ?) returning id",
+                 values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::date, ?, ?, ?, ?) returning id',
                 [...$row, $number]
             )->id;
             $this->accounts->audit($actor, 'quote_created', 'sales_quotes', $newId, ['number' => $number, 'total' => $row[9]]);
@@ -432,10 +436,11 @@ class SalesQuotesService
         if ($q->status !== 'accepted') {
             throw $this->conflict($q->status === 'payment_submitted' ? 'Ya recibimos tu constancia: la estamos revisando.' : 'Primero acepta la cotización.');
         }
-        $mime = \App\Core\Support\UploadGuard::realMime($file);
+        $mime = UploadGuard::realMime($file);
         if (! isset(self::EVIDENCE_MIMES[$mime])) {
             throw $this->invalid(['file' => ['Sube la constancia en PDF, JPG, PNG o WEBP.']]);
         }
+        ImageClean::uploaded($file, $mime);   // docs/10 §6: sin EXIF
         $fileId = $this->storeFile('payment_evidence', $mime, (string) file_get_contents($file->getRealPath()), 'constancia-'.$q->number.'.'.self::EVIDENCE_MIMES[$mime]);
         $this->db()->update(
             "update sales_quotes set status = 'payment_submitted', evidence_file_id = ?, payment_method = ?, payment_paid_on = ?::date,
@@ -669,7 +674,7 @@ class SalesQuotesService
             'q' => $q, 'companies' => json_decode($q->companies, true), 's' => $s, 'period' => $q->billing_period === 'annual' ? 'anual' : 'mensual',
             'issued' => now()->format('d/m/Y'), 'valid' => $this->date($q->valid_until), 'money' => fn ($v) => $v === null ? 'Por definir' : $this->money((float) $v),
         ])->render();
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper('A4');
         $dompdf->render();
@@ -740,7 +745,7 @@ class SalesQuotesService
 
     private function date(?string $d): string
     {
-        return $d ? \Carbon\Carbon::parse($d)->locale('es')->isoFormat('D [de] MMMM [de] YYYY') : '';
+        return $d ? Carbon::parse($d)->locale('es')->isoFormat('D [de] MMMM [de] YYYY') : '';
     }
 
     /** @param  array<string, list<string>>  $errors */

@@ -3,8 +3,11 @@
 namespace App\Modules\MAP;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\ImageClean;
+use App\Core\Support\UploadGuard;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -59,10 +62,11 @@ class PictogramsController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Ya existe un pictograma con ese código NTP.', ['errors' => ['ntp_code' => ['Ya existe un pictograma con ese código NTP.']]]);
         }
         if ($file = $request->file('image')) {
-            $mime = \App\Core\Support\UploadGuard::realMime($file);
+            $mime = UploadGuard::realMime($file);
             if (! in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
                 throw new ApiProblem(422, 'validation_failed', 'Revisa la imagen', 'La imagen debe ser PNG, JPG o WEBP.', ['errors' => ['image' => ['La imagen debe ser PNG, JPG o WEBP.']]]);
             }
+            ImageClean::uploaded($file, $mime, 'image');   // docs/10 §6: sin EXIF
             $fields['image_mime'] = $mime;
         }
         $actor = (string) auth()->id();
@@ -122,7 +126,7 @@ class PictogramsController extends Controller
         return $code !== '' && (bool) DB::selectOne('select 1 as ok from map_pictograms where marker_type = ? and upper(ntp_code) = upper(?) and is_active and image_data is not null and deleted_at is null', [$type, $code]);
     }
 
-    private function image(\Illuminate\Database\ConnectionInterface $db, string $id, bool $activeOnly): Response
+    private function image(ConnectionInterface $db, string $id, bool $activeOnly): Response
     {
         $p = Str::isUuid($id) ? $db->selectOne('select image_data, image_mime from map_pictograms where id = ? and deleted_at is null'.($activeOnly ? ' and is_active' : ''), [$id]) : null;
         if (! $p || $p->image_data === null) {
@@ -133,7 +137,7 @@ class PictogramsController extends Controller
         return response($bytes, 200, ['Content-Type' => $p->image_mime ?: 'image/png', 'Cache-Control' => 'private, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
     }
 
-    private function find(\Illuminate\Database\ConnectionInterface $db, string $id): object
+    private function find(ConnectionInterface $db, string $id): object
     {
         return (Str::isUuid($id) ? $db->selectOne('select * from map_pictograms where id = ? and deleted_at is null', [$id]) : null) ?? throw ApiProblem::notFound('El pictograma no existe.');
     }
