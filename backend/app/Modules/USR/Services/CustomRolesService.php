@@ -89,11 +89,14 @@ class CustomRolesService
         return ['roles' => $out['base'], 'custom_roles' => $out['custom'], 'modules' => $this->catalog(), 'actions' => self::ACTIONS];
     }
 
-    /** Permisos agrupados por módulo, con el estado del módulo en la empresa (feature_flags) y la marca médica. */
-    private function catalog(): array
+    /**
+     * Permisos agrupados por módulo, con el estado del módulo en la empresa (feature_flags) y la marca médica.
+     * Sin empresa (panel del Dueño, $forCompany = false) todos los módulos se muestran disponibles.
+     */
+    public function catalog(bool $forCompany = true): array
     {
         $tables = Registry::data()['resources'] ?? [];
-        $flags = array_column(DB::select('select module_code, mode from feature_flags where deleted_at is null'), 'mode', 'module_code');
+        $flags = $forCompany ? array_column(DB::select('select module_code, mode from feature_flags where deleted_at is null'), 'mode', 'module_code') : [];
         $byModule = [];
         foreach (DB::select('select code, module_code, resource, action, is_sensitive from permissions where deleted_at is null order by module_code, resource, action') as $p) {
             $byModule[trim($p->module_code)][] = [
@@ -111,14 +114,14 @@ class CustomRolesService
             if (! isset($byModule[$m->code])) {
                 continue;
             }
-            $mode = $flags[$m->code] ?? 'locked';
+            $mode = $forCompany ? ($flags[$m->code] ?? 'locked') : 'enabled';
             $out[] = ['code' => $m->code, 'number' => $m->number, 'name' => $m->name, 'mode' => $mode,
                 'available' => in_array($mode, ['enabled', 'read_only'], true), 'is_addon' => $m->plan_code === '+',
                 'permissions' => $byModule[$m->code]];
             unset($byModule[$m->code]);
         }
         foreach ($byModule as $code => $perms) {
-            $mode = $flags[$code] ?? 'locked';
+            $mode = $forCompany ? ($flags[$code] ?? 'locked') : 'enabled';
             $out[] = ['code' => $code, 'number' => '', 'name' => $code, 'mode' => $mode, 'available' => in_array($mode, ['enabled', 'read_only'], true),
                 'is_addon' => false, 'permissions' => $perms];
         }

@@ -247,7 +247,12 @@ try {
     check('P15 No permitido: nombra el rol que hace la acción (datos médicos → Médico ocupacional)',
         in_array('Médico ocupacional', array_column(App\Core\Auth\RoleHint::rolesFor(['vmd.surveillance_cases.read']), 'name'), true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P16...).
+    // ------------------------------------------------ P16: el Dueño define los permisos predeterminados de los roles de las empresas.
+    check('P16 Panel › Roles de las empresas: lista y edición solo del Dueño', in_array('GET api/v1/internal/catalogs/company-roles', $routes, true)
+        && in_array('PUT api/v1/internal/catalogs/company-roles/{code}', $routes, true));
+    check('P16 Roles de las empresas: catálogo de permisos sin empresa', count(app(App\Modules\USR\Services\CustomRolesService::class)->catalog(false)) > 30);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P17...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

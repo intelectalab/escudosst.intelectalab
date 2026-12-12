@@ -445,7 +445,7 @@ export function canQueueUpdate(table: string): boolean {
 
 /** Encola una operación de campo. Devuelve el id que el registro ya tiene en el dispositivo. */
 export async function enqueue(input: { entity: string; op?: "create" | "update"; payload: Record<string, unknown>; entity_id?: string; base_version?: number | null }): Promise<OutboxOp> {
-  if (input.op === "update" ? !canQueueUpdate(input.entity) : !canQueue(input.entity)) throw new ApiError(0, "network_error", "Sin conexión", "Este registro necesita conexión.");
+  if (input.op === "update" ? !canQueueUpdate(input.entity) : !canQueue(input.entity)) throw new ApiError(0, "network_error", "Sin conexión", "Sin conexión a internet: este registro necesita conexión para guardarse. Inténtalo cuando vuelva la señal.");
   const queued = await listOutbox();
   // RN-OFF-07: pasados offline_max_days sin sincronizar (contados desde la última sincronización o, si nunca sincronizó,
   // desde el registro pendiente más antiguo) no se aceptan nuevas capturas hasta sincronizar.

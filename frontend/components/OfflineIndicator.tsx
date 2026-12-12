@@ -5,7 +5,7 @@
 // con la cola local y la resolución de conflictos. Registra el service worker (app instalable) y, si la empresa
 // tiene el complemento OFF, el dispositivo y la cola offline. Sin OFF solo avisa que no hay conexión.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import {
   discardOp, listOutbox, loadConflicts, OFFLINE_ENTITIES, registerDevice, resolveConflict, retryOp, setOfflineContext,
@@ -84,6 +84,10 @@ export function OfflineIndicator() {
   const [ops, setOps] = useState<OutboxOp[]>([]);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  // Aviso breve al volver la señal: «Conexión restablecida» (y si se enviaron los pendientes).
+  const [back, setBack] = useState<string | null>(null);
+  const wasOnline = useRef<boolean | null>(null);
+  const pendingWhenOff = useRef(0);
 
   // App instalable: service worker en producción (en desarrollo, con localStorage escudo.sw = 1).
   useEffect(() => {
@@ -121,7 +125,32 @@ export function OfflineIndicator() {
     if (open) void refresh();
   }, [open, refresh, s?.pending, s?.rejected, s?.conflicts]);
 
+  useEffect(() => {
+    if (!s) return;
+    if (wasOnline.current === false && s.online) {
+      setBack(pendingWhenOff.current > 0 ? "Conexión restablecida: enviando lo que registraste sin señal." : "Conexión restablecida: ya puedes seguir trabajando con normalidad.");
+    }
+    if (!s.online) {
+      pendingWhenOff.current = s.pending;
+      setBack(null);
+    }
+    wasOnline.current = s.online;
+  }, [s]);
+
+  useEffect(() => {
+    if (!back) return;
+    const t = window.setTimeout(() => setBack(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [back]);
+
   if (!s) return null;
+  if (back && s.online && !s.syncing && s.pending === 0 && s.rejected === 0 && s.conflicts === 0) {
+    return (
+      <div className="mb-3 rounded-lg border border-ok/30 bg-ok-soft px-3 py-2 text-sm font-semibold text-ok" role="status" aria-live="polite">
+        {back}
+      </div>
+    );
+  }
   // docs/16 §3: aviso si el navegador no concedió el almacenamiento persistente o ya no tiene espacio para guardar.
   const storageWarn = enabled && (s.storageFull || s.persisted === false);
   const show = !s.online || s.syncing || s.pending > 0 || s.rejected > 0 || s.conflicts > 0 || storageWarn;
@@ -130,7 +159,7 @@ export function OfflineIndicator() {
   let text: string;
   if (!s.online) {
     text = !enabled
-      ? "Sin conexión — lo que registres no se guardará hasta recuperar la señal"
+      ? "Sin conexión a internet — lo que necesite guardarse en el servidor no se podrá hacer hasta que vuelva la señal"
       : `Sin conexión — ${s.pending} ${s.pending === 1 ? "registro" : "registros"} por sincronizar`;
   } else if (s.syncing) {
     text = `Sincronizando (${s.pending})…`;

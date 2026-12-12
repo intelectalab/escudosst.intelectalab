@@ -39,6 +39,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       { href: "/plataforma/planes", label: "Planes y módulos", icon: "tag", ready: true, section: "plans" },
       { href: "/plataforma/catalogos", label: "Catálogos globales", icon: "box", ready: true, section: "catalogs" },
+      { href: "/plataforma/roles-empresas", label: "Roles de las empresas", icon: "shield", ready: true, section: "catalogs" },
       { href: "/plataforma/proveedores", label: "Proveedores y claves", icon: "plug", ready: true, section: "providers" },
       { href: "/plataforma/asistente", label: "Asistente IA", icon: "sparkle", ready: true, section: "assistant" },
       { href: "/plataforma/sitio", label: "Sitio web", icon: "globe", ready: true, section: "site" },

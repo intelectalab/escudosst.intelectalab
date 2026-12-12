@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 
-type RoleRow = {
+export type RoleRow = {
   id: string;
   code: string;
   name: string;
@@ -32,12 +32,12 @@ type RoleRow = {
   optional_permissions?: string[];
 };
 type Perm = { code: string; resource: string; resource_label: string; action: string; action_label: string; is_sensitive: boolean; is_medical: boolean };
-type Mod = { code: string; number: string; name: string; mode: string; available: boolean; is_addon: boolean; permissions: Perm[] };
+export type Mod = { code: string; number: string; name: string; mode: string; available: boolean; is_addon: boolean; permissions: Perm[] };
 type Data = { roles: RoleRow[]; custom_roles: RoleRow[]; modules: Mod[]; actions: Record<string, string>; can: { create: boolean; update: boolean; delete: boolean } };
 
 /** Columnas fijas de la matriz; las demás acciones del catálogo salen como casillas extra. */
 const MAIN_ACTIONS: [string, string][] = [["read", "Ver"], ["create", "Crear"], ["update", "Editar"], ["delete", "Eliminar"], ["export", "Exportar"]];
-const SCOPES: Record<string, string> = { account: "Toda la cuenta", company: "Toda la empresa", scoped: "Sedes o áreas asignadas", own: "Solo lo suyo", platform: "Plataforma" };
+export const SCOPES: Record<string, string> = { account: "Toda la cuenta", company: "Toda la empresa", scoped: "Sedes o áreas asignadas", own: "Solo lo suyo", platform: "Plataforma" };
 const MODE: Record<string, [string, "ok" | "amber" | "na"]> = {
   enabled: ["Contratado", "ok"],
   read_only: ["Solo lectura", "amber"],
@@ -303,7 +303,7 @@ function RoleEditor({ editing, modules, canSave, onClose, onDone }: { editing: E
   );
 }
 
-function ModuleBlock({ mod, selected, optional, editable, medicalBase, onToggle }: { mod: Mod; selected: Set<string>; optional: Set<string>; editable: boolean; medicalBase: boolean; onToggle: (codes: string[], on: boolean) => void }) {
+export function ModuleBlock({ mod, selected, optional, editable, medicalBase, onToggle, hideMode = false }: { mod: Mod; selected: Set<string>; optional: Set<string>; editable: boolean; medicalBase: boolean; onToggle: (codes: string[], on: boolean) => void; hideMode?: boolean }) {
   const codes = mod.permissions.map((p) => p.code);
   const count = codes.filter((c) => selected.has(c)).length;
   const all = count === codes.length;
@@ -316,7 +316,7 @@ function ModuleBlock({ mod, selected, optional, editable, medicalBase, onToggle 
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <p className="font-semibold">{mod.number ? `${mod.number} · ` : ""}{mod.name}</p>
-          <Chip tone={tone}>{mod.is_addon && !mod.available ? "Complemento no contratado" : mode}</Chip>
+          {hideMode ? (mod.is_addon && <Chip tone="na">Complemento</Chip>) : <Chip tone={tone}>{mod.is_addon && !mod.available ? "Complemento no contratado" : mode}</Chip>}
           {count > 0 && !hasRead && <Chip tone="amber">Sin «Ver»: no se muestra en el menú</Chip>}
         </div>
         <div className="flex items-center gap-3 text-sm text-muted">

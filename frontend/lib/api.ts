@@ -48,7 +48,11 @@ export async function api<T>(path: string, { method = "GET", body, withCompany =
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "network_error", "Sin conexión", "No pudimos conectar con el servidor. Revisa que la API esté encendida.");
+    // Sin señal: la acción necesita internet. Con señal: el servidor no respondió (caída breve o red de la empresa).
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    throw new ApiError(0, "network_error", "Sin conexión", offline
+      ? "No hay conexión a internet: esta acción necesita conexión. Inténtalo de nuevo cuando vuelva la señal."
+      : "No pudimos comunicarnos con EscudoSST. Revisa tu conexión e inténtalo en un momento.");
   }
 
   if (res.status === 204) return undefined as T;

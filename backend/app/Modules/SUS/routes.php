@@ -10,8 +10,10 @@ use App\Modules\SUS\Http\Controllers\MySubscriptionController;
 use App\Modules\SUS\Http\Controllers\PlanCatalogController;
 use App\Modules\SUS\Http\Controllers\PlanModulesController;
 use App\Modules\SUS\Http\Controllers\PlatformNotificationsController;
+use App\Modules\SUS\Http\Controllers\PlatformReportsController;
 use App\Modules\SUS\Http\Controllers\PlatformSearchController;
 use App\Modules\SUS\Http\Controllers\ProvidersController;
+use App\Modules\SUS\Http\Controllers\RoleTemplatesController;
 use App\Modules\SUS\Http\Controllers\SpecialistCatalogsController;
 use App\Modules\SUS\Http\Controllers\SubscriptionsController;
 use App\Modules\SUS\Http\Controllers\SupportTicketsController;
@@ -31,6 +33,9 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::get('providers', [ProvidersController::class, 'index']);
     Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware('platform.owner');
     Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware(['platform.owner', 'throttle:10,1']);
+    // M-USR · Roles de las empresas: el Dueño define los permisos predeterminados de cada rol base (Soporte solo ve).
+    Route::get('catalogs/company-roles', [RoleTemplatesController::class, 'index']);
+    Route::put('catalogs/company-roles/{code}', [RoleTemplatesController::class, 'update'])->where('code', '[a-z_]{2,40}')->middleware('platform.owner');
     // SCR-SUS-01 · Planes y módulos
     Route::get('plans', [PlanModulesController::class, 'index']);
     // docs/05 §1: planes, cuentas, cobros y catálogos globales los cambia el Dueño; Soporte solo consulta (sus.subscriptions.view).
@@ -49,8 +54,8 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::get('billing', [BillingController::class, 'index']);
     Route::get('metrics', [MetricsController::class, 'index']);
     // M-SUS §11: cuentas por plan; altas y bajas · comprobantes por periodo (Excel).
-    Route::get('reports/accounts.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'accounts'])->middleware(['platform.owner', 'throttle:20,1']);
-    Route::get('reports/invoices.xlsx', [\App\Modules\SUS\Http\Controllers\PlatformReportsController::class, 'invoices'])->middleware(['platform.owner', 'throttle:20,1']);
+    Route::get('reports/accounts.xlsx', [PlatformReportsController::class, 'accounts'])->middleware(['platform.owner', 'throttle:20,1']);
+    Route::get('reports/invoices.xlsx', [PlatformReportsController::class, 'invoices'])->middleware(['platform.owner', 'throttle:20,1']);
 
     // SCR-SUS-08 · Catálogos globales
     Route::prefix('catalogs')->group(function () {
