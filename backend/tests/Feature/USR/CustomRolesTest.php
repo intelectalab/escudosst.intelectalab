@@ -212,3 +212,24 @@ it('no elimina un rol con personas activas salvo que se reasignen', function () 
     $free = $this->postJson('/api/v1/company/roles', ['base_role_code' => 'sst_supervisor', 'name' => 'Rol sin uso', 'permissions' => array_slice($sup, 0, 2)], crH())->json('data.id');
     $this->deleteJson("/api/v1/company/roles/{$free}", [], crH())->assertOk()->assertJsonPath('data.reassigned', 0);
 });
+
+it('los permisos que la ficha da «si se habilita» no vienen con el rol base, pero el administrador los puede sumar en un rol propio', function () {
+    $h = crH();
+    $data = crManage($h);
+    $worker = crBase($data, 'worker');
+    $auditor = crBase($data, 'external_auditor');
+    expect($worker['optional_permissions'])->toContain('obs.behavior_observations.create')
+        ->and($worker['permissions'])->not->toContain('obs.behavior_observations.create')
+        ->and($auditor['optional_permissions'])->toContain('aui.audit_findings.create')
+        ->and($auditor['permissions'])->not->toContain('aui.audit_findings.create');
+
+    // Trabajador que observa a pares (M-OBS): permisos del base + los opcionales elegidos.
+    $this->postJson('/api/v1/company/roles', ['base_role_code' => 'worker', 'name' => 'Trabajador observador',
+        'permissions' => array_merge($worker['permissions'], ['obs.behavior_observations.read', 'obs.behavior_observations.create'])], $h)->assertCreated();
+    // Auditor que registra hallazgos (M-AUI).
+    $this->postJson('/api/v1/company/roles', ['base_role_code' => 'external_auditor', 'name' => 'Auditor con hallazgos',
+        'permissions' => array_merge($auditor['permissions'], ['aui.audit_findings.create'])], $h)->assertCreated();
+    // Lo que no es opcional del rol sigue sin poder sumarse.
+    $this->postJson('/api/v1/company/roles', ['base_role_code' => 'external_auditor', 'name' => 'Auditor que aprueba',
+        'permissions' => array_merge($auditor['permissions'], ['aui.audits.update'])], $h)->assertStatus(422)->assertJsonPath('type', 'exceeds_base_role');
+});

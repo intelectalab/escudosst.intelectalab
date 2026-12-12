@@ -28,6 +28,8 @@ type RoleRow = {
   is_custom: boolean;
   members: number;
   permissions: string[];
+  /** Permisos que la ficha da al rol solo «si se habilita»: el rol base no los trae, un rol personalizado puede sumarlos. */
+  optional_permissions?: string[];
 };
 type Perm = { code: string; resource: string; resource_label: string; action: string; action_label: string; is_sensitive: boolean; is_medical: boolean };
 type Mod = { code: string; number: string; name: string; mode: string; available: boolean; is_addon: boolean; permissions: Perm[] };
@@ -184,7 +186,8 @@ function RoleEditor({ editing, modules, canSave, onClose, onDone }: { editing: E
   const [detail, setDetail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const editable = canSave && editing.kind !== "view";
-  const inBase = useMemo(() => new Set(base.permissions), [base]);
+  const optional = useMemo(() => new Set(base.optional_permissions ?? []), [base]);
+  const inBase = useMemo(() => new Set([...base.permissions, ...(base.optional_permissions ?? [])]), [base]);
 
   // Solo los módulos donde el rol base tiene algún permiso: lo demás nunca se puede dar.
   const shown = useMemo(() => {
@@ -245,7 +248,7 @@ function RoleEditor({ editing, modules, canSave, onClose, onDone }: { editing: E
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted">
-            {selected.size} de {base.permissions.length} permiso(s) del rol base
+            {selected.size} de {base.permissions.length} permiso(s) del rol base{optional.size ? ` (+${optional.size} opcional(es))` : ""}
             {removedFromBase > 0 && editing.kind !== "view" ? ` · ${removedFromBase} quitado(s)` : ""}
             {role && (added || removed) ? ` · cambios: +${added} / −${removed}` : ""}
           </p>
@@ -285,16 +288,22 @@ function RoleEditor({ editing, modules, canSave, onClose, onDone }: { editing: E
             </label>
           )}
         </div>
+        {optional.size > 0 && (
+          <p className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">
+            Los permisos marcados «Opcional» no vienen con «{base.name}»: la ficha del módulo los da solo si la empresa lo habilita.
+            {editing.kind === "view" ? " Para darlos, crea un rol personalizado a partir de este rol y márcalos." : " Márcalos si este rol debe tenerlos."}
+          </p>
+        )}
         {shown.length === 0 && <EmptyState icon="search" text="No hay permisos con ese filtro." />}
         {shown.map((m) => (
-          <ModuleBlock key={m.code} mod={m} selected={selected} editable={editable} medicalBase={base.is_medical} onToggle={toggle} />
+          <ModuleBlock key={m.code} mod={m} selected={selected} optional={optional} editable={editable} medicalBase={base.is_medical} onToggle={toggle} />
         ))}
       </div>
     </Modal>
   );
 }
 
-function ModuleBlock({ mod, selected, editable, medicalBase, onToggle }: { mod: Mod; selected: Set<string>; editable: boolean; medicalBase: boolean; onToggle: (codes: string[], on: boolean) => void }) {
+function ModuleBlock({ mod, selected, optional, editable, medicalBase, onToggle }: { mod: Mod; selected: Set<string>; optional: Set<string>; editable: boolean; medicalBase: boolean; onToggle: (codes: string[], on: boolean) => void }) {
   const codes = mod.permissions.map((p) => p.code);
   const count = codes.filter((c) => selected.has(c)).length;
   const all = count === codes.length;
@@ -344,6 +353,7 @@ function ModuleBlock({ mod, selected, editable, medicalBase, onToggle }: { mod: 
                       aria-label={`${label}: ${p.action_label}`} />
                     {text}
                     {p.is_sensitive && <span className="text-[10px] font-bold text-bad">{p.is_medical ? "Médico" : "Sensible"}</span>}
+                    {optional.has(p.code) && <span className="text-[10px] font-bold text-amber-ink">Opcional</span>}
                   </label>
                 );
               };

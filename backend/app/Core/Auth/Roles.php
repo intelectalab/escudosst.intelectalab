@@ -19,6 +19,19 @@ final class Roles
     public const DERIVABLE = ['account_admin', 'consultant', 'sst_manager', 'sst_supervisor', 'committee_member', 'management', 'area_lead',
         'occupational_doctor', 'health_staff', 'hr', 'trainer', 'external_learner', 'worker', 'contractor_admin', 'external_auditor'];
 
+    /**
+     * Permisos que la ficha del módulo da al rol solo «si se habilita» y que docs/05 §3-§4 no le da por defecto: el rol base
+     * no los trae, pero el administrador de la cuenta puede sumarlos en un rol personalizado derivado de ese rol
+     * (App\Modules\USR\Services\CustomRolesService). Así decide la empresa, rol por rol.
+     *  - worker: M-OBS («puede observar a pares si se habilita») y M-EQE (reporta un equipo dañado escaneando su QR).
+     *  - external_auditor: M-AUI (ejecuta la auditoría asignada y registra hallazgos); docs/05 §2 lo deja en lectura.
+     */
+    public const OPTIONAL_PERMISSIONS = [
+        'worker' => ['obs.behavior_observations.read', 'obs.behavior_observations.create', 'obs.behavior_observation_items.read', 'obs.behavior_observation_items.create',
+            'eqe.emergency_equipment.read', 'eqe.equipment_checks.read', 'eqe.equipment_checks.create'],
+        'external_auditor' => ['aui.audit_checklist_items.update', 'aui.audit_findings.create'],
+    ];
+
     /** Módulos cuyos permisos sensibles son datos de salud (RN-USR-03): solo en roles derivados de un rol médico. */
     public const MEDICAL_MODULES = ['EMO', 'VMD', 'DES', 'PSI', 'VUL'];
 

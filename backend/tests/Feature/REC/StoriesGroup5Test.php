@@ -122,3 +122,14 @@ it('Soporte prepara en el sitio web, pero no publica, no responde reclamos ni ca
     $id = $this->postJson('/api/v1/internal/site/testimonials', $t + ['status' => 'pending'], $h)->assertCreated()->json('data.id');
     DB::connection('platform')->update("update site_testimonials set deleted_at = now(), status = 'hidden' where id = ?", [$id]);
 });
+
+it('la línea base y el mapa de riesgos se aprueban con su permiso; sin él, el Jefe SST no los aprueba', function () {
+    $has = fn (string $role, string $code) => (bool) DB::connection('platform')->selectOne('select 1 as ok from role_permissions rp join roles r on r.id = rp.role_id
+        join permissions p on p.id = rp.permission_id where r.account_id is null and r.code = ? and p.code = ?', [$role, $code]);
+    expect($has('sst_supervisor', 'lba.baseline_assessments.approve'))->toBeTrue()
+        ->and($has('sst_manager', 'map.risk_maps.approve'))->toBeTrue();
+    g5Perm('sst_manager', 'map.risk_maps.approve', false);
+    $m = collect($this->getJson('/api/v1/records/MAP', $this->h)->assertOk()->json('resources'))->firstWhere('table', 'risk_maps');
+    $opt = collect(collect($m['fields'])->firstWhere('name', 'status')['options'])->firstWhere('value', 'approved');
+    expect($m['can']['approve'])->toBeFalse()->and($opt['disabled'])->toBeTrue();
+});

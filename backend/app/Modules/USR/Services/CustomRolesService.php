@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 /**
  * Roles personalizados de la cuenta (M-USR SCR-USR-04, RN-USR-03, RN-USR-09, docs/05):
  *  - derivan de un rol base (base_role_code) y heredan su alcance (scope_level), si es médico y si pide doble factor;
- *  - sus permisos son un subconjunto de los del rol base;
+ *  - sus permisos son un subconjunto de los del rol base, más los opcionales que la ficha le da «si se habilita» (Roles::OPTIONAL_PERMISSIONS);
  *  - los permisos médicos sensibles solo existen en roles derivados de un rol médico (occupational_doctor, health_staff);
  *  - los roles base no se editan ni se borran;
  *  - se borran (lógico) solo si nadie los usa en las empresas de la cuenta, o reasignando a esas personas a otro rol.
@@ -78,6 +78,7 @@ class CustomRolesService
                 'base_role_code' => $r->base_role_code, 'base_role_name' => $baseName[$r->base_role_code] ?? $r->base_role_code,
                 'scope_level' => $r->scope_level, 'is_medical' => (bool) $r->is_medical, 'requires_mfa' => (bool) $r->requires_mfa,
                 'is_custom' => (bool) $r->is_custom, 'members' => $members[$r->id] ?? 0, 'permissions' => $perms[$r->id] ?? [],
+                'optional_permissions' => $r->is_custom ? [] : (Roles::OPTIONAL_PERMISSIONS[$r->code] ?? []),
                 'updated_at' => $r->updated_at,
             ];
             $out[$r->is_custom ? 'custom' : 'base'][] = $row;
@@ -313,7 +314,8 @@ class CustomRolesService
                 'Los permisos con datos médicos sensibles ('.implode(', ', array_slice($medical, 0, 5)).') solo pueden estar en un rol derivado de un rol médico ('.self::MEDICAL_BASES.'). «'.$base->name.'» no es un rol médico.',
                 ['errors' => ['permissions' => ['Quita los permisos médicos sensibles: '.implode(', ', array_slice($medical, 0, 5)).'.']], 'medical_permissions' => $medical]);
         }
-        $extra = array_values(array_diff($codes, array_keys($basePerms)));
+        // Los opcionales del rol base (Roles::OPTIONAL_PERMISSIONS) también se pueden elegir.
+        $extra = array_values(array_diff($codes, array_keys($basePerms), Roles::OPTIONAL_PERMISSIONS[$base->code] ?? []));
         if ($extra) {
             throw new ApiProblem(422, 'exceeds_base_role', 'Excede el rol base',
                 'Un rol personalizado no puede tener permisos que su rol base («'.$base->name.'») no tiene: '.implode(', ', array_slice($extra, 0, 5)).(count($extra) > 5 ? '…' : '').'.',

@@ -234,7 +234,16 @@ try {
         && ! App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'answer')
         && App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'note'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P14...).
+    // ------------------------------------------------ P14: permisos opcionales que elige el administrador; línea base y mapa con permiso.
+    check('P14 Roles: trabajador y auditor externo traen permisos opcionales para un rol propio',
+        in_array('obs.behavior_observations.create', App\Core\Auth\Roles::OPTIONAL_PERMISSIONS['worker'] ?? [], true)
+        && in_array('aui.audit_findings.create', App\Core\Auth\Roles::OPTIONAL_PERMISSIONS['external_auditor'] ?? [], true)
+        && ! $rp('external_auditor', 'aui.audit_findings.create'));
+    check('P14 Línea base y mapa de riesgos: se aprueban con su permiso (comité, supervisor y Jefe SST)',
+        isset(App\Modules\REC\RecordsService::APPROVAL_STATES['baseline_assessments'], App\Modules\REC\RecordsService::APPROVAL_STATES['risk_maps'])
+        && $rp('sst_supervisor', 'lba.baseline_assessments.approve') && $rp('committee_member', 'map.risk_maps.approve') && $rp('sst_manager', 'map.risk_maps.approve'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P15...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

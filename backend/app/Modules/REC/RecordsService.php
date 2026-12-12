@@ -64,11 +64,11 @@ final class RecordsService
     /**
      * docs/05 §2 nivel «A» y la tabla de permisos de cada ficha: pasar el registro a estos estados es aprobar y exige
      * «<módulo>.<tabla>.approve», no basta poder editar (M-PET RN-PET-02, M-INV, M-MOC, M-MAG). El plan, el PASST, el programa
-     * de capacitación y el RISST no van aquí: los aprueba el comité en sesión o el supervisor con su firma, y quien lo registra
+     * de capacitación y el RISST no van aquí (M-LBA y M-MAP sí: los aprueba el comité o el supervisor, y hoy también el Jefe SST; la cuenta puede quitárselo con un rol personalizado): los aprueba el comité en sesión o el supervisor con su firma, y quien lo registra
      * debe citar esa sesión o tener esa firma (ImprovementRules, ProgramRules, DocsFieldRules).
      */
     public const APPROVAL_STATES = [
-        'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'],
+        'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'], 'baseline_assessments' => ['approved'], 'risk_maps' => ['approved'],
     ];
 
     /**
