@@ -3,6 +3,8 @@
 // M-SUN: generación del expediente en segundo plano (docs/08 §12: 202 y estado consultable), RN-SUN-07 (la constancia de
 // aptitud entra solo con la aprobación del médico ocupacional) y RN-SUN-03 (obligación sin módulo evaluada con evidencias de DOC).
 
+use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\SUN\BuildDossierJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -17,7 +19,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         DB::connection('platform')->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function sunAs(callable $fn): mixed
@@ -38,7 +40,7 @@ function sunDoctor(): array
         DB::insert("insert into memberships (company_id, user_id, role_id, status, accepted_at) values (?, ?, ?, 'active', now()) on conflict do nothing", [ANDINAS_ID, $uid, $role]);
     });
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 
     return authHeaders(tokenFor(ESENCIAL_EMAIL), ANDINAS_ID);
 }
@@ -58,7 +60,7 @@ it('responde 202 con el enlace de estado y arma el expediente en la cola', funct
 
     // El trabajador de la cola lo arma fuera de la petición (empresa y usuario fijados por el propio trabajo) y avisa.
     $uid = DB::selectOne('select id from app_auth_lookup_user(?)', [PROFESIONAL_EMAIL])->id;
-    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    app()->forgetInstance(CompanyContext::class);
     (new BuildDossierJob($d, ANDINAS_ID, $uid))->handle();
     $s = $this->getJson("/api/v1/sun/dossiers/{$d}/status", $this->h)->assertOk()->assertJsonPath('data.pending', false);
     expect($s->json('data.status'))->toBe('ready')
@@ -96,7 +98,7 @@ it('la constancia de aptitud entra al expediente solo con la aprobación del mé
 
     // Al volver a armar se conserva la aprobación de la misma aptitud.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $again = collect(sunBuild($d, [], $this->h)->json('data.items'))->firstWhere('code', 'W3');
     expect($again['status'])->toBe('included');
     $audit = sunAs(fn () => DB::selectOne("select count(*) as n from audit_logs where entity_type = 'dossier_items' and entity_id = ? and action = 'approve'", [$item['id']])->n);
@@ -117,7 +119,7 @@ it('el médico puede no aprobar la constancia y queda excluida con el motivo', f
 
 it('una obligación sin el módulo contratado se evalúa con los documentos vinculados en DOC y nunca se da por cumplida', function () {
     DB::connection('platform')->update("update feature_flags set mode = 'locked' where company_id = ? and module_code = 'MRL'", [ANDINAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $legal = fn () => collect($this->getJson('/api/v1/sun/diagnosis', $this->h)->assertOk()->json('data.areas'))->firstWhere('code', 'legal');
     $a = $legal();
     expect($a['no_module'])->toBeTrue()->and($a['pct'])->toBe(0)->and($a['result'])->toBe('fails')->and($a['evidence'])->toBe([])
@@ -125,7 +127,7 @@ it('una obligación sin el módulo contratado se evalúa con los documentos vinc
 
     $uid = DB::selectOne('select id from app_auth_lookup_user(?)', [PROFESIONAL_EMAIL])->id;
     $doc = sunAs(function () use ($uid) {
-        $cat = DB::selectOne("select id from document_categories where deleted_at is null and (company_id = ? or company_id is null) limit 1", [ANDINAS_ID])?->id
+        $cat = DB::selectOne('select id from document_categories where deleted_at is null and (company_id = ? or company_id is null) limit 1', [ANDINAS_ID])?->id
             ?? DB::selectOne("insert into document_categories (company_id, code, name) values (?, ?, 'Categoría SUN') returning id", [ANDINAS_ID, 'SUN-C-'.random_int(1000, 999999)])->id;
         $doc = DB::selectOne("insert into documents (company_id, category_id, code, title, status) values (?, ?, ?, 'Matriz legal en Excel', 'active') returning id",
             [ANDINAS_ID, $cat, 'SUN-DOC-'.random_int(1000, 999999)])->id;
@@ -152,6 +154,6 @@ it('una obligación sin el módulo contratado se evalúa con los documentos vinc
     foreach ($this->flags as $f) {
         DB::connection('platform')->update('update feature_flags set mode = ? where id = ?', [$f->mode, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     expect($legal()['no_module'])->toBe(! in_array($this->flags[0]->mode ?? 'locked', ['enabled', 'read_only'], true));
 });

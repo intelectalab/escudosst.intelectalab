@@ -3,6 +3,7 @@
 // Mapa de riesgos (M-MAP): leyenda de la vista principal y del afiche con ubicación, tipo y fila IPERC vinculada.
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -24,15 +25,15 @@ it('devuelve la leyenda con la ubicación y el IPERC vinculado de cada pictogram
         'hazard' => 'Partes móviles', 'risk' => 'Atrapamiento', 'probability_detail' => ['exposed_people' => 2, 'procedures' => 2, 'training' => 2, 'exposure' => 3],
         'severity_value' => 2], $h)->assertCreated()->json('data.id');
     // RN-MAP-01: el peligro se liga a una fila del IPERC vigente.
-    \Illuminate\Support\Facades\DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    \Illuminate\Support\Facades\DB::update("update iperc_versions set status = 'current', approved_at = now() where id = ?", [$version]);
-    \Illuminate\Support\Facades\DB::update('update iperc_matrices set current_version_id = ? where id = ?', [$version, $matrix]);
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    DB::update("update iperc_versions set status = 'current', approved_at = now() where id = ?", [$version]);
+    DB::update('update iperc_matrices set current_version_id = ? where id = ?', [$version, $matrix]);
 
-    \Illuminate\Support\Facades\DB::insert("insert into iperc_controls (company_id, iperc_row_id, hierarchy, description, status) values (?, ?, 'engineering', 'Guarda fija en la prensa', 'existing')", [HUAYLAS_ID, $row]);
+    DB::insert("insert into iperc_controls (company_id, iperc_row_id, hierarchy, description, status) values (?, ?, 'engineering', 'Guarda fija en la prensa', 'existing')", [HUAYLAS_ID, $row]);
     $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'hazard', 'x_pct' => 20, 'y_pct' => 30, 'label' => 'Riesgo mecánico',
         'iperc_row_id' => $row], $h)->assertCreated();
     // RN-MAP-08: el extintor vencido se marca para pintarlo en rojo también en el teléfono y en el afiche.
-    $eq = \Illuminate\Support\Facades\DB::selectOne("insert into emergency_equipment (company_id, code, equipment_type, site_id, next_recharge_on) values (?, 'EXT-V', 'fire_extinguisher', ?, current_date - 3) returning id", [HUAYLAS_ID, $site])->id;
+    $eq = DB::selectOne("insert into emergency_equipment (company_id, code, equipment_type, site_id, next_recharge_on) values (?, 'EXT-V', 'fire_extinguisher', ?, current_date - 3) returning id", [HUAYLAS_ID, $site])->id;
     $this->postJson('/api/v1/records/MAP/risk_map_markers', ['risk_map_id' => $map, 'marker_type' => 'fire', 'x_pct' => 70, 'y_pct' => 70, 'label' => 'Extintor',
         'emergency_equipment_id' => $eq], $h)->assertCreated();
 

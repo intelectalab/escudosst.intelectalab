@@ -5,6 +5,7 @@
 // módulos no entra a los demás ni los ve en el menú; un usuario sin alcance ve toda la empresa.
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -221,10 +222,10 @@ it('los endpoints propios que reciben un id responden 404 fuera del alcance y 20
 it('los avisos por rol de un registro de sede llegan solo a quien tiene esa sede en su alcance', function () {
     $s = scpSetup();
     $uid = scpDb(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [ESENCIAL_EMAIL])->id);
-    $toA = scpDb(fn () => \App\Modules\NOT\Notify::roles(['sst_supervisor'], 'inspections', $s['ins_a']));
-    $toB = scpDb(fn () => \App\Modules\NOT\Notify::roles(['sst_supervisor'], 'inspections', $s['ins_b']));
-    $siteB = scpDb(fn () => \App\Modules\NOT\Notify::siteTeam(['sst_supervisor'], $s['b']));
-    $all = scpDb(fn () => \App\Modules\NOT\Notify::roles(['sst_supervisor']));
+    $toA = scpDb(fn () => Notify::roles(['sst_supervisor'], 'inspections', $s['ins_a']));
+    $toB = scpDb(fn () => Notify::roles(['sst_supervisor'], 'inspections', $s['ins_b']));
+    $siteB = scpDb(fn () => Notify::siteTeam(['sst_supervisor'], $s['b']));
+    $all = scpDb(fn () => Notify::roles(['sst_supervisor']));
     expect($toA)->toContain($uid)
         ->and($toB)->not->toContain($uid)
         ->and($siteB)->not->toContain($uid)

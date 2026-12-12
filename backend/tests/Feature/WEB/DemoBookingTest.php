@@ -5,8 +5,10 @@
 
 use App\Modules\WEB\Mail\SiteRequestMail;
 use App\Modules\WEB\Services\DemoService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -29,7 +31,7 @@ it('ofrece horarios libres y un mismo horario no se reserva dos veces', function
     $slot = $slots['slots'][0]['starts_at'];
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot, ['privacy_consent' => false]))->assertStatus(422)->assertJsonValidationErrors('privacy_consent');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot, ['meeting_provider' => 'phone']))->assertStatus(422)->assertJsonValidationErrors('phone');
-    $r = $this->postJson('/api/v1/public/demo/book', bookingForm($slot), ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid7()])->assertCreated()->json('data');
+    $r = $this->postJson('/api/v1/public/demo/book', bookingForm($slot), ['Idempotency-Key' => (string) Str::uuid7()])->assertCreated()->json('data');
     expect($r['manage_token'])->toHaveLength(48)->and($r['host_name'])->toBe('Asesora Comercial');
     Mail::assertSent(SiteRequestMail::class, fn ($m) => $m->hasTo('ana@visita.test') && $m->ics !== null && str_contains($m->ics[0], 'BEGIN:VEVENT'));
 
@@ -49,7 +51,7 @@ it('el visitante gestiona su cita con el enlace; uno falso responde igual que un
     $this->get("/api/v1/public/demo/manage/{$token}/ics")->assertOk()->assertHeader('Content-Type', 'text/calendar; charset=UTF-8');
 
     $this->postJson("/api/v1/public/demo/manage/{$token}/reschedule", ['starts_at' => $slots[2]['starts_at']])->assertOk();
-    expect(substr($this->getJson("/api/v1/public/demo/manage/{$token}")->json('data.starts_at'), 0, 16))->toBe(substr(\Illuminate\Support\Carbon::parse($slots[2]['starts_at'])->toIso8601String(), 0, 16));
+    expect(substr($this->getJson("/api/v1/public/demo/manage/{$token}")->json('data.starts_at'), 0, 16))->toBe(substr(Carbon::parse($slots[2]['starts_at'])->toIso8601String(), 0, 16));
     $this->postJson("/api/v1/public/demo/manage/{$token}/cancel", ['reason' => 'Cambio de planes'])->assertOk();
     // RN-WEB-71: cancelada, el enlace deja de servir y responde igual que uno inexistente.
     $this->getJson("/api/v1/public/demo/manage/{$token}")->assertNotFound();

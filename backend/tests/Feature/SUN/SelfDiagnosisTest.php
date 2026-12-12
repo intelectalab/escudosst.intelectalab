@@ -3,6 +3,7 @@
 // M-SUN: autodiagnóstico guardado con gravedad por obligación y puntaje ponderado (RN-SUN-01/02), aviso de brecha muy grave
 // (§10), posición por mes (§11) y copia congelada del expediente (RN-SUN-05, criterio 3).
 
+use App\Modules\SUN\DossierBuilder;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -48,7 +49,7 @@ it('el expediente conserva la copia congelada aunque cambie el registro de orige
     // Un ítem que apunta a un registro real (la empresa de prueba casi no tiene datos): se congela igual que al armar.
     $rep = $this->postJson('/api/v1/records/ACT/substandard_reports', ['report_type' => 'suggestion', 'description' => 'Registro del expediente'], $this->h)->assertCreated()->json('data.id');
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
-    [$snap, $hash] = \App\Modules\SUN\DossierBuilder::snapshot('substandard_reports', $rep);
+    [$snap, $hash] = DossierBuilder::snapshot('substandard_reports', $rep);
     expect($hash)->toBe(hash('sha256', $snap));
     DB::update("update dossier_items set source_type = 'substandard_reports', source_id = ?, snapshot = ?::jsonb, snapshot_hash = ?, frozen_at = now() where id = ?", [$rep, $snap, $hash, $item['id']]);
 

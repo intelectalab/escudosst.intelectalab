@@ -12,6 +12,7 @@
 
 use App\Core\Support\Xlsx;
 use App\Modules\USR\Mail\AccountInvitationMail;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -238,10 +240,10 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     [$g] = qajInvite($admin, $cid, 'gerencia', 'management', 'Gerardo Gerencia Ríos');
     // Gerencia aprueba con el código que llega a su correo (firma OTP); sin código, no.
     $this->patchJson("/api/v1/records/POL/sst_policies/{$pol}", ['status' => 'approved'], $g)->assertStatus(422)->assertJsonValidationErrors('status');
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $this->postJson("/api/v1/pol/policies/{$pol}/approval-code", [], $g)->qaStatus(200);
     $polCode = null;
-    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, function ($m) use (&$polCode) {
+    Mail::assertSent(SiteRequestMail::class, function ($m) use (&$polCode) {
         $polCode = $m->rows[0][1];
 
         return true;
@@ -284,6 +286,10 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     $obj = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => $year, 'code' => 'OBJ-1', 'title' => 'Cero accidentes incapacitantes'], $a)->qaStatus(201)
         ->assertJsonPath('data.policy_id', $pol)->json('data.id');
     $this->patchJson("/api/v1/records/PAS/program_activities/{$act}", ['objective_id' => $obj], $a)->qaStatus(200);
+    // M-PAS §4: sin comité, el PASST lleva la firma del Supervisor SST.
+    if (DB::selectOne('select sst_model from companies where id = ?', [$cid])->sst_model !== 'committee') {
+        supervisorSignsForTests($cid, 'annual_programs', $prog);
+    }
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $a)->qaStatus(200);
     // RN-PLA-03: con Supervisor SST el plan lleva su firma; con Comité, la sesión con quórum.
     DB::select("select set_config('app.company_id', ?, false)", [$cid]);
@@ -303,7 +309,7 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", ['status' => 'in_review'], $a)->qaStatus(200);
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$plan}", $planPatch, $a)->qaStatus(200);
     // La ejecución lleva su evidencia (RN-PAS-04).
-    $acta = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('acta.pdf', 20, 'application/pdf'), 'module' => 'PAS'], $a + ['Accept' => 'application/json'])->qaStatus(201)->json('data.id');
+    $acta = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('acta.pdf', 20, 'application/pdf'), 'module' => 'PAS'], $a + ['Accept' => 'application/json'])->qaStatus(201)->json('data.id');
     $this->postJson('/api/v1/records/PAS/activity_executions', ['activity_id' => $act, 'executed_on' => $today, 'quantity' => 1, 'description' => 'Primera inspección',
         'evidence_file_id' => $acta], $a)->qaStatus(201);
     expect($this->getJson("/api/v1/records/PAS/annual_programs/{$prog}", $a)->json('data.status'))->toBe('in_execution');
@@ -467,7 +473,7 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     expect($types)->not->toBeEmpty();
     foreach ($types as $type) {
         $x = $this->get("/api/v1/reg/{$type}.xlsx?from={$year}-01-01&to={$year}-12-31", $a);
-        expect($x->status())->toBe(200, "registro {$type}")->and(substr((string) ($x->baseResponse instanceof \Symfony\Component\HttpFoundation\StreamedResponse ? $x->streamedContent() : $x->getContent()), 0, 2))->toBe('PK');
+        expect($x->status())->toBe(200, "registro {$type}")->and(substr((string) ($x->baseResponse instanceof StreamedResponse ? $x->streamedContent() : $x->getContent()), 0, 2))->toBe('PK');
     }
 
     // ------------------------------------------------------------ 18. Modo SUNAFIL: autodiagnóstico, expediente y enlace público

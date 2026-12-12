@@ -5,7 +5,15 @@
 // Las rutas con parámetros usan el primer registro de la empresa; si no hay uno, la ruta se omite con el motivo.
 
 use App\Core\Auth\Permissions;
+use Illuminate\Foundation\Bootstrap\BootProviders;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
+use Illuminate\Foundation\Bootstrap\LoadEnvironmentVariables;
+use Illuminate\Foundation\Bootstrap\RegisterFacades;
+use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Facade;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * GET de api/v1 con empresa activa (middleware «company»), leídos del router de la aplicación.
@@ -19,8 +27,8 @@ function qaEndpointRoutes(): array
     }
     $app = require __DIR__.'/../../../bootstrap/app.php';
     // Sin el manejador de errores de Laravel (lo instala la propia prueba después): solo configuración y proveedores.
-    $app->bootstrapWith([\Illuminate\Foundation\Bootstrap\LoadEnvironmentVariables::class, \Illuminate\Foundation\Bootstrap\LoadConfiguration::class, \Illuminate\Foundation\Bootstrap\RegisterFacades::class,
-        \Illuminate\Foundation\Bootstrap\RegisterProviders::class, \Illuminate\Foundation\Bootstrap\BootProviders::class]);
+    $app->bootstrapWith([LoadEnvironmentVariables::class, LoadConfiguration::class, RegisterFacades::class,
+        RegisterProviders::class, BootProviders::class]);
     $routes = [];
     foreach ($app['router']->getRoutes() as $route) {
         $uri = $route->uri();
@@ -34,7 +42,7 @@ function qaEndpointRoutes(): array
     }
     ksort($routes);
     $app->flush();
-    \Illuminate\Support\Facades\Facade::clearResolvedInstances();
+    Facade::clearResolvedInstances();
 
     return $routes;
 }
@@ -135,9 +143,9 @@ it('responde sin error 500 a un usuario autorizado', function (string $uri) {
 
     $r = $this->get('/api/v1/'.$url, $h + ['Accept' => 'application/json']);
     // Las descargas en flujo (CSV de la bitácora) llegan como StreamedResponse: se mira solo su código.
-    $base = $r instanceof \Illuminate\Testing\TestResponse ? $r->baseResponse : $r;
+    $base = $r instanceof TestResponse ? $r->baseResponse : $r;
     $code = $base->getStatusCode();
-    $body = $base instanceof \Symfony\Component\HttpFoundation\StreamedResponse ? '' : (string) $base->getContent();
+    $body = $base instanceof StreamedResponse ? '' : (string) $base->getContent();
     expect($code)->toBeLessThan(500, "GET {$url} → {$code}: ".mb_substr($body, 0, 600))
         ->and($code)->not->toBe(401);
 })->with(qaEndpointRoutes());

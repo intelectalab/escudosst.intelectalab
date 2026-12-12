@@ -3,8 +3,8 @@
 // Alertas SST: una acción vencida avisa al responsable y al equipo SST, sin repetirse.
 
 use App\Modules\NOT\SstAlerts;
-use App\Modules\SUS\Services\AccountsService;
 use App\Modules\NOT\SstDigestMail;
+use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 

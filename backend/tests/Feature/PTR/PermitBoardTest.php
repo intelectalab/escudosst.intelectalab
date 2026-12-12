@@ -3,6 +3,7 @@
 // M-PTR SCR-PTR-01 (tablero de permisos activos por sede con su mapa), RN-PTR-06 con RN-FIR-03 (el permiso con todas sus firmas
 // igual se suspende y se reanuda) y §11 (permisos en los que participó el trabajador, en su parte del expediente SUN).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -16,7 +17,7 @@ beforeEach(function () {
 
 afterEach(function () {
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function pbAs(callable $fn): mixed
@@ -69,7 +70,7 @@ it('la parte del trabajador en el expediente SUN cuenta los permisos en que part
     $idle = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '83830002', 'first_name' => 'Sin', 'paternal_last_name' => 'Permisos'], $this->h)->assertCreated()->json('data.id');
     pbPermit($this->site, 'closed', $w);
     $crew = pbPermit($this->site, 'active');
-    pbAs(fn () => DB::update("update work_permits set crew = ?::jsonb where id = ?", [json_encode([['worker_id' => $w, 'role' => 'watcher']]), $crew]));
+    pbAs(fn () => DB::update('update work_permits set crew = ?::jsonb where id = ?', [json_encode([['worker_id' => $w, 'role' => 'watcher']]), $crew]));
     $d = $this->postJson('/api/v1/records/SUN/inspection_dossiers', ['title' => 'Expediente PTR', 'period_from' => now()->startOfYear()->toDateString(), 'period_to' => now()->endOfYear()->toDateString()], $this->h)
         ->assertCreated()->json('data.id');
     $items = collect(sunBuild($d, ['worker_ids' => [$w, $idle]], $this->h)->json('data.items'))->where('code', 'W8');

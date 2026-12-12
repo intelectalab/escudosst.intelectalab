@@ -5,6 +5,7 @@
 // medidos en el navegador frente a los umbrales parametrizados y conservación de métricas y consentimientos (docs/10 §9).
 
 use App\Core\Support\RetentionPurge;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -126,5 +127,5 @@ it('la tarea de conservación crea las particiones del mes por adelantado y deja
 });
 
 it('el consentimiento de cookies solo se borra en la tarea de conservación: fuera de ella sigue inalterable', function () {
-    expect(fn () => DB::connection('platform')->delete('delete from cookie_consents where false'))->toThrow(\Illuminate\Database\QueryException::class);
+    expect(fn () => DB::connection('platform')->delete('delete from cookie_consents where false'))->toThrow(QueryException::class);
 });

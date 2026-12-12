@@ -44,9 +44,9 @@ it('sugiere, importa y valida horas-hombre, cambia parámetros y ajusta un mes c
     expect(collect($this->getJson('/api/v1/est/params', $this->h)->json('data'))->firstWhere('key', 'frequency_index_factor')['own'])->toBeTrue();
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $ms = DB::selectOne("insert into monthly_statistics (company_id, period_year, period_month, site_id, worker_count, hours_worked, accidents_fatal, accidents_disabling, lost_days,
+    $ms = DB::selectOne('insert into monthly_statistics (company_id, period_year, period_month, site_id, worker_count, hours_worked, accidents_fatal, accidents_disabling, lost_days,
         frequency_index, severity_index, accident_rate_index, frequency_factor, severity_factor, accident_rate_divisor, is_closed, closed_at)
-        values (?, 2031, 6, ?, 10, 1680, 0, 1, 2, 595.24, 1190.48, 708.62, 1000000, 1000000, 1000, true, now()) returning id", [HUAYLAS_ID, $site])->id;
+        values (?, 2031, 6, ?, 10, 1680, 0, 1, 2, 595.24, 1190.48, 708.62, 1000000, 1000000, 1000, true, now()) returning id', [HUAYLAS_ID, $site])->id;
     DB::select("select set_config('app.company_id', '', false)");
     $this->postJson("/api/v1/est/months/{$ms}/adjust", ['lost_days' => 5], $this->h)->assertStatus(422);
     $a = $this->postJson("/api/v1/est/months/{$ms}/adjust", ['lost_days' => 5, 'reason' => 'El descanso médico se amplió'], $this->h)->assertOk()->json('data');

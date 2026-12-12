@@ -3,6 +3,7 @@
 // M-CH5 SCR-CH5-01/02: registro rápido de la charla con los trabajadores del área y cobertura del día por área (RN-CH5-05).
 
 use App\Core\Auth\Permissions;
+use App\Modules\DSH\Services\KpiService;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -51,7 +52,7 @@ it('registra la charla con los trabajadores del área y calcula la cobertura del
     // §12: el indicador de cobertura de charlas en el tablero, al corte de ese día (por área: las dos firmas de tres).
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code = 'CH5' and deleted_at is null", [HUAYLAS_ID]);
-    $k = collect((new \App\Modules\DSH\Services\KpiService)->forAreas([$area])->overview(2031, null, '2031-05-05'))->firstWhere('code', 'talk_coverage');
+    $k = collect((new KpiService)->forAreas([$area])->overview(2031, null, '2031-05-05'))->firstWhere('code', 'talk_coverage');
     expect($k)->not->toBeNull()->and($k['locked'])->toBeFalse()->and((int) $k['numerator'])->toBe(2)->and((int) $k['denominator'])->toBe(3);
     DB::select("select set_config('app.company_id', '', false)");
 

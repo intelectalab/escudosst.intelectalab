@@ -6,6 +6,7 @@
 use App\Core\Auth\Permissions;
 use App\Core\Tenancy\DbContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -47,7 +48,7 @@ function vtcQuery(string $sql, array $b = []): array
 }
 
 it('atribuye la compra de cupos de la empresa a su recomendación vista y la reporta por pedido, campaña y empresa', function () {
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $ruc = '2057'.random_int(1000000, 9999999);
     // Recomendación vista hace 2 días (a la empresa) y otra a otra empresa que no compra.
     [$seen, $other] = vtcQuery("with a as (
@@ -78,7 +79,7 @@ it('atribuye la compra de cupos de la empresa a su recomendación vista y la rep
 });
 
 it('no atribuye la compra de cupos si la vista es anterior al periodo de atribución', function () {
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $ruc = '2058'.random_int(1000000, 9999999);
     $param = vtcQuery("insert into legal_parameters (company_id, key, value, value_type, description, valid_from, to_confirm)
                        values (?, 'recommendation_attribution_days', '5', 'integer', 'prueba', date '2020-01-01', false) returning id", [HUAYLAS_ID])[0]->id;

@@ -4,7 +4,9 @@
 // publicar, horas ocupadas de Google fuera de la agenda y límites anti-abuso con contador propio y red interna.
 
 use App\Modules\WEB\Services\ChatbotAssistant;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -57,13 +59,13 @@ it('E4: lo ocupado en el Google Calendar del anfitrión no se ofrece ni se puede
     config(['escudo.google.client_id' => 'id', 'escudo.google.client_secret' => 'secreto']);
     $host = demoSetup();
     DB::connection('platform')->insert("insert into demo_calendar_tokens (host_id, provider, refresh_token_encrypted, access_token_encrypted, access_expires_at) values (?, 'google', ?, ?, now() + interval '1 hour')",
-        [$host, \Illuminate\Support\Facades\Crypt::encryptString('r'), \Illuminate\Support\Facades\Crypt::encryptString('a')]);
+        [$host, Crypt::encryptString('r'), Crypt::encryptString('a')]);
     $day = now('America/Lima')->addDays(3)->toDateString();
-    $first = \Illuminate\Support\Carbon::parse($day.' 09:00', 'America/Lima');
+    $first = Carbon::parse($day.' 09:00', 'America/Lima');
     Http::fake(['www.googleapis.com/calendar/v3/freeBusy' => Http::response(['calendars' => ['primary' => ['busy' => [['start' => $first->toRfc3339String(), 'end' => $first->copy()->addMinutes(30)->toRfc3339String()]]]]])]);
 
     $slots = collect($this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots'))->pluck('starts_at');
-    expect($slots)->toHaveCount(3)->and($slots->map(fn ($s) => \Illuminate\Support\Carbon::parse($s)->timestamp))->not->toContain($first->timestamp);
+    expect($slots)->toHaveCount(3)->and($slots->map(fn ($s) => Carbon::parse($s)->timestamp))->not->toContain($first->timestamp);
     $this->postJson('/api/v1/public/demo/book', bookingForm($first->toIso8601String()))->assertStatus(409);
 });
 

@@ -3,6 +3,7 @@
 // Cotizaciones con pago manual: enviar → el cliente acepta → sube su constancia → el equipo confirma → se crea la cuenta.
 // La conexión 'platform' no entra en la transacción de la prueba: lo creado se da de baja lógica al final.
 
+use App\Modules\SUS\Mail\SubscriptionNoticeMail;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\USR\Mail\AccountInvitationMail;
 use App\Modules\WEB\Mail\SiteRequestMail;
@@ -160,7 +161,7 @@ it('grupo nuevo: envía, el cliente acepta y paga, y al confirmar se crea la cue
 
     // El administrador tiene acceso a las dos empresas y recibe la invitación para crear su contraseña.
     Mail::assertSent(AccountInvitationMail::class);
-    Mail::assertNotSent(\App\Modules\SUS\Mail\SubscriptionNoticeMail::class);   // un solo correo de confirmación, no uno por empresa
+    Mail::assertNotSent(SubscriptionNoticeMail::class);   // un solo correo de confirmación, no uno por empresa
     Mail::assertSent(SiteRequestMail::class, fn ($m) => str_contains($m->title, 'Pago confirmado'));
     $companies = $db->select('select id from companies where account_id = ?', [$accountId]);
     foreach ($companies as $c) {
@@ -224,7 +225,7 @@ it('no envía sin datos de pago ni sin precios, y no deja aceptar una cotizació
     DB::connection('platform')->update("update plans set price_reference = 500 where trim(code) = 'P'");
 
     $token = sendQuote($id);
-    DB::connection('platform')->update("update sales_quotes set valid_until = current_date - 1 where id = ?", [$id]);
+    DB::connection('platform')->update('update sales_quotes set valid_until = current_date - 1 where id = ?', [$id]);
     expect($this->getJson("/api/v1/public/quotes/{$token}")->json('data.expired'))->toBeTrue();
     $this->postJson("/api/v1/public/quotes/{$token}/accept", ['accept' => true])->assertStatus(409);
 });
@@ -249,7 +250,7 @@ it('rechaza RUC inválidos, repetidos o de cuentas distintas', function () {
 it('prepara la cotización desde una solicitud del sitio con su plan y complementos', function () {
     $db = DB::connection('platform');
     $addonName = $db->selectOne('select name from addons where code = ?', [$this->addon])->name;
-    $r = json_decode($db->selectOne("select public_create_demo_request(?::jsonb, null) as r", [json_encode([
+    $r = json_decode($db->selectOne('select public_create_demo_request(?::jsonb, null) as r', [json_encode([
         'request_type' => 'quote', 'full_name' => 'Luis Pedido Prueba', 'email' => 'luis@prueba.test', 'company_name' => 'Minera Pedido S.A.C.',
         'ruc' => null, 'headcount' => 80, 'interest_plan_code' => 'C', 'message' => "Complementos de interés: {$addonName}.\nQueremos empezar pronto.",
         'privacy_consent' => true, 'marketing_consent' => false,

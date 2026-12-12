@@ -8,6 +8,7 @@ use App\Modules\REG\RegistersController;
 use App\Modules\SUN\DiagnosisController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -19,7 +20,7 @@ beforeEach(function () {
 function sunFile(string $name, string $body): string
 {
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
-    $id = (string) \Illuminate\Support\Str::uuid7();
+    $id = (string) Str::uuid7();
     Storage::disk(config('escudo.files_disk', 'local'))->put("company/x/{$id}.pdf", $body);
     DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, status, exif_stripped)
                 values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'REG', 'available', false)",
@@ -72,7 +73,7 @@ it('congela cada ítem con versiones, lee la copia en el PDF y el ZIP y pone cad
     expect($regs)->toHaveCount(count(RegistersController::TYPES))
         ->and($regs->firstWhere('code', 'R01')['status'])->toBe('included')->and($regs->firstWhere('code', 'R01')['id'])->toBe($reg);
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
-    expect(DB::selectOne("select count(*) as n from dossier_items where dossier_id = ? and deleted_at is null and (snapshot is null or snapshot_hash is null or dossier_version <> 1)", [$d])->n)->toBe(0)
+    expect(DB::selectOne('select count(*) as n from dossier_items where dossier_id = ? and deleted_at is null and (snapshot is null or snapshot_hash is null or dossier_version <> 1)', [$d])->n)->toBe(0)
         ->and(DB::selectOne("select register_type from dossier_items where dossier_id = ? and section_code = 'R01' and deleted_at is null", [$d])->register_type)->toBe('accidents');
 
     // Después de armar, el registro cambia de archivo: el PDF y el ZIP siguen con la copia congelada.

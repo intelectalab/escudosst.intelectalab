@@ -2,6 +2,7 @@
 
 // Sitio web, Parte 1 (M-WEB): datos públicos y ajustes del dueño (SCR-WEB-21).
 
+use App\Modules\SUS\Support\Pricing;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -41,10 +42,10 @@ it('el sitio público responde sin sesión y solo con lo publicado', function ()
         ->and($pricing['annual_discount_pct'])->toEqual(0);                          // sin descuento anual decidido (DA-01)
 
     // El precio es mensual: el anual es 12 × mensual menos el descuento anual.
-    expect(\App\Modules\SUS\Support\Pricing::forPeriod(100.0, 'monthly', 10))->toBe(100.0)
-        ->and(\App\Modules\SUS\Support\Pricing::forPeriod(100.0, 'annual', 0))->toBe(1200.0)
-        ->and(\App\Modules\SUS\Support\Pricing::forPeriod(100.0, 'annual', 15))->toBe(1020.0)
-        ->and(\App\Modules\SUS\Support\Pricing::forPeriod(null, 'annual', 0))->toBeNull();
+    expect(Pricing::forPeriod(100.0, 'monthly', 10))->toBe(100.0)
+        ->and(Pricing::forPeriod(100.0, 'annual', 0))->toBe(1200.0)
+        ->and(Pricing::forPeriod(100.0, 'annual', 15))->toBe(1020.0)
+        ->and(Pricing::forPeriod(null, 'annual', 0))->toBeNull();
 
     $modules = collect($this->getJson('/api/v1/public/modules')->assertOk()->json('data'))->keyBy('code');
     expect($modules['IPC']['from_plan'])->toBe('E');

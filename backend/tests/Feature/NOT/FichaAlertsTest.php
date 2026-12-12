@@ -4,6 +4,9 @@
 // inmediatos (acción asignada, evidencia por verificar).
 
 use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -29,7 +32,7 @@ it('la revisión diaria avisa vencimientos de varios módulos sin errores', func
         [HUAYLAS_ID, (string) random_int(50000000, 59999999)])->id;
     DB::insert("insert into brigade_members (company_id, brigade_id, worker_id, role, status) values (?, ?, ?, 'member', 'active')", [HUAYLAS_ID, $brig, $wk]);
 
-    app(\App\Modules\NOT\SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    app(SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $events = array_column(DB::select('select distinct event_code from notifications where subject_id in (?, ?)', [$pol, $drill ?? $pol]), 'event_code');
@@ -82,7 +85,7 @@ it('la revisión diaria avisa un puesto crítico sin PETS', function () {
     $pos = DB::selectOne("insert into positions (company_id, code, name, is_critical, status) values (?, ?, 'Soldador en altura', true, 'active') returning id",
         [HUAYLAS_ID, 'PCR-'.random_int(1000, 9999)])->id;
 
-    app(\App\Modules\NOT\SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    app(SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect((int) DB::selectOne("select count(*) as n from notifications where event_code = 'pet.critical_without_pets' and subject_id = ? and recipient_user_id = ?", [$pos, $this->me])->n)->toBe(1);
@@ -99,7 +102,7 @@ it('la revisión diaria avisa una tarea crítica del IPERC vigente sin PETS que 
     $critical = $row('Montar vigas a 8 m', true);
     $minor = $row('Ordenar herramientas', false);
 
-    app(\App\Modules\NOT\SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    app(SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $n = fn ($id) => (int) DB::selectOne("select count(*) as n from notifications where event_code = 'pet.critical_without_pets' and subject_id = ? and recipient_user_id = ?", [$id, $this->me])->n;
@@ -172,8 +175,8 @@ it('una medición sobre el límite avisa al Jefe SST y al médico ocupacional', 
         [HUAYLAS_ID, $site, $agent, 'PAV-'.random_int(100, 999)])->id;
     $m = DB::selectOne("insert into measurements (company_id, campaign_id, monitoring_point_id, agent_type_id, measured_at, value, unit, result) values (?, ?, ?, ?, now(), 95, 'dB(A)', 'exceeds_limit') returning id",
         [HUAYLAS_ID, $camp, $point, $agent])->id;
-    app()->instance(\App\Core\Tenancy\CompanyContext::class, new \App\Core\Tenancy\CompanyContext(HUAYLAS_ID, '', 'sst_manager', 'Huaylas', '20000000000'));
-    \App\Modules\NOT\FichaEvents::after('create', 'measurements', $m, ['result' => 'exceeds_limit'], null);
+    app()->instance(CompanyContext::class, new CompanyContext(HUAYLAS_ID, '', 'sst_manager', 'Huaylas', '20000000000'));
+    FichaEvents::after('create', 'measurements', $m, ['result' => 'exceeds_limit'], null);
     DB::update("update memberships set role_id = (select id from roles where account_id is null and code = 'sst_supervisor') where company_id = ? and user_id = ?", [HUAYLAS_ID, $sup]);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect((int) DB::selectOne("select count(*) as n from notifications where event_code = 'mag.exceeds_limit' and subject_id = ? and recipient_user_id = ?", [$m, $sup])->n)->toBe(1);

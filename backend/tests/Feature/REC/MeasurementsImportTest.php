@@ -18,7 +18,7 @@ beforeEach(function () {
 
 it('revisa y registra las mediciones válidas del Excel y muestra la tendencia del punto', function () {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $agent = DB::selectOne("select id, code from agent_types where deleted_at is null and code is not null limit 1");
+    $agent = DB::selectOne('select id, code from agent_types where deleted_at is null and code is not null limit 1');
     $site = DB::selectOne('select id from sites where company_id = ? order by is_main desc limit 1', [HUAYLAS_ID])->id;
     $code = 'PM-'.random_int(1000, 999999);
     $point = DB::selectOne('insert into monitoring_points (company_id, site_id, agent_type_id, code, name) values (?, ?, ?, ?, ?) returning id', [HUAYLAS_ID, $site, $agent->id, $code, 'Punto prueba'])->id;

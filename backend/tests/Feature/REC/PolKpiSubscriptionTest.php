@@ -21,7 +21,7 @@ afterEach(function () {
 it('la meta ligada a un indicador toma su valor del indicador y el umbral ámbar es de la empresa', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     currentPolicy(HUAYLAS_ID);
-    $kpi = DB::selectOne("select id from kpi_definitions where deleted_at is null and is_active order by code limit 1")->id;
+    $kpi = DB::selectOne('select id from kpi_definitions where deleted_at is null and is_active order by code limit 1')->id;
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::insert("insert into kpi_snapshots (company_id, kpi_definition_id, period_start, period_end, value, computed_at) values (?, ?, date_trunc('month', now())::date, current_date, 6, now())", [HUAYLAS_ID, $kpi]);
     DB::select("select set_config('app.company_id', '', false)");

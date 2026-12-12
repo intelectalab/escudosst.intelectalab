@@ -68,7 +68,7 @@ it('registra la carga con su archivo y filas, la lista y cesa trabajadores con f
         ->and($w->json('data.termination_reason'))->toBe('Renuncia voluntaria');
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     expect(DB::selectOne('select count(*) as n from worker_assignments where worker_id = ? and ends_on is null and deleted_at is null', [$wid])->n)->toBe(0);
-    expect(DB::selectOne("select mode, ok_rows from bulk_imports where id = ?", [$t->json('data.import_id')]))->mode->toBe('terminate');
+    expect(DB::selectOne('select mode, ok_rows from bulk_imports where id = ?', [$t->json('data.import_id')]))->mode->toBe('terminate');
 });
 
 it('rechaza un modo de carga desconocido', function () {

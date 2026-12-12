@@ -4,7 +4,12 @@
 // lista oficial de trabajos prohibidos para menores (RN-VUL-03) y columnas obligatorias de los registros (RN-REG-02).
 // Las escrituras de la plataforma van por su conexión (fuera de la transacción de la prueba): se limpian al final.
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\VUL\MinorGuard;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -12,7 +17,7 @@ beforeEach(function () {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('VUL', 'REG') and deleted_at is null", [HUAYLAS_ID]);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 it('el Dueño carga el ubigeo del INEI y la sede solo acepta un código del catálogo', function () {
@@ -60,18 +65,18 @@ it('la empresa marca en el puesto un trabajo de la lista oficial y el menor ya n
         $this->postJson('/api/v1/vul/minor-jobs/marks', ['position_id' => $position, 'job_id' => $job], $h)->assertStatus(422)->assertJsonValidationErrors('job_id');
         expect(DB::selectOne("select count(*) as n from audit_logs where action = 'minor_job_marked' and entity_id = ?", [$mark])->n)->toBe(1);
 
-        app()->instance(\App\Core\Tenancy\CompanyContext::class, new \App\Core\Tenancy\CompanyContext(HUAYLAS_ID, '', 'sst_manager', 'Huaylas', '20000000000'));
+        app()->instance(CompanyContext::class, new CompanyContext(HUAYLAS_ID, '', 'sst_manager', 'Huaylas', '20000000000'));
         DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-        expect(collect(\App\Modules\VUL\MinorGuard::conflicts($position))->where('family', 'minor_job')->pluck('task')->all())->toBe(['Trabajos en altura de prueba']);
-        expect(fn () => \App\Modules\VUL\MinorGuard::assertAllowed(now()->subYears(16)->toDateString(), $position, 'position_id'))
-            ->toThrow(\App\Core\Http\ApiProblem::class);
-        \App\Modules\VUL\MinorGuard::assertAllowed(now()->subYears(30)->toDateString(), $position, 'position_id');
-        app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+        expect(collect(MinorGuard::conflicts($position))->where('family', 'minor_job')->pluck('task')->all())->toBe(['Trabajos en altura de prueba']);
+        expect(fn () => MinorGuard::assertAllowed(now()->subYears(16)->toDateString(), $position, 'position_id'))
+            ->toThrow(ApiProblem::class);
+        MinorGuard::assertAllowed(now()->subYears(30)->toDateString(), $position, 'position_id');
+        app()->forgetInstance(CompanyContext::class);
 
         // El Dueño la desactiva: deja de contar.
         $this->patchJson("/api/v1/internal/catalogs/reference/minor-jobs/{$job}", ['is_active' => false], authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk();
         DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-        expect(collect(\App\Modules\VUL\MinorGuard::conflicts($position))->where('family', 'minor_job')->all())->toBe([]);
+        expect(collect(MinorGuard::conflicts($position))->where('family', 'minor_job')->all())->toBe([]);
 
         $this->deleteJson("/api/v1/vul/minor-jobs/marks/{$mark}", [], authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertSuccessful();
         $this->postJson('/api/v1/internal/catalogs/reference/minor-jobs', ['description' => 'Trabajo no autorizado'], authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertForbidden();
@@ -106,7 +111,7 @@ it('el Dueño fija las columnas obligatorias de un registro y la validación pre
         $this->putJson('/api/v1/internal/catalogs/reference/reg-columns', ['columns' => [$type => [$col]], 'reason' => 'Validado por el especialista'], $admin)
             ->assertOk()->assertJsonPath("data.required.{$type}", [$col]);
         expect($p->selectOne("select to_confirm from legal_parameters where company_id is null and key = 'reg_required_columns' and deleted_at is null and valid_to is null")->to_confirm)->toBeTrue();
-        \Illuminate\Support\Facades\Cache::flush();
+        Cache::flush();
 
         $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
         $missing = $this->getJson("/api/v1/reg/{$type}/check", $h)->assertOk()->json('data.missing');
@@ -115,6 +120,6 @@ it('el Dueño fija las columnas obligatorias de un registro y la validación pre
     } finally {
         $p->delete("delete from legal_parameters where company_id is null and key = 'reg_required_columns' and id <> ?", [$old->id]);
         $p->update('update legal_parameters set valid_to = null where id = ?', [$old->id]);
-        \Illuminate\Support\Facades\Cache::flush();
+        Cache::flush();
     }
 });

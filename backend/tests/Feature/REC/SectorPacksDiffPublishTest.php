@@ -4,6 +4,7 @@
 // criterio 2) y, al publicar EscudoSST una versión nueva, la instalación queda «actualización disponible» y el Jefe SST
 // recibe el aviso en ese momento, en la app y por correo (§7.3, §9 y §10).
 
+use App\Core\Auth\Permissions;
 use App\Modules\NOT\AlertDelivery;
 use App\Modules\NOT\AlertMail;
 use App\Modules\SUS\Services\AccountsService;
@@ -14,7 +15,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('PSE', 'INS', 'PTR', 'CAP') and deleted_at is null", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->admin = authHeaders(tokenFor(ADMIN_EMAIL));
     $this->pack = DB::connection('platform')->selectOne("select p.id, p.version_number from sector_packs p where p.status = 'published' and p.deleted_at is null

@@ -4,6 +4,7 @@
 // aspectos significativos (RN-AMB-03), manifiesto y EO-RS para residuos peligrosos (RN-AMB-02), registros cerrados que no
 // se editan (RN-AMB-05) y acción correctiva desde un aspecto (§12). Asistente IA: cupo mensual y consumo (RN-IAA-06).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -11,7 +12,7 @@ beforeEach(function () {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('AMB', 'IAA', 'ACR') and deleted_at is null", [HUAYLAS_ID]);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->site = DB::selectOne('select id from sites where company_id = ? order by is_main desc limit 1', [HUAYLAS_ID])->id;
 });
@@ -47,7 +48,7 @@ it('un residuo peligroso no se transfiere sin manifiesto ni EO-RS y, dispuesto, 
 });
 
 it('el Asistente IA respeta el cupo mensual del plan y muestra el consumo', function () {
-    $plan = DB::connection('platform')->selectOne("select p.id, p.ai_requests_month from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1", [HUAYLAS_ID]);
+    $plan = DB::connection('platform')->selectOne('select p.id, p.ai_requests_month from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1', [HUAYLAS_ID]);
     $used = (int) DB::selectOne("select count(*) as n from ai_requests where created_at >= date_trunc('month', now() at time zone 'America/Lima') and deleted_at is null")->n;
     DB::connection('platform')->update('update plans set ai_requests_month = ? where id = ?', [$used + 1, $plan->id]);
     try {

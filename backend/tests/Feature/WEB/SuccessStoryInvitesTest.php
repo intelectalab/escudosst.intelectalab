@@ -138,9 +138,9 @@ it('el Dueño cambia el texto de la autorización (con sus marcadores) y sube la
 
     $sin = str_replace('{firmante}', 'alguien', $t['template']);
     $this->putJson('/api/v1/internal/site/success-stories/authorization-text', ['template' => $sin], $h)->assertStatus(422)->assertJsonValidationErrors('template');
-    $nuevo = $t['template']."
+    $nuevo = $t['template'].'
 
-Texto revisado por el área legal.";
+Texto revisado por el área legal.';
     $this->putJson('/api/v1/internal/site/success-stories/authorization-text', ['template' => $nuevo], $h)->assertNoContent();
     expect($this->getJson('/api/v1/internal/site/success-stories/authorization-text', $h)->json('data'))->toMatchArray(['is_default' => false, 'version' => 'v2']);
 

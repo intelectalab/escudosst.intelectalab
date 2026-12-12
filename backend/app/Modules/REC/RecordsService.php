@@ -5,7 +5,14 @@ namespace App\Modules\REC;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\API\Webhooks;
+use App\Modules\CTR\ContractorStatus;
+use App\Modules\ING\GateController;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\OFF\Services\SyncService;
+use App\Modules\PSE\SectorPacks;
 use App\Modules\REC\Rules\RecordRules;
 use App\Modules\SUS\Services\PlanLimits;
 use Illuminate\Database\QueryException;
@@ -53,6 +60,16 @@ final class RecordsService
     public const RESERVED_FIELDS = ['substandard_reports' => ['reporter_contact', 'reporter_worker_id', 'reporter_user_id']];
 
     public const SST_ROLES = ['sst_manager', 'sst_supervisor', 'consultant'];
+
+    /**
+     * docs/05 §2 nivel «A» y la tabla de permisos de cada ficha: pasar el registro a estos estados es aprobar y exige
+     * «<módulo>.<tabla>.approve», no basta poder editar (M-PET RN-PET-02, M-INV, M-MOC, M-MAG). El plan, el PASST, el programa
+     * de capacitación y el RISST no van aquí: los aprueba el comité en sesión o el supervisor con su firma, y quien lo registra
+     * debe citar esa sesión o tener esa firma (ImprovementRules, ProgramRules, DocsFieldRules).
+     */
+    public const APPROVAL_STATES = [
+        'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'],
+    ];
 
     /**
      * M-FIR RN-FIR-03: campos que acompañan a una transición de estado y no cuentan como edición del registro firmado
@@ -104,10 +121,10 @@ final class RecordsService
      */
     private function contractorScope(array $res): ?array
     {
-        if (app(\App\Core\Tenancy\CompanyContext::class)->roleCode !== 'contractor_admin') {
+        if (app(CompanyContext::class)->roleCode !== 'contractor_admin') {
             return null;
         }
-        $cid = \App\Modules\CTR\ContractorStatus::scopedContractorId();
+        $cid = ContractorStatus::scopedContractorId();
         if (! $cid) {
             return ['false', []];
         }
@@ -130,7 +147,7 @@ final class RecordsService
         if ($c = $this->contractorScope($res)) {
             return $c;
         }
-        $ctx = app(\App\Core\Tenancy\CompanyContext::class);
+        $ctx = app(CompanyContext::class);
         if ($ctx->roleCode !== 'worker' || ! in_array($res['module'], self::SELF_ONLY_MODULES, true)
             || ! in_array('worker_id', array_column($res['fields'], 'name'), true)) {
             return Scope::condition($res['table'], 't');
@@ -147,15 +164,28 @@ final class RecordsService
         $p = strtolower($res['module']).'.'.$res['table'].'.';
         $can = fn (string $a) => in_array($p.$a, $effective, true);
 
-        $workerReadOnly = app(\App\Core\Tenancy\CompanyContext::class)->roleCode === 'worker' && in_array($res['table'], self::WORKER_READ_ONLY, true);
+        $workerReadOnly = app(CompanyContext::class)->roleCode === 'worker' && in_array($res['table'], self::WORKER_READ_ONLY, true);
 
         return [
             'read' => $can('read'),
             'create' => $can('create') && ! $workerReadOnly,
-            'update' => $can('update') && ! $res['immutable'] && ! $workerReadOnly,
+            // M-ACR RN-ACR-06: la gerencia (acr.corrective_actions.approve) entra a editar solo para aprobar ampliaciones de plazo.
+            'update' => ($can('update') || ($res['table'] === 'corrective_actions' && $can('approve'))) && ! $res['immutable'] && ! $workerReadOnly,
+            'approve' => $can('approve'),
             'delete' => $can('delete') && ! $res['immutable'] && ! $workerReadOnly,
             'export' => $can('export') && ! $workerReadOnly,
         ];
+    }
+
+    /** Aprobar (pasar a un estado de APPROVAL_STATES) exige el permiso «approve» del recurso. */
+    private function assertCanApprove(array $res, ?string $to, ?string $from): void
+    {
+        if ($to === null || $to === $from || ! in_array($to, self::APPROVAL_STATES[$res['table']] ?? [], true)) {
+            return;
+        }
+        if (! in_array(strtolower($res['module']).'.'.$res['table'].'.approve', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no aprueba este registro: puedes prepararlo y enviarlo a revisión, pero lo aprueba quien tiene ese permiso (por ejemplo el comité, la gerencia o el Jefe SST, según el módulo).');
+        }
     }
 
     public function authorize(array $res, string $action): void
@@ -237,8 +267,8 @@ final class RecordsService
 
     public function create(array $res, array $input): array
     {
-        if (app(\App\Core\Tenancy\CompanyContext::class)->roleCode === 'contractor_admin') {
-            $cid = \App\Modules\CTR\ContractorStatus::scopedContractorId();
+        if (app(CompanyContext::class)->roleCode === 'contractor_admin') {
+            $cid = ContractorStatus::scopedContractorId();
             if (! $cid || $res['table'] === 'contractors' || ! in_array('contractor_id', array_column($res['fields'], 'name'), true)) {
                 throw ApiProblem::forbidden('Como contratista solo registras información de tu propia empresa.');
             }
@@ -246,6 +276,7 @@ final class RecordsService
         }
         $rules = RecordRules::for($res['table']);
         $values = $this->validate($res, $input, creating: true);
+        $this->assertCanApprove($res, $values['status'] ?? null, null);
         $extra = [];
         $rules?->prepare('create', $res, $values, null, $extra);
         // docs/03 §8: al llegar al límite del plan (trabajadores, sedes, puntos QR) no se crean más; lo existente sigue igual.
@@ -282,9 +313,9 @@ final class RecordsService
         )->id);
 
         $rules?->after('create', $res, $id, $values, null);
-        \App\Modules\NOT\FichaEvents::after('create', $res['table'], $id, $values, null);
+        FichaEvents::after('create', $res['table'], $id, $values, null);
         $this->audit($res, 'create', $id, $this->auditable($res, $values));
-        \App\Modules\API\Webhooks::queue($res['table'], 'create', $id, $values);
+        Webhooks::queue($res['table'], 'create', $id, $values);
 
         return $this->find($res, $id, decrypt: true) + ($rules?->reveal($res, $id) ?? []);
     }
@@ -305,11 +336,12 @@ final class RecordsService
         if ($res['hybrid'] && $current->company_id === null) {
             throw ApiProblem::forbidden('Este registro es del catálogo general de EscudoSST: no se puede editar. Crea uno propio.');
         }
-        \App\Modules\PSE\SectorPacks::assertEditable($res['table'], $id);
+        SectorPacks::assertEditable($res['table'], $id);
         // docs/16 §6: un conflicto de sincronización sin resolver impide cerrar el registro.
-        \App\Modules\OFF\Services\SyncService::assertNoOpenConflict($res['table'], $id, $input, (string) ($current->status ?? ''));
+        SyncService::assertNoOpenConflict($res['table'], $id, $input, (string) ($current->status ?? ''));
         $rules = RecordRules::for($res['table']);
         $values = $this->validate($res, $input, creating: false);
+        $this->assertCanApprove($res, $values['status'] ?? null, $current->status ?? null);
         $extra = [];
         $rules?->prepare('update', $res, $values, $current, $extra);
         // Reactivar (p. ej. un trabajador cesado o una sede inactiva) ocupa un cupo del plan igual que crear.
@@ -348,9 +380,9 @@ final class RecordsService
         $this->guard(fn () => DB::update('update "'.$res['table'].'" set '.implode(', ', $sets).' where id = ?', $bind));
 
         $rules?->after('update', $res, $id, $values, $current);
-        \App\Modules\NOT\FichaEvents::after('update', $res['table'], $id, $values, $current);
+        FichaEvents::after('update', $res['table'], $id, $values, $current);
         $this->audit($res, 'update', $id, $this->diff($res, $values, $current));
-        \App\Modules\API\Webhooks::queue($res['table'], 'update', $id, $values);
+        Webhooks::queue($res['table'], 'update', $id, $values);
 
         return $this->find($res, $id, decrypt: true);
     }
@@ -415,7 +447,7 @@ final class RecordsService
         if ($res['hybrid'] && $current->company_id === null) {
             throw ApiProblem::forbidden('Este registro es del catálogo general de EscudoSST: no se puede archivar.');
         }
-        \App\Modules\PSE\SectorPacks::assertEditable($res['table'], $id);
+        SectorPacks::assertEditable($res['table'], $id);
         $this->assertInScope($res, (array) $current, $current);
         RecordRules::for($res['table'])?->prepareDelete($res, $current);
         $this->assertNotFullySigned($res['table'], $id);
@@ -505,7 +537,7 @@ final class RecordsService
         }
 
         return array_map(fn ($r) => ['id' => $r->id, 'label' => (string) $r->label],
-            DB::select($sql." order by 2 limit 50", $bind));
+            DB::select($sql.' order by 2 limit 50', $bind));
     }
 
     // ── Lectura ───────────────────────────────────────────────────────────────
@@ -699,7 +731,7 @@ final class RecordsService
             // Ingresos antiguos con motivos médicos: fuera de la base médica se ven como «Requisito pendiente» (RN-ING-02).
             if ($c === 'deny_reasons' && $res['table'] === 'access_events' && is_array($v)
                 && ! in_array(app(CompanyContext::class)->roleCode, ['occupational_doctor', 'health_staff'], true)) {
-                $v = \App\Modules\ING\GateController::safeReasons($v);
+                $v = GateController::safeReasons($v);
             }
             if (in_array($c, $reserved, true)) {
                 $out[$c] = null;
@@ -813,9 +845,9 @@ final class RecordsService
                 $max = $f['max'] ?? ($f['type'] === 'text' ? 500 : 20000);
                 // Columnas con editor tipo Word (*_html y política de reembolso): se guarda solo HTML seguro y el límite
                 // se mide en texto visible.
-                if ($f['type'] === 'longtext' && \App\Core\Support\RichText::isRichField((string) ($f['name'] ?? ''))) {
-                    $v = \App\Core\Support\RichText::clean($v);
-                    if (mb_strlen($v) > max($max * 4, 400000) || \App\Core\Support\RichText::textLength($v) > $max) {
+                if ($f['type'] === 'longtext' && RichText::isRichField((string) ($f['name'] ?? ''))) {
+                    $v = RichText::clean($v);
+                    if (mb_strlen($v) > max($max * 4, 400000) || RichText::textLength($v) > $max) {
                         return "«{$label}» admite hasta {$max} caracteres.";
                     }
 
@@ -858,7 +890,7 @@ final class RecordsService
             case 'enum':
                 return in_array($v, array_column($f['options'], 'value'), true) ? null : "Elige una opción válida en «{$label}».";
             case 'file':
-                return is_string($v) && Str::isUuid($v) && DB::selectOne("select 1 as ok from files where id = ? and deleted_at is null", [$v])
+                return is_string($v) && Str::isUuid($v) && DB::selectOne('select 1 as ok from files where id = ? and deleted_at is null', [$v])
                     ? null : "El archivo de «{$label}» no existe; vuelve a subirlo.";
             case 'ref':
             case 'source':

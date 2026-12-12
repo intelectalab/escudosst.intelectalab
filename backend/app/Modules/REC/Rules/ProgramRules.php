@@ -2,7 +2,11 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\FIR\SignatureService;
+use App\Modules\PAS\ProgramProgress;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -165,10 +169,10 @@ class ProgramRules extends RecordRules
             if ($model === 'committee' && ! $this->value($values, $current, 'committee_meeting_id')) {
                 $this->fail('committee_meeting_id', 'La empresa tiene Comité SST: indica la sesión en que se aprobó el programa.');
             }
-            // RN-PCA-05: sin comité, basta la firma del supervisor SST en el programa.
-            if ($model !== 'committee' && $table === 'training_programs' && ! DB::selectOne(
+            // RN-PCA-05 y M-PAS §4: sin comité, el programa (de capacitación o el PASST) se aprueba con la firma del supervisor SST.
+            if ($model !== 'committee' && in_array($table, ['training_programs', 'annual_programs'], true) && ! DB::selectOne(
                 "select 1 as ok from signatures s join memberships m on m.user_id = s.signer_user_id and m.company_id = s.company_id and m.status = 'active' and m.deleted_at is null
-                   join roles r on r.id = m.role_id where s.subject_type = 'training_programs' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'sst_supervisor'", [$current->id])) {
+                   join roles r on r.id = m.role_id where s.subject_type = ? and s.subject_id = ? and ".SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'sst_supervisor'", [$table, $current->id])) {
                 $this->fail('status', 'Sin Comité SST, el programa se aprueba con la firma del Supervisor SST: pídele que lo firme en la pestaña «Firmas».');
             }
             $extra['approved_at'] = ['now()', []];
@@ -241,7 +245,7 @@ class ProgramRules extends RecordRules
         }
         // RN-PAS-08: registra la ejecución el responsable de la actividad o el Jefe SST.
         $owner = DB::selectOne('select responsible_user_id from program_activities where id = ?', [$activity])?->responsible_user_id;
-        if ($op === 'create' && $owner && (string) $owner !== (string) auth()->id() && ! in_array(app(\App\Core\Tenancy\CompanyContext::class)->roleCode, ['sst_manager', 'account_admin'], true)) {
+        if ($op === 'create' && $owner && (string) $owner !== (string) auth()->id() && ! in_array(app(CompanyContext::class)->roleCode, ['sst_manager', 'account_admin'], true)) {
             $this->fail('activity_id', 'La ejecución la registra el responsable de la actividad o el Jefe SST.');
         }
         if (($q = $this->value($values, $current, 'quantity')) !== null && (float) $q <= 0) {
@@ -252,7 +256,7 @@ class ProgramRules extends RecordRules
             $values['planned_month'] ??= (int) date('n', strtotime((string) ($this->value($values, $current, 'executed_on') ?? date('Y-m-d'))));
             // RN-PAS-01: solo cuentan las ejecuciones validadas. Si la registra quien valida (Jefe SST), queda validada; si la registra
             // el responsable, espera la validación del Jefe SST.
-            if (in_array('pas.activity_executions.verify', \App\Core\Auth\Permissions::effective(), true)) {
+            if (in_array('pas.activity_executions.verify', Permissions::effective(), true)) {
                 $extra['verified_by'] = ['?', [(string) auth()->id()]];
                 $extra['verified_at'] = ['now()', []];
             }
@@ -290,7 +294,6 @@ class ProgramRules extends RecordRules
             $this->fail('status', 'Registra al menos una asistencia antes de marcar la sesión como realizada.');
         }
     }
-
 
     /** RN-CAP-17: ¿la sesión cae fuera de todos los turnos activos de la sede (o de la empresa)? Sin turnos registrados no se marca. */
     public static function outOfHours(?string $start, ?string $end, ?string $site): bool
@@ -397,7 +400,7 @@ class ProgramRules extends RecordRules
             $this->conflict('Los certificados se emiten desde la capacitación con «Emitir certificados».');
         }
         if (($values['status'] ?? null) === 'validated' && $current?->status === 'pending_validation') {
-            if (! in_array('cap.training_certificates.approve', \App\Core\Auth\Permissions::effective(), true)) {
+            if (! in_array('cap.training_certificates.approve', Permissions::effective(), true)) {
                 $this->fail('status', 'Solo el Jefe SST valida certificados.');
             }
             $extra['validated_by'] = ['?', [(string) auth()->id()]];
@@ -478,7 +481,7 @@ class ProgramRules extends RecordRules
         );
         // RN-PAS-01: el avance del programa es el de actividades-mes, el mismo de la pantalla de avance y del tablero.
         if ($program = DB::selectOne('select program_id from program_activities where id = ?', [$activityId])?->program_id) {
-            \App\Modules\PAS\ProgramProgress::store($program);
+            ProgramProgress::store($program);
         }
     }
 }

@@ -4,6 +4,8 @@
 // If-Match / ETag en las ediciones (API externa y fichas de registros) y el contrato OpenAPI de la API pública (api/openapi.yaml).
 
 use App\Core\Auth\Permissions;
+use App\Modules\API\Webhooks;
+use App\Modules\REC\Rules\ApiRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\Yaml\Yaml;
@@ -26,8 +28,8 @@ function acfAdmin(string $role = 'account_admin'): array
 {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update memberships set role_id = (select id from roles where code = ? and account_id is null limit 1)
-                 where company_id = ? and user_id = (select id from app_auth_lookup_user(?))", [$role, HUAYLAS_ID, CORPORATIVO_EMAIL]);
+    DB::update('update memberships set role_id = (select id from roles where code = ? and account_id is null limit 1)
+                 where company_id = ? and user_id = (select id from app_auth_lookup_user(?))', [$role, HUAYLAS_ID, CORPORATIVO_EMAIL]);
     Permissions::flush();
 
     return $h;
@@ -171,6 +173,6 @@ it('el contrato OpenAPI describe todas las rutas públicas ext/ con sus métodos
     foreach ($resources as $res) {
         expect($this->getJson("/api/v1/ext/v1/{$res}")->status())->toBe(401, "El recurso {$res} del contrato no existe");
     }
-    expect(array_keys($doc['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']))->toEqualCanonicalizing(\App\Modules\REC\Rules\ApiRules::SCOPES);
-    expect(array_keys($doc['x-webhooks']['events']))->toEqualCanonicalizing([...\App\Modules\API\Webhooks::codes(), \App\Modules\API\Webhooks::TEST_EVENT]);
+    expect(array_keys($doc['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']))->toEqualCanonicalizing(ApiRules::SCOPES);
+    expect(array_keys($doc['x-webhooks']['events']))->toEqualCanonicalizing([...Webhooks::codes(), Webhooks::TEST_EVENT]);
 });

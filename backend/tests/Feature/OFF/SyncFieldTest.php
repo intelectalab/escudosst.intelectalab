@@ -3,6 +3,7 @@
 // App offline (M-OFF, docs/16 §2, docs/08 §13): eventos SST con sus personas sin señal, PETAR en campo (inicio, suspensión,
 // cierre y verificaciones; la solicitud y la aprobación siguen en línea) y GET /sync/changes con marca, páginas y lápidas.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -11,7 +12,7 @@ beforeEach(function () {
     $db = DB::connection('platform');
     $this->flags = $db->select("select id, mode, source from feature_flags where company_id = ? and module_code in ('OFF', 'ACC', 'PTR', 'ACT')", [HUAYLAS_ID]);
     $db->update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('OFF', 'ACC', 'PTR', 'ACT')", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
 });
 
@@ -21,7 +22,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function sfAs(callable $fn): mixed
@@ -177,10 +178,10 @@ it('el vigía con rol trabajador suspende sin señal el permiso en que participa
     sfAs(fn () => DB::update('update workers set user_id = ? where id = ?', [$me, $watcher]));
     $mine = sfPermit('active');
     $other = sfPermit('active');
-    sfAs(fn () => DB::update("update work_permits set crew = ?::jsonb where id = ?", [json_encode([['worker_id' => $watcher, 'name' => 'Vito Vigía', 'role' => 'watcher']]), $mine]));
+    sfAs(fn () => DB::update('update work_permits set crew = ?::jsonb where id = ?', [json_encode([['worker_id' => $watcher, 'name' => 'Vito Vigía', 'role' => 'watcher']]), $mine]));
     sfAs(fn () => DB::update("update memberships set role_id = (select id from roles where account_id is null and code = 'worker') where user_id = ? and company_id = ?", [$me, HUAYLAS_ID]));
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 
     $permits = collect($this->getJson('/api/v1/sync/changes?device_id=pwa-vigia&since='.urlencode(DB::selectOne("select (now() - interval '1 second')::text as t")->t), $this->h)
         ->assertOk()->json('data.changes'))->where('entity', 'work_permits')->pluck('id');

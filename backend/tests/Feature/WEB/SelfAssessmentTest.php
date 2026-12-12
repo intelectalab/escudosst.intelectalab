@@ -7,11 +7,12 @@
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     Mail::fake();
-    \Illuminate\Support\Facades\Storage::fake('local');
+    Storage::fake('local');
     DB::connection('platform')->beginTransaction();
 });
 

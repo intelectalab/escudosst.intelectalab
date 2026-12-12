@@ -4,6 +4,7 @@
 // integrante, acuerdos y su estado, inspecciones con el comité), su Excel, y las sesiones y acuerdos en las entradas de RVD.
 
 use App\Core\Auth\Permissions;
+use App\Modules\COM\CommitteeAnnualReport;
 use Illuminate\Support\Facades\DB;
 
 function carAs(callable $fn): mixed
@@ -80,7 +81,7 @@ it('descarga el informe anual en Excel', function () {
 });
 
 it('las entradas de la revisión por la dirección incluyen las sesiones y acuerdos del comité', function () {
-    $in = carAs(fn () => \App\Modules\COM\CommitteeAnnualReport::reviewInputs('2031-01-01', '2031-12-31'));
+    $in = carAs(fn () => CommitteeAnnualReport::reviewInputs('2031-01-01', '2031-12-31'));
     expect((int) $in['sesiones']['programadas'])->toBe(3)->and((int) $in['sesiones']['realizadas'])->toBe(1)->and((int) $in['sesiones']['actas_firmadas'])->toBe(1)
         ->and((int) $in['acuerdos']['total'])->toBe(2)->and((int) $in['acuerdos']['cumplidos'])->toBe(1)->and((int) $in['acuerdos']['vencidos'])->toBe(1)
         ->and($in['inspecciones_con_comite'])->toBe(1);

@@ -5,6 +5,7 @@
 // «por confirmar» (texto neutro) hasta que lo apruebe un abogado.
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -33,5 +34,5 @@ it('muestra el texto vigente marcado «por confirmar» y registra el consentimie
 });
 
 it('no registra consentimientos de un trabajador de otra empresa', function () {
-    $this->postJson('/api/v1/trb/workers/'.\Illuminate\Support\Str::uuid().'/consents', ['granted' => true, 'method' => 'in_person_assisted'], $this->h)->assertNotFound();
+    $this->postJson('/api/v1/trb/workers/'.Str::uuid().'/consents', ['granted' => true, 'method' => 'in_person_assisted'], $this->h)->assertNotFound();
 });

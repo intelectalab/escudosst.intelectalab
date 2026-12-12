@@ -2,6 +2,7 @@
 
 // Reglas de agentes ocupacionales, gestión del cambio y ergonomía según sus fichas.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -10,7 +11,7 @@ beforeEach(function () {
     $this->me = DB::connection('platform')->selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('MAG', 'MOC', 'PSI', 'ACR') and deleted_at is null", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 it('la medición toma el límite vigente, rechaza otra unidad, marca el nivel de acción y sobre el límite crea su acción', function () {

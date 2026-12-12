@@ -3,6 +3,7 @@
 // App offline (M-OFF, docs/16): lotes idempotentes, ids del dispositivo, conflictos sin pisar versiones,
 // dispositivo revocado, reloj adelantado y complemento requerido.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -11,7 +12,7 @@ beforeEach(function () {
     $db = DB::connection('platform');
     $this->flags = $db->select("select id, mode, source from feature_flags where company_id = ? and module_code in ('OFF', 'ACT', 'CH5')", [HUAYLAS_ID]);
     $db->update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('OFF', 'ACT', 'CH5')", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 afterEach(function () {
@@ -20,7 +21,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function offH(): array
@@ -47,7 +48,7 @@ function offBatch(array $ops, string $device = 'pwa-test-1'): array
 
 it('exige el complemento OFF', function () {
     DB::connection('platform')->update("update feature_flags set mode = 'locked' where company_id = ? and module_code = 'OFF'", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->postJson('/api/v1/sync/batches', offBatch([offOp('substandard_reports', ['report_type' => 'unsafe_condition', 'description' => 'Cable suelto'])]), offH())
         ->assertStatus(403)->assertJsonPath('type', 'module_not_in_plan');
 });

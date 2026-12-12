@@ -3,6 +3,7 @@
 // M-PSI: RULA y lista de la R.M. 375 (SCR-PSI-02), informe ergonómico por puesto (§11), cuestionario propio con versiones y baremo
 // (RN-PSI-04) y respuesta desde la app del trabajador sin guardar quién respondió (RN-PSI-01).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 function psiAs(callable $fn): mixed
@@ -18,7 +19,7 @@ function psiAs(callable $fn): mixed
 afterEach(function () {
     // Algunas pruebas cambian el rol del usuario: los permisos guardados en memoria no deben pasar a la siguiente.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -26,7 +27,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     psiAs(fn () => DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('PSI', 'TRB') and deleted_at is null", [HUAYLAS_ID]));
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
 });
 
@@ -71,7 +72,7 @@ it('el cuestionario propio tiene versiones y baremo; la encuesta lo copia y se r
     app('auth')->forgetGuards();
     $tok = $this->postJson('/api/v1/auth/worker/activate', ['dni' => '73737373', 'code' => $code, 'pin' => '482613', 'pin_confirmation' => '482613', 'device_uid' => 'wdev-psi'])
         ->assertCreated()->json('token');
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $wh = authHeaders($tok, HUAYLAS_ID);
     expect(collect($this->getJson('/api/v1/me/worker/pending', $wh)->assertOk()->json('data'))->firstWhere('kind', 'survey')['url'])->toBe("/mi/encuesta/{$s}");
     $q = $this->getJson("/api/v1/me/worker/surveys/{$s}", $wh)->assertOk()->json('data');

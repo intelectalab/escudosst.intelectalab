@@ -3,6 +3,7 @@
 // Programa anual (PASST), programa de capacitación y capacitaciones: aprobación, estructura congelada,
 // avance por ejecuciones, mínimo legal de temas, sesión realizada → tema ejecutado → certificados.
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -22,6 +23,7 @@ it('aprueba el PASST, congela su estructura y calcula el avance con las ejecucio
     $prog = $this->postJson('/api/v1/records/PAS/annual_programs', ['year' => $year, 'title' => "PASST {$year}"], $h)->assertCreated()
         ->assertJsonPath('data.status', 'draft')->json('data.id');
 
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)
         ->assertStatus(422)->assertJsonPath('errors.status.0', 'El programa no tiene actividades.');
 
@@ -31,6 +33,7 @@ it('aprueba el PASST, congela su estructura y calcula el avance con las ejecucio
         'activity_type' => 'inspection', 'goal_quantity' => 4, 'planned_months' => [1, 4, 7, 10]], $h)->assertCreated()->json('data.id');
     $a2 = $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'A2', 'title' => 'Simulacro', 'activity_type' => 'drill',
         'goal_quantity' => 1, 'planned_months' => [6]], $h)->assertCreated()->json('data.id');
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)
         ->assertStatus(422)->assertJsonPath('errors.status.0', fn ($m) => str_contains($m, 'sin objetivo'));
     foreach ([$a1, $a2] as $a) {
@@ -41,6 +44,7 @@ it('aprueba el PASST, congela su estructura y calcula el avance con las ejecucio
     $this->postJson('/api/v1/records/PAS/activity_executions', ['activity_id' => $a1, 'executed_on' => now()->toDateString(), 'quantity' => 1, 'description' => 'x'], $h)
         ->assertStatus(409);
 
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)->assertOk()->assertJsonPath('data.status', 'approved');
     $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'A3', 'title' => 'Nueva', 'activity_type' => 'other'], $h)
         ->assertStatus(409);
@@ -50,7 +54,7 @@ it('aprueba el PASST, congela su estructura y calcula el avance con las ejecucio
     // RN-PAS-04: la ejecución lleva su evidencia.
     $this->postJson('/api/v1/records/PAS/activity_executions', ['activity_id' => $a1, 'executed_on' => now()->toDateString(), 'quantity' => 2, 'description' => 'Actas INS-01 e INS-02'], $h)
         ->assertStatus(422)->assertJsonValidationErrors('evidence_file_id');
-    $file = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('actas.pdf', 20, 'application/pdf'), 'module' => 'PAS'], $h + ['Accept' => 'application/json'])->json('data.id');
+    $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('actas.pdf', 20, 'application/pdf'), 'module' => 'PAS'], $h + ['Accept' => 'application/json'])->json('data.id');
     $this->postJson('/api/v1/records/PAS/activity_executions', ['activity_id' => $a1, 'executed_on' => now()->toDateString(), 'quantity' => 2, 'description' => 'Actas INS-01 e INS-02',
         'evidence_file_id' => $file], $h)->assertCreated();
 

@@ -4,6 +4,8 @@
 // M-ATS RN-ATS-03 (capacitación exigida), M-PTR RN-PTR-08 (cierre con dos firmas), M-EPP (capacitación al entregar, stock negativo,
 // «para reponer», matriz y reposición) y M-SIM RN-SIM-02 (simulacros por sede en el diagnóstico).
 
+use App\Core\Auth\Permissions;
+use App\Modules\NOT\FichaEvents;
 use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
@@ -20,7 +22,7 @@ function fgAs(callable $fn): mixed
 afterEach(function () {
     // Algunas pruebas cambian el rol del usuario: los permisos guardados en memoria no deben pasar a la siguiente.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -28,7 +30,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     fgAs(fn () => DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('INS', 'ACT', 'ACC', 'ATS', 'PTR', 'EPP', 'SIM', 'SUN') and deleted_at is null", [HUAYLAS_ID]));
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->me = fgAs(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id);
     $this->site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'FG-'.substr(uniqid(), -5), 'name' => 'Sede campo'], $this->h)->json('data.id');
@@ -50,7 +52,7 @@ it('la plantilla usada no cambia sus preguntas: se crea una versión nueva y al 
     $this->patchJson("/api/v1/records/INS/inspections/{$ins}", ['status' => 'signed'], $this->h)->assertStatus(422);
     $req = fgAs(fn () => DB::selectOne("insert into signature_requests (company_id, subject_type, subject_id, document_hash, signer_user_id, role_in_document, sequence_order, status, signed_at)
                                          values (?, 'inspections', ?, decode('00', 'hex'), ?, 'approver', 1, 'signed', now()) returning id", [HUAYLAS_ID, $ins, $this->me])->id);
-    fgAs(fn () => \App\Modules\NOT\FichaEvents::signed($req));
+    fgAs(fn () => FichaEvents::signed($req));
     expect(fgAs(fn () => DB::selectOne('select status from inspections where id = ?', [$ins])->status))->toBe('signed');
     $d = $this->getJson('/api/v1/ins/dashboard', $this->h)->assertOk()->json('data');
     expect($d['total']['done'])->toBeGreaterThan(0);
@@ -120,13 +122,13 @@ it('el EPP exige su capacitación, no entrega sin stock, queda «para reponer»,
         DB::insert("insert into signatures (company_id, subject_type, subject_id, signer_user_id, signer_name, method, document_hash, evidence_hash, signed_at) values (?, 'ppe_deliveries', ?, ?, 'Pedro', 'pin', 'x', 'x', now())", [HUAYLAS_ID, $d, $this->me]);
         $r = DB::selectOne("insert into signature_requests (company_id, subject_type, subject_id, document_hash, signer_user_id, role_in_document, sequence_order, status, signed_at)
                             values (?, 'ppe_deliveries', ?, decode('00', 'hex'), ?, 'worker', 1, 'signed', now()) returning id", [HUAYLAS_ID, $d, $this->me])->id;
-        \App\Modules\NOT\FichaEvents::signed($r);
+        FichaEvents::signed($r);
     });
     expect(fgAs(fn () => DB::selectOne('select status from ppe_deliveries where id = ?', [$d])->status))->toBe('delivered');
     $m = $this->getJson('/api/v1/epp/matrix', $this->h)->assertOk()->json('data');
     expect(collect($m['workers'])->firstWhere('worker_id', $w)['compliant'])->toBeTrue();
     fgAs(function () use ($d) {
-        DB::update("update ppe_deliveries set expires_on = current_date - 1 where id = ?", [$d]);
+        DB::update('update ppe_deliveries set expires_on = current_date - 1 where id = ?', [$d]);
         app(SstAlerts::class)->refreshStatuses(DB::connection());
     });
     expect(fgAs(fn () => DB::selectOne('select status from ppe_deliveries where id = ?', [$d])->status))->toBe('due_for_replacement');

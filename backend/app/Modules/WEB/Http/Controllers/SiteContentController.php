@@ -142,6 +142,10 @@ class SiteContentController extends Controller
         if ($kind === 'testimonials') {
             $row['publication_consent'] = (bool) ($d['publication_consent'] ?? false);
             $row['is_example'] = (bool) ($d['is_example'] ?? false);
+            // docs/05 §4.10: Soporte carga el testimonio; lo aprueba solo el Dueño.
+            if ($row['status'] === 'approved' && request()->user()?->platform_role === 'support' && $current?->status !== 'approved') {
+                throw ApiProblem::forbidden('El testimonio lo aprueba el Dueño de la plataforma: guárdalo como «pendiente».');
+            }
             if ($row['status'] === 'approved') {
                 if (! $row['publication_consent'] && ! $row['is_example']) {
                     $msg = 'Para publicarlo necesitas el consentimiento del autor (o marcarlo como «ejemplo»).';

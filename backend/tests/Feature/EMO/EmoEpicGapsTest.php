@@ -6,6 +6,7 @@
 
 use App\Core\Auth\Permissions;
 use App\Modules\NOT\AlertDelivery;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -35,7 +36,7 @@ function eeAs(callable $fn): mixed
     } finally {
         try {
             DB::select("select set_config('app.company_id', '', false)");
-        } catch (\Throwable) {
+        } catch (Throwable) {
         }
     }
 }
@@ -138,7 +139,7 @@ it('el recordatorio de la cita del examen sale también por correo y WhatsApp (M
     expect($email)->toContain('emo.appointment_reminder')->toContain('emo.appointment')
         ->and($wa)->toContain('emo.appointment_reminder')->toContain('emo.appointment')->toContain('fot.blocked');
     // El texto del recordatorio no lleva datos clínicos.
-    $check = collect(\App\Modules\NOT\SstAlerts::checks())->first(fn ($c) => $c[2] === 'emo.appointment_reminder');
+    $check = collect(SstAlerts::checks())->first(fn ($c) => $c[2] === 'emo.appointment_reminder');
     $body = ($check[9])((object) ['due' => '2026-12-10 09:00:00']);
     expect($body)->toBe('Recuerda tu examen médico ocupacional el 10/12/2026 09:00.');
 });

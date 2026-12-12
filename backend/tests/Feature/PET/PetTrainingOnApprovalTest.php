@@ -4,6 +4,8 @@
 // para los trabajadores de los puestos vinculados (el del procedimiento y los de las filas del IPERC vinculadas) en la matriz
 // de CAP; volver a aprobar no duplica y una versión nueva exige volver a capacitar.
 
+use App\Core\Auth\Permissions;
+use App\Modules\PET\PetStepsController;
 use Illuminate\Support\Facades\DB;
 
 function petAs(callable $fn): mixed
@@ -21,7 +23,7 @@ beforeEach(function () {
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     petAs(fn () => DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('PET', 'CAP', 'IPC') and deleted_at is null", [HUAYLAS_ID]));
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 /** Lleva la versión a revisión y la aprueba otra persona (quien la elaboró no se aprueba a sí mismo). */
@@ -73,9 +75,9 @@ it('al aprobar el PETS sus dos puestos vinculados tienen la capacitación pendie
 
     // Ponerla vigente (otra vez «aprobada») no duplica la capacitación ni sus exigencias.
     $this->patchJson("/api/v1/records/PET/procedure_versions/{$v1}", ['status' => 'current'], $this->h)->assertOk();
-    \App\Modules\PET\PetStepsController::requireTrainings($v1);
+    PetStepsController::requireTrainings($v1);
     expect($reqs($t1))->toHaveCount(2);
-    expect((int) petAs(fn () => DB::selectOne("select count(*) as n from trainings where code = ? and deleted_at is null", ["PETS-PT{$sfx}-V1"])->n))->toBe(1);
+    expect((int) petAs(fn () => DB::selectOne('select count(*) as n from trainings where code = ? and deleted_at is null', ["PETS-PT{$sfx}-V1"])->n))->toBe(1);
 
     // Versión nueva: su propia capacitación pendiente; la de la versión anterior deja de exigirse (hay que volver a capacitar).
     $v2 = $this->postJson('/api/v1/records/PET/procedure_versions', ['procedure_id' => $proc], $this->h)->assertCreated()->json('data.id');

@@ -222,7 +222,19 @@ try {
     check('P12 Aula: video por la interfaz VideoProvider (Vimeo)', App\Modules\AUL\Video\Videos::default()->parse('https://vimeo.com/123456789') === '123456789');
     check('P12 Venta de cursos: carrito con varios cursos', in_array('POST api/v1/public/courses/{catalog}/cart', $routes, true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P13...).
+    // ------------------------------------------------ P13: permisos por rol y aprobaciones (revisión completa del 11/12).
+    $rp = fn (string $role, string $code) => (bool) DB::connection('platform')->selectOne('select 1 as ok from role_permissions rp join roles r on r.id = rp.role_id
+        join permissions p on p.id = rp.permission_id where rp.account_id is null and r.account_id is null and r.code = ? and p.code = ?', [$role, $code]);
+    check('P13 Permisos: la gerencia aprueba ampliaciones de plazo', $rp('management', 'acr.corrective_actions.approve'));
+    check('P13 Permisos: el Jefe SST aprueba mediciones y el jefe de área registra la ejecución del PASST', $rp('sst_manager', 'mag.measurements.approve') && $rp('area_lead', 'pas.activity_executions.create'));
+    check('P13 Permisos: el médico registra el diagnóstico y RR. HH. pide exámenes', $rp('occupational_doctor', 'acc.sst_events.update') && $rp('hr', 'emo.medical_exam_orders.create'));
+    check('P13 Aprobar exige permiso (PETS, investigación, cambio y medición)', App\Modules\REC\RecordsService::APPROVAL_STATES['procedure_versions'] === ['approved']
+        && isset(App\Modules\REC\RecordsService::APPROVAL_STATES['measurements']));
+    check('P13 Soporte no cambia los ajustes del sitio ni responde reclamos', ! App\Core\Auth\PlatformAccess::supportSiteAllows('PATCH', 'api/v1/internal/site/settings', null)
+        && ! App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'answer')
+        && App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'note'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P14...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

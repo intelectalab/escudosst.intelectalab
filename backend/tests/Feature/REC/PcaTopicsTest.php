@@ -3,6 +3,7 @@
 // M-PCA: varios puestos objetivo por tema (§5 target_positions, SCR-PCA-02/03, RN-PCA-02/03/07) y temas mínimos y del sector
 // propuestos al crear el programa (flujo 1).
 
+use App\Modules\REC\Rules\ProgramRules;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -59,7 +60,7 @@ it('un tema va dirigido a varios puestos: cumplimiento, matriz por puesto y requ
         ->and($it['by_position'][$s['b']])->toMatchArray(['target' => 1, 'done' => 0, 'pct' => 0]);
 
     // RN-PCA-07: al aprobarse, un requisito del fotocheck por cada puesto objetivo.
-    $n = pctAs(fn () => \App\Modules\REC\Rules\ProgramRules::syncCredentialRequirements($s['prog']));
+    $n = pctAs(fn () => ProgramRules::syncCredentialRequirements($s['prog']));
     $types = pctAs(fn () => (int) DB::selectOne("select count(*) as n from credential_types where deleted_at is null and coalesce(is_active, true) and applies_to in ('workers', 'both')")->n);
     $got = pctAs(fn () => DB::select('select distinct position_id from credential_requirements where training_program_item_id = ? and deleted_at is null', [$item]));
     if ($types > 0) {

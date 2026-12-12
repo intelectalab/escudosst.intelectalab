@@ -4,6 +4,7 @@
 // persona tiene celular y aceptó el canal; si no, por correo. El canal queda en signatures.otp_channel.
 
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -40,7 +41,7 @@ it('sin WhatsApp en vivo el código va al correo y la firma guarda otp_channel =
     $req = ($this->request)();
     $this->postJson("/api/v1/fir/requests/{$req}/otp", [], $this->h)->assertOk()->assertJsonPath('data.channel', 'email');
     $code = null;
-    Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, function ($m) use (&$code) {
+    Mail::assertSent(SiteRequestMail::class, function ($m) use (&$code) {
         $code = $m->rows[0][1];
 
         return true;
@@ -69,7 +70,7 @@ it('con WhatsApp en vivo, plantilla y aceptación del trabajador vinculado, el c
 
     $req = ($this->request)();
     $this->postJson("/api/v1/fir/requests/{$req}/otp", [], $this->h)->assertOk()->assertJsonPath('data.channel', 'whatsapp')->assertJsonPath('data.sent_to', 'WhatsApp •••••444');
-    Mail::assertNotSent(\App\Modules\WEB\Mail\SiteRequestMail::class);
+    Mail::assertNotSent(SiteRequestMail::class);
     expect($code)->toMatch('/^\d{6}$/');
     $this->postJson("/api/v1/fir/requests/{$req}/sign", ['otp' => $code], $this->h)->assertOk();
     expect(firOtpSigned($req)->otp_channel)->toBe('whatsapp');

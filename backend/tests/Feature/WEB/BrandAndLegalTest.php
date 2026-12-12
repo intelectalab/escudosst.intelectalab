@@ -4,6 +4,7 @@
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
 // Lo de la plataforma se revierte al final (las versiones publicadas no se pueden borrar).
@@ -66,7 +67,7 @@ it('al publicar una versión con re-aceptación, el usuario debe aceptarla al en
 });
 
 it('exporta el reporte del Libro de Reclamaciones sin datos personales', function () {
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $code = $this->postJson('/api/v1/public/complaints', [
         'consumer_full_name' => 'Pedro Reporte', 'consumer_document_type' => 'DNI', 'consumer_document_number' => '11223344',
         'consumer_email' => 'pedro@prueba.test', 'consumer_address' => 'Jr. Lima 100', 'item_type' => 'service',

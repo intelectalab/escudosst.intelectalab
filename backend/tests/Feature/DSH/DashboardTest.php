@@ -60,7 +60,7 @@ it('cuenta acciones correctivas vencidas', function () {
     $user = collect($this->getJson('/api/v1/records/ACR/corrective_actions/options/responsible_user_id', $h)->json('data'))->first()['id'];
     $id = $this->postJson('/api/v1/records/ACR/corrective_actions', ['code' => 'AC-DSH-1', 'source_type' => 'other', 'description' => 'Pedido del comité',
         'title' => 'Reparar baranda', 'responsible_user_id' => $user, 'due_on' => now('America/Lima')->toDateString()], $h)->assertCreated()->json('data.id');
-    \Illuminate\Support\Facades\DB::update("update corrective_actions set due_on = due_on - 3 where id = ?", [$id]);
+    DB::update('update corrective_actions set due_on = due_on - 3 where id = ?', [$id]);
 
     $res = $this->getJson('/api/v1/dsh/overview', $h)->json('data');
     expect(kpi($res['kpis'], 'corrective_actions_overdue')['value'])->toBeGreaterThanOrEqual(1)

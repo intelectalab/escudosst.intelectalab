@@ -6,6 +6,8 @@
 // recomendación de su requisito (RN-FOT-12) y límite de la verificación del fotocheck (RN-FOT-06); aviso de brigadista sin
 // capacitación elegida (RN-SIM-03).
 
+use App\Core\Support\LegalParams;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -182,7 +184,7 @@ it('el aviso del fotocheck por vencer enlaza a la recomendación de recapacitaci
     $rec($other, 'certificate_expiring', '1 hour');   // de otro curso, más reciente: no corresponde al requisito
     $rec($course, 'matrix_gap', '1 minute');          // del mismo curso, pero no es la recapacitación por vencer
 
-    $check = collect(\App\Modules\NOT\SstAlerts::checks())->first(fn ($c) => $c[2] === 'fot.expiring');
+    $check = collect(SstAlerts::checks())->first(fn ($c) => $c[2] === 'fot.expiring');
     $row = collect(DB::select($check[1]))->firstWhere('id', $cred);
     expect($row->rec_id)->toBe($right)->and($row->name)->toBe('Altura (recapacitación)')
         ->and($row->link)->toBe('/m/aul?t=course_recommendations&open='.$right)->and($row->worker_link)->toBe('/mi/capacitaciones');
@@ -201,14 +203,14 @@ it('avisa al brigadista sin capacitación elegida cuando venció la exigida por 
     $aid = scTraining('Primeros auxilios por tipo');
     scCtx();
     $code = DB::selectOne('select code from trainings where id = ?', [$aid])->code;
-    \App\Core\Support\LegalParams::setForCompany('brigade_required_trainings', json_encode(['first_aid' => [$code]]));
+    LegalParams::setForCompany('brigade_required_trainings', json_encode(['first_aid' => [$code]]));
     $me = DB::connection('platform')->selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;
     $cert = DB::selectOne("insert into training_certificates (company_id, worker_id, training_id, certificate_code, verification_code, holder_name, course_title, issued_on, expires_on, status, validated_by, validated_at)
                            values (?, ?, ?, ?, ?, 'Brigadista Por tipo', 'Primeros auxilios por tipo', current_date - 400, current_date + 30, 'validated', ?, now()) returning id",
         [HUAYLAS_ID, $worker, $aid, sprintf('SCB-%s-%06d', date('Y'), random_int(1, 999999)), strtoupper(bin2hex(random_bytes(8))), $me])->id;
     $m = $this->postJson('/api/v1/records/SIM/brigade_members', ['brigade_id' => $b, 'worker_id' => $worker, 'role' => 'member'], $this->h)->assertCreated()->json('data.id');
 
-    $ids = fn () => collect(DB::select(collect(\App\Modules\NOT\SstAlerts::checks())->first(fn ($c) => $c[2] === 'sim.brigadist_training')[1]))->pluck('id')->all();
+    $ids = fn () => collect(DB::select(collect(SstAlerts::checks())->first(fn ($c) => $c[2] === 'sim.brigadist_training')[1]))->pluck('id')->all();
     scCtx();
     expect($ids())->not->toContain($m);
     // Vence la capacitación exigida por el tipo de brigada: el Jefe SST recibe el aviso.
@@ -218,7 +220,7 @@ it('avisa al brigadista sin capacitación elegida cuando venció la exigida por 
     $aid2 = scTraining('Primeros auxilios avanzado');
     scCtx();
     $code2 = DB::selectOne('select code from trainings where id = ?', [$aid2])->code;
-    \App\Core\Support\LegalParams::setForCompany('brigade_required_trainings', json_encode(['first_aid' => [$code, $code2]]));
+    LegalParams::setForCompany('brigade_required_trainings', json_encode(['first_aid' => [$code, $code2]]));
     DB::insert("insert into training_certificates (company_id, worker_id, training_id, certificate_code, verification_code, holder_name, course_title, issued_on, expires_on, status, validated_by, validated_at)
                 values (?, ?, ?, ?, ?, 'Brigadista Por tipo', 'Avanzado', current_date, current_date + 300, 'validated', ?, now())",
         [HUAYLAS_ID, $worker, $aid2, sprintf('SCB-%s-%06d', date('Y'), random_int(1, 999999)), strtoupper(bin2hex(random_bytes(8))), $me]);

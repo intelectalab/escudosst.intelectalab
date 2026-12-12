@@ -4,6 +4,7 @@
 // área y cargo, y embudo de conversión de recomendaciones por fuente, regla, curso, canal, área y empresa compradora.
 
 use App\Core\Auth\Permissions;
+use App\Modules\AUL\AulAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -75,8 +76,8 @@ it('guarda la fecha comprometida y el recordatorio sin cambiar el vencimiento, y
 
     $db = DB::connection('pgsql');
     $db->select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    app(\App\Modules\AUL\AulAlerts::class)->forCompany($db, HUAYLAS_ID, false);
-    app(\App\Modules\AUL\AulAlerts::class)->forCompany($db, HUAYLAS_ID, false);   // no se repite
+    app(AulAlerts::class)->forCompany($db, HUAYLAS_ID, false);
+    app(AulAlerts::class)->forCompany($db, HUAYLAS_ID, false);   // no se repite
     $notes = aulrq("select subject_id, body from notifications where event_code = 'aul.commitment_reminder' and subject_id in (?, ?)", [$e[$w1], $e[$w2]]);
     expect($notes)->toHaveCount(1)->and($notes[0]->subject_id)->toBe($e[$w1])
         ->and($notes[0]->body)->toContain(implode('/', array_reverse(explode('-', $target))));
@@ -94,7 +95,7 @@ it('reporta avance y aprobados por área y por cargo, en JSON y Excel', function
     DB::select("select set_config('app.company_id', '', false)");
 
     $rows = collect($this->getJson("/api/v1/aul/admin/reports/progress?by=area&course_id={$c}", $this->h)->assertOk()->json('data.rows'));
-    $r = $rows->firstWhere("group", "Área reporte aula");
+    $r = $rows->firstWhere('group', 'Área reporte aula');
     expect($r['enrolled'])->toBe(2)->and($r['passed'])->toBe(1)->and($r['failed'])->toBe(1)->and($r['passed_pct'])->toEqual(50)->and($r['avg_progress_pct'])->toEqual(100)
         ->and($rows->firstWhere('group', 'Sin área')['not_started'])->toBe(1);
     expect(collect($this->getJson("/api/v1/aul/admin/reports/progress?by=position&course_id={$c}", $this->h)->assertOk()->json('data.rows'))->sum('enrolled'))->toBe(3);

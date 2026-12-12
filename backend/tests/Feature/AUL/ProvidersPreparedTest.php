@@ -6,11 +6,10 @@
 // Nada sale a internet (Http::fake).
 
 use App\Core\Auth\Permissions;
-use App\Core\Support\CompanySettings;
+use App\Core\Support\LegalParams;
 use App\Core\Support\PanelMail;
 use App\Core\Support\Providers;
 use App\Core\Tenancy\CompanyContext;
-use App\Modules\AUL\Invoicing\Invoicing;
 use App\Modules\AUL\Invoicing\NubefactInvoiceProvider;
 use App\Modules\AUL\Payments\CulqiGateway;
 use App\Modules\AUL\Payments\Gateways;
@@ -185,7 +184,7 @@ it('plazos de la empresa: días de la solicitud de firma y minutos de la clave m
     app()->instance(CompanyContext::class, new CompanyContext(HUAYLAS_ID, '', 'company_admin', 'Huaylas', '20000000000'));
     try {
         expect(MedicalAccess::ttl())->toBe(30)
-            ->and(\App\Core\Support\LegalParams::number('signature_request_ttl_days', 0))->toEqual(5);
+            ->and(LegalParams::number('signature_request_ttl_days', 0))->toEqual(5);
     } finally {
         app()->forgetInstance(CompanyContext::class);
     }

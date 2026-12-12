@@ -3,6 +3,7 @@
 // M-MOC RN-MOC-03 / criterio 3: el cambio de impacto alto que aprueba el Jefe SST queda «pendiente de gerencia»; solo gerencia
 // lo aprueba o rechaza (con aviso a gerencia). Los de impacto bajo o medio los aprueba el Jefe SST directamente.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 function mocAs(callable $fn): mixed
@@ -19,7 +20,7 @@ function mocFresh(): void
 {
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 }
 
 afterEach(fn () => mocFresh());

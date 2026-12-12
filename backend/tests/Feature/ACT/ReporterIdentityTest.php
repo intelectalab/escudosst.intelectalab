@@ -5,6 +5,7 @@
 // La migración 000970 cifra los contactos antiguos guardados en texto plano.
 
 use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\ACT\ReportPointController;
 use App\Modules\REC\RecordsService;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +46,7 @@ function riSwitch(string $email): array
 {
     app('auth')->forgetGuards();
     Permissions::flush();
-    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    app()->forgetInstance(CompanyContext::class);
 
     return authHeaders(tokenFor($email), HUAYLAS_ID);
 }

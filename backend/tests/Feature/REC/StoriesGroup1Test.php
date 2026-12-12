@@ -7,6 +7,7 @@
 use App\Core\Auth\Permissions;
 use App\Modules\REC\RecordsService;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -20,7 +21,7 @@ afterEach(function () {
 function g1Xlsx($response): string
 {
     $tmp = tempnam(sys_get_temp_dir(), 'g1');
-    file_put_contents($tmp, $response->baseResponse instanceof \Symfony\Component\HttpFoundation\StreamedResponse ? $response->streamedContent() : $response->getContent());
+    file_put_contents($tmp, $response->baseResponse instanceof StreamedResponse ? $response->streamedContent() : $response->getContent());
     $zip = new ZipArchive;
     $zip->open($tmp);
     $xml = (string) $zip->getFromName('xl/sharedStrings.xml').(string) $zip->getFromName('xl/worksheets/sheet1.xml');

@@ -3,6 +3,7 @@
 // M-DSH: el jefe de área ve solo los indicadores de su área (y subáreas); los indicadores de toda la empresa no aplican.
 
 use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -36,6 +37,6 @@ it('acota los indicadores al área del jefe de área', function () {
     }
     app('auth')->forgetGuards();
     Permissions::flush();
-    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    app()->forgetInstance(CompanyContext::class);
     expect($this->getJson('/api/v1/dsh/overview', $h)->assertOk()->json('data.areas'))->toBeNull();
 });

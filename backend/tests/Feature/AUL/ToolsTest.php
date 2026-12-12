@@ -7,6 +7,7 @@
 
 use App\Core\Auth\Permissions;
 use App\Core\Support\Xlsx;
+use App\Modules\AUL\RecommendationEngine;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
@@ -326,7 +327,7 @@ function aultRunJob(): int
     $db = DB::connection('pgsql');
     $db->select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
 
-    return app(\App\Modules\AUL\RecommendationEngine::class)->forCompany($db, HUAYLAS_ID);
+    return app(RecommendationEngine::class)->forCompany($db, HUAYLAS_ID);
 }
 
 function aultCert(string $course, string $worker, string $expires): void

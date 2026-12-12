@@ -5,6 +5,7 @@
 // Las escrituras de la plataforma van por su conexión (fuera de la transacción de la prueba): se limpian al final.
 // Se usa el tipo «warning» para no cruzarse con otras pruebas que crean marcadores de peligro.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -13,7 +14,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     Storage::fake('local');
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 it('el Dueño carga pictogramas y el marcador de ese tipo elige solo de la biblioteca', function () {
@@ -21,7 +22,10 @@ it('el Dueño carga pictogramas y el marcador de ese tipo elige solo de la bibli
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $code = 'T-'.strtoupper(bin2hex(random_bytes(3)));
     // Cambia de usuario entre la plataforma y la empresa (el guardia recuerda al último).
-    $sw = function () { app('auth')->forgetGuards(); \App\Core\Auth\Permissions::flush(); };
+    $sw = function () {
+        app('auth')->forgetGuards();
+        Permissions::flush();
+    };
     try {
         $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('plano.png', 400, 300), 'module' => 'MAP'], $h)->json('data.id');
         $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'MAP-B', 'name' => 'Planta Biblioteca'], $h)->json('data.id');

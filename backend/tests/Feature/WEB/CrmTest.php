@@ -55,7 +55,7 @@ it('un fallo se reintenta con espera; el reintento manual usa la misma clave; So
     $this->postJson('/api/v1/public/newsletter', ['email' => 'otro@crm.test', 'topics' => ['sunafil'], 'privacy_consent' => true])->assertCreated();
     $svc = app(CrmService::class);
     $svc->processDue();
-    $e = DB::connection('platform')->selectOne("select id, status, attempts, next_attempt_at, idempotency_key from crm_sync_events order by created_at desc limit 1");
+    $e = DB::connection('platform')->selectOne('select id, status, attempts, next_attempt_at, idempotency_key from crm_sync_events order by created_at desc limit 1');
     expect($e->status)->toBe('failed')->and($e->attempts)->toBe(1)->and($e->next_attempt_at)->not->toBeNull();
     expect($svc->processDue())->toBe(0);   // aún no toca
 

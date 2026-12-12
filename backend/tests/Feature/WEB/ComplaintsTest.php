@@ -5,6 +5,7 @@
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 // Las hojas no se borran nunca: todo lo de la conexión 'platform' corre en una transacción que se revierte.
 beforeEach(function () {
@@ -82,7 +83,7 @@ it('el equipo atiende la hoja: semáforo, prórroga con tope, respuesta por corr
 });
 
 it('guarda la preferencia de cookies; «necesarias» siempre activas', function () {
-    $visitor = (string) \Illuminate\Support\Str::uuid();
+    $visitor = (string) Str::uuid();
     $r = $this->postJson('/api/v1/public/cookie-consent', ['visitor_id' => $visitor, 'action' => 'custom', 'categories' => ['analytics' => true, 'marketing' => false]])
         ->assertCreated()->json('data');
     expect($r['categories'])->toEqualCanonicalizing(['necessary' => true, 'analytics' => true, 'marketing' => false, 'preferences' => false]);

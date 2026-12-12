@@ -5,8 +5,13 @@
 // comportamiento seguro de OBS) y parámetros de la plataforma por definir (escala del comité, días calendario/hábiles del
 // ausentismo, plazo de la acción reabierta, vencimiento de la solicitud de firma, tamaño de archivo y límites de la web).
 
+use App\Core\Auth\Permissions;
 use App\Core\Support\CompanySettings;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\DOC\FilesController;
+use App\Modules\PAS\OverdueActions;
+use App\Modules\REC\Rules\PpeCommitteeRules;
+use App\Modules\WEB\Services\CrmService;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -14,7 +19,7 @@ beforeEach(function () {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('PAS', 'ACR', 'ISO', 'AMB', 'RVD', 'OBS', 'DES', 'COM') and deleted_at is null", [HUAYLAS_ID]);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->uid = DB::selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;
 });
@@ -53,7 +58,7 @@ it('los ajustes de la empresa se ven por módulo, se validan, quedan en la bitá
     $role = DB::selectOne("select id from roles where account_id is null and code = 'worker'")->id;
     DB::update('update memberships set role_id = ? where user_id = ? and company_id = ?', [$role, $this->uid, HUAYLAS_ID]);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->putJson('/api/v1/company-settings/pas_overdue_creates_action', ['value' => true], $this->h)->assertForbidden();
 });
 
@@ -65,11 +70,11 @@ it('PAS: con el ajuste activo, la actividad que no se ejecutó el mes anterior a
                           values (?, ?, 'Simulacro de sismo', ?, ?::smallint[], 'planned') returning id", [HUAYLAS_ID, $program, $this->uid, '{'.$prev->month.'}'])->id;
     $count = fn () => (int) DB::selectOne("select count(*) as n from corrective_actions where source_type = 'other' and source_id = ? and deleted_at is null", [$act])->n;
 
-    expect(\App\Modules\PAS\OverdueActions::daily(DB::connection(), HUAYLAS_ID))->toBe(0)->and($count())->toBe(0);
+    expect(OverdueActions::daily(DB::connection(), HUAYLAS_ID))->toBe(0)->and($count())->toBe(0);
 
     $this->putJson('/api/v1/company-settings/pas_overdue_creates_action', ['value' => true], $this->h)->assertOk();
-    \App\Modules\PAS\OverdueActions::daily(DB::connection(), HUAYLAS_ID);
-    \App\Modules\PAS\OverdueActions::daily(DB::connection(), HUAYLAS_ID);
+    OverdueActions::daily(DB::connection(), HUAYLAS_ID);
+    OverdueActions::daily(DB::connection(), HUAYLAS_ID);
     expect($count())->toBe(1);
     $a = DB::selectOne('select title, responsible_user_id, due_on from corrective_actions where source_id = ?', [$act]);
     expect($a->title)->toContain('Simulacro de sismo')->and($a->responsible_user_id)->toBe($this->uid)
@@ -79,7 +84,7 @@ it('PAS: con el ajuste activo, la actividad que no se ejecutó el mes anterior a
     $done = DB::selectOne("insert into program_activities (company_id, program_id, title, responsible_user_id, planned_months, status)
                            values (?, ?, 'Charla de orden', ?, ?::smallint[], 'planned') returning id", [HUAYLAS_ID, $program, $this->uid, '{'.$prev->month.'}'])->id;
     DB::insert('insert into activity_executions (company_id, activity_id, executed_on) values (?, ?, ?)', [HUAYLAS_ID, $done, $prev->toDateString()]);
-    \App\Modules\PAS\OverdueActions::daily(DB::connection(), HUAYLAS_ID);
+    OverdueActions::daily(DB::connection(), HUAYLAS_ID);
     expect((int) DB::selectOne('select count(*) as n from corrective_actions where source_id = ?', [$done])->n)->toBe(0);
 });
 
@@ -137,10 +142,10 @@ it('OBS: la meta del % de comportamiento seguro la fija la empresa; sin meta no 
 });
 
 it('COM: la escala de miembros del comité se lee del parámetro por tramos de trabajadores activos', function () {
-    expect(cvAs(fn () => \App\Modules\REC\Rules\PpeCommitteeRules::scaleMembers()))->toBeNull();
+    expect(cvAs(fn () => PpeCommitteeRules::scaleMembers()))->toBeNull();
     $workers = (int) cvAs(fn () => DB::selectOne("select count(*) as n from workers where deleted_at is null and status = 'active'")->n);
     companyParamForTests(HUAYLAS_ID, 'committee_members_scale', json_encode([['desde' => 0, 'hasta' => $workers - 1, 'miembros' => 2], ['desde' => $workers, 'hasta' => null, 'miembros' => 6]]), 'json');
-    expect(cvAs(fn () => \App\Modules\REC\Rules\PpeCommitteeRules::scaleMembers()))->toBe([6, $workers]);
+    expect(cvAs(fn () => PpeCommitteeRules::scaleMembers()))->toBe([6, $workers]);
 });
 
 it('DES: los días perdidos se cuentan en calendario o, si la plataforma lo fija, en días hábiles', function () {
@@ -172,7 +177,7 @@ it('ACR: la acción reabierta vence en los días del parámetro o, sin valor, en
         DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $id]);
         $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'No funcionó'], $this->h)->assertOk();
 
-        return DB::selectOne("select due_on from corrective_actions where title = ? and deleted_at is null", ['Repetir: Reabrir '.$dueIn])->due_on;
+        return DB::selectOne('select due_on from corrective_actions where title = ? and deleted_at is null', ['Repetir: Reabrir '.$dueIn])->due_on;
     };
     $today = now('America/Lima');
     expect($verify(9))->toBe($today->copy()->addDays(9)->toDateString());
@@ -190,12 +195,12 @@ it('FIR: la solicitud de firma sin vencimiento toma los días del parámetro; si
 });
 
 it('DOC y WEB: tamaño de archivo, saltos de redirección, reintentos del CRM y logo se leen del parámetro; sin valor rige el tope técnico', function () {
-    expect(cvAs(fn () => \App\Modules\DOC\FilesController::maxSizeMb()))->toBe(15)
-        ->and(cvAs(fn () => \App\Modules\WEB\Services\CrmService::maxAttempts()))->toBe(\App\Modules\WEB\Services\CrmService::MAX_ATTEMPTS);
+    expect(cvAs(fn () => FilesController::maxSizeMb()))->toBe(15)
+        ->and(cvAs(fn () => CrmService::maxAttempts()))->toBe(CrmService::MAX_ATTEMPTS);
     companyParamForTests(HUAYLAS_ID, 'file_max_size_mb', '5', 'integer');
     companyParamForTests(HUAYLAS_ID, 'web.crm_max_attempts', '3', 'integer');
-    expect(cvAs(fn () => \App\Modules\DOC\FilesController::maxSizeMb()))->toBe(5)
-        ->and(cvAs(fn () => \App\Modules\WEB\Services\CrmService::maxAttempts()))->toBe(3);
+    expect(cvAs(fn () => FilesController::maxSizeMb()))->toBe(5)
+        ->and(cvAs(fn () => CrmService::maxAttempts()))->toBe(3);
 });
 
 it('RIS: la meta del % RISST entregado la fija la empresa desde la página del módulo', function () {

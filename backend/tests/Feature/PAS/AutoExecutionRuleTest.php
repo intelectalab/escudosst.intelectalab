@@ -50,6 +50,7 @@ it('la inspección finalizada de la sede en el mes programado marca la actividad
     autoInspection($s1, now()->toIso8601String());
     expect(DB::selectOne('select count(*) as n from activity_executions where activity_id = ?', [$auto])->n)->toBe(0);
 
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)->assertOk();
     $ins = autoInspection($s1, now()->toIso8601String());
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);

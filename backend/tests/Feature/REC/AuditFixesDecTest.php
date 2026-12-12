@@ -3,7 +3,9 @@
 // Correcciones de la revisión literal de fichas (02/12/2026): versión aprobada que entra en vigor sola (M-DOC §9),
 // marca de sesión de soporte en la bitácora (RN-AUD-03) e intención del chatbot que vuelve a borrador al editarla (M-WEB).
 
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -21,7 +23,7 @@ it('la versión aprobada con vigencia futura pasa sola a vigente ese día y deja
             [HUAYLAS_ID, $doc])->id;
         DB::update('update documents set current_version_id = ? where id = ?', [$old, $doc]);
 
-        $alerts = app(\App\Modules\NOT\SstAlerts::class);
+        $alerts = app(SstAlerts::class);
         $alerts->refreshStatuses(DB::connection());
         expect(DB::selectOne('select status from document_versions where id = ?', [$new])->status)->toBe('approved');   // aún no llega su fecha
 
@@ -36,7 +38,7 @@ it('la versión aprobada con vigencia futura pasa sola a vigente ese día y deja
 });
 
 it('la bitácora marca lo hecho en una sesión de soporte con el id de la autorización', function () {
-    $grant = (string) Illuminate\Support\Str::uuid();
+    $grant = (string) Str::uuid();
     $ids = DB::transaction(function () use ($grant) {
         DB::select("select set_config('app.company_id', ?, true)", [HUAYLAS_ID]);
         $normal = DB::selectOne("insert into audit_logs (company_id, actor_type, action, module_code, entity_type, changes) values (?, 'user', 'update', 'TEN', 'companies', '{\"x\": 1}'::jsonb) returning id", [HUAYLAS_ID])->id;

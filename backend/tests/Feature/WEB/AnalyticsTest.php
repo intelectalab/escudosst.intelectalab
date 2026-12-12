@@ -4,6 +4,7 @@
 // páginas privadas y robots ignorados, resumen agregado y exportación solo del Dueño con auditoría.
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -21,7 +22,7 @@ const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWe
 function analyticsVisitor(bool $accepts = true): string
 {
     // Se guarda por la conexión de la plataforma (en las pruebas, lo escrito por la conexión de la app queda en su transacción).
-    $v = (string) Illuminate\Support\Str::uuid();
+    $v = (string) Str::uuid();
     DB::connection('platform')->insert('insert into cookie_consents (visitor_id, categories, action, policy_version_label) values (?, ?::jsonb, ?, ?)',
         [$v, json_encode(['necessary' => true, 'preferences' => $accepts, 'analytics' => $accepts, 'marketing' => $accepts]), $accepts ? 'accept_all' : 'reject_all', 'prueba']);
 

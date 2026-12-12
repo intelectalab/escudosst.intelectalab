@@ -6,6 +6,7 @@
 //  - PSI resultados agregados en Excel; SCT aviso al conciliar; RIS obligatorio o recomendado; WEB reporte de reclamaciones en Excel.
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\Notify;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
@@ -109,7 +110,7 @@ it('al guardar la conciliación del SCTR avisa en el momento por cada trabajador
     // El Jefe SST de la prueba es quien concilia (no se avisa a sí mismo); el aviso queda para el resto de destinatarios.
     $codes = pdAs(fn () => DB::selectOne("select count(*) as n from notifications where event_code = 'sct.worker_uncovered' and subject_id = ?", [$w])->n);
     $me = pdAs(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id);
-    $others = pdAs(fn () => count(\App\Modules\NOT\Notify::roles(['sst_manager'])) > 1 || DB::selectOne('select 1 as ok from workers w join areas a on a.id = w.current_area_id where w.id = ? and a.manager_worker_id is not null', [$w]));
+    $others = pdAs(fn () => count(Notify::roles(['sst_manager'])) > 1 || DB::selectOne('select 1 as ok from workers w join areas a on a.id = w.current_area_id where w.id = ? and a.manager_worker_id is not null', [$w]));
     expect($others ? $codes > 0 : true)->toBeTrue();
     expect($me)->not->toBeNull();
 });

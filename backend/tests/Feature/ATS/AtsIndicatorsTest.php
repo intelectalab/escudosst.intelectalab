@@ -3,6 +3,7 @@
 // M-ATS RN-ATS-02 (indicador de firmas tardías y de ATS firmados antes de iniciar, en DSH), RN-ATS-03 (ats_block_untrained también
 // para la firma cargada desde la ficha) y SCR-ATS-02 (foto del lugar en el ATS impreso).
 
+use App\Modules\DSH\Services\KpiService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
@@ -38,7 +39,7 @@ it('los indicadores cuentan los ATS firmados antes de iniciar y las firmas tard�
     DB::insert("insert into ats_participants (company_id, ats_form_id, worker_id, role, signed_at, late_signature) values (?, ?, ?, 'executor', '2032-03-10 07:30-05', false)", [HUAYLAS_ID, $late, aiWorker('81810002')]);
     DB::insert("insert into ats_participants (company_id, ats_form_id, worker_id, role, signed_at, late_signature) values (?, ?, ?, 'executor', '2032-03-10 09:00-05', true)", [HUAYLAS_ID, $late, aiWorker('81810003')]);
 
-    $kpis = collect((new \App\Modules\DSH\Services\KpiService)->overview(2032, null, '2032-12-31'));
+    $kpis = collect((new KpiService)->overview(2032, null, '2032-12-31'));
     $before = $kpis->firstWhere('code', 'ats_signed_before_start');
     $count = $kpis->firstWhere('code', 'ats_late_signatures');
     expect($before)->not->toBeNull()->and($before['value'])->toEqual(50.0)->and($before['numerator'])->toBe(1)->and($before['denominator'])->toBe(2)

@@ -5,9 +5,11 @@
 
 use App\Modules\ACT\ReportPointController;
 use App\Modules\ACT\WhatsAppIntake;
+use App\Modules\REC\RecordsService;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $this->waRow = DB::connection('platform')->selectOne("select * from platform_providers where code = 'whatsapp'");
@@ -36,7 +38,7 @@ function waPoint(bool $anonymous = true): array
 }
 
 /** Envía un mensaje firmado como lo haría Meta. */
-function waSay(string $from, array $message): \Illuminate\Testing\TestResponse
+function waSay(string $from, array $message): TestResponse
 {
     $body = json_encode(['object' => 'whatsapp_business_account', 'entry' => [['changes' => [['value' => ['messages' => [['from' => $from] + $message]]]]]]]);
 
@@ -97,7 +99,7 @@ it('con nombre guarda el contacto; sin código de punto no registra nada; un có
     $rows = DB::select('select * from substandard_reports where report_point_id = ?', [$point]);
     expect($rows)->toHaveCount(1)->and($rows[0]->is_anonymous)->toBeFalse()->and($rows[0]->report_type)->toBe('unsafe_act')
         ->and($rows[0]->reporter_contact)->not->toContain('Rosa')   // [CIFRADO EN APLICACIÓN]
-        ->and(\App\Modules\REC\RecordsService::decryptValue($rows[0]->reporter_contact))->toBe('Rosa Quispe · +51911222333');
+        ->and(RecordsService::decryptValue($rows[0]->reporter_contact))->toBe('Rosa Quispe · +51911222333');
 });
 
 it('el formulario del QR ofrece el enlace de WhatsApp solo con WhatsApp en vivo', function () {

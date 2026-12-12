@@ -2,11 +2,13 @@
 
 // Reglas de estructura (TEN), trabajadores (TRB), SCTR (SCT) y homologación de proveedores (HOM) según sus fichas.
 
+use App\Core\Auth\Permissions;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 afterEach(function () {
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -15,7 +17,7 @@ beforeEach(function () {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('SCT', 'HOM', 'CAP') and deleted_at is null", [HUAYLAS_ID]);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
 });
 
@@ -72,7 +74,7 @@ it('la homologación aprobada vence según su vigencia y ya no se edita', functi
     DB::select("select set_config('app.company_id', '', false)");
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->patchJson("/api/v1/records/HOM/vendor_evaluations/{$e}", ['status' => 'approved'], $this->h)->assertOk()->assertJsonPath('data.valid_until', '2027-01-15');
     // RN-HOM-04: aprobada no se edita.
@@ -80,6 +82,6 @@ it('la homologación aprobada vence según su vigencia y ya no se edita', functi
     // RN-HOM-05: pasada su vigencia queda vencida.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update('update vendor_evaluations set valid_until = current_date - 1 where id = ?', [$e]);
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     expect(DB::selectOne('select status from vendor_evaluations where id = ?', [$e])->status)->toBe('expired');
 });

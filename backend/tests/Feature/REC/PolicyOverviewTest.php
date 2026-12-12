@@ -24,7 +24,7 @@ it('exige los principios del art. 23 para enviar la política y solo gerencia la
     $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ['principles_checklist' => array_slice($o['principles'], 0, 4)], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ['status' => 'in_review'], $this->h)->assertStatus(422);
     $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ['principles_checklist' => $o['principles']], $this->h)->assertOk();
-    $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ["status" => "in_review"], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ['status' => 'in_review'], $this->h)->assertOk();
     // El Jefe SST (sin el permiso de aprobar la política) no la aprueba.
     $this->patchJson("/api/v1/records/POL/sst_policies/{$id}", ['status' => 'approved'], $this->h)->assertStatus(422)->assertJsonValidationErrors('status');
 

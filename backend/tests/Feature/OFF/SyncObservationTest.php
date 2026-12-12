@@ -3,6 +3,7 @@
 // OBS-03: observación de conducta sin señal. La captura rápida (observación + comportamientos) viaja en una sola operación,
 // se aplica con las mismas reglas que en línea y el paquete del equipo trae la lista vigente y las áreas. OFF se vende (docs/03 §6).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -11,7 +12,7 @@ beforeEach(function () {
     $db = DB::connection('platform');
     $this->flags = $db->select("select id, mode, source from feature_flags where company_id = ? and module_code in ('OFF', 'OBS')", [HUAYLAS_ID]);
     $db->update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('OFF', 'OBS')", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
 });
 
@@ -21,7 +22,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function soOp(array $payload): array

@@ -3,14 +3,19 @@
 // Complementos en modo de prueba: proveedores y claves (panel), asistente IA sin proveedor (biblioteca de EscudoSST)
 // y homologación de proveedores con criterios ponderados.
 
+use App\Core\Auth\Permissions;
+use App\Core\Tenancy\DbContext;
+use App\Modules\Consultora\MailBrand;
+use App\Modules\NOT\AlertMail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     $db = DB::connection('platform');
     $this->flags = $db->select("select id, mode, source from feature_flags where company_id = ? and module_code in ('IAA', 'HOM', 'ISO', 'PSE', 'VTA', 'AUL', 'API')", [HUAYLAS_ID]);
     $db->update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('IAA', 'HOM', 'ISO', 'PSE', 'VTA', 'AUL', 'API')", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();   // los permisos se guardan por sesión: se recalculan con los complementos activos
+    Permissions::flush();   // los permisos se guardan por sesión: se recalculan con los complementos activos
     $this->providers = $db->select('select * from platform_providers');
 });
 
@@ -20,7 +25,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     foreach ($this->providers as $p) {
         $db->update('update platform_providers set provider = ?, mode = ?, settings = ?::jsonb, secret_enc = ?, secret_hint = ? where code = ?',
             [$p->provider, $p->mode, $p->settings, $p->secret_enc, $p->secret_hint, $p->code]);
@@ -54,10 +59,10 @@ it('el asistente IA responde con la biblioteca que entrena el equipo, anota lo q
 
     // Sin tema: guía general y la pregunta queda para enseñarle; el equipo agrega el tema y ya responde.
     $this->postJson('/api/v1/iaa/suggest', ['feature' => 'controls', 'text' => 'Pintura de carteles'], $h)->assertOk()->assertJsonPath('data.topic', null);
-    expect(\Illuminate\Support\Facades\DB::selectOne("select times from assistant_misses where feature = 'controls' and question = 'pintura de carteles'"))->not->toBeNull();
+    expect(DB::selectOne("select times from assistant_misses where feature = 'controls' and question = 'pintura de carteles'"))->not->toBeNull();
 
     // El equipo le enseña desde el panel (se prueba con «Probar»; la transacción se revierte).
-    $db = \Illuminate\Support\Facades\DB::connection('platform');
+    $db = DB::connection('platform');
     $db->beginTransaction();
     try {
         $admin = authHeaders(tokenFor(ADMIN_EMAIL));
@@ -120,12 +125,12 @@ it('venta de cursos con pago manual: pedido, pago con número de operación, mat
 });
 
 it('API: lectura con clave, secreto y empresa; webhook encolado al registrar un evento', function () {
-    $key = 'ck_rf_'.\Illuminate\Support\Str::random(10);
+    $key = 'ck_rf_'.Str::random(10);
     // El cliente se crea directo (el formulario lo crea el administrador de la cuenta).
-    \Illuminate\Support\Facades\DB::transaction(function () use ($key) {
-        \App\Core\Tenancy\DbContext::setCompany(HUAYLAS_ID);
-        \Illuminate\Support\Facades\DB::insert("insert into api_clients (company_id, name, client_key, secret_hash, scopes) values (?, 'RF', ?, ?, '{read}')", [HUAYLAS_ID, $key, hash('sha256', 'sk_rf_secreto')]);
-        \Illuminate\Support\Facades\DB::insert("insert into webhooks (company_id, name, target_url, event_codes, secret) values (?, 'RF', 'https://example.com/hook', '{report.received}', 'whsec_rf')", [HUAYLAS_ID]);
+    DB::transaction(function () use ($key) {
+        DbContext::setCompany(HUAYLAS_ID);
+        DB::insert("insert into api_clients (company_id, name, client_key, secret_hash, scopes) values (?, 'RF', ?, ?, '{read}')", [HUAYLAS_ID, $key, hash('sha256', 'sk_rf_secreto')]);
+        DB::insert("insert into webhooks (company_id, name, target_url, event_codes, secret) values (?, 'RF', 'https://example.com/hook', '{report.received}', 'whsec_rf')", [HUAYLAS_ID]);
     });
 
     $this->getJson('/api/v1/ext/v1/workers')->assertStatus(401);
@@ -168,7 +173,7 @@ it('aula virtual: lección vista, examen con nota y curso completado', function 
 it('marca blanca: la empresa ve la marca activa de su cuenta; solo el administrador de la consultora la configura', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->getJson('/api/v1/brand', $h)->assertOk()->assertJsonPath('data', null);
-    $db = \Illuminate\Support\Facades\DB::connection('platform');
+    $db = DB::connection('platform');
     $db->beginTransaction();
     try {
         $account = $db->selectOne('select account_id from companies where id = ?', [HUAYLAS_ID])->account_id;
@@ -185,14 +190,14 @@ it('los correos de aviso salen con la marca blanca de la consultora de la empres
     try {
         $account = $db->selectOne('select account_id from companies where id = ?', [HUAYLAS_ID])->account_id;
         $db->insert("insert into white_label_settings (account_id, brand_name, primary_color, show_powered_by, pdf_footer_text, status) values (?, 'Consultora RF', '#AA2200', false, 'Consultora RF · Lima', 'active')", [$account]);
-        \App\Modules\Consultora\MailBrand::use(HUAYLAS_ID);
-        $html = (new \App\Modules\NOT\AlertMail('Ana', 'Huaylas', 'Acción vencida', 'Revisa la acción', 'https://x.test', 'normal'))->render();
+        MailBrand::use(HUAYLAS_ID);
+        $html = (new AlertMail('Ana', 'Huaylas', 'Acción vencida', 'Revisa la acción', 'https://x.test', 'normal'))->render();
         expect($html)->toContain('Consultora RF')->toContain('#AA2200')->toContain('Consultora RF · Lima')->not->toContain('Abrir en EscudoSST');
     } finally {
         $db->rollBack();
-        \App\Modules\Consultora\MailBrand::use(null);
+        MailBrand::use(null);
     }
-    $html = (new \App\Modules\NOT\AlertMail('Ana', 'Huaylas', 'Acción vencida', 'Revisa la acción', 'https://x.test', 'normal'))->render();
+    $html = (new AlertMail('Ana', 'Huaylas', 'Acción vencida', 'Revisa la acción', 'https://x.test', 'normal'))->render();
     expect($html)->toContain('Abrir en EscudoSST');
 });
 
@@ -202,7 +207,7 @@ it('dominio propio: se guarda sin verificar, da el registro TXT y solo se verifi
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update memberships set role_id = (select id from roles where code = 'account_admin' and account_id is null limit 1)
                  where company_id = ? and user_id = (select id from app_auth_lookup_user(?))", [HUAYLAS_ID, CORPORATIVO_EMAIL]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $db = DB::connection('platform');
     $db->beginTransaction();
     try {

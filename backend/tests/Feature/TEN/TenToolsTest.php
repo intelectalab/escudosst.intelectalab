@@ -32,7 +32,7 @@ it('propone el modelo SST, lo cambia solo al confirmarlo y muestra estructura y 
 it('arma la ficha del puesto con su IPERC, EPP y capacitaciones', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $pos = DB::selectOne("select id, name from positions where company_id = ? and deleted_at is null order by created_at limit 1", [HUAYLAS_ID]);
+    $pos = DB::selectOne('select id, name from positions where company_id = ? and deleted_at is null order by created_at limit 1', [HUAYLAS_ID]);
     if (! $pos) {
         $area = DB::selectOne('select id from areas where company_id = ? and deleted_at is null limit 1', [HUAYLAS_ID])?->id;
         $pid = $this->postJson('/api/v1/records/TEN/positions', ['code' => 'P-FICHA', 'name' => 'Puesto con ficha', 'area_id' => $area], $h)->assertCreated()->json('data.id');

@@ -8,6 +8,7 @@ use App\Modules\WEB\Services\ComplaintsService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 
 // Las hojas no se borran nunca: todo lo de la conexión 'platform' corre en una transacción que se revierte.
 beforeEach(function () {
@@ -67,7 +68,7 @@ it('no admite la prórroga cuando el plazo ya venció', function () {
     // Un día después del plazo (el reloj de la prueba; la base además lo impide con su disparador).
     Carbon::setTestNow(Carbon::parse($c->response_due_on, 'America/Lima')->addDay()->setTime(10, 0));
     expect(fn () => app(ComplaintsService::class)->act($c->id, ['action' => 'extend', 'text' => 'Revisión', 'until' => Carbon::parse($c->response_due_on)->addDays(3)->toDateString()], $actor))
-        ->toThrow(\Illuminate\Validation\ValidationException::class, 'ya venció');
+        ->toThrow(ValidationException::class, 'ya venció');
     Carbon::setTestNow();
     expect(DB::connection('platform')->selectOne('select status from consumer_complaints where id = ?', [$c->id])->status)->toBe('received');
 });

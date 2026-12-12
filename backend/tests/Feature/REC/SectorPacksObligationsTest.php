@@ -4,6 +4,7 @@
 // M-SUN RN-SUN-03) y «formato de documento» (documento de DOC en borrador con su contenido). Una sola lista de sectores para
 // empresas y paquetes (clínicas = «health»).
 
+use App\Core\Auth\Permissions;
 use App\Core\Support\Sectors;
 use Illuminate\Support\Facades\DB;
 
@@ -11,7 +12,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled', company_enabled = true where company_id = ? and module_code in ('PSE', 'SUN', 'DOC') and deleted_at is null", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->pack = DB::connection('platform')->selectOne("select id from sector_packs where status = 'published' and deleted_at is null order by name limit 1")->id;
     $k = substr(md5(uniqid()), 0, 6);
@@ -24,7 +25,7 @@ beforeEach(function () {
         ['document_template', 'DOC-PLAN-'.$k, 'Plan de contingencia del sector', ['code' => 'DOC-PLAN-'.$k, 'title' => 'Plan de contingencia del sector',
             'content_html' => '<p>Objetivo</p><p>Alcance</p>']],
     ] as [$type, $code, $name, $pl]) {
-        $this->items[$type] = $p->selectOne("insert into sector_pack_items (sector_pack_id, item_type, code, name, payload, sort_order, item_key, version) values (?, ?, ?, ?, ?::jsonb, 99, ?, 1) returning id",
+        $this->items[$type] = $p->selectOne('insert into sector_pack_items (sector_pack_id, item_type, code, name, payload, sort_order, item_key, version) values (?, ?, ?, ?, ?::jsonb, 99, ?, 1) returning id',
             [$this->pack, $type, $code, $name, json_encode($pl), $type.':'.$code])->id;
     }
 });
@@ -75,7 +76,7 @@ it('instala la obligación SUNAFIL en el autodiagnóstico y el formato de docume
 
 it('usa una sola lista de sectores para empresas y paquetes', function () {
     $db = DB::connection('platform');
-    $check = fn (string $table, string $name) => $db->selectOne("select pg_get_constraintdef(oid) as d from pg_constraint where conrelid = ?::regclass and conname = ?", [$table, $name])->d;
+    $check = fn (string $table, string $name) => $db->selectOne('select pg_get_constraintdef(oid) as d from pg_constraint where conrelid = ?::regclass and conname = ?', [$table, $name])->d;
     foreach ([['companies', 'companies_economic_sector_check'], ['sector_packs', 'sector_packs_sector_check']] as [$t, $c]) {
         preg_match_all("/'([a-z_]+)'/", $check($t, $c), $m);
         expect($m[1])->toEqualCanonicalizing(Sectors::codes(), "{$t}.{$c}");

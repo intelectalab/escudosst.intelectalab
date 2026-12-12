@@ -4,6 +4,11 @@
 // capacitación de brigada por tipo de brigada (M-SIM RN-SIM-03); ranking de condiciones recurrentes (M-ACT §11);
 // inspección programada vencida y su ubicación GPS en el informe (M-INS §9, SCR-INS-03).
 
+use App\Core\Support\LegalParams;
+use App\Modules\NOT\SstAlerts;
+use App\Modules\REC\EquipmentChecklistController;
+use App\Modules\REC\Rules\FieldOpsRules;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -69,10 +74,10 @@ it('la inspección por QR usa el checklist del tipo de equipo y guarda la foto',
     expect($r->json('data.types.eyewash'))->toBe(['Caudal', 'Agua limpia'])
         ->and($r->json('data.types.alarm'))->toBe(['Presión', 'Precinto', 'Señalización', 'Acceso libre'])
         ->and($r->json('data.own'))->toBe(['eyewash'])
-        ->and(\App\Modules\REC\EquipmentChecklistController::forType('eyewash'))->toBe(['Caudal', 'Agua limpia']);
+        ->and(EquipmentChecklistController::forType('eyewash'))->toBe(['Caudal', 'Agua limpia']);
 
     $eq = $this->postJson('/api/v1/records/EQE/emergency_equipment', ['code' => 'LAV-'.substr(uniqid(), -5), 'equipment_type' => 'eyewash', 'site_id' => $this->site], $this->h)->assertCreated()->json('data.id');
-    $photo = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->image('lavaojos.jpg'), 'module' => 'EQE'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
+    $photo = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('lavaojos.jpg'), 'module' => 'EQE'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
     $c = $this->postJson('/api/v1/records/EQE/equipment_checks', ['equipment_id' => $eq, 'check_type' => 'monthly_inspection', 'checked_at' => now()->toIso8601String(), 'result' => 'ok',
         'checklist' => [['item' => 'Caudal', 'answer' => 'compliant']], 'photo_file_id' => $photo], $this->h)->assertCreated()->json('data.id');
     sgCtx();
@@ -90,17 +95,17 @@ it('el brigadista sin capacitación elegida necesita la de brigada de su tipo (R
     sgCtx();
     $drillTraining = DB::selectOne("insert into trainings (company_id, code, title, training_type) values (?, ?, 'Entrenamiento de brigadas', 'drill_training') returning id", [HUAYLAS_ID, 'SG-BRG-'.substr(uniqid(), -5)])->id;
     sgCert($worker, $drillTraining);
-    expect(\App\Modules\REC\Rules\FieldOpsRules::brigadeTrainingValid($worker, 'firefighting', null))->toBeTrue();
+    expect(FieldOpsRules::brigadeTrainingValid($worker, 'firefighting', null))->toBeTrue();
     // Con el parámetro por tipo de brigada, se exige la capacitación indicada (por código).
     sgCtx();
     $fire = DB::selectOne("insert into trainings (company_id, code, title, training_type) values (?, ?, 'Uso de extintores', 'specific') returning id, code", [HUAYLAS_ID, 'SG-FIRE-'.substr(uniqid(), -5)]);
-    \App\Core\Support\LegalParams::setForCompany('brigade_required_trainings', json_encode(['firefighting' => [$fire->code]]));
+    LegalParams::setForCompany('brigade_required_trainings', json_encode(['firefighting' => [$fire->code]]));
     $this->postJson('/api/v1/records/SIM/brigade_members', ['brigade_id' => $b, 'worker_id' => $worker, 'role' => 'member'], $this->h)
         ->assertStatus(422)->assertJsonValidationErrors('training_id');
     sgCert($worker, $fire->id);
     $this->postJson('/api/v1/records/SIM/brigade_members', ['brigade_id' => $b, 'worker_id' => $worker, 'role' => 'member'], $this->h)->assertCreated();
     // Otro tipo de brigada sin entrada en el parámetro (ni «*») vuelve a la regla por defecto.
-    expect(\App\Modules\REC\Rules\FieldOpsRules::brigadeTrainingValid($worker, 'evacuation', null))->toBeTrue();
+    expect(FieldOpsRules::brigadeTrainingValid($worker, 'evacuation', null))->toBeTrue();
 });
 
 it('el ranking agrupa las condiciones recurrentes por tipo, área y lugar, en pantalla y en Excel', function () {
@@ -139,10 +144,10 @@ it('la inspección programada sin ejecutar queda vencida y el informe trae su ub
     $today = DB::selectOne("insert into inspections (company_id, code, title, inspection_type, site_id, scheduled_on, status, latitude, longitude, location_accuracy_m)
                             values (?, ?, 'Inspección de hoy', 'planned', ?, current_date, 'scheduled', -12.046374, -77.042793, 8) returning id",
         [HUAYLAS_ID, 'INS-SG-'.substr(uniqid(), -5), $this->site])->id;
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     expect(DB::selectOne('select status from inspections where id = ?', [$late])->status)->toBe('overdue')
         ->and(DB::selectOne('select status from inspections where id = ?', [$today])->status)->toBe('scheduled');
-    $check = collect(\App\Modules\NOT\SstAlerts::checks())->first(fn ($c) => $c[2] === 'ins.late');
+    $check = collect(SstAlerts::checks())->first(fn ($c) => $c[2] === 'ins.late');
     expect(collect(DB::select($check[1]))->pluck('id')->all())->toContain($late);
 
     $this->getJson("/api/v1/reports/inspections/{$today}", $this->h)->assertOk()

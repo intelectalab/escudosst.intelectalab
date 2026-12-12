@@ -4,11 +4,12 @@
 
 use App\Modules\SUS\Services\BackupService;
 use App\Modules\SUS\Services\SystemWatch;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 
 it('hace la copia que falta y no repite si está al día', function () {
     Mail::fake();
-    \Illuminate\Support\Facades\Cache::flush();
+    Cache::flush();
     $b = Mockery::mock(BackupService::class);
     $b->shouldReceive('status')->once()->andReturn(['targets' => [
         ['target' => 'main', 'label' => 'Base principal', 'overdue' => true],

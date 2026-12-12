@@ -205,17 +205,17 @@ it('guarda las llaves como referencia cifrada, no activa una pasarela no integra
 
 it('sin pasarela el pago en línea no está disponible y el resultado espera el pago manual (SCR-VTA-16/17)', function () {
     [$n, $k] = giOrder($this);
-    $this->getJson("/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}?key={$k}")->assertOk()
+    $this->getJson('/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}?key={$k}")->assertOk()
         ->assertJsonPath('data.state', 'awaiting_payment')->assertJsonPath('data.online_payment.available', false);
-    $this->postJson("/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}/pay", ['key' => $k, 'token' => 'tok_fake_paid'])->assertStatus(409);
-    $this->getJson("/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}?key=otra")->assertNotFound();
+    $this->postJson('/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}/pay", ['key' => $k, 'token' => 'tok_fake_paid'])->assertStatus(409);
+    $this->getJson('/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}?key=otra")->assertNotFound();
 });
 
 it('confirma solo por webhook firmado, rechaza firmas inválidas y aplica el mismo evento una sola vez (RN-VTA-06/07/08, criterios 2 a 5)', function () {
     giSeries($this);
     $g = giFake($this);
     [$n, $k] = giOrder($this);
-    $base = "/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}";
+    $base = '/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}";
     expect($this->getJson("{$base}?key={$k}")->json('data.online_payment.checkout.tokens'))->toHaveCount(3);
     $this->postJson("{$base}/pay", ['key' => $k, 'token' => 'tok_fake_pending'])->assertOk()->assertJsonPath('data.state', 'pending_confirmation');
     // Volver a enviar el formulario no crea otro cargo (RN-VTA-08).
@@ -258,7 +258,7 @@ it('confirma solo por webhook firmado, rechaza firmas inválidas y aplica el mis
 it('un pago rechazado avisa al comprador y se puede reintentar con un nuevo intento (SCR-VTA-17, §10 «Pago rechazado»)', function () {
     giFake($this);
     [$n, $k] = giOrder($this);
-    $base = "/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}";
+    $base = '/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}";
     $this->postJson("{$base}/pay", ['key' => $k, 'token' => 'tok_fake_rejected'])->assertOk();
     // El navegador no confirma: el rechazo llega al consultar a la pasarela.
     $this->getJson("{$base}?key={$k}")->assertJsonPath('data.state', 'rejected');
@@ -272,7 +272,7 @@ it('un pago rechazado avisa al comprador y se puede reintentar con un nuevo inte
 it('el pago pendiente se confirma con el aviso del simulador y la conciliación consulta los pedidos sin webhook (RN-VTA-09)', function () {
     $g = giFake($this);
     [$n, $k] = giOrder($this);
-    $base = "/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}";
+    $base = '/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}";
     $this->postJson("{$base}/pay", ['key' => $k, 'token' => 'tok_fake_pending'])->assertOk();
     $this->postJson("{$base}/simulate", ['key' => $k, 'status' => 'succeeded'])->assertOk()->assertJsonPath('data.state', 'paid');
 
@@ -295,7 +295,7 @@ it('reembolsa en la pasarela, emite la nota de crédito ligada y lo muestra en c
     giSeries($this);
     giFake($this);
     [$n, $k] = giOrder($this);
-    $base = "/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}";
+    $base = '/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}";
     $this->postJson("{$base}/pay", ['key' => $k, 'token' => 'tok_fake_paid'])->assertOk();
     $this->getJson("{$base}?key={$k}")->assertJsonPath('data.state', 'paid');
     $id = giQuery('select id from orders where order_number = ?', [$n])[0]->id;
@@ -320,7 +320,7 @@ it('una pasarela distinta entra por el mismo contrato: limpia datos de tarjeta y
     $this->putJson('/api/v1/vta/gateway', ['provider' => 'culqi', 'mode' => 'test', 'public_key' => 'pk', 'secret_key' => 'sk_x', 'webhook_secret' => 'wh_secret', 'is_active' => true], $this->h)->assertOk();
     $g = giQuery("select * from payment_gateways where provider = 'culqi'")[0];
     [$n, $k] = giOrder($this);
-    $this->postJson("/api/v1/public/courses/".HUAYLAS_ID."/orders/{$n}/pay", ['key' => $k, 'token' => 'tkn_123'])->assertOk();
+    $this->postJson('/api/v1/public/courses/'.HUAYLAS_ID."/orders/{$n}/pay", ['key' => $k, 'token' => 'tkn_123'])->assertOk();
     $o = giQuery('select id from orders where order_number = ?', [$n])[0];
     $body = json_encode(['id' => 'ev1', 'charge' => 'ch_'.md5($o->id.':1'), 'status' => 'succeeded', 'amount' => 118, 'order' => $o->id]);
     $this->call('POST', "/api/v1/webhooks/payments/{$g->id}", [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_TEST_SIGN' => hash_hmac('sha256', $body, 'wh_secret')], $body)
@@ -394,7 +394,6 @@ it('un proveedor automático reintenta ante un error de envío, guarda sus archi
     $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/retry", [], $this->h)->assertStatus(409);
     // Un estado anterior no retrocede.
     $this->postJson("/api/v1/vta/sales-documents/{$d['id']}/status", [], $this->h)->assertOk()->assertJsonPath('data.status', 'accepted');
-
 
     $c = $this->postJson('/api/v1/vta/sell', ['course_offer_id' => $this->offer, 'buyer_type' => 'company', 'document_type' => 'RUC', 'document_number' => '20545454541',
         'legal_name' => 'Constructora Sur SAC', 'ruc' => '20545454541', 'email' => 'compras2.gi@example.com', 'seats' => 1], $this->h)->assertCreated()->json('data');

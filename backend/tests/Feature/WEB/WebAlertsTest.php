@@ -8,7 +8,10 @@
 use App\Modules\WEB\Http\Controllers\PartnersController;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use App\Modules\WEB\Services\GoogleCalendarService;
+use App\Modules\WEB\Services\LegalDocumentsService;
+use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -32,7 +35,7 @@ function alertsApi(string $method, string $uri, array $data = [])
     return test()->json($method, '/api/v1/internal/site/'.$uri, $data, authHeaders(tokenFor(ADMIN_EMAIL)));
 }
 
-function alertsBell(): \Illuminate\Support\Collection
+function alertsBell(): Collection
 {
     return collect(test()->getJson('/api/v1/internal/notifications', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk()->json('data'))->keyBy('key');
 }
@@ -75,7 +78,7 @@ it('los inscritos reciben un correo si el webinar se cancela o se publica su gra
     alertsApi('POST', "webinars/{$id}/cancel")->assertNoContent();
     expect(sentTo('luis.alertas@prueba.test', 'Webinar cancelado'))->toBeTrue();
 
-    $n = app(\App\Modules\WEB\Services\WebinarsService::class)->notifyAll($id, 'recording');
+    $n = app(WebinarsService::class)->notifyAll($id, 'recording');
     expect($n)->toBe(1)->and(sentTo('luis.alertas@prueba.test', 'Ya está la grabación'))->toBeTrue();
     expect(Mail::sent(SiteRequestMail::class, fn ($m) => str_contains($m->title, 'grabación'))->last()->buttonUrl)->toEndWith('/webinars/webinar-alertas-prueba');
 });
@@ -131,7 +134,7 @@ it('la campana avisa demos sin resultado, interesados por anonimizar, reseñas c
           where demo_request_id = (select id from demo_requests where email = 'demo.alertas@visita.test' order by created_at desc limit 1)"
     );
     $db->insert("insert into marketing_leads (email, source, privacy_consent, retain_until) values ('lead.alertas@ejemplo.test', 'contact', true, current_date + 5)");
-    $db->update("update review_sources set deleted_at = now() where deleted_at is null");
+    $db->update('update review_sources set deleted_at = now() where deleted_at is null');
     $db->insert("insert into review_sources (place_id, status, last_error) values ('ChIJalertas', 'error', 'Google respondió con error 403')");
     $page = $db->selectOne("insert into site_pages (slug, page_type, title) values ('l/alertas-prueba', 'campaign', 'Landing alertas') returning id")->id;
     $db->insert("insert into campaigns (name, channel, landing_page_id, status, ends_on) values ('Campaña alertas', 'google_ads', ?, 'active', current_date + 2)", [$page]);
@@ -158,7 +161,7 @@ it('una versión nueva con re-aceptación se avisa por correo antes de su vigenc
     $this->patchJson("/api/v1/internal/site/legal/versions/{$new}", ['content' => "## 1. Objeto\n\nTexto nuevo.", 'summary_of_changes' => 'Cambia el plazo de aviso.'], $admin)->assertNoContent();
     $this->postJson("/api/v1/internal/site/legal/versions/{$new}/publish", ['requires_reacceptance' => true, 'effective_from' => now()->addDays(5)->toDateString()], $admin)->assertNoContent();
 
-    $svc = app(\App\Modules\WEB\Services\LegalDocumentsService::class);
+    $svc = app(LegalDocumentsService::class);
     expect($svc->sendReacceptanceNotices())->toBeGreaterThanOrEqual(1);
     expect(sentTo(ESENCIAL_EMAIL, 'Cambia el documento'))->toBeTrue();
     expect($svc->sendReacceptanceNotices())->toBe(0);

@@ -3,6 +3,7 @@
 // M-EQE RN-EQE-01/02/07/08: próximas fechas de recarga, prueba e inspección; vida útil; calendario y mínimo de extintores por sede.
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -47,7 +48,7 @@ it('estados de la ficha (M-EQE §9): «observado» al revisar con observaciones;
 
     // RN-EQE-02: sin inspección en equipment_check_days la revisión diaria la marca «inspección vencida»; el estado sigue «operativo».
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     $row = DB::selectOne('select status, inspection_overdue from emergency_equipment where id = ?', [$e['id']]);
     DB::select("select set_config('app.company_id', '', false)");
     expect($row->status)->toBe('operational')->and($row->inspection_overdue)->toBeTrue();

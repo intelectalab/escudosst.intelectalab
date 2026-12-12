@@ -6,14 +6,20 @@
 // cupos) y avisos por correo; M-AUL RN-AUL-29/30 (recomendaciones por correo y WhatsApp con baja) y compromiso pendiente.
 
 use App\Core\Auth\Permissions;
+use App\Models\User;
 use App\Modules\AUL\RecommendationDelivery;
 use App\Modules\AUL\RecommendationEngine;
 use App\Modules\AUL\RecommendationMail;
 use App\Modules\AUL\RecommendationOptOut;
 use App\Modules\AUL\VtaOfferPreview;
+use App\Modules\AUL\VtaSales;
+use App\Modules\NOT\AlertDelivery;
+use App\Modules\NOT\AlertMail;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -54,8 +60,8 @@ function vrLearner(string $email, bool $consent = true, ?string $phone = null): 
     return DB::selectOne("insert into external_learners (company_id, document_type, document_number, document_number_hash, document_last4, first_name, last_name, email, phone_e164,
                             data_consent_at, consent_text_version, marketing_consent, marketing_consent_at, source)
                           values (?, 'DNI', ?, decode(?, 'hex'), ?, 'Lucía', 'Prueba', ?, ?, now(), 'v1', ?, case when ? then now() end, 'purchase') returning id",
-        [HUAYLAS_ID, \Illuminate\Support\Facades\Crypt::encryptString($doc), hash('sha256', $doc.random_int(1, 999999)), substr($doc, -4), $email,
-            $phone ? \Illuminate\Support\Facades\Crypt::encryptString($phone) : null, $consent ? 'true' : 'false', $consent ? 'true' : 'false'])->id;
+        [HUAYLAS_ID, Crypt::encryptString($doc), hash('sha256', $doc.random_int(1, 999999)), substr($doc, -4), $email,
+            $phone ? Crypt::encryptString($phone) : null, $consent ? 'true' : 'false', $consent ? 'true' : 'false'])->id;
 }
 
 function vrEnroll(string $course, string $learner, string $status = 'completed'): void
@@ -116,7 +122,7 @@ it('pone primero los cursos complementarios en «También te puede interesar» y
 
     // Participante con cuenta y una recomendación de esa oferta.
     $learner = vrLearner('lucia.rec@example.com');
-    $uid = \App\Modules\AUL\VtaSales::ensureAccount($learner);
+    $uid = VtaSales::ensureAccount($learner);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $rec = DB::selectOne("insert into course_recommendations (company_id, course_id, course_offer_id, external_learner_id, source, recommended_by, reason_code, message, channel, status, sent_at, dedupe_key)
                           values (?, ?, ?, ?, 'manual', ?, 'manual', 'Te va a servir.', 'in_app', 'sent', now(), ?) returning id",
@@ -130,9 +136,9 @@ it('pone primero los cursos complementarios en «También te puede interesar» y
 
 function vtaRecToken(string $userId): string
 {
-    $plain = \Illuminate\Support\Str::random(40);
+    $plain = Str::random(40);
     $id = DB::selectOne("insert into personal_access_tokens (id, tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at)
-                         values (gen_random_uuid(), ?, ?, 'vr', ?, '[\"*\"]', now(), now()) returning id", [\App\Models\User::class, $userId, hash('sha256', $plain)])->id;
+                         values (gen_random_uuid(), ?, ?, 'vr', ?, '[\"*\"]', now(), now()) returning id", [User::class, $userId, hash('sha256', $plain)])->id;
 
     return $id.'|'.$plain;
 }
@@ -195,7 +201,7 @@ it('al trabajador le llega la capacitación obligatoria aunque se haya dado de b
     $doc = (string) random_int(60000000, 69999999);
     $w = DB::selectOne("insert into workers (company_id, document_type, document_number, document_number_hash, first_name, paternal_last_name, user_id, status, recommendation_opt_out_at)
                         values (?, 'DNI', ?, decode(?, 'hex'), 'Mario', 'Prueba', ?, 'active', now()) returning id",
-        [HUAYLAS_ID, \Illuminate\Support\Facades\Crypt::encryptString($doc), hash('sha256', $doc.random_int(1, 999999)), $this->me])->id;
+        [HUAYLAS_ID, Crypt::encryptString($doc), hash('sha256', $doc.random_int(1, 999999)), $this->me])->id;
     $mk = fn (string $reason, string $key) => DB::selectOne("insert into course_recommendations (company_id, course_id, worker_id, source, recommended_by, reason_code, message, channel, status, sent_at, dedupe_key)
                           values (?, ?, ?, 'manual', ?, ?, 'Curso del puesto.', 'email', 'sent', now(), ?) returning id", [HUAYLAS_ID, $this->course, $w, $this->me, $reason, $key])->id;
     $mandatory = $mk('matrix_gap', 'vr-w-1');
@@ -212,7 +218,7 @@ it('reintenta la matrícula de un pedido pagado sin entregar, una sola vez por l
     $o = DB::selectOne("insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, subtotal, total,
                             idempotency_key, source, status, paid_at)
                         values (?, ?, ?, 'person', 'DNI', '40404040', 'Lucía Prueba', 'reintento.vr@example.com', 100, 100, ?, 'admin', 'paid', now()) returning id",
-        [HUAYLAS_ID, 'PED-2026-9'.random_int(1000, 9999), $l, (string) \Illuminate\Support\Str::uuid()])->id;
+        [HUAYLAS_ID, 'PED-2026-9'.random_int(1000, 9999), $l, (string) Str::uuid()])->id;
     $item = DB::selectOne("insert into order_items (company_id, order_id, course_offer_id, course_id, description, unit_price, subtotal, total) values (?, ?, ?, ?, 'Trabajo en caliente', 100, 100, 100) returning id",
         [HUAYLAS_ID, $o, $this->offer->id, $this->course])->id;
     $this->postJson("/api/v1/vta/orders/{$o}/retry-delivery", [], $this->h)->assertOk()->assertJsonPath('data.created', 1);
@@ -248,7 +254,7 @@ it('recomienda a la empresa compradora recomprar cupos cuando los certificados d
     $engine = app(RecommendationEngine::class);
     expect($engine->runRule(DB::connection(), HUAYLAS_ID, $rule, false)['created'])->toBe(1)
         ->and($engine->runRule(DB::connection(), HUAYLAS_ID, $rule, false)['created'])->toBe(0);
-    $r = DB::selectOne("select target_scope, buyer_company_ruc, course_offer_id, reason_code, message, status from course_recommendations where rule_id = ?", [$rule->id]);
+    $r = DB::selectOne('select target_scope, buyer_company_ruc, course_offer_id, reason_code, message, status from course_recommendations where rule_id = ?', [$rule->id]);
     expect($r->target_scope)->toBe('buyer_company')->and($r->buyer_company_ruc)->toBe('20512345671')->and($r->course_offer_id)->toBe($this->offer->id)
         ->and($r->message)->toContain('2 personas')->and($r->status)->toBe('sent');
 });
@@ -260,7 +266,7 @@ it('el compromiso pendiente y los cupos sin asignar por vencer también salen po
         DB::insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
                     values (?, ?, 'AUL', null, ?, 'Aviso', 'Detalle', '/m/aul', 'normal', ?)", [HUAYLAS_ID, $ev, $this->me, 'vr-'.$ev.random_int(1, 99999)]);
     }
-    $n = app(\App\Modules\NOT\AlertDelivery::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    $n = app(AlertDelivery::class)->forCompany(DB::connection(), HUAYLAS_ID);
     expect($n['email'])->toBeGreaterThanOrEqual(2);
-    Mail::assertSent(\App\Modules\NOT\AlertMail::class, fn ($m) => $m->hasTo(CORPORATIVO_EMAIL));
+    Mail::assertSent(AlertMail::class, fn ($m) => $m->hasTo(CORPORATIVO_EMAIL));
 });

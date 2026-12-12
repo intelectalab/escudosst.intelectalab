@@ -6,6 +6,7 @@
 // sin marcar impresión (SCR-FOT-03) y reportes de la sección 11.
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\SstAlerts;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,7 @@ function fotgAs(callable $fn): mixed
     } finally {
         try {
             DB::select("select set_config('app.company_id', '', false)");
-        } catch (\Throwable) {
+        } catch (Throwable) {
         }
     }
 }
@@ -104,7 +105,7 @@ it('avisa en el momento cuando el fotocheck pasa a no habilitado (al trabajador,
 
     // La revisión diaria no lo repite (misma llave).
     $before = count($n);
-    fotgAs(fn () => app(\App\Modules\NOT\SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID));
+    fotgAs(fn () => app(SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID));
     expect(fotgAs(fn () => (int) DB::selectOne("select count(*) as n from notifications where event_code = 'fot.blocked' and subject_id = ?", [$cred['id']])->n))->toBe($before);
 });
 

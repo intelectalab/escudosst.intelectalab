@@ -32,9 +32,9 @@ function aurAs(callable $fn): mixed
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     try {
         return $fn();
-    } catch (\Throwable $e) {
-        fwrite(STDERR, 'AUR: '.substr($e->getMessage(), 0, 300)."
-");
+    } catch (Throwable $e) {
+        fwrite(STDERR, 'AUR: '.substr($e->getMessage(), 0, 300).'
+');
         throw $e;
     } finally {
         DB::select("select set_config('app.company_id', '', false)");
@@ -66,7 +66,7 @@ it('bloquea las lecciones según el recorrido secuencial y la regla de cada secc
     // B no se puede completar antes que A, aunque tenga permanencia.
     aurAs(function () use ($e, $a, $b) {
         foreach ([$a, $b] as $i => $l) {
-            DB::insert("insert into learning_activity_sessions (company_id, enrollment_id, lesson_id, client_session_id, started_at, last_heartbeat_at, active_seconds) values (?, ?, ?, ?, now(), now(), 120)",
+            DB::insert('insert into learning_activity_sessions (company_id, enrollment_id, lesson_id, client_session_id, started_at, last_heartbeat_at, active_seconds) values (?, ?, ?, ?, now(), now(), 120)',
                 [HUAYLAS_ID, $e, $l, 'cs-'.$i]);
         }
     });
@@ -80,7 +80,7 @@ it('bloquea las lecciones según el recorrido secuencial y la regla de cada secc
 it('recomienda los cursos de la regla a los trabajadores del área con un hallazgo reciente', function () {
     $h = $this->h;
     [$area, $course] = aurAs(function () {
-        $site = DB::selectOne("select id from sites where deleted_at is null order by created_at limit 1")->id;
+        $site = DB::selectOne('select id from sites where deleted_at is null order by created_at limit 1')->id;
         $area = DB::selectOne("insert into areas (company_id, site_id, code, name) values (?, ?, ?, 'Taller de prueba') returning id", [HUAYLAS_ID, $site, 'TP'.random_int(1000, 99999)])->id;
         $course = DB::selectOne("insert into courses (company_id, code, title, status, hours, published_at) values (?, ?, 'Orden y limpieza', 'published', 1, now()) returning id", [HUAYLAS_ID, 'OL'.random_int(1000, 99999)])->id;
         DB::insert("insert into findings (company_id, source_type, finding_type, description, severity, site_id, area_id, status) values (?, 'inspection', 'unsafe_condition', 'Cables en el piso', 'high', ?, ?, 'open')",

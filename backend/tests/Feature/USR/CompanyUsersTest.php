@@ -2,6 +2,7 @@
 
 // Usuarios de la empresa: invitar con rol, no duplicar, cambiar rol, suspender y reglas de protección.
 
+use App\Modules\USR\Mail\AccountInvitationMail;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
@@ -27,7 +28,7 @@ it('invita a una persona con un rol y la lista la muestra como invitada', functi
 
     $m = $this->postJson('/api/v1/company/users', ['email' => $email, 'full_name' => 'Sara Supervisora', 'role_code' => 'sst_supervisor'], cu())
         ->assertCreated()->assertJsonPath('data.status', 'invited')->json('data.id');
-    Mail::assertSent(\App\Modules\USR\Mail\AccountInvitationMail::class);
+    Mail::assertSent(AccountInvitationMail::class);
 
     $this->postJson('/api/v1/company/users', ['email' => $email, 'full_name' => 'Sara', 'role_code' => 'worker'], cu())->assertStatus(409);
     $row = collect($this->getJson('/api/v1/company/users', cu())->json('data'))->firstWhere('id', $m);

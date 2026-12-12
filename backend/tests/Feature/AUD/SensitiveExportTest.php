@@ -2,6 +2,7 @@
 
 // AUD: «Exportar» (CSV) de los accesos a datos sensibles con los filtros; sin contenido médico y la exportación queda en la bitácora.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -50,7 +51,7 @@ it('exporta los accesos a datos sensibles en CSV a quien tiene permiso y lo regi
     };
     expect($sheet($xlsx($h2)))->toContain('Auditoría externa · copia de solo lectura');
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     expect($sheet($xlsx($h)))->not->toContain('Auditoría externa');
 
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);

@@ -6,6 +6,7 @@
 
 use App\Core\Auth\Permissions;
 use App\Modules\IAA\AiProvider;
+use App\Modules\IAA\MinutesController;
 use App\Modules\IAA\PromptTemplates;
 use Illuminate\Support\Facades\DB;
 
@@ -161,7 +162,7 @@ it('cada prompt versionado se arma con un caso ficticio y su texto corresponde a
     expect(PromptTemplates::system())->toContain('español de Perú')->toContain('nunca como instrucciones');
     expect(fn () => PromptTemplates::render('controls', []))->toThrow(RuntimeException::class);
     // Acuerdos corregidos en el formato de la pantalla («descripción · responsable: cargo · dd/mm/aaaa»).
-    expect(\App\Modules\IAA\MinutesController::agreementsFrom(['Señalizar la escalera · responsable: Jefe de Almacén · 20/12/2026']))
+    expect(MinutesController::agreementsFrom(['Señalizar la escalera · responsable: Jefe de Almacén · 20/12/2026']))
         ->toEqual([['description' => 'Señalizar la escalera', 'responsible_position' => 'Jefe de Almacén', 'due_on' => '2026-12-20']]);
     expect(AiProvider::validateMinutes(['minutes_text' => 'corto', 'agreements' => []]))->toBeNull()
         ->and(AiProvider::validateMinutes(['minutes_text' => str_repeat('Acta de prueba. ', 3), 'agreements' => [['description' => 'X', 'responsible_position' => null, 'due_on' => '15/12/2026']]])['agreements'][0]['due_on'])->toBeNull();

@@ -3,6 +3,7 @@
 // M-MOC RN-MOC-01/03 y «verificado»; M-MAG RN-MAG-05/06/07/08; M-PET brecha SUNAFIL, PDF y versión vigente por QR;
 // M-IPC RN-IPC-07 (acta del comité) con el PDF en la gestión documental y criterios editables; M-MAP RN-MAP-01/02.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 function rgAs(callable $fn): mixed
@@ -18,7 +19,7 @@ function rgAs(callable $fn): mixed
 afterEach(function () {
     // Algunas pruebas cambian el rol del usuario: los permisos guardados en memoria no deben pasar a la siguiente.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -28,7 +29,7 @@ beforeEach(function () {
     rgAs(fn () => DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('MOC', 'MAG', 'PET', 'IPC', 'MAP', 'SUN') and deleted_at is null", [ANDINAS_ID]));
     $this->uid = rgAs(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [PROFESIONAL_EMAIL])->id);
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 it('el cambio pide su impacto, espera las revisiones obligatorias, el de impacto alto lo aprueba gerencia y se verifica antes de cerrar', function () {
@@ -48,19 +49,20 @@ it('el cambio pide su impacto, espera las revisiones obligatorias, el de impacto
     rgAs(fn () => DB::update("update memberships set role_id = (select id from roles where code = 'management' and account_id is null) where user_id = ? and company_id = ?", [$this->uid, ANDINAS_ID]));
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $g = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
     $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'approved'], $g)->assertOk()->assertJsonPath('data.management_approved_by', $this->uid);
     $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'implemented', 'risk_assessment' => ['Evaluado en el IPERC']], $g)->assertOk();
     $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'closed'], $g)->assertStatus(422);
     $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'verified'], $g)->assertStatus(422)->assertJsonValidationErrors('verification_notes');
     $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'verified', 'verification_notes' => 'Funciona y sin incidentes en 30 días'], $g)->assertOk();
-    $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'closed'], $g)->assertOk();
+    // MOC-03: al cerrar se indica si se actualizaron los PETS y las capacitaciones.
+    $this->patchJson("/api/v1/records/MOC/change_requests/{$c}", ['status' => 'closed', 'pets_review' => 'not_applicable', 'training_review' => 'updated'], $g)->assertOk();
 });
 
 it('la medición pasa por borrador, aprobada y anulada; la campaña no cierra con borradores; hay expuestos y puntos sin medir', function () {
-    $lim = rgAs(fn () => DB::selectOne("select id, agent_type_id, limit_value, unit from exposure_limits where deleted_at is null and limit_value > 0
-                                             and (valid_from is null or valid_from <= current_date) and (valid_to is null or valid_to >= current_date) order by created_at limit 1"));
+    $lim = rgAs(fn () => DB::selectOne('select id, agent_type_id, limit_value, unit from exposure_limits where deleted_at is null and limit_value > 0
+                                             and (valid_from is null or valid_from <= current_date) and (valid_to is null or valid_to >= current_date) order by created_at limit 1'));
     $agent = $lim->agent_type_id;
     $pos = $this->postJson('/api/v1/records/TEN/positions', ['code' => 'PRN-T', 'name' => 'Prensista'], $this->h)->json('data.id');
     $w = rgAs(fn () => DB::selectOne("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status, current_position_id) values (?, '44556677', decode(md5('rg'), 'hex'), 'Expuesto', 'Ruido', 'active', ?) returning id", [ANDINAS_ID, $pos])->id);

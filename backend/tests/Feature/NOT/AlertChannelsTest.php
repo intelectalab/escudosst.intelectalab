@@ -4,6 +4,7 @@
 // y aviso de bloqueo de la cuenta (M-USR §10).
 
 use App\Core\Auth\Permissions;
+use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
@@ -66,5 +67,5 @@ it('al bloquearse la cuenta por intentos fallidos avisa al usuario por correo', 
     foreach (range(1, (int) config('escudo.auth.max_failed_logins')) as $_) {
         $this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => 'mala'])->assertStatus(401);
     }
-    Mail::assertSent(\App\Modules\USR\AccountNoticeMail::class, fn ($m) => $m->hasTo(ESENCIAL_EMAIL) && str_contains($m->title, 'bloqueó'));
+    Mail::assertSent(AccountNoticeMail::class, fn ($m) => $m->hasTo(ESENCIAL_EMAIL) && str_contains($m->title, 'bloqueó'));
 });

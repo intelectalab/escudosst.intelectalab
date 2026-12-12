@@ -833,7 +833,7 @@ function Input({
         <select {...common} value={str} onChange={(e) => onChange(e.target.value)}>
           <option value="">{f.required ? "Elige una opción" : "—"}</option>
           {f.options?.map((o) => (
-            <option key={o.value} value={o.value}>
+            <option key={o.value} value={o.value} disabled={o.disabled && o.value !== str}>
               {o.label}
             </option>
           ))}

@@ -3,6 +3,7 @@
 // Usuarios de la empresa (M-USR SCR-USR-02/03/04): columnas de la lista (correo, alcance, doble factor, último acceso),
 // invitación con alcance por sede/área y vigencia (obligatoria para el auditor externo) y matriz de roles y permisos.
 
+use App\Modules\USR\Mail\AccountInvitationMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -109,7 +110,7 @@ it('no deja ver la matriz ni invitar a un rol sin permisos de usuarios', functio
     $email = usmEmail('worker');
     $this->postJson('/api/v1/company/users', ['email' => $email, 'full_name' => 'Tomás Trabajador', 'role_code' => 'worker'], usm())->assertCreated();
     $url = null;
-    Mail::assertSent(\App\Modules\USR\Mail\AccountInvitationMail::class, function ($m) use (&$url) {
+    Mail::assertSent(AccountInvitationMail::class, function ($m) use (&$url) {
         $url = $m->url;
 
         return true;

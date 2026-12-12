@@ -3,7 +3,9 @@
 // M-PAS RN-PAS-05 y §12: EMO y MAG también ejecutan las actividades con regla «al registrarse en el módulo origen». Del EMO solo
 // cuenta la orden de la base principal (atendida o con aptitud registrada), nunca datos clínicos; de MAG, la medición aprobada.
 
+use App\Modules\REC\Rules\DocsFieldRules;
 use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -20,7 +22,7 @@ afterEach(function () {
     DB::select("select set_config('app.company_id', '', false)");
 });
 
-function aemProgram(\Tests\TestCase $t, array $h, int $year, int $month): array
+function aemProgram(TestCase $t, array $h, int $year, int $month): array
 {
     $prog = $t->postJson('/api/v1/records/PAS/annual_programs', ['year' => $year, 'title' => "PASST {$year}"], $h)->assertCreated()->json('data.id');
     $emo = $t->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'E1', 'title' => 'Exámenes médicos periódicos', 'activity_type' => 'emo',
@@ -28,6 +30,7 @@ function aemProgram(\Tests\TestCase $t, array $h, int $year, int $month): array
     $mag = $t->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'M1', 'title' => 'Monitoreo de ruido', 'activity_type' => 'monitoring',
         'linked_module' => 'MAG', 'auto_execution_rule' => 'on_source_record', 'planned_months' => [$month]], $h)->assertCreated()->json('data.id');
     linkProgramObjective($prog, ANDINAS_ID);
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $t->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)->assertOk();
 
     return [$emo, $mag];
@@ -47,18 +50,18 @@ it('el examen médico atendido y la medición aprobada ejecutan sus actividades,
     $order = DB::selectOne("insert into medical_exam_orders (company_id, worker_id, exam_type, scheduled_at, status) values (?, ?, 'periodic', now(), 'scheduled') returning id", [ANDINAS_ID, $w])->id;
     $count = fn (string $a) => (int) DB::selectOne('select count(*) as n from activity_executions where activity_id = ? and deleted_at is null', [$a])->n;
 
-    \App\Modules\REC\Rules\DocsFieldRules::emoOrderExecuted($order);   // programada: aún no
+    DocsFieldRules::emoOrderExecuted($order);   // programada: aún no
     expect($count($emoAct))->toBe(0);
     DB::update("update medical_exam_orders set status = 'attended', attended_at = now() where id = ?", [$order]);
-    \App\Modules\REC\Rules\DocsFieldRules::emoOrderExecuted($order);
-    \App\Modules\REC\Rules\DocsFieldRules::emoOrderExecuted($order);   // una sola vez
+    DocsFieldRules::emoOrderExecuted($order);
+    DocsFieldRules::emoOrderExecuted($order);   // una sola vez
     $x = DB::selectOne('select * from activity_executions where activity_id = ? and deleted_at is null', [$emoAct]);
     expect($count($emoAct))->toBe(1)->and($x->source_module)->toBe('EMO')->and($x->source_id)->toBe($order)->and($x->verified_at)->toBeNull()
         ->and($x->description)->toBe('Registrado desde EMO: Examen médico ocupacional periódico');
 
     // MAG: la medición en borrador no cuenta; aprobada, sí.
-    $lim = DB::selectOne("select id, agent_type_id, limit_value, unit from exposure_limits where deleted_at is null and limit_value > 0 and (valid_from is null or valid_from <= current_date)
-                            and (valid_to is null or valid_to >= current_date) order by created_at limit 1");
+    $lim = DB::selectOne('select id, agent_type_id, limit_value, unit from exposure_limits where deleted_at is null and limit_value > 0 and (valid_from is null or valid_from <= current_date)
+                            and (valid_to is null or valid_to >= current_date) order by created_at limit 1');
     DB::select("select set_config('app.company_id', '', false)");
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'S-AEM', 'name' => 'Sede AEM'], $this->h)->assertCreated()->json('data.id');
     $point = $this->postJson('/api/v1/records/MAG/monitoring_points', ['code' => 'P-AEM', 'name' => 'Prensa', 'agent_type_id' => $lim->agent_type_id, 'site_id' => $site], $this->h)->assertCreated()->json('data.id');

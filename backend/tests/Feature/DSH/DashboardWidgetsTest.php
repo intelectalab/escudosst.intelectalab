@@ -3,6 +3,7 @@
 // M-DSH: tipos de widget del tablero (§5, SCR-DSH-03), historia por área (§5 kpi_snapshots.area_id) y KPI de salud por área con
 // grupo pequeño agregado al nivel superior (RN-DSH-05, criterio 5).
 
+use App\Core\Support\LegalParams;
 use App\Modules\DSH\Services\KpiService;
 use App\Modules\DSH\Services\KpiSnapshots;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ it('guarda cómo se muestra cada indicador del tablero', function () {
 });
 
 it('guarda la historia de los indicadores por área y la entrega al pedirla', function () {
-    $area = dwAs(fn () => DB::selectOne("select id from areas where deleted_at is null order by created_at limit 1")->id);
+    $area = dwAs(fn () => DB::selectOne('select id from areas where deleted_at is null order by created_at limit 1')->id);
     app(KpiSnapshots::class)->forCompany(HUAYLAS_ID);
     $n = dwAs(fn () => (int) DB::selectOne('select count(*) as n from kpi_snapshots where area_id = ? and deleted_at is null', [$area])->n);
     expect($n)->toBeGreaterThan(0);
@@ -51,7 +52,7 @@ it('en un área con pocas personas, la aptitud médica se suma a la sede (criter
             DB::insert("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status, current_site_id, current_area_id)
                         values (?, ?, decode(md5(random()::text), 'hex'), 'Trabajador', 'Chico', 'active', ?, ?)", [HUAYLAS_ID, (string) random_int(10000000, 99999999), $site, $area]);
         }
-        $min = (int) \App\Core\Support\LegalParams::number('min_group_size', 5);
+        $min = (int) LegalParams::number('min_group_size', 5);
         // La sede del área tiene al menos min_group_size personas (las del área chica y otras sin área).
         for ($i = 0; $i < $min; $i++) {
             DB::insert("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status, current_site_id)

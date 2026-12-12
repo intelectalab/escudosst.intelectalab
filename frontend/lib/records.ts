@@ -17,7 +17,7 @@ export type RecordField = {
   list?: boolean;
   default?: string | number | boolean;
   max?: number;
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string; disabled?: boolean }[];
   ref?: string;
   item?: string;
 };
@@ -34,7 +34,7 @@ export type RecordResource = {
   /** Columnas de la lista en el orden del prototipo. */
   columns?: string[];
   fields: RecordField[];
-  can: { read: boolean; create: boolean; update: boolean; delete: boolean; export: boolean };
+  can: { read: boolean; create: boolean; update: boolean; delete: boolean; export: boolean; approve?: boolean };
 };
 
 export type ModuleSchema = { module: string; mode: string | null; resources: RecordResource[] };

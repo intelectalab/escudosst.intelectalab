@@ -5,6 +5,7 @@
 // ligados se le respeta el valor escrito a mano.
 
 use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -20,7 +21,7 @@ function eldAs(string $email): array
 {
     app('auth')->forgetGuards();
     Permissions::flush();
-    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    app()->forgetInstance(CompanyContext::class);
 
     return authHeaders(tokenFor($email), HUAYLAS_ID);
 }

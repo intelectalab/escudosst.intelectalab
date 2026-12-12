@@ -4,7 +4,10 @@
 // bloqueo por intentos, datos solo propios en /me/worker/* y resultados médicos con re-autenticación.
 
 use App\Modules\EMO\MedicalCipher;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 beforeEach(function () {
@@ -144,7 +147,7 @@ it('devuelve solo los datos propios: el id de otro trabajador responde 404', fun
 
     // Archivos: solo los suyos o los documentos que la empresa publica; el de otra ficha responde 403.
     [$ownFile, $otherFile] = wappAs(HUAYLAS_ID, function () use ($a, $b) {
-        $ins = fn ($w) => \Illuminate\Support\Facades\Storage::disk('local')->put("wapp/{$w}.pdf", '%PDF-1.4') ? DB::selectOne("insert into files (company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped)
+        $ins = fn ($w) => Storage::disk('local')->put("wapp/{$w}.pdf", '%PDF-1.4') ? DB::selectOne("insert into files (company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped)
             values (?, 'local', 'wapp/'||?||'.pdf', 'x.pdf', 'application/pdf', 8, decode('00', 'hex'), 'TRB', 'workers', ?, 'available', false) returning id", [HUAYLAS_ID, $w, $w])->id : null;
 
         return [$ins($a), $ins($b)];
@@ -300,11 +303,11 @@ it('«Mis acciones»: el trabajador ve las suyas, sube evidencia con foto y la e
     expect(collect($this->getJson('/api/v1/me/worker/actions', $h)->assertOk()->json('data'))->pluck('id')->all())->toBe([$mine]);
     $this->postJson("/api/v1/me/worker/actions/{$theirs}/evidence", ['description' => 'Hecho'], $h)->assertNotFound();
     $this->postJson("/api/v1/me/worker/actions/{$mine}/evidence", [], $h)->assertStatus(422);
-    $photo = \Illuminate\Http\UploadedFile::fake()->image('accion.jpg', 400, 300);
+    $photo = UploadedFile::fake()->image('accion.jpg', 400, 300);
     $this->post("/api/v1/me/worker/actions/{$mine}/evidence", ['photo' => $photo, 'description' => 'Almacén ordenado', 'done' => '1'], $h + ['Accept' => 'application/json'])
         ->assertCreated()->assertJsonPath('data.status', 'pending_verification');
-    $r = wappAs(HUAYLAS_ID, fn () => DB::selectOne("select a.status, e.evidence_type, f.exif_stripped from corrective_actions a join action_evidences e on e.corrective_action_id = a.id
-                                                    join files f on f.id = e.file_id where a.id = ?", [$mine]));
+    $r = wappAs(HUAYLAS_ID, fn () => DB::selectOne('select a.status, e.evidence_type, f.exif_stripped from corrective_actions a join action_evidences e on e.corrective_action_id = a.id
+                                                    join files f on f.id = e.file_id where a.id = ?', [$mine]));
     expect($r->status)->toBe('pending_verification')->and($r->evidence_type)->toBe('photo')->and($r->exif_stripped)->toBeTrue();
 });
 
@@ -332,7 +335,7 @@ it('el trabajador ve el mapa de riesgos vigente de su sede y su plano, no los de
         $f = fn () => DB::selectOne("insert into files (company_id, bucket, object_key, original_name, mime_type, size_bytes, status) values (?, 'local', ?, 'plano.png', 'image/png', 10, 'available') returning id",
             [HUAYLAS_ID, 'test/'.bin2hex(random_bytes(6))])->id;
         $file = $f();
-        $m = fn ($siteId, $status, $fileId) => DB::selectOne("insert into risk_maps (company_id, site_id, title, version_number, status, plan_file_id) values (?, ?, ?, 1, ?, ?) returning id",
+        $m = fn ($siteId, $status, $fileId) => DB::selectOne('insert into risk_maps (company_id, site_id, title, version_number, status, plan_file_id) values (?, ?, ?, 1, ?, ?) returning id',
             [HUAYLAS_ID, $siteId, 'Mapa '.$status, $status, $fileId])->id;
         $cur = $m($site, 'effective', $file);
         $draftFile = $f();
@@ -347,8 +350,8 @@ it('el trabajador ve el mapa de riesgos vigente de su sede y su plano, no los de
     $maps = $this->getJson('/api/v1/me/worker/maps', $h)->assertOk()->json('data');
     expect($maps)->toHaveCount(1)->and($maps[0]['map']['id'])->toBe($current)->and($maps[0]['map']['site_name'])->toBe('Sede del mapa');
     // El plano del mapa vigente lo puede abrir; el de un borrador, no.
-    \Illuminate\Support\Facades\Storage::fake('local');
-    \Illuminate\Support\Facades\Storage::disk('local')->put(wappAs(HUAYLAS_ID, fn () => DB::selectOne('select object_key from files where id = ?', [$file])->object_key), 'png');
+    Storage::fake('local');
+    Storage::disk('local')->put(wappAs(HUAYLAS_ID, fn () => DB::selectOne('select object_key from files where id = ?', [$file])->object_key), 'png');
     $this->get("/api/v1/files/{$file}", $h)->assertOk();
     $this->get("/api/v1/files/{$draftFile}", $h)->assertForbidden();
 });
@@ -384,6 +387,6 @@ it('SCR-FIR-01: exige «He leído» y acepta solo el trazo si el método mínimo
         $this->postJson('/api/v1/me/worker/sign', ['kind' => 'ppe', 'id' => $b, 'image' => $png, 'pin' => '264817', 'read_confirmed' => true], $h)->assertOk()->assertJsonPath('data.method', 'pin');
     } finally {
         wappAs(HUAYLAS_ID, fn () => DB::update("update legal_parameters set deleted_at = now() where company_id = ? and key = 'fir_min_method_by_type' and deleted_at is null", [HUAYLAS_ID]));
-        \Illuminate\Support\Facades\Cache::flush();
+        Cache::flush();
     }
 });

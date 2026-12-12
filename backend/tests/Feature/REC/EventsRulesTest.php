@@ -5,6 +5,7 @@
 // cierre automático de la investigación (M-INV criterio 5).
 
 use App\Modules\NOT\SstAlerts;
+use App\Modules\REC\Rules\AcrRules;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -39,7 +40,7 @@ it('ampliar el plazo pide motivo, guarda la fecha original y pasado el límite l
 it('una acción y una notificación pasan a «vencida» cuando pasa su plazo', function () {
     $id = evAction($this->h, $this->me, 1);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    DB::update("update corrective_actions set due_on = current_date - 2 where id = ?", [$id]);
+    DB::update('update corrective_actions set due_on = current_date - 2 where id = ?', [$id]);
     $ev = $this->postJson('/api/v1/records/ACC/sst_events', ['event_type' => 'disabling_accident', 'occurred_at' => now()->subDays(40)->toIso8601String(), 'description' => 'Caída de escalera', 'site_id' => $this->site], $this->h)
         ->assertCreated()->json('data.id');
     DB::update("update event_notifications set deadline_at = now() - interval '1 day' where event_id = ?", [$ev]);
@@ -80,6 +81,6 @@ it('al aprobar exige acción en cada causa básica y causa de gestión; se cierr
     // La verifica otra persona (RN-ACR-04): se usa otro usuario cualquiera de la plataforma como verificador.
     $verifier = DB::connection('platform')->selectOne('select id from users where id <> ? and deleted_at is null order by created_at limit 1', [$this->me])->id;
     DB::update("update corrective_actions set status = 'verified', verified_by = ?, verified_at = now(), effectiveness = 'effective' where id = ?", [$verifier, $action]);
-    app(\App\Modules\REC\Rules\AcrRules::class)->after('update', ['table' => 'corrective_actions'], $action, ['status' => 'verified'], null);
+    app(AcrRules::class)->after('update', ['table' => 'corrective_actions'], $action, ['status' => 'verified'], null);
     expect(DB::selectOne('select status from investigations where id = ?', [$inv])->status)->toBe('closed');
 });

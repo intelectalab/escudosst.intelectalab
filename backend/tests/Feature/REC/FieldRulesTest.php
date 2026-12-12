@@ -6,6 +6,7 @@
 use App\Modules\NOT\SstAlerts;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -30,7 +31,7 @@ function frPermitType(bool $gas = false, int $steps = 1): string
     )->id;
 }
 
-function frPermit(string $type, string $site, string $leader, string $from): \Illuminate\Testing\TestResponse
+function frPermit(string $type, string $site, string $leader, string $from): TestResponse
 {
     return test()->postJson('/api/v1/records/PTR/work_permits', ['permit_type_id' => $type, 'site_id' => $site, 'work_description' => 'Limpieza de tanque',
         'executor_leader_worker_id' => $leader, 'crew' => [['worker_id' => $leader, 'role' => 'leader']], 'valid_from' => $from], test()->h);

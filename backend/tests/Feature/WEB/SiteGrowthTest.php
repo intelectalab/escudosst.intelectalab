@@ -5,6 +5,7 @@
 // lo creado se da de baja (o se borra) al final.
 
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -157,7 +158,7 @@ it('webinars: recordatorio 24 horas antes, una sola vez', function () {
     growthApi('POST', "webinars/{$id}/publish")->assertNoContent();
     $this->postJson('/api/v1/public/webinars/webinar-recordatorio-prueba/register', ['full_name' => 'Rosa Recordada', 'email' => 'rosa.webinar@prueba.test', 'privacy_consent' => true])->assertCreated();
     DB::connection('platform')->update("update webinars set starts_at = now() + interval '20 hours' where id = ?", [$id]);
-    $service = app(\App\Modules\WEB\Services\WebinarsService::class);
+    $service = app(WebinarsService::class);
     expect($service->sendReminders())->toBe(1)->and($service->sendReminders())->toBe(0);
 });
 

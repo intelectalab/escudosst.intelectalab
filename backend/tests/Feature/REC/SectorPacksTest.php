@@ -4,13 +4,14 @@
 // copiado como propio, actualización que no pisa lo editado sin confirmar (RN-PSE-03, criterio 2), desinstalación que
 // conserva lo usado (RN-PSE-06, criterio 5) e inventario (§11).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('PSE', 'INS', 'PTR', 'CAP') and deleted_at is null", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     // Paquete con plantilla de inspección y tipo de permiso globales.
     $this->pack = DB::connection('platform')->selectOne("select p.id from sector_packs p where p.status = 'published' and p.deleted_at is null
@@ -20,7 +21,7 @@ beforeEach(function () {
 
 afterEach(function () {
     DB::connection('platform')->update('update sector_pack_items set version = 1 where sector_pack_id = ?', [$this->pack]);
-    DB::connection('platform')->update("update sector_packs set version_number = 1 where id = ?", [$this->pack]);
+    DB::connection('platform')->update('update sector_packs set version_number = 1 where id = ?', [$this->pack]);
 });
 
 it('muestra qué hará cada ítem, instala copiando el contenido y reinstalar no duplica', function () {
@@ -75,5 +76,5 @@ it('una actualización no pisa una plantilla editada sin confirmar; desinstalar 
     $this->postJson("/api/v1/pse/packs/{$this->pack}/uninstall", [], $this->h)->assertOk();
     $after = DB::selectOne('select deleted_at, sector_pack_id from inspection_templates where id = ?', [$tpl]);
     expect($after->deleted_at)->toBeNull()->and($after->sector_pack_id)->toBeNull();
-    expect(DB::selectOne("select status from company_sector_packs where sector_pack_id = ? order by created_at desc limit 1", [$this->pack])->status)->toBe('uninstalled');
+    expect(DB::selectOne('select status from company_sector_packs where sector_pack_id = ? order by created_at desc limit 1', [$this->pack])->status)->toBe('uninstalled');
 });

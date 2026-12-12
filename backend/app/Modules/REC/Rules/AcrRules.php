@@ -2,7 +2,11 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Core\Support\Approvers;
 use App\Core\Support\LegalParams;
+use App\Modules\NOT\Notify;
 use App\Modules\REC\TraceService;
 use Illuminate\Support\Facades\DB;
 
@@ -45,7 +49,7 @@ class AcrRules extends RecordRules
     {
         $a = DB::selectOne('select code, title, due_on, priority, responsible_user_id from corrective_actions where id = ?', [$id]);
         if ($a?->responsible_user_id) {
-            \App\Modules\NOT\Notify::users([$a->responsible_user_id], 'acr.assigned', 'ACR', $id, 'Acción correctiva asignada',
+            Notify::users([$a->responsible_user_id], 'acr.assigned', 'ACR', $id, 'Acción correctiva asignada',
                 "{$a->code} · {$a->title}".($a->due_on ? ' — vence el '.date('d/m/Y', strtotime($a->due_on)) : '').'.', '/m/acr?t=corrective_actions&open='.$id,
                 in_array($a->priority, ['high', 'critical'], true) ? 'high' : 'normal', 'acr.assigned:'.$id.':'.$a->responsible_user_id);
         }
@@ -60,7 +64,7 @@ class AcrRules extends RecordRules
         if ($res['table'] === 'action_evidences' && $op === 'create') {
             $a = DB::selectOne('select c.id, c.code, c.title, c.created_by from corrective_actions c join action_evidences e on e.corrective_action_id = c.id where e.id = ?', [$id]);
             if ($a) {
-                \App\Modules\NOT\Notify::users([$a->created_by, ...\App\Modules\NOT\Notify::roles(['sst_manager'], 'corrective_actions', $a->id)], 'acr.evidence', 'ACR', $a->id, 'Evidencia de acción para verificar',
+                Notify::users([$a->created_by, ...Notify::roles(['sst_manager'], 'corrective_actions', $a->id)], 'acr.evidence', 'ACR', $a->id, 'Evidencia de acción para verificar',
                     "Se subió evidencia de {$a->code} · {$a->title}: revísala para verificar la acción.", '/m/acr?t=corrective_actions&open='.$a->id, 'normal', 'acr.evidence:'.$id);
             }
         }
@@ -126,7 +130,7 @@ class AcrRules extends RecordRules
         $today = DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         if ($op === 'create') {
             if (! isset($values['code'])) {
-                $n = (int) DB::selectOne("select count(*) + 1 as n from corrective_actions where extract(year from created_at) = extract(year from now())")->n;
+                $n = (int) DB::selectOne('select count(*) + 1 as n from corrective_actions where extract(year from created_at) = extract(year from now())')->n;
                 $values['code'] = sprintf('AC-%s-%04d', substr($today, 0, 4), $n);
                 while (DB::selectOne('select 1 as ok from corrective_actions where code = ? and deleted_at is null', [$values['code']])) {
                     $values['code'] = sprintf('AC-%s-%04d', substr($today, 0, 4), ++$n);
@@ -139,6 +143,11 @@ class AcrRules extends RecordRules
         }
         // RN-ACR-06: cambiar la fecha meta es una ampliación: lleva motivo, guarda la fecha original y, pasado el límite de
         // «max_extensions_without_approval», solo la aprueba la gerencia.
+        $perms = Permissions::effective();
+        if ($op === 'update' && ! in_array('acr.corrective_actions.update', $perms, true)
+            && (array_diff(array_keys($values), ['due_on', 'extension_reason']) !== [] || ! array_key_exists('due_on', $values))) {
+            throw ApiProblem::forbidden('Tu rol solo aprueba ampliaciones de plazo: indica la nueva fecha meta y el motivo.');
+        }
         if ($op === 'update' && array_key_exists('due_on', $values) && $values['due_on'] && $current->due_on && $values['due_on'] !== $current->due_on) {
             if ($values['due_on'] < $today) {
                 $this->fail('due_on', 'La nueva fecha meta no puede ser anterior a hoy.');
@@ -155,9 +164,7 @@ class AcrRules extends RecordRules
                 $extra['original_due_on'] = ['?::date', [$current->due_on]];
             }
             if ($count > (int) LegalParams::number('max_extensions_without_approval', 1)) {
-                $role = DB::selectOne("select coalesce(r.base_role_code, r.code) as code from memberships m join roles r on r.id = m.role_id
-                                        where m.user_id = ? and m.company_id = ? and m.status = 'active' and m.deleted_at is null limit 1", [(string) auth()->id(), $current->company_id])?->code;
-                if (! in_array($role, ['management', 'account_admin'], true)) {
+                if (! in_array('acr.corrective_actions.approve', $perms, true)) {
                     $this->fail('due_on', 'Esta acción ya tuvo '.($count - 1).' ampliación(es): la nueva la aprueba la gerencia.');
                 }
                 $extra['extension_approved_by'] = ['?', [(string) auth()->id()]];
@@ -212,13 +219,13 @@ class AcrRules extends RecordRules
                 $extra['completed_at'] = ['now()', []];
             }
             if ($to === 'verified') {
-                if (! in_array('acr.corrective_actions.verify', \App\Core\Auth\Permissions::effective(), true)) {
+                if (! in_array('acr.corrective_actions.verify', Permissions::effective(), true)) {
                     $this->fail('status', 'Tu rol no verifica acciones: lo hace el área SST.');
                 }
                 $workerUser = $current->responsible_worker_id
                     ? DB::selectOne('select user_id from workers where id = ?', [$current->responsible_worker_id])?->user_id : null;
                 if (in_array((string) auth()->id(), [(string) $current->responsible_user_id, (string) $workerUser], true)) {
-                    $this->fail('status', 'El responsable no puede verificar su propia acción: la verifica el área SST u otra persona.'.\App\Core\Support\Approvers::hint('acr.corrective_actions.verify'));
+                    $this->fail('status', 'El responsable no puede verificar su propia acción: la verifica el área SST u otra persona.'.Approvers::hint('acr.corrective_actions.verify'));
                 }
                 $eff = $this->value($values, $current, 'effectiveness');
                 if (! in_array($eff, ['effective', 'not_effective'], true)) {
@@ -265,10 +272,10 @@ class AcrRules extends RecordRules
     private function reopen(object $a): void
     {
         $today = DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
-        $n = (int) DB::selectOne("select count(*) + 1 as n from corrective_actions where extract(year from created_at) = extract(year from now())")->n;
+        $n = (int) DB::selectOne('select count(*) + 1 as n from corrective_actions where extract(year from created_at) = extract(year from now())')->n;
         // Plazo de la nueva acción: acr_reopen_due_days (parámetro de la plataforma, por definir y a confirmar); sin valor, el mismo
         // plazo que tuvo la acción original (de su creación a su fecha meta original), al menos un día.
-        $param = trim(\App\Core\Support\LegalParams::text('acr_reopen_due_days', ''));
+        $param = trim(LegalParams::text('acr_reopen_due_days', ''));
         $days = preg_match('/^\d{1,4}$/', $param) && (int) $param > 0 ? (int) $param
             : max(1, (int) DB::selectOne("select coalesce(?::date, ?::date) - (?::timestamptz at time zone 'America/Lima')::date as d",
                 [$a->original_due_on ?? null, $a->due_on, $a->created_at])->d);

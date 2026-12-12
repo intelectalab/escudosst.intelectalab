@@ -3,6 +3,7 @@
 // Versiones de documentos (política, RISST, PETS), reportes de actos y condiciones, ATS, simulacros con
 // ejecución automática en el PASST, equipos de emergencia y metas de objetivos.
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -82,6 +83,7 @@ it('el simulacro evaluado vinculado al PASST registra su ejecución sola', funct
     $act = $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'SIM-1', 'title' => 'Simulacro de sismo',
         'activity_type' => 'drill', 'goal_quantity' => 2], $h)->json('data.id');
     linkProgramObjective($prog, ANDINAS_ID);
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $h)->assertOk();
 
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'SIM-S', 'name' => 'Sede simulacro'], $h)->json('data.id');
@@ -89,7 +91,7 @@ it('el simulacro evaluado vinculado al PASST registra su ejecución sola', funct
         'scheduled_at' => now()->toIso8601String(), 'program_activity_id' => $act], $h)->assertCreated()->json('data.id');
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated'], $h)->assertStatus(422);
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'executed'], $h)->assertOk();
-    $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
+    $report = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'evaluated', 'result' => 'satisfactory', 'report_file_id' => $report], $h)->assertOk();
     // RN-SIM-07: la actividad del PASST se marca ejecutada al cerrarse el simulacro, no antes.
     expect(collect($this->getJson('/api/v1/pas/pending-validation', $h)->json('data'))->firstWhere('source_module', 'SIM'))->toBeNull();
@@ -107,7 +109,7 @@ it('el simulacro evaluado vinculado al PASST registra su ejecución sola', funct
 it('un simulacro evaluado «por mejorar» abre su acción correctiva una sola vez (RN-SIM-06); uno satisfactorio, no', function () {
     $h = df();
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'SIM-A', 'name' => 'Sede simulacro A'], $h)->json('data.id');
-    $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $h + ['Accept' => 'application/json'])->json('data.id');
+    $report = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $h + ['Accept' => 'application/json'])->json('data.id');
     $run = function (string $result) use ($h, $site, $report) {
         $d = $this->postJson('/api/v1/records/SIM/drills', ['title' => "Simulacro {$result}", 'drill_type' => 'fire', 'site_id' => $site, 'scheduled_at' => now()->toIso8601String()],
             $h)->assertCreated()->json('data.id');

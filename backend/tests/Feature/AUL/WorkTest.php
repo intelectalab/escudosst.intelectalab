@@ -7,6 +7,8 @@
 
 use App\Core\Auth\Permissions;
 use App\Core\Support\Xlsx;
+use App\Modules\AUL\Progress;
+use App\Modules\AUL\RecommendationDelivery;
 use App\Modules\TRB\SheetReader;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -282,7 +284,7 @@ it('edita el mensaje de una sugerida y aprueba en lote', function () {
     $this->putJson("/api/v1/aul/admin/recommendations/{$ids[0]}/message", ['message' => 'Tu puesto lo exige este mes'], $h)->assertOk();
     // El envío las publica en el portal («enviadas») y avisa al trabajador; ya enviadas, el mensaje no cambia.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    app(\App\Modules\AUL\RecommendationDelivery::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    app(RecommendationDelivery::class)->forCompany(DB::connection(), HUAYLAS_ID);
     $rows = collect(DB::select('select id, status, message, sent_at from course_recommendations where id = any(?::uuid[])', ['{'.implode(',', $ids).'}']))->keyBy('id');
     expect($rows[$ids[0]]->status)->toBe('sent')->and($rows[$ids[0]]->message)->toBe('Tu puesto lo exige este mes')->and($rows[$ids[1]]->sent_at)->not->toBeNull()
         ->and(DB::selectOne("select count(*) as n from notifications where event_code = 'aul.course_recommended' and subject_id = any(?::uuid[])", ['{'.implode(',', $ids).'}'])->n)->toBe(2);
@@ -320,8 +322,8 @@ it('al completar una matrícula crea una sola asistencia acreditada en CAP (RN-A
     $training = DB::selectOne("insert into trainings (company_id, title, training_type, modality, course_id, status) values (?, 'Tema del aula', 'specific', 'virtual', ?, 'scheduled') returning id", [HUAYLAS_ID, $c])->id;
     $e = DB::selectOne('select * from course_enrollments where course_id = ? and worker_id = ?', [$c, $w]);
     $lesson = DB::selectOne('select id from course_lessons where course_id = ?', [$c])->id;
-    \App\Modules\AUL\Progress::mark($e, $lesson, ['done' => true]);
-    \App\Modules\AUL\Progress::mark($e, $lesson, ['done' => true]);   // el evento llega dos veces
+    Progress::mark($e, $lesson, ['done' => true]);
+    Progress::mark($e, $lesson, ['done' => true]);   // el evento llega dos veces
 
     $att = DB::select('select a.hours, a.check_in_method, s.training_id from training_attendances a join training_sessions s on s.id = a.session_id where a.worker_id = ? and a.deleted_at is null', [$w]);
     expect($att)->toHaveCount(1)->and($att[0]->training_id)->toBe($training)->and((float) $att[0]->hours)->toBe(2.0)->and($att[0]->check_in_method)->toBe('virtual')

@@ -4,6 +4,7 @@
 // relacionados sin borradores, «¿Te sirvió?» inalterable y ayuda contextual por código de pantalla.
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -56,7 +57,7 @@ it('el sitio solo muestra lo publicado de categorías activas y busca por texto'
 
 it('«¿Te sirvió?» suma el voto, guarda el comentario sin etiquetas y no repite con la misma clave', function () {
     [, $pub] = helpSeed();
-    $key = (string) \Illuminate\Support\Str::uuid7();
+    $key = (string) Str::uuid7();
     $this->postJson('/api/v1/public/help/articles/como-invitar-a-tu-equipo/feedback', ['was_helpful' => false, 'comment' => '<b>Falta</b> un ejemplo', 'key' => $key])->assertCreated();
     $this->postJson('/api/v1/public/help/articles/como-invitar-a-tu-equipo/feedback', ['was_helpful' => false, 'key' => $key])->assertCreated();
     $this->postJson('/api/v1/public/help/articles/como-invitar-a-tu-equipo/feedback', ['was_helpful' => true])->assertCreated();

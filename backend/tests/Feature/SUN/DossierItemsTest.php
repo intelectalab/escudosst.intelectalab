@@ -2,8 +2,6 @@
 
 // M-SUN SCR-SUN-04: excluir ítems con motivo y reordenar (se conserva al rearmar); SCR-SUN-07: marca de agua en la vista del inspector.
 
-use Illuminate\Support\Facades\DB;
-
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     $this->h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);

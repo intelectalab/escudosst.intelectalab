@@ -104,7 +104,7 @@ it('el diagnóstico y el certificado solo los ve el personal de salud, en la bas
     $med->select("select set_config('app.company_id', '', false), set_config('app.reauth_session_id', '', false)");
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select medical_leave_ref, certificate_received from absences where id = ?', [$leave])->certificate_received)->toBeTrue();
-    expect(DB::selectOne("select count(*) as n from sensitive_access_logs where reauth_session_id = ? and worker_id = ?", [$r, $w])->n)->toBeGreaterThanOrEqual(4);
+    expect(DB::selectOne('select count(*) as n from sensitive_access_logs where reauth_session_id = ? and worker_id = ?', [$r, $w])->n)->toBeGreaterThanOrEqual(4);
     DB::select("select set_config('app.company_id', '', false)");
 
     // RR. HH. ve la lista con días y tipo, nunca el diagnóstico (ni con la clave del médico).

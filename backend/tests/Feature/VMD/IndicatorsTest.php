@@ -3,6 +3,7 @@
 // M-VMD: SST ve indicadores agregados sin nombres y los grupos con menos de min_group_size casos no se muestran (RN-VMD-01);
 // la restricción funcional del caso pasa a la aptitud del trabajador (RN-VMD-05); la nota se puede compartir con el trabajador.
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -20,7 +21,7 @@ beforeEach(function () {
 afterEach(function () {
     DB::connection('medical')->rollBack();
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 it('muestra indicadores agregados ocultando grupos pequeños y publica la restricción del caso en la aptitud', function () {
@@ -47,7 +48,7 @@ it('muestra indicadores agregados ocultando grupos pequeños y publica la restri
 
     // Un solo caso: por debajo del grupo mínimo nada se muestra.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $ind = $this->getJson('/api/v1/vmd/indicators', authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertOk()->json('data');
     expect($ind['total'])->toBeNull()->and($ind['by_program']['groups'])->toBe([])->and($ind['by_program']['hidden'])->toBeGreaterThan(0);
 });
@@ -75,7 +76,7 @@ it('las áreas con menos casos que el grupo mínimo se suman a nivel de su sede 
     }
 
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $ind = $this->getJson('/api/v1/vmd/indicators', authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertOk()->json('data');
     $names = collect($ind['by_area']['groups'])->pluck('cases', 'name');
     expect($names['Sede Planta Vigilancia (áreas con pocos casos)'] ?? null)->toBe(5)->and($names->has('Molienda'))->toBeFalse();
@@ -97,7 +98,7 @@ it('el informe agregado para el comité sale en pantalla y en Excel con abiertos
     $this->patchJson("/api/v1/vmd/cases/{$cases[0]}", ['status' => 'closed', 'closure_reason' => 'Alta'], $m)->assertOk();
 
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     // Sin clave médica: solo conteos.
     $r = $this->getJson('/api/v1/vmd/report', $sst)->assertOk();
     $g = collect($r->json('data.by_program.groups'))->firstWhere('name', 'Programa del informe');

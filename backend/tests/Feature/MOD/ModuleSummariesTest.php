@@ -3,6 +3,7 @@
 // Resúmenes de las pantallas de módulo: autodiagnóstico SUNAFIL, árbol de causas, matriz por cargo, requisitos del
 // fotocheck, vista previa de registros obligatorios y tabla mensual de estadísticas, todos con datos reales.
 
+use App\Modules\SUN\DiagnosisController;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -26,7 +27,7 @@ function modEvent($test, string $description, string $at): string
 
 it('calcula el autodiagnóstico SUNAFIL por áreas con semáforo y enlace al módulo', function () {
     $d = $this->getJson('/api/v1/sun/diagnosis', mods())->assertOk()->json('data');
-    expect($d['areas'])->toHaveCount(count(App\Modules\SUN\DiagnosisController::CODES))
+    expect($d['areas'])->toHaveCount(count(DiagnosisController::CODES))
         ->and(collect($d['areas'])->pluck('name')->all())->toContain('Comité SST', 'IPERC', 'Registros obligatorios', 'Capacitación', 'EMO', 'Política y RISST', 'EPP');
     foreach ($d['areas'] as $a) {
         expect($a)->toHaveKeys(['pct', 'tone', 'detail', 'module', 'enabled']);

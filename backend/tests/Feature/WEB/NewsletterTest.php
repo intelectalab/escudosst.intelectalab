@@ -5,6 +5,7 @@
 
 use App\Modules\WEB\Mail\NewsletterIssueMail;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\NewsletterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
@@ -63,12 +64,12 @@ it('envía solo a confirmados con temas en común, no repite, y la baja de un cl
     $this->postJson("/api/v1/internal/site/newsletter/issues/{$id}/send", [], $h)->assertOk()->assertJsonPath('data.sent', 1);
     Mail::assertSent(NewsletterIssueMail::class, fn ($m) => $m->hasTo('ana@boletin.test') && ! $m->isTest && str_contains($m->unsubscribeApiUrl, '/public/newsletter/unsubscribe/'));
     Mail::assertNotSent(NewsletterIssueMail::class, fn ($m) => $m->hasTo('beto@boletin.test') || $m->hasTo('caro@boletin.test'));
-    expect(app(\App\Modules\WEB\Services\NewsletterService::class)->sendDue($id))->toBe(0);   // ya enviada: no repite
+    expect(app(NewsletterService::class)->sendDue($id))->toBe(0);   // ya enviada: no repite
 
     $this->patchJson("/api/v1/internal/site/newsletter/issues/{$id}", ['subject' => 'Otro asunto', 'topics' => ['regulations'], 'body' => 'Texto suficientemente largo.'], $h)->assertStatus(422);
     $this->getJson('/api/v1/public/newsletter/issues')->assertOk()->assertJsonPath('data.0.slug', 'cambios-en-el-reglamento-de-sst');
 
-    $token = app(\App\Modules\WEB\Services\NewsletterService::class)->unsubscribeToken('ana@boletin.test');
+    $token = app(NewsletterService::class)->unsubscribeToken('ana@boletin.test');
     $this->postJson("/api/v1/public/newsletter/unsubscribe/{$token}?e={$id}")->assertJsonPath('data.result', 'unsubscribed');
     $db = DB::connection('platform');
     expect($db->selectOne("select status from newsletter_subscribers where email = 'ana@boletin.test'")->status)->toBe('unsubscribed')

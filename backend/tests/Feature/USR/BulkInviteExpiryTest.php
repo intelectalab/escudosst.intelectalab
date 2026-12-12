@@ -3,6 +3,7 @@
 // M-USR: invitar a varios trabajadores a la vez y cierre automático de los accesos vencidos.
 
 use App\Core\Auth\Permissions;
+use App\Modules\USR\Services\AccessExpiry;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -29,7 +30,7 @@ it('cierra los accesos vencidos y los deja en la bitácora', function () {
     $role = DB::selectOne("select id from roles where account_id is null and code = 'external_auditor'")->id;
     $m = DB::selectOne("insert into memberships (company_id, user_id, role_id, status, accepted_at, expires_at) values (?, ?, ?, 'active', now(), now() - interval '1 hour') returning id", [HUAYLAS_ID, $uid, $role])->id;
     DB::select("select set_config('app.company_id', '', false)");
-    expect(app(\App\Modules\USR\Services\AccessExpiry::class)->run())->toBeGreaterThanOrEqual(1);
+    expect(app(AccessExpiry::class)->run())->toBeGreaterThanOrEqual(1);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select status from memberships where id = ?', [$m])->status)->toBe('expired');
 });

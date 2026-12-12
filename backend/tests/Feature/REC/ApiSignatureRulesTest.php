@@ -4,7 +4,11 @@
 // (RN-FIR-03) y aviso del PIN bloqueado (M-FIR §10).
 
 use App\Core\Auth\Permissions;
+use App\Modules\API\Webhooks;
+use App\Modules\TRB\WorkerAppAccess;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
@@ -50,7 +54,7 @@ it('abandona la entrega del webhook tras los reintentos y avisa al administrador
                           values (?, ?, 'acr.overdue', gen_random_uuid(), '{}'::jsonb, decode(repeat('0', 64), 'hex'), 'pending', 6, now()) returning id", [HUAYLAS_ID, $id])->id;
     Http::fake(['erp.example.com/*' => Http::response('caído', 500)]);
     $d = DB::selectOne('select d.*, w.target_url, w.secret, w.failure_count from webhook_deliveries d join webhooks w on w.id = d.webhook_id where d.id = ?', [$del]);
-    \App\Modules\API\Webhooks::send(DB::connection(), $d);
+    Webhooks::send(DB::connection(), $d);
     expect(DB::selectOne('select status, next_retry_at from webhook_deliveries where id = ?', [$del]))->status->toBe('abandoned');
     expect((int) DB::selectOne("select count(*) as n from notifications where event_code = 'api.delivery_abandoned' and subject_id = ?", [$id])->n)->toBeGreaterThan(0);
 });
@@ -71,10 +75,10 @@ it('avisa al supervisor cuando se bloquea el PIN de un trabajador', function () 
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '67676767', 'first_name' => 'Pía', 'paternal_last_name' => 'Lazo'], $h)->assertCreated()->json('data.id');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $hash = \Illuminate\Support\Facades\Hash::make('482915');
+    $hash = Hash::make('482915');
     foreach (range(1, (int) config('escudo.worker_app.pin_max_attempts', 5)) as $i) {
-        \App\Modules\TRB\WorkerAppAccess::checkPin($w, $hash, '000000');
+        WorkerAppAccess::checkPin($w, $hash, '000000');
     }
     expect((int) DB::selectOne("select count(*) as n from notifications where event_code = 'fir.pin_locked' and subject_id = ?", [$w])->n)->toBeGreaterThan(0);
-    \Illuminate\Support\Facades\Cache::flush();
+    Cache::flush();
 });

@@ -3,6 +3,7 @@
 // M-PLA §9 / RN-PLA-08: el plan vigente pasa solo a «cerrado» al terminar su año (corrida diaria de alertas SST) y se
 // genera su informe de cumplimiento; el plan del año en curso sigue vigente.
 
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -22,7 +23,7 @@ it('cierra el plan vigente del año terminado con su informe de cumplimiento y d
     $now = DB::selectOne("insert into annual_plans (company_id, year, title, status, approved_at) values (?, ?, ?, 'current', now()) returning id",
         [ANDINAS_ID, $this->year, 'Plan Anual SST '.$this->year])->id;
 
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
 
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     $p = DB::selectOne('select status, closed_at, closed_by, closure_report_file_id from annual_plans where id = ?', [$old]);
@@ -32,7 +33,7 @@ it('cierra el plan vigente del año terminado con su informe de cumplimiento y d
     expect(DB::selectOne('select status from annual_plans where id = ?', [$now])->status)->toBe('current');
 
     // Una segunda corrida no vuelve a generar el informe.
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     expect(DB::selectOne('select closure_report_file_id from annual_plans where id = ?', [$old])->closure_report_file_id)->toBe($p->closure_report_file_id);
 });

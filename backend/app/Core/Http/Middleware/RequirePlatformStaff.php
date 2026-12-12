@@ -23,6 +23,9 @@ class RequirePlatformStaff
         }
         // Roles propios (Panel › Equipo › Roles): cada sección pide «ver» para consultar y «ver y cambiar» para lo demás.
         $role = (string) $request->user()->platform_role;
+        if ($role === 'support' && ! PlatformAccess::supportSiteAllows($request->method(), $request->path(), $request->input('action'))) {
+            throw ApiProblem::forbidden('Soporte prepara: este cambio del sitio web lo hace el Dueño de la plataforma.');
+        }
         if (! PlatformAccess::isBase($role) && ! PlatformAccess::alwaysAllowed($request->path())) {
             $section = PlatformAccess::sectionOf($request->path());
             $level = in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) ? 'view' : 'edit';

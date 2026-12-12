@@ -3,7 +3,9 @@
 namespace App\Modules\FIR;
 
 use App\Core\Tenancy\CompanyContext;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Servicio de firma reutilizable por otros módulos (M-FIR).
@@ -22,6 +24,8 @@ class SignatureService
         'register_exports' => ['id', 'company_id', 'register_type', 'period_from', 'period_to', 'site_id', 'format_version', 'data_hash', 'rows_count'],
         // Programa de capacitación: lo que firma el supervisor (su contenido, no su estado, que pasa a aprobado).
         'training_programs' => ['id', 'company_id', 'year', 'title', 'annual_program_id', 'notes'],
+        // PASST: sin comité, lo firma el supervisor al aprobar (su contenido, no su estado).
+        'annual_programs' => ['id', 'company_id', 'year', 'annual_plan_id', 'title', 'version_number'],
         // Inspección: lo firmado es su resultado (no su estado, que pasa a firmada y luego a cerrada).
         'inspections' => ['id', 'company_id', 'code', 'template_id', 'site_id', 'area_id', 'scheduled_on', 'completed_at', 'score_pct', 'inspector_user_id'],
         // PETAR: lo firmado al cerrar es el trabajo y su cierre (no su estado, que pasa a cerrado).
@@ -61,14 +65,14 @@ class SignatureService
      *
      * @return array{0: ?float, 1: ?float, 2: ?string}
      */
-    public static function place(\Illuminate\Http\Request $request, ?string $userId): array
+    public static function place(Request $request, ?string $userId): array
     {
         $lat = $request->input('geo_lat');
         $lng = $request->input('geo_lng');
         $ok = is_numeric($lat) && is_numeric($lng) && abs((float) $lat) <= 90 && abs((float) $lng) <= 180;
         $device = (string) $request->input('device_id', '');
         $deviceId = null;
-        if ($userId && \Illuminate\Support\Str::isUuid($device)) {
+        if ($userId && Str::isUuid($device)) {
             $deviceId = DB::selectOne("select id from devices where id = ? and user_id = ? and status = 'active' and deleted_at is null", [$device, $userId])?->id;
         }
 

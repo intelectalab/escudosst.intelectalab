@@ -3,13 +3,16 @@
 // M-PSE: criterios IPERC del sector instalados como alternativos, valores legales del sector como parámetros «por
 // confirmar», indicadores con sus umbrales, y contenido en solo lectura con el complemento apagado (RN-PSE-07, criterio 4).
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Modules\PSE\SectorPacks;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update feature_flags set mode = 'enabled', company_enabled = true where company_id = ? and module_code in ('PSE', 'IPR', 'DSH', 'INS', 'PTR', 'CAP') and deleted_at is null", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->pack = DB::connection('platform')->selectOne("select id from sector_packs where status = 'published' and deleted_at is null order by name limit 1")->id;
     $this->key = 'test.pse_'.substr(md5(uniqid()), 0, 8);
@@ -20,7 +23,7 @@ beforeEach(function () {
         ['kpi', 'accident_rate', 'Índice de accidentes', ['code' => 'accident_rate', 'green_threshold' => 1.5]],
         ['legal_parameter', $this->key, 'Valor legal del sector', ['key' => $this->key, 'value' => 30, 'value_type' => 'days', 'description' => 'Plazo del sector']],
     ] as [$type, $code, $name, $pl]) {
-        $this->items[$type] = $p->selectOne("insert into sector_pack_items (sector_pack_id, item_type, code, name, payload, sort_order, item_key, version) values (?, ?, ?, ?, ?::jsonb, 99, ?, 1) returning id",
+        $this->items[$type] = $p->selectOne('insert into sector_pack_items (sector_pack_id, item_type, code, name, payload, sort_order, item_key, version) values (?, ?, ?, ?, ?::jsonb, 99, ?, 1) returning id',
             [$this->pack, $type, 'T-'.substr(md5($this->key.$type), 0, 10), $name, json_encode($pl), 'test-'.$type.'-'.$this->key])->id;
     }
 });
@@ -59,11 +62,11 @@ it('con el complemento apagado el contenido instalado queda en solo lectura', fu
     $id = collect($map)->firstWhere('type', 'risk_criteria')['ids'][0];
 
     DB::update("update feature_flags set mode = 'locked' where company_id = ? and module_code = 'PSE'", [HUAYLAS_ID]);
-    expect(fn () => \App\Modules\PSE\SectorPacks::assertEditable('risk_criteria', $id))->toThrow(\App\Core\Http\ApiProblem::class);
+    expect(fn () => SectorPacks::assertEditable('risk_criteria', $id))->toThrow(ApiProblem::class);
     // Un registro que no vino de un paquete sigue editable.
-    \App\Modules\PSE\SectorPacks::assertEditable('risk_criteria', '00000000-0000-0000-0000-000000000000');
+    SectorPacks::assertEditable('risk_criteria', '00000000-0000-0000-0000-000000000000');
 
     DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code = 'PSE'", [HUAYLAS_ID]);
-    \App\Modules\PSE\SectorPacks::assertEditable('risk_criteria', $id);
+    SectorPacks::assertEditable('risk_criteria', $id);
     expect(true)->toBeTrue();
 });

@@ -298,7 +298,7 @@ it('al vencer pasa a pago pendiente con días de gracia y luego a solo lectura',
         ->and(flagMode(AGRO_ID, 'IPC'))->toBe('enabled');   // durante la gracia sigue trabajando
     // M-SUS §10: «Pago vencido» también llega por correo a los dueños de la plataforma.
     foreach (DB::connection('platform')->select("select email from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null") as $o) {
-        Mail::assertSent(\App\Modules\SUS\Mail\SubscriptionNoticeMail::class, fn ($m) => $m->hasTo($o->email) && str_starts_with((string) ($m->title ?? ''), 'Pago vencido:'));
+        Mail::assertSent(SubscriptionNoticeMail::class, fn ($m) => $m->hasTo($o->email) && str_starts_with((string) ($m->title ?? ''), 'Pago vencido:'));
     }
 
     // Termina la gracia sin pago.

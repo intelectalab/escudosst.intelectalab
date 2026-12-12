@@ -143,7 +143,7 @@ it('la versión completa del registro de EMO solo la descarga el médico con su 
     expect($res->headers->get('content-type'))->toContain('spreadsheetml');
     $zip = tempnam(sys_get_temp_dir(), 'x');
     file_put_contents($zip, $res->getContent());
-    $z = new ZipArchive();
+    $z = new ZipArchive;
     $z->open($zip);
     expect($z->getFromName('xl/worksheets/sheet1.xml').$z->getFromName('xl/sharedStrings.xml'))->toContain('H83.3')
         // docs/05 §4.1: la exportación médica lleva el nombre del médico y la fecha (fila 1 y encabezado de impresión).

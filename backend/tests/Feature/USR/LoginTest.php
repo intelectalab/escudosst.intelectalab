@@ -2,6 +2,7 @@
 
 // SCR-USR-01 · Inicio de sesión con correo o DNI (docs/08-api.md §2, RN-USR-06).
 
+use App\Core\Tenancy\DbContext;
 use App\Modules\REC\Rules\WorkerRules;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -70,13 +71,13 @@ it('guarda la cuenta como bloqueada y la devuelve a activa al pasar el bloqueo (
         $this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => 'mala'])->assertStatus(401);
     }
     $id = DB::connection('platform')->selectOne('select id from users where email = ?', [ESENCIAL_EMAIL])->id;
-    \App\Core\Tenancy\DbContext::setUser($id);
+    DbContext::setUser($id);
     expect(DB::selectOne('select status from users where id = ?', [$id])->status)->toBe('locked');
 
     // Pasó el tiempo de bloqueo: con la contraseña correcta vuelve a «active» e ingresa.
     DB::update("update users set locked_until = now() - interval '1 minute' where id = ?", [$id]);
     loginAs(ESENCIAL_EMAIL);
-    \App\Core\Tenancy\DbContext::setUser($id);
+    DbContext::setUser($id);
     $u = DB::selectOne('select status, failed_login_count from users where id = ?', [$id]);
     expect($u->status)->toBe('active')->and((int) $u->failed_login_count)->toBe(0);
 });

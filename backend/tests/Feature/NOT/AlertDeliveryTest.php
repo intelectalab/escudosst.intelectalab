@@ -5,8 +5,10 @@
 // el resumen diario va en un solo WhatsApp por persona; el reportante recibe la respuesta al cerrarse su reporte.
 // Todo queda en notification_deliveries. Nada sale a internet (Http::fake, Mail::fake).
 
+use App\Core\Support\LegalParams;
 use App\Modules\NOT\AlertDelivery;
 use App\Modules\NOT\AlertMail;
+use App\Modules\REC\RecordsService;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -162,7 +164,7 @@ it('reintenta el correo que falló con espera creciente y marca inválido el cor
 
     // Rebotes: al llegar a max_bounces el correo queda inválido y ya no se le envía.
     DB::connection('platform')->update('update users set email_invalid_at = null where id = ?', [$this->uid]);
-    foreach (range(1, (int) \App\Core\Support\LegalParams::number('max_bounces', 3)) as $i) {
+    foreach (range(1, (int) LegalParams::number('max_bounces', 3)) as $i) {
         AlertDelivery::bounced(PROFESIONAL_EMAIL, null, 'Buzón inexistente');
     }
     expect(DB::connection('platform')->selectOne('select email_invalid_at from users where id = ?', [$this->uid])->email_invalid_at)->not->toBeNull();
@@ -196,7 +198,7 @@ it('al cerrarse un reporte por QR, quien dejó su celular recibe por WhatsApp el
             [ANDINAS_ID, 'QR-'.random_int(1000, 999999), $site])->id;
 
         return $db->selectOne("insert into substandard_reports (company_id, code, report_type, origin, report_point_id, description, reporter_contact, status, closed_at)
-             values (?, 'REP-QR-0001', 'unsafe_condition', 'qr', ?, 'Escalera rota', ?, 'closed', now()) returning id", [ANDINAS_ID, $point, \App\Modules\REC\RecordsService::encryptValue('Luis · 987 654 321')])->id;
+             values (?, 'REP-QR-0001', 'unsafe_condition', 'qr', ?, 'Escalera rota', ?, 'closed', now()) returning id", [ANDINAS_ID, $point, RecordsService::encryptValue('Luis · 987 654 321')])->id;
     });
 
     deliveryRun();

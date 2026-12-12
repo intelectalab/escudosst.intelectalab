@@ -2,6 +2,8 @@
 
 // Reglas de observaciones de conducta, botiquines, brigadas, simulacros y revisiones de equipos según sus fichas.
 
+use App\Modules\NOT\SstAlerts;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -92,7 +94,7 @@ it('el brigadista necesita la capacitación de brigada vigente (RN-SIM-03) y se 
     // El certificado vence: el Jefe SST recibe el aviso.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update('update training_certificates set expires_on = current_date - 1 where id = ?', [$cert]);
-    $check = collect(\App\Modules\NOT\SstAlerts::checks())->first(fn ($c) => $c[2] === 'sim.brigadist_training');
+    $check = collect(SstAlerts::checks())->first(fn ($c) => $c[2] === 'sim.brigadist_training');
     expect(collect(DB::select($check[1]))->pluck('id')->all())->toContain($m);
 });
 
@@ -105,7 +107,7 @@ it('el simulacro se evalúa, se cierra con su informe, cerrado no cambia y da or
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['title' => 'Otro'], $this->h)->assertStatus(409);
     // RN-SIM-05: solo se cierra con su informe; cerrado queda inmutable.
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed'], $this->h)->assertStatus(422)->assertJsonValidationErrors('report_file_id');
-    $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
+    $report = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $this->h + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['status' => 'closed', 'report_file_id' => $report], $this->h)->assertOk();
     $this->patchJson("/api/v1/records/SIM/drills/{$d}", ['title' => 'Otro'], $this->h)->assertStatus(409);
     $me = DB::connection('platform')->selectOne('select id from users where email = ?', [CORPORATIVO_EMAIL])->id;

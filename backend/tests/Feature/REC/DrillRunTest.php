@@ -3,6 +3,7 @@
 // M-SIM SCR-SIM-02 / RN-SIM-01 / RN-SIM-08: cronómetro (alarma → evacuación completa) comparado con la meta de la sede y asistencia.
 
 use App\Core\Auth\Permissions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -57,7 +58,7 @@ it('evalúa el simulacro ejecutado por criterios y observaciones; lo no cumplido
     ], 'observations' => 'Falta señalizar el punto de reunión'], $this->h)->assertOk()->json('data.evaluation');
     expect($e['not_met'])->toBe(['Rutas de evacuación libres (salida B con cajas)']);
 
-    $report = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $this->h + ['Accept' => 'application/json'])->json('data.id');
+    $report = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('informe.pdf', 20, 'application/pdf'), 'module' => 'SIM'], $this->h + ['Accept' => 'application/json'])->json('data.id');
     $this->patchJson("/api/v1/records/SIM/drills/{$drill}", ['status' => 'evaluated', 'result' => 'needs_improvement', 'report_file_id' => $report], $this->h)->assertOk();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $desc = DB::selectOne("select description from corrective_actions where source_type = 'drill' and source_id = ?", [$drill])->description;

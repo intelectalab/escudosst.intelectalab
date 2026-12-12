@@ -4,6 +4,10 @@
 // expediente (SCR-IAA-03), y sugiere cursos por cargo que van a la bandeja del aula por aprobar (SCR-IAA-04, RN-IAA-09).
 
 use App\Core\Auth\Permissions;
+use App\Modules\IAA\AiProvider;
+use App\Modules\IAA\IaaExtrasController;
+use App\Modules\IAA\PdfText;
+use App\Modules\IAA\Redactor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
@@ -32,7 +36,7 @@ it('reemplaza DNI, teléfonos, correos y nombres de trabajadores por marcadores'
     $this->postJson('/api/v1/records/TRB/workers', ['document_number' => (string) random_int(60000000, 69999999), 'first_name' => 'Rosaura', 'paternal_last_name' => 'Quispillo'], $this->h)->assertCreated();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $w = DB::selectOne("select full_name from workers where paternal_last_name = 'Quispillo' and deleted_at is null limit 1");
-    [$t, $found] = \App\Modules\IAA\Redactor::redact("Caída de {$w->full_name}, DNI 45678912, cel. 987 654 321, correo ana.p@empresa.pe");
+    [$t, $found] = Redactor::redact("Caída de {$w->full_name}, DNI 45678912, cel. 987 654 321, correo ana.p@empresa.pe");
     expect($t)->not->toContain('45678912')->not->toContain('987 654 321')->not->toContain('ana.p@empresa.pe')->not->toContain($w->full_name)
         ->toContain('[DNI]')->toContain('[TELÉFONO]')->toContain('[CORREO]')->toContain('[PERSONA]');
     expect($found)->toContain('PERSONA');
@@ -40,7 +44,7 @@ it('reemplaza DNI, teléfonos, correos y nombres de trabajadores por marcadores'
     $r = $this->postJson('/api/v1/iaa/suggest', ['feature' => 'controls', 'text' => 'Trabajo en altura de Juan, DNI 41234567'], $this->h)->assertOk();
     expect($r->json('data.redacted'))->toContain('DNI');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    expect(DB::selectOne("select input_summary from ai_requests where company_id = ? order by created_at desc limit 1", [HUAYLAS_ID])->input_summary)->not->toContain('41234567');
+    expect(DB::selectOne('select input_summary from ai_requests where company_id = ? order by created_at desc limit 1', [HUAYLAS_ID])->input_summary)->not->toContain('41234567');
 });
 
 it('lee un requerimiento SUNAFIL en PDF y, al aceptarlo, crea el expediente con esos datos', function () {
@@ -82,17 +86,17 @@ it('sugiere cursos por cargo y al aceptarlos quedan en la bandeja del aula sin e
     $a = $this->postJson("/api/v1/iaa/suggestions/{$s['id']}/accept", [], $this->h)->assertOk()->json('data');
     expect($a['recommendations'])->toBe($s['payload']['workers']);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $rows = DB::select("select status, source, sent_at from course_recommendations where course_id = ?", [$course]);
+    $rows = DB::select('select status, source, sent_at from course_recommendations where course_id = ?', [$course]);
     expect(collect($rows)->pluck('status')->unique()->all())->toBe(['suggested'])->and(collect($rows)->pluck('sent_at')->filter()->all())->toBe([]);
 });
 
 it('la conexión de IA está apagada por defecto y solo acepta respuestas con el formato esperado', function () {
-    expect(\App\Modules\IAA\AiProvider::enabled())->toBeFalse()
-        ->and(\App\Modules\IAA\AiProvider::suggest('controls', 'trabajo en altura'))->toBeNull()
-        ->and(\App\Modules\IAA\AiProvider::validate(['items' => [['title' => 'Arnés', 'detail' => 'Usar línea de vida']]]))->toHaveCount(1)
-        ->and(\App\Modules\IAA\AiProvider::validate(['items' => []]))->toBeNull()
-        ->and(\App\Modules\IAA\AiProvider::validate(['items' => [['title' => 5]]]))->toBeNull()
-        ->and(\App\Modules\IAA\AiProvider::validate('texto libre'))->toBeNull();
+    expect(AiProvider::enabled())->toBeFalse()
+        ->and(AiProvider::suggest('controls', 'trabajo en altura'))->toBeNull()
+        ->and(AiProvider::validate(['items' => [['title' => 'Arnés', 'detail' => 'Usar línea de vida']]]))->toHaveCount(1)
+        ->and(AiProvider::validate(['items' => []]))->toBeNull()
+        ->and(AiProvider::validate(['items' => [['title' => 5]]]))->toBeNull()
+        ->and(AiProvider::validate('texto libre'))->toBeNull();
     // Sin proveedor, la consulta sale de la biblioteca y así queda registrada.
     $this->postJson('/api/v1/iaa/suggest', ['feature' => 'controls', 'text' => 'Trabajo en altura sobre andamio'], $this->h)->assertOk();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
@@ -110,15 +114,15 @@ it('lee con OCR gratuito un requerimiento escaneado (el PDF es solo una imagen)'
     ob_start();
     imagejpeg($img, null, 95);
     $jpg = (string) ob_get_clean();
-    $content = "q 612 0 0 216 0 576 cm /Im0 Do Q";
+    $content = 'q 612 0 0 216 0 576 cm /Im0 Do Q';
     $pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
         ."3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >> endobj\n"
-        ."4 0 obj << /Length ".strlen($content)." >>\nstream\n{$content}\nendstream\nendobj\n"
-        ."5 0 obj << /Type /XObject /Subtype /Image /Width 1700 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ".strlen($jpg)." >>\nstream\n{$jpg}\nendstream\nendobj\n"
+        .'4 0 obj << /Length '.strlen($content)." >>\nstream\n{$content}\nendstream\nendobj\n"
+        .'5 0 obj << /Type /XObject /Subtype /Image /Width 1700 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($jpg)." >>\nstream\n{$jpg}\nendstream\nendobj\n"
         ."trailer << /Root 1 0 R >>\n%%EOF";
 
-    [$text, $ocr] = \App\Modules\IAA\PdfText::read($pdf);
+    [$text, $ocr] = PdfText::read($pdf);
     expect($ocr)->toBeTrue()->and($text)->toContain('7788-2026');
-    $f = \App\Modules\IAA\IaaExtrasController::sunafilFields($text);
+    $f = IaaExtrasController::sunafilFields($text);
     expect($f['inspection_order_number'])->toBe('7788-2026')->and($f['appearance_at'])->toBe('2026-11-28T09:30:00');
 });

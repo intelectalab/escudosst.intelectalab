@@ -6,6 +6,7 @@
 use App\Core\Http\Middleware\AuditExports;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -58,7 +59,7 @@ it('no anota los datos del informe que la ficha pide para dibujar en pantalla (Â
 
 it('no anota una descarga que falla ni una consulta que no es exportaciÃ³n', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
-    $this->getJson('/api/v1/trb/workers/'.\Illuminate\Support\Str::uuid().'/legajo', $h)->assertNotFound();
+    $this->getJson('/api/v1/trb/workers/'.Str::uuid().'/legajo', $h)->assertNotFound();
     expect(exportAuditRows('trb/workers/{id}/legajo'))->each(fn ($r) => $r->entity_id->not->toBeNull());
     expect(AuditExports::kind('api/v1/me/worker/reports'))->toBeNull()->and(AuditExports::kind('api/v1/records/{module}/{table}'))->toBeNull();
 });

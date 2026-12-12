@@ -3,7 +3,9 @@
 // Matriz IPERC (M-IPC): cálculo P × S con criterios R.M. 050, residual, reglas de envío, aprobación por otra persona,
 // versiones congeladas, acciones correctivas y exportación.
 
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -27,7 +29,7 @@ function ipcMatrix($test, string $code = 'IPERC-T1'): array
     return [$matrix, $version, $position, $criteria];
 }
 
-function ipcRow($test, string $version, array $extra = []): \Illuminate\Testing\TestResponse
+function ipcRow($test, string $version, array $extra = []): TestResponse
 {
     return $test->postJson('/api/v1/records/IPC/iperc_rows', array_merge([
         'iperc_version_id' => $version, 'activity' => 'Soldadura', 'task' => 'Corte con amoladora', 'hazard' => 'Partículas proyectadas',
@@ -102,12 +104,12 @@ it('aprueba solo otra persona, congela la versión, programa la revisión y abre
     DB::insert("insert into iperc_controls (company_id, iperc_row_id, hierarchy, description, ppe_item_id, status) values (?, ?, 'ppe', 'Lentes de seguridad', ?, 'proposed')", [ANDINAS_ID, $row, $ppe]);
     $this->postJson("/api/v1/ipc/versions/{$version}/submit", ['participants' => ['Ana Quispe']], ipc())->assertNoContent();
 
-    $this->postJson("/api/v1/ipc/versions/{$version}/approve", ["committee_meeting_id" => heldMeetingForTests(ANDINAS_ID)], ipc())
+    $this->postJson("/api/v1/ipc/versions/{$version}/approve", ['committee_meeting_id' => heldMeetingForTests(ANDINAS_ID)], ipc())
         ->assertStatus(409)->assertJsonPath('title', 'Aprueba otra persona');
 
     // Simula que la elaboró otra persona del equipo.
     DB::update('update iperc_versions set prepared_by = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $version]);
-    $res = $this->postJson("/api/v1/ipc/versions/{$version}/approve", ["committee_meeting_id" => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
+    $res = $this->postJson("/api/v1/ipc/versions/{$version}/approve", ['committee_meeting_id' => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
     expect($res->json('data.corrective_actions'))->toBe(1)
         ->and($res->json('data.next_review_on'))->toBe(now('America/Lima')->addMonthsNoOverflow(12)->toDateString());
 
@@ -165,7 +167,7 @@ it('un accidente ligado a una fila marca la matriz «requiere revisión» y la n
         'responsible_user_id' => $user, 'due_on' => '2026-12-15'], ipc())->assertCreated();
     $this->postJson("/api/v1/ipc/versions/{$version}/submit", ['participants' => ['Ana Quispe']], ipc())->assertNoContent();
     DB::update('update iperc_versions set prepared_by = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $version]);
-    $this->postJson("/api/v1/ipc/versions/{$version}/approve", ["committee_meeting_id" => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
+    $this->postJson("/api/v1/ipc/versions/{$version}/approve", ['committee_meeting_id' => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
 
     // La fila vigente se ofrece en el selector del evento.
     expect(collect($this->getJson('/api/v1/records/ACC/sst_events/options/iperc_row_id', ipc())->json('data'))->pluck('id'))->toContain($row);
@@ -179,12 +181,12 @@ it('un accidente ligado a una fila marca la matriz «requiere revisión» y la n
     $new = $this->postJson("/api/v1/ipc/matrices/{$matrix}/versions", ['change_reason' => 'Revisión por accidente'], ipc())->assertCreated()->json('data.id');
     $this->postJson("/api/v1/ipc/versions/{$new}/submit", ['participants' => ['Ana Quispe']], ipc())->assertNoContent();
     DB::update('update iperc_versions set prepared_by = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $new]);
-    $this->postJson("/api/v1/ipc/versions/{$new}/approve", ["committee_meeting_id" => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
+    $this->postJson("/api/v1/ipc/versions/{$new}/approve", ['committee_meeting_id' => heldMeetingForTests(ANDINAS_ID)], ipc())->assertOk();
     expect($this->getJson("/api/v1/records/IPC/iperc_matrices/{$matrix}", ipc())->json('data.status'))->toBe('active');
 
     // Pasada la fecha de revisión, la revisión periódica la marca «revisión vencida» (RN-IPC-08).
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     DB::update('update iperc_matrices set next_review_on = current_date - 1 where id = ?', [$matrix]);
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     expect(DB::selectOne('select status from iperc_matrices where id = ?', [$matrix])->status)->toBe('review_overdue');
 });

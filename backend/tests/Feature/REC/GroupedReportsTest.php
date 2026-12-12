@@ -72,7 +72,7 @@ it('suspender un permiso deja un reporte de condición en ACT y las estadística
 
     $this->patchJson("/api/v1/records/PTR/work_permits/{$p}", ['status' => 'suspended', 'suspended_reason' => 'Viento fuerte sobre el techo'], $this->h)->assertOk();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $rep = DB::selectOne("select report_type, status, risk_level, description from substandard_reports where description like ? and deleted_at is null", ["Permiso {$code} suspendido%"]);
+    $rep = DB::selectOne('select report_type, status, risk_level, description from substandard_reports where description like ? and deleted_at is null', ["Permiso {$code} suspendido%"]);
     expect($rep)->not->toBeNull()->and($rep->report_type)->toBe('unsafe_condition')->and($rep->status)->toBe('triaged')->and($rep->description)->toContain('Viento fuerte');
     DB::select("select set_config('app.company_id', '', false)");
 

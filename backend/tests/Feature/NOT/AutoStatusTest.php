@@ -3,6 +3,7 @@
 // Cambios de estado automáticos de la revisión diaria: sede temporal cerrada al pasar su fecha de fin (M-TEN RN-TEN-07 / §9)
 // y acuerdo del comité vencido al pasar su fecha (M-COM §9).
 
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -23,7 +24,7 @@ it('cierra la sede temporal vencida y marca vencido el acuerdo que pasó su fech
     $other = DB::selectOne("insert into meeting_agreements (company_id, meeting_id, number, description, status, due_on)
                             values (?, ?, 2, 'Señalizar el almacén', 'in_progress', current_date + 5) returning id", [HUAYLAS_ID, $meet])->id;
 
-    app(\App\Modules\NOT\SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
+    app(SstAlerts::class)->forCompany(DB::connection(), HUAYLAS_ID);
 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select status from sites where id = ?', [$temp])->status)->toBe('closed')

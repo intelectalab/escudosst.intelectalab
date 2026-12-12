@@ -4,6 +4,7 @@
 // M-PCA RN-PCA-05/07 (firma del supervisor sin comité, temas obligatorios como requisitos del fotocheck) y §11 (PDF y Excel);
 // M-MRL RN-MRL-08 (registro del sistema como evidencia).
 
+use App\Core\Auth\Permissions;
 use Illuminate\Support\Facades\DB;
 
 function ppmAs(string $company, callable $fn): mixed
@@ -19,7 +20,7 @@ function ppmAs(string $company, callable $fn): mixed
 afterEach(function () {
     // Algunas pruebas cambian el rol del usuario: los permisos guardados en memoria no deben pasar a la siguiente.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -38,6 +39,7 @@ it('solo cuentan las ejecuciones validadas, la parcial pesa la mitad y hay avanc
     $m = (int) now('America/Lima')->month;
     $a = $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'V1', 'title' => 'Inspección mensual', 'activity_type' => 'inspection',
         'goal_quantity' => 2, 'planned_months' => [$m], 'objective_id' => $obj, 'responsible_user_id' => $this->uid], $this->h)->assertCreated()->json('data.id');
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $this->h)->assertOk();
 
     // Una ejecución creada por otro módulo (sin validar) no cuenta.
@@ -69,6 +71,7 @@ it('una nueva versión copia las actividades y al aprobarse cierra la anterior y
     $a = $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $prog, 'code' => 'N1', 'title' => 'Simulacro', 'activity_type' => 'drill',
         'goal_quantity' => 1, 'planned_months' => [5], 'objective_id' => $obj], $this->h)->assertCreated()->json('data.id');
     $this->postJson("/api/v1/pas/programs/{$prog}/new-version", [], $this->h)->assertStatus(409);
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $prog);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $this->h)->assertOk();
     $this->postJson('/api/v1/records/PAS/activity_executions', ['activity_id' => $a, 'executed_on' => "{$year}-05-10", 'quantity' => 1, 'description' => 'Simulacro hecho', 'evidence_file_id' => evidenceFile($this->h)], $this->h)->assertCreated();
 
@@ -77,6 +80,7 @@ it('una nueva versión copia las actividades y al aprobarse cierra la anterior y
     $this->postJson("/api/v1/pas/programs/{$prog}/new-version", [], $this->h)->assertStatus(409);
     $this->postJson('/api/v1/records/PAS/program_activities', ['program_id' => $v2['id'], 'code' => 'N2', 'title' => 'Charla extra', 'activity_type' => 'training',
         'goal_quantity' => 1, 'planned_months' => [8], 'objective_id' => $obj], $this->h)->assertCreated();
+    supervisorSignsForTests(ANDINAS_ID, 'annual_programs', $v2['id']);
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$v2['id']}", ['status' => 'approved'], $this->h)->assertOk();
 
     $old = ppmAs(ANDINAS_ID, fn () => DB::selectOne('select status from annual_programs where id = ?', [$prog]));
@@ -103,7 +107,7 @@ it('sin comité el programa de capacitación se aprueba con la firma del supervi
     });
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
     $this->patchJson("/api/v1/records/PCA/training_programs/{$p}", ['status' => 'approved'], $h)->assertOk();
     $req = ppmAs(ANDINAS_ID, fn () => DB::selectOne('select requirement_type, position_id, is_blocking from credential_requirements where credential_type_id = ? and training_id = ?', [$type, $tr]));

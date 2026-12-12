@@ -4,6 +4,8 @@
 // fotocheck con firma en el momento (M-EPP SCR-EPP-03), cierre del ATS con observaciones e incidente (M-ATS SCR-ATS-04) y
 // ubicación GPS de la inspección (M-INS SCR-INS-03).
 
+use App\Modules\INS\Services\InspectionService;
+use App\Modules\REC\Rules\PpeCommitteeRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
@@ -91,7 +93,7 @@ it('busca al trabajador por DNI con sus EPP exigidos y su estado, y entrega con 
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $rows = DB::select('select status, signature_id, size from ppe_deliveries where id = any(?::uuid[]) order by size nulls last', ['{'.implode(',', $ids).'}']);
     expect($rows)->toHaveCount(2)->and($rows[0]->status)->toBe('delivered')->and($rows[0]->signature_id)->not->toBeNull()->and($rows[0]->size)->toBe('M');
-    expect((float) \App\Modules\REC\Rules\PpeCommitteeRules::stock($glove, $site))->toBe(9.0);
+    expect((float) PpeCommitteeRules::stock($glove, $site))->toBe(9.0);
     $items = collect($this->getJson('/api/v1/epp/quick/lookup?code='.$dni, $h)->json('data.items'))->keyBy('ppe_item_id');
     expect($items[$glove]['state'])->toBe('ok')->and($items[$mask]['state'])->toBe('ok');
 });
@@ -123,7 +125,7 @@ it('guarda la ubicación GPS de la inspección la primera vez e ignora una invá
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $id = DB::selectOne("insert into inspections (company_id, code, title, inspection_type, site_id, status) values (?, ?, 'Inspección de campo', 'planned', ?, 'in_progress') returning id",
         [HUAYLAS_ID, 'INS-T-'.random_int(10000, 99999), $site])->id;
-    $svc = app(\App\Modules\INS\Services\InspectionService::class);
+    $svc = app(InspectionService::class);
     $svc->place($id, ['lat' => 200, 'lng' => -77]);
     expect(DB::selectOne('select latitude from inspections where id = ?', [$id])->latitude)->toBeNull();
     $svc->place($id, ['lat' => -9.5278, 'lng' => -77.5278, 'accuracy_m' => 12.34]);

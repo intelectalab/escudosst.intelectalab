@@ -52,9 +52,9 @@ it('los días perdidos que cambian en un mes estadístico cerrado quedan como aj
     $ev = $this->postJson('/api/v1/records/ACC/sst_events', ['event_type' => 'disabling_accident', 'site_id' => $site, 'occurred_at' => $when->toIso8601String(), 'description' => 'Caída al mismo nivel en el almacén'], $h)
         ->assertCreated()->json('data.id');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
-    $ms = DB::selectOne("insert into monthly_statistics (company_id, period_year, period_month, site_id, worker_count, hours_worked, accidents_fatal, accidents_disabling, lost_days,
+    $ms = DB::selectOne('insert into monthly_statistics (company_id, period_year, period_month, site_id, worker_count, hours_worked, accidents_fatal, accidents_disabling, lost_days,
                             frequency_index, severity_index, frequency_factor, severity_factor, accident_rate_divisor, is_closed)
-                         values (?, ?, ?, null, 10, 2000, 0, 1, 0, 100, 0, 200000, 200000, 200, true) returning id", [HUAYLAS_ID, $when->year, $when->month])->id;
+                         values (?, ?, ?, null, 10, 2000, 0, 1, 0, 100, 0, 200000, 200000, 200, true) returning id', [HUAYLAS_ID, $when->year, $when->month])->id;
     DB::select("select set_config('app.company_id', '', false)");
     $this->postJson('/api/v1/records/ACC/event_people', ['event_id' => $ev, 'person_role' => 'injured', 'external_person_name' => 'Ana', 'injury_type' => 'Contusión', 'body_part' => 'Rodilla',
         'injury_agent' => 'Piso', 'lost_days' => 4], $h)->assertCreated();

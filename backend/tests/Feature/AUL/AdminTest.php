@@ -5,7 +5,9 @@
 // bancos, disponibilidad del capacitador y recomendaciones manuales.
 
 use App\Core\Auth\Permissions;
+use App\Core\Tenancy\DbContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -118,14 +120,14 @@ it('registra la disponibilidad del capacitador sin superponer franjas', function
 it('elige la plantilla de certificado del curso (SCR-AUL-03) y el participante ve «en validación» hasta que se valide', function () {
     $h = aulAdmin();
     $tpl = DB::transaction(function () {
-        \App\Core\Tenancy\DbContext::setCompany(HUAYLAS_ID);
+        DbContext::setCompany(HUAYLAS_ID);
         $id = DB::selectOne("insert into certificate_templates (company_id, code, name, body_template, code_prefix, requires_validation, status)
                              values (?, ?, 'Plantilla del aula', 'Certificado de {{holder_name}}', 'AULT', true, 'active') returning id", [HUAYLAS_ID, 'AULT-'.random_int(1000, 9999)])->id;
-        \App\Core\Tenancy\DbContext::setCompany(null);
+        DbContext::setCompany(null);
 
         return $id;
     });
-    $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Plantilla mala', 'hours' => 1, 'certificate_template_id' => (string) \Illuminate\Support\Str::uuid()], $h)
+    $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Plantilla mala', 'hours' => 1, 'certificate_template_id' => (string) Str::uuid()], $h)
         ->assertStatus(422)->assertJsonValidationErrors('certificate_template_id');
     $id = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Con plantilla', 'hours' => 1, 'passing_score' => 70, 'certificate_template_id' => $tpl], $h)->assertCreated()->json('data.id');
     expect($this->getJson("/api/v1/aul/admin/courses/{$id}", $h)->assertOk()->json('data.course'))

@@ -4,6 +4,7 @@
 // M-RIS RN-RIS-02/06/08 (secciones del art. 74, plazo de gracia, entrega a contratistas); M-COM RN-COM-07 (mandato vencido).
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\SstAlerts;
 use Illuminate\Support\Facades\DB;
 
 function brAs(callable $fn): mixed
@@ -20,7 +21,7 @@ function brRole(string $role): array
 {
     brAs(function () use ($role) {
         $uid = DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id;
-        DB::update("update memberships set role_id = (select id from roles where code = ? and account_id is null) where user_id = ? and company_id = ?", [$role, $uid, HUAYLAS_ID]);
+        DB::update('update memberships set role_id = (select id from roles where code = ? and account_id is null) where user_id = ? and company_id = ?', [$role, $uid, HUAYLAS_ID]);
     });
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
@@ -32,7 +33,7 @@ function brRole(string $role): array
 afterEach(function () {
     // Algunas pruebas cambian el rol del usuario: los permisos guardados en memoria no deben pasar a la siguiente.
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -117,6 +118,6 @@ it('no envía el RISST sin las secciones del art. 74 y muestra entregados, en pl
 it('el comité con mandato vencido queda finalizado en la revisión diaria', function () {
     $id = brAs(fn () => DB::selectOne("insert into committees (company_id, committee_type, name, period_start_on, period_end_on, status)
                                         values (?, 'committee', 'Comité 2022-2024', '2022-01-01', '2024-01-01', 'active') returning id", [HUAYLAS_ID])->id);
-    brAs(fn () => app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection()));
+    brAs(fn () => app(SstAlerts::class)->refreshStatuses(DB::connection()));
     expect(brAs(fn () => DB::selectOne('select status from committees where id = ?', [$id])->status))->toBe('ended');
 });

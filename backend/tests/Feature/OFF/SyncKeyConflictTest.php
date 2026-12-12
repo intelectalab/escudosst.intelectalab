@@ -3,6 +3,8 @@
 // App offline (M-OFF): RN-OFF-04 llave local derivada de la sesión (material por dispositivo, usuario y versión), docs/16 §6
 // un conflicto sin resolver impide cerrar el registro, y M-OFF §11 reporte de conflictos por tipo y de operaciones rechazadas.
 
+use App\Core\Auth\Permissions;
+use App\Modules\OFF\Services\SyncService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -11,7 +13,7 @@ beforeEach(function () {
     $db = DB::connection('platform');
     $this->flags = $db->select("select id, mode, source from feature_flags where company_id = ? and module_code in ('OFF', 'ATS', 'ACT')", [HUAYLAS_ID]);
     $db->update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('OFF', 'ATS', 'ACT')", [HUAYLAS_ID]);
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
 });
 
@@ -21,7 +23,7 @@ afterEach(function () {
     foreach ($this->flags as $f) {
         $db->update('update feature_flags set mode = ?, source = ? where id = ?', [$f->mode, $f->source, $f->id]);
     }
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
 });
 
 function skAs(callable $fn): mixed
@@ -71,7 +73,7 @@ it('RN-OFF-04: entrega a la sesión el material de la llave local del dispositiv
     $id = $a['device']['id'];
     $this->postJson("/api/v1/sync/devices/{$id}/revoke", ['reason' => 'Equipo extraviado'], $h)->assertOk();
     $d = skAs(fn () => DB::selectOne('select * from devices where id = ?', [$id]));
-    expect($d->local_key_version)->toBe(2)->and(app(\App\Modules\OFF\Services\SyncService::class)->localKey($d))->not->toBe($a['local_key']);
+    expect($d->local_key_version)->toBe(2)->and(app(SyncService::class)->localKey($d))->not->toBe($a['local_key']);
     $this->postJson('/api/v1/sync/devices', ['device_uid' => $uid, 'platform' => 'web_pwa'], $h)->assertStatus(403)->assertJsonMissingPath('data.local_key');
 });
 

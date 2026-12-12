@@ -3,6 +3,7 @@
 // Mapa de riesgos (M-MAP): SCR-MAP-01 miniaturas y semáforo de coherencia con el IPERC; plano en PDF (§7 paso 1);
 // mapa vigente de la sede para inducciones (CAP) y simulacros (SIM).
 
+use Dompdf\Dompdf;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -49,7 +50,7 @@ it('lista los mapas con el semáforo de coherencia y devuelve el vigente de la s
 
 it('acepta el plano en PDF y dibuja su primera página como imagen', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
-    $dompdf = new \Dompdf\Dompdf();
+    $dompdf = new Dompdf;
     $dompdf->loadHtml('<h1>Plano de la nave</h1><div style="border:2px solid #000;width:400px;height:300px"></div>');
     $dompdf->setPaper('A4', 'landscape');
     $dompdf->render();

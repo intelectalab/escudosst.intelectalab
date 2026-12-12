@@ -3,6 +3,8 @@
 // Reglas de personas y salud según sus fichas: descansos (DES), fotocheck (FOT), capacitación (CAP) y aptitud (EMO).
 
 use App\Core\Auth\Permissions;
+use App\Modules\NOT\SstAlerts;
+use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -51,7 +53,7 @@ it('los descansos no se cruzan, la prórroga sigue al anterior y el trabajador q
     // Al terminar sus descansos vuelve a activo (revisión diaria).
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update("update absences set status = 'cancelled' where worker_id = ?", [$w]);
-    \App\Modules\REC\Rules\PeopleRules::syncLeave(DB::connection(), $w);
+    PeopleRules::syncLeave(DB::connection(), $w);
     expect(DB::selectOne('select status from workers where id = ?', [$w])->status)->toBe('active');
 });
 
@@ -85,7 +87,7 @@ it('el fotocheck vence con su primer requisito, es uno por tipo y respeta el pue
     // RN-EMO-07: la aptitud vencida pasa a «vencida» y el fotocheck se bloquea en la revisión diaria.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::update('update fitness_status set valid_from = current_date - 400, valid_until = current_date - 1 where worker_id = ?', [$w]);
-    app(\App\Modules\NOT\SstAlerts::class)->refreshStatuses(DB::connection());
+    app(SstAlerts::class)->refreshStatuses(DB::connection());
     expect(DB::selectOne('select status from fitness_status where worker_id = ?', [$w])->status)->toBe('expired');
     expect(DB::selectOne('select status from credentials where id = ?', [$cred->json('data.id')])->status)->toBe('not_enabled');
 });

@@ -4,6 +4,8 @@
 // capacitador), M-FOT (EPP y documentos como requisitos, matriz por puesto, verificación en campo, lote), M-EMO (vencidos y órdenes en lote),
 // M-VMD (indicadores agregados con grupo mínimo, restricción a la aptitud, notas compartidas) y M-VUL (adecuaciones en el expediente).
 
+use App\Core\Auth\Permissions;
+use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
 function pgAs(callable $fn): mixed
@@ -18,7 +20,7 @@ function pgAs(callable $fn): mixed
 
 afterEach(function () {
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $GLOBALS['sus_tokens'] = [];
 });
 
@@ -26,7 +28,7 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     pgAs(fn () => DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('CAP', 'FOT', 'EMO', 'VMD', 'EPP') and deleted_at is null", [HUAYLAS_ID]));
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $this->me = pgAs(fn () => DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id);
 });
@@ -81,7 +83,7 @@ it('el fotocheck evalúa EPP y documentos, muestra la matriz por puesto, registr
         DB::insert("insert into credential_requirements (company_id, credential_type_id, requirement_type, description, is_blocking) values (?, ?, 'ppe_delivery', 'EPP obligatorio', true)", [HUAYLAS_ID, $type]);
         DB::insert("insert into credential_requirements (company_id, credential_type_id, requirement_type, description, worker_document_kind, position_id, is_blocking) values (?, ?, 'document', 'Contrato', 'contract', ?, true)", [HUAYLAS_ID, $type, $pos]);
     });
-    $ev = fn () => pgAs(fn () => \App\Modules\REC\Rules\PeopleRules::credentialEvaluation($type, $w, null, null));
+    $ev = fn () => pgAs(fn () => PeopleRules::credentialEvaluation($type, $w, null, null));
     expect(collect($ev()['reasons'])->pluck('type')->all())->toContain('ppe_delivery', 'document');
     pgAs(function () use ($w, $item) {
         DB::insert("insert into ppe_deliveries (company_id, worker_id, ppe_item_id, quantity, delivered_at, status) values (?, ?, ?, 1, now(), 'delivered')", [HUAYLAS_ID, $w, $item]);
@@ -105,7 +107,7 @@ it('lista los EMO vencidos y sin examen por sede y puesto y programa órdenes en
     pgAs(fn () => DB::update("update memberships set role_id = (select id from roles where code = 'health_staff' and account_id is null) where user_id = ? and company_id = ?", [$this->me, HUAYLAS_ID]));
     $GLOBALS['sus_tokens'] = [];
     app('auth')->forgetGuards();
-    \App\Core\Auth\Permissions::flush();
+    Permissions::flush();
     $this->h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $r = $this->postJson('/api/v1/emo/orders/bulk', ['worker_ids' => [$w], 'exam_type' => 'pre_employment', 'scheduled_at' => now()->addDays(3)->toIso8601String(), 'clinic_name' => 'Clínica PG'], $this->h)
         ->assertCreated()->json('data');

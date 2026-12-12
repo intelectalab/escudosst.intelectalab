@@ -4,6 +4,7 @@
 // contratista (requisitos, documentos, trabajadores, acreditación) y bandeja de revisión de la empresa principal.
 
 use App\Modules\USR\Mail\AccountInvitationMail;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -21,7 +22,7 @@ afterEach(function () {
     foreach ($GLOBALS['ctr_emails'] as $email) {
         $u = $platform->selectOne('select id from users where lower(email) = ?', [$email]);
         if ($u) {
-            $platform->delete("delete from personal_access_tokens where tokenable_id = ?", [$u->id]);
+            $platform->delete('delete from personal_access_tokens where tokenable_id = ?', [$u->id]);
             $platform->delete('delete from users where id = ?', [$u->id]);
         }
     }
@@ -92,7 +93,7 @@ it('el contratista carga documentos y trabajadores, y la empresa principal los a
     expect($w['contractor_id'])->toBe($cid)->and($w['document_last4'])->toBe('7171');
 
     // Carga del documento con un archivo propio.
-    $file = $this->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('plan.pdf', 20, 'application/pdf'), 'module' => 'CTR'], $ch() + ['Accept' => 'application/json'])
+    $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('plan.pdf', 20, 'application/pdf'), 'module' => 'CTR'], $ch() + ['Accept' => 'application/json'])
         ->assertCreated()->json('data.id');
     $this->postJson('/api/v1/ctr/portal/documents', ['requirement_id' => $req, 'file_id' => $file, 'expires_on' => '2020-01-01'], $ch())->assertStatus(422);
     $doc = $this->postJson('/api/v1/ctr/portal/documents', ['requirement_id' => $req, 'file_id' => $file, 'expires_on' => now()->addYear()->toDateString()], $ch())

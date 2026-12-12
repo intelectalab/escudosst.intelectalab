@@ -3,6 +3,7 @@
 // Motor de registros de los módulos SST: catálogo, altas/ediciones/archivo, reglas TEN/TRB,
 // cifrado del documento, aislamiento entre empresas y control de plan.
 
+use App\Modules\REC\Registry;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -155,7 +156,7 @@ it('no acepta tablas de otro módulo ni identificadores inválidos', function ()
 it('abre la lista y el detalle de todas las tablas del catálogo sin errores', function () {
     $h = rec(CORPORATIVO_EMAIL, HUAYLAS_ID);
     $failures = [];
-    foreach (\App\Modules\REC\Registry::data()['modules'] as $module => $tables) {
+    foreach (Registry::data()['modules'] as $module => $tables) {
         $schema = $this->getJson("/api/v1/records/{$module}", $h);
         if ($schema->status() === 403) {
             continue; // fuera del plan Corporativo (complementos o Consultora)
@@ -170,7 +171,7 @@ it('abre la lista y el detalle de todas las tablas del catálogo sin errores', f
             if (! in_array($list->status(), [200, 403], true)) {
                 $failures[] = "{$module}/{$table}: {$list->status()} ".$list->json('detail');
             }
-            foreach (\App\Modules\REC\Registry::resource($module, $table)['fields'] as $f) {
+            foreach (Registry::resource($module, $table)['fields'] as $f) {
                 if ($f['type'] === 'ref' && $list->status() === 200) {
                     $o = $this->getJson("/api/v1/records/{$module}/{$table}/options/{$f['name']}?q=a", $h);
                     if ($o->status() !== 200) {

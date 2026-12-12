@@ -6,6 +6,7 @@
 use App\Modules\WEB\Services\ChatbotAssistant;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -69,7 +70,7 @@ it('responde solo con contenido publicado (ayuda y preguntas frecuentes)', funct
 
 it('aprende con aprobación: sugerencia, 3 conversaciones, enseñanza del Dueño y desactivar', function () {
     $db = DB::connection('platform');
-    $db->table('site_faqs')->insert(['id' => $faq = (string) \Illuminate\Support\Str::uuid7(), 'question' => '¿Puedo exportar a Excel?', 'answer' => 'Sí, los reportes se descargan en Excel.', 'status' => 'published', 'sort_order' => 1]);
+    $db->table('site_faqs')->insert(['id' => $faq = (string) Str::uuid7(), 'question' => '¿Puedo exportar a Excel?', 'answer' => 'Sí, los reportes se descargan en Excel.', 'status' => 'published', 'sort_order' => 1]);
     $a = app(ChatbotAssistant::class);
     $convs = array_map(fn () => $db->table('chatbot_conversations')->insertGetId(['session_hash' => hash('sha256', random_bytes(8))]), range(1, 3));
 
@@ -96,7 +97,7 @@ it('aprende con aprobación: sugerencia, 3 conversaciones, enseñanza del Dueño
 
 it('el visitante enseña desde el chat y el registro es silencioso', function () {
     $db = DB::connection('platform');
-    $db->table('site_faqs')->insert(['id' => $faq = (string) \Illuminate\Support\Str::uuid7(), 'question' => '¿Puedo exportar a Excel?', 'answer' => 'Sí, en Excel.', 'status' => 'published', 'sort_order' => 1]);
+    $db->table('site_faqs')->insert(['id' => $faq = (string) Str::uuid7(), 'question' => '¿Puedo exportar a Excel?', 'answer' => 'Sí, en Excel.', 'status' => 'published', 'sort_order' => 1]);
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
     $this->postJson('/api/v1/internal/site/chatbot/intents', ['name' => 'Saludo', 'trigger_phrases' => ['saludo'], 'answer' => 'Hola, aquí estamos.', 'cta_type' => 'none'], $h)->assertCreated();
     $db->update("update chatbot_intents set status = 'published' where name = 'Saludo'");

@@ -287,7 +287,7 @@ it('avisos de acceso de soporte al administrador de cuenta', function () {
 
 it('avisos de suscripción', function (string $kind, array $data, array $subjectWords, array $mustSee) {
     $agro = DB::connection('platform')->selectOne(
-        "select s.id, p.name as plan_name from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1", [AGRO_ID]);
+        'select s.id, p.name as plan_name from subscriptions s join plans p on p.id = s.plan_id where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1', [AGRO_ID]);
     $sub = (object) ['id' => $agro->id, 'company_id' => AGRO_ID, 'company_name' => qaMailCompanyName(AGRO_ID), 'plan_name' => $agro->plan_name,
         'billing_email' => 'facturacion@correo-qa.test'];
     expect(app(SubscriptionNotifier::class)->notify($sub, $kind, $data, 'qa.mail.'.$kind.':'.Str::random(6)))->toBeGreaterThanOrEqual(1);

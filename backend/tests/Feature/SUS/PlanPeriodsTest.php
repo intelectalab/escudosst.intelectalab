@@ -138,7 +138,7 @@ it('el registro de pago propone los periodos del plan con su monto y, al elegir 
     Mail::fake();
     periodsApi('PATCH', 'plans/E', planBody('E', ['price_reference' => 100, 'billing_periods' => ['monthly'], 'extra_periods' => [['months' => 3, 'price' => 270], ['months' => 6, 'price' => null]], 'default_period_months' => 1]))->assertNoContent();
     $db = DB::connection('platform');
-    $sub = $db->selectOne("select s.id from subscriptions s where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1", [AGRO_ID]);
+    $sub = $db->selectOne('select s.id from subscriptions s where s.company_id = ? and s.deleted_at is null order by s.started_at desc limit 1', [AGRO_ID]);
     $db->update("update subscriptions set status = 'active', billing_period = 'monthly', period_months = 1, current_period_end = now() + interval '5 days' where id = ?", [$sub->id]);
 
     $agro = collect(periodsApi('GET', 'accounts/01900000-0000-7000-8000-000000000001')->json('data.companies'))->firstWhere('id', AGRO_ID);

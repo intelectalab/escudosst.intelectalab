@@ -29,7 +29,7 @@ function plkAs(callable $fn): mixed
 it('vincula solo objetivos y programas del mismo año y en su versión vigente', function () {
     $year = 2140 + random_int(0, 800);
     $r = plkAs(function () use ($year) {
-        $pol = DB::selectOne("select id from sst_policies where deleted_at is null limit 1")?->id
+        $pol = DB::selectOne('select id from sst_policies where deleted_at is null limit 1')?->id
             ?? DB::selectOne("insert into sst_policies (company_id, title, version_number, content_html, status, effective_on) values (?, 'Política', 901, '<p>x</p>', 'current', current_date) returning id", [HUAYLAS_ID])->id;
         $obj = fn ($y, $code, $st = 'active') => DB::selectOne("insert into sst_objectives (company_id, policy_id, year, code, title, status) values (?, ?, ?, ?, 'Objetivo', ?) returning id", [HUAYLAS_ID, $pol, $y, $code, $st])->id;
         $pas = fn ($y, $v, $st = 'draft', $prev = null) => DB::selectOne('insert into annual_programs (company_id, title, year, status, previous_program_id, version_number) values (?, ?, ?, ?, ?, ?) returning id',
@@ -91,7 +91,7 @@ it('al aprobar guarda el PDF del plan como versión en la gestión documental, c
     $this->patchJson("/api/v1/records/PLA/annual_plans/{$id}", ['status' => 'approved', 'committee_meeting_id' => $meet], $this->h)->assertOk();
     $p = plkAs(fn () => DB::selectOne('select file_id, document_version_id from annual_plans where id = ?', [$id]));
     expect($p->file_id)->not->toBeNull()->and($p->document_version_id)->not->toBeNull();
-    $dv = plkAs(fn () => DB::selectOne("select v.status, v.file_id, d.code from document_versions v join documents d on d.id = v.document_id where v.id = ?", [$p->document_version_id]));
+    $dv = plkAs(fn () => DB::selectOne('select v.status, v.file_id, d.code from document_versions v join documents d on d.id = v.document_id where v.id = ?', [$p->document_version_id]));
     expect($dv->status)->toBe('current')->and($dv->file_id)->toBe($p->file_id)->and($dv->code)->toBe("PLAN-ANUAL-SST-{$year}");
 
     $pdf = $this->get("/api/v1/pla/plans/{$id}/pdf", $this->h)->assertOk();

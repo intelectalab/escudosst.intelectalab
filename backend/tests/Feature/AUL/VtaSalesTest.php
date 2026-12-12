@@ -6,7 +6,13 @@
 
 use App\Core\Auth\Permissions;
 use App\Core\Tenancy\DbContext;
+use App\Models\User;
+use App\Modules\AUL\VtaSales;
+use App\Modules\WEB\Mail\SiteRequestMail;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -50,9 +56,9 @@ function vtaQuery(string $sql, array $b = []): array
 
 function vtaToken(string $userId): string
 {
-    $plain = \Illuminate\Support\Str::random(40);
+    $plain = Str::random(40);
     $id = DB::selectOne("insert into personal_access_tokens (id, tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at)
-                         values (gen_random_uuid(), ?, ?, 'e2e-vp', ?, '[\"*\"]', now(), now()) returning id", [\App\Models\User::class, $userId, hash('sha256', $plain)])->id;
+                         values (gen_random_uuid(), ?, ?, 'e2e-vp', ?, '[\"*\"]', now(), now()) returning id", [User::class, $userId, hash('sha256', $plain)])->id;
 
     return $id.'|'.$plain;
 }
@@ -81,12 +87,12 @@ it('aplica el cupón, exige la evidencia del pago, lo cuenta al pagar y lo recha
 });
 
 it('un pedido vencido no se cobra y el reembolso total cancela la matrícula y anula el certificado', function () {
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $o = $this->postJson('/api/v1/vta/sell', vtaPerson(['course_offer_id' => $this->offer, 'document_number' => '73737373', 'email' => 'beto.vs@example.com']), $this->h)->json('data');
     DB::transaction(function () use ($o) {
         DbContext::setCompany(HUAYLAS_ID);
         DB::update("update orders set expires_at = now() - interval '1 minute' where id = ?", [$o['id']]);
-        expect(\App\Modules\AUL\VtaSales::expire(DB::connection()))->toBe(1);
+        expect(VtaSales::expire(DB::connection()))->toBe(1);
         DbContext::setCompany(null);
     });
     $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'cash', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertStatus(409);
@@ -105,11 +111,11 @@ it('un pedido vencido no se cobra y el reembolso total cancela la matrícula y a
     $this->postJson("/api/v1/vta/orders/{$o['id']}/refund", ['amount' => 30, 'reason' => 'Descuento acordado'], $this->h)->assertOk()->assertJsonPath('data.status', 'partially_refunded');
     $this->postJson("/api/v1/vta/orders/{$o['id']}/refund", ['amount' => 70, 'reason' => 'Pidió la devolución'], $this->h)->assertOk()
         ->assertJsonPath('data.status', 'refunded')->assertJsonPath('data.enrollments_cancelled', 1)->assertJsonPath('data.certificates_voided', 1);
-    $r = vtaQuery("select e.status as e, c.status as c, o.refunded_total from course_enrollments e join training_certificates c on c.course_enrollment_id = e.id
-                     join order_items i on i.id = e.order_item_id join orders o on o.id = i.order_id where e.id = ?", [$enr->id])[0];
+    $r = vtaQuery('select e.status as e, c.status as c, o.refunded_total from course_enrollments e join training_certificates c on c.course_enrollment_id = e.id
+                     join order_items i on i.id = e.order_item_id join orders o on o.id = i.order_id where e.id = ?', [$enr->id])[0];
     expect($r->e)->toBe('cancelled')->and($r->c)->toBe('voided')->and((float) $r->refunded_total)->toEqual(100.0);
     // M-VTA §10: el comprador recibe el aviso de cada reembolso confirmado.
-    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, fn ($m) => $m->hasTo('beto.vs@example.com') && str_contains($m->title, 'Reembolso'));
+    Mail::assertSent(SiteRequestMail::class, fn ($m) => $m->hasTo('beto.vs@example.com') && str_contains($m->title, 'Reembolso'));
 });
 
 it('asigna cupos hasta el máximo y solo libera a quien no inició el curso', function () {
@@ -132,7 +138,7 @@ it('asigna cupos hasta el máximo y solo libera a quien no inició el curso', fu
         DbContext::setCompany(null);
     });
     $this->postJson("/api/v1/vta/license-assignments/{$a1['assignment_id']}/release", ['reason' => 'Cambio de personal'], $this->h)->assertStatus(409);
-    $a2 = vtaQuery("select id from license_assignments where course_license_id = ? and id <> ?", [$lic, $a1['assignment_id']])[0]->id;
+    $a2 = vtaQuery('select id from license_assignments where course_license_id = ? and id <> ?', [$lic, $a1['assignment_id']])[0]->id;
     $this->postJson("/api/v1/vta/license-assignments/{$a2}/release", ['reason' => 'Cambio de personal'], $this->h)->assertOk();
     $this->postJson("/api/v1/vta/licenses/{$lic}/assignments", $p(3), $this->h)->assertCreated();
 });
@@ -206,7 +212,7 @@ it('asigna cupos desde un CSV: revisa primero y asigna solo las filas válidas (
     $lic = vtaQuery('select course_license_id as id from order_items where order_id = ?', [$o['id']])[0]->id;
     $csv = "Tipo de documento,Número de documento,Nombres,Apellidos,Correo\nDNI,71717171,Rosa,Cupo,rosa.xl@example.com\nDNI,71717171,Rosa,Repetida,rosa2.xl@example.com\n"
         ."DNI,71717172,Sin,Correo,no-es-correo\nDNI,71717173,Juan,Cupo,juan.xl@example.com\nDNI,71717174,Tercero,Cupo,t.xl@example.com\n";
-    $file = fn () => \Illuminate\Http\UploadedFile::fake()->createWithContent('cupos.csv', $csv);
+    $file = fn () => UploadedFile::fake()->createWithContent('cupos.csv', $csv);
     $rev = $this->post("/api/v1/vta/licenses/{$lic}/assignments/import", ['file' => $file()], $this->h)->assertOk()->json('data');
     expect(array_column($rev['rows'], 'action'))->toBe(['assign', 'error', 'error', 'assign', 'error'])
         ->and($rev['rows'][4]['errors'][0])->toContain('No quedan cupos');

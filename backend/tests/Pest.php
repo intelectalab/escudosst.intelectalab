@@ -1,8 +1,10 @@
 <?php
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\TestCase;
 
@@ -12,7 +14,7 @@ pest()->extend(TestCase::class)
 
 // Unitarias: lógica pura con la aplicación cargada (configuración, fachadas), sin migraciones ni base de datos; lo que
 // consulta la base se simula con DB::shouldReceive.
-pest()->extend(\Illuminate\Foundation\Testing\TestCase::class)
+pest()->extend(Illuminate\Foundation\Testing\TestCase::class)
     ->in('Unit');
 
 /*
@@ -59,7 +61,7 @@ function totpFor(string $userId, string $secret): string
  * configurado el segundo factor al ingresar (tokenFor). Se olvida el último paso usado para simular que pasó el tiempo
  * (el mismo código no se acepta dos veces).
  */
-function medReauth(string $endpoint, array $headers, string $email, array $extra = []): \Illuminate\Testing\TestResponse
+function medReauth(string $endpoint, array $headers, string $email, array $extra = []): TestResponse
 {
     $userId = DB::selectOne('select id from app_auth_lookup_user(?)', [$email])->id;
     Cache::forget('mfa_last_ts:'.$userId);
@@ -131,7 +133,6 @@ function bookingForm(string $startsAt, array $extra = []): array
         'meeting_provider' => 'meet', 'privacy_consent' => true, 'recording_consent' => false];
 }
 
-
 /** RN-PAS-06: liga las actividades de un PASST a un objetivo SST (creado aquí) para poder aprobarlo en las pruebas. */
 function linkProgramObjective(string $programId, string $companyId): string
 {
@@ -156,7 +157,7 @@ function currentPolicy(string $companyId): string
 /** Archivo de evidencia subido por la API (RN-PAS-04: la ejecución lleva su evidencia). */
 function evidenceFile(array $headers, string $module = 'PAS'): string
 {
-    return test()->post('/api/v1/files', ['file' => \Illuminate\Http\UploadedFile::fake()->create('evidencia.pdf', 20, 'application/pdf'), 'module' => $module],
+    return test()->post('/api/v1/files', ['file' => UploadedFile::fake()->create('evidencia.pdf', 20, 'application/pdf'), 'module' => $module],
         $headers + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
 }
 
@@ -172,7 +173,7 @@ function approveShareLink(string $linkId, string $companyId): void
  * M-PRE: el Jefe SST envía el presupuesto (total = suma de líneas) y la gerencia lo aprueba. Para las pruebas que solo necesitan un
  * presupuesto aprobado, se envía por la API y la aprobación de gerencia se simula en la base.
  */
-function approveBudgetForTests(\Tests\TestCase $t, string $id, array $h, string $companyId = HUAYLAS_ID): void
+function approveBudgetForTests(TestCase $t, string $id, array $h, string $companyId = HUAYLAS_ID): void
 {
     DB::select("select set_config('app.company_id', ?, false)", [$companyId]);
     $sum = (float) DB::selectOne('select coalesce(sum(planned_amount), 0) as s from budget_lines where budget_id = ? and deleted_at is null', [$id])->s;
@@ -187,6 +188,7 @@ function approveBudgetForTests(\Tests\TestCase $t, string $id, array $h, string 
  */
 function supervisorSignsForTests(string $companyId, string $table, string $id): void
 {
+    $prev = (string) DB::selectOne("select current_setting('app.company_id', true) as c")->c;
     DB::select("select set_config('app.company_id', ?, false)", [$companyId]);
     $uid = DB::selectOne('select id from app_auth_lookup_user(?)', [ESENCIAL_EMAIL])->id;
     $role = DB::selectOne("select id from roles where code = 'sst_supervisor' and account_id is null")->id;
@@ -195,7 +197,7 @@ function supervisorSignsForTests(string $companyId, string $table, string $id): 
     }
     DB::insert("insert into signatures (company_id, subject_type, subject_id, signer_user_id, signer_name, method, document_hash, evidence_hash, signed_at)
                 values (?, ?, ?, ?, 'Supervisor SST', 'pin', 'x', 'x', now())", [$companyId, $table, $id, $uid]);
-    DB::select("select set_config('app.company_id', '', false)");
+    DB::select("select set_config('app.company_id', ?, false)", [$prev]);
 }
 
 /** M-IPC RN-IPC-07: sesión realizada del comité (para aprobar el IPERC con su acta en empresas con comité). */
@@ -203,7 +205,7 @@ function heldMeetingForTests(string $companyId): string
 {
     $prev = (string) DB::selectOne("select current_setting('app.company_id', true) as c")->c;
     DB::select("select set_config('app.company_id', ?, false)", [$companyId]);
-    $c = DB::selectOne("select id from committees where deleted_at is null order by created_at limit 1")?->id
+    $c = DB::selectOne('select id from committees where deleted_at is null order by created_at limit 1')?->id
         ?? DB::selectOne("insert into committees (company_id, committee_type, name, period_start_on, period_end_on, status) values (?, 'committee', 'Comité de prueba', current_date - 30, current_date + 700, 'active') returning id", [$companyId])->id;
     $m = DB::selectOne("insert into committee_meetings (company_id, committee_id, meeting_type, scheduled_at, held_at, status) values (?, ?, 'ordinary', now(), now(), 'held') returning id", [$companyId, $c])->id;
     DB::select("select set_config('app.company_id', ?, false)", [$prev]);
@@ -229,14 +231,14 @@ function companyParamForTests(string $companyId, string $key, string $value, str
     $p->update('update legal_parameters set deleted_at = now() where company_id = ? and key = ? and deleted_at is null', [$companyId, $key]);
     $p->insert("insert into legal_parameters (company_id, key, value, value_type, description, source, valid_from, to_confirm) values (?, ?, ?, ?, ?, 'Prueba', current_date - 1, false)",
         [$companyId, $key, $value, $type, $key]);
-    \Illuminate\Support\Facades\Cache::flush();
+    Cache::flush();
 }
 
 /**
  * Arma el expediente SUNAFIL (docs/08 §12): la petición responde 202 con su status_url y el armado corre en la cola
  * (en las pruebas, la cola es síncrona: ya terminó). Devuelve el estado con los ítems armados.
  */
-function sunBuild(string $dossier, array $body, array $headers): \Illuminate\Testing\TestResponse
+function sunBuild(string $dossier, array $body, array $headers): TestResponse
 {
     $res = test()->postJson("/api/v1/sun/dossiers/{$dossier}/build", $body, $headers)->assertStatus(202)
         ->assertJsonPath('data.id', $dossier)->assertJsonPath('data.status', 'collecting');

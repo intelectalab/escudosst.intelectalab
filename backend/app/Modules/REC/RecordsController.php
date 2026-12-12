@@ -2,8 +2,11 @@
 
 namespace App\Modules\REC;
 
+use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\FeatureGate;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\NOT\Notify;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -47,7 +50,7 @@ class RecordsController extends Controller
                 'immutable' => $res['immutable'],
                 'label' => $res['label'],
                 'columns' => $res['columns'] ?? [],
-                'fields' => $res['fields'],
+                'fields' => self::approvalOptions($res, $can),
                 'can' => $can,
             ];
         }
@@ -80,9 +83,9 @@ class RecordsController extends Controller
         $personal = in_array($res['table'], ['workers', 'contractor_workers', 'external_learners'], true)
             || collect($res['fields'] ?? [])->contains(fn ($f) => ! empty($f['encrypted']));
         try {
-            $ctx = app(\App\Core\Tenancy\CompanyContext::class);
+            $ctx = app(CompanyContext::class);
             // M-AUD: toda exportación de una lista queda en la bitácora (con sus filtros); la de datos personales además avisa.
-            \Illuminate\Support\Facades\DB::insert(
+            DB::insert(
                 "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, changes, ip, user_agent)
                  values (?, ?, ?, 'user', 'export', ?, ?, ?::jsonb, ?::inet, ?)",
                 [$ctx->companyId, (string) auth()->id(), $ctx->roleCode, $res['module'], $res['table'],
@@ -92,9 +95,9 @@ class RecordsController extends Controller
             if (! $personal) {
                 return;
             }
-            $who = \Illuminate\Support\Facades\DB::selectOne('select full_name from users where id = ?', [(string) auth()->id()])?->full_name ?? 'Un usuario';
+            $who = DB::selectOne('select full_name from users where id = ?', [(string) auth()->id()])?->full_name ?? 'Un usuario';
             $label = $res['title'] ?? $res['table'];
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['account_admin']), 'aud.mass_export', 'AUD', $ctx->companyId, 'Exportación de datos personales',
+            Notify::users(Notify::roles(['account_admin']), 'aud.mass_export', 'AUD', $ctx->companyId, 'Exportación de datos personales',
                 "{$who} exportó la lista completa de «{$label}», que tiene datos personales.", '/configuracion/auditoria', 'high',
                 'aud.mass_export:'.auth()->id().':'.$res['table'].':'.now()->format('YmdHi'), null, true);
         } catch (\Throwable) {
@@ -179,9 +182,9 @@ class RecordsController extends Controller
 
             return is_bool($v) ? ($v ? 'Sí' : 'No') : $v;
         };
-        $rows = DB::select("select a.occurred_at, a.action, a.changes, a.actor_role, a.is_support_session, u.full_name as actor_name
+        $rows = DB::select('select a.occurred_at, a.action, a.changes, a.actor_role, a.is_support_session, u.full_name as actor_name
             from audit_logs a left join users u on u.id = a.actor_user_id
-            where a.entity_type = ? and a.entity_id = ? order by a.occurred_at desc, a.chain_seq desc limit 100", [$table, $id]);
+            where a.entity_type = ? and a.entity_id = ? order by a.occurred_at desc, a.chain_seq desc limit 100', [$table, $id]);
 
         return response()->json(['data' => array_map(function ($r) use ($hidden, $fields, $show) {
             $out = [];
@@ -205,6 +208,18 @@ class RecordsController extends Controller
         return response()->json(['data' => $this->records->options($res, $field, $request->query('q'), $request->query('id'))]);
     }
 
+    /** Sin permiso de aprobar, los estados de aprobación se ven pero no se eligen (RecordsService::APPROVAL_STATES). */
+    private static function approvalOptions(array $res, array $can): array
+    {
+        $states = RecordsService::APPROVAL_STATES[$res['table']] ?? [];
+        if ($states === [] || $can['approve']) {
+            return $res['fields'];
+        }
+
+        return array_map(fn ($f) => $f['name'] !== 'status' ? $f : ['options' => array_map(
+            fn ($o) => in_array($o['value'], $states, true) ? array_merge($o, ['disabled' => true, 'label' => $o['label'].' (lo aprueba otro rol)']) : $o, $f['options'] ?? [])] + $f, $res['fields']);
+    }
+
     private function resource(Request $request, string $module, string $table, string $action): array
     {
         $res = Registry::resource($module, $table);
@@ -218,7 +233,7 @@ class RecordsController extends Controller
     private function gate(Request $request, string $module): void
     {
         if (Registry::tables($module) === []) {
-            throw \App\Core\Http\ApiProblem::notFound('Ese módulo no tiene registros.');
+            throw ApiProblem::notFound('Ese módulo no tiene registros.');
         }
         app(FeatureGate::class)->handle($request, fn () => new Response, strtoupper($module));
     }

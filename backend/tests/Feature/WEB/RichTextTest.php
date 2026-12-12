@@ -6,7 +6,9 @@
 
 use App\Core\Support\RichText;
 use App\Modules\WEB\Mail\NewsletterIssueMail;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -128,7 +130,7 @@ it('como en el CRM: color de letra, fondo y tamaño pasan; cualquier otro estilo
 });
 
 it('la respuesta del Libro de Reclamaciones se escribe con formato, se guarda limpia y el correo respeta los saltos de línea', function () {
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $form = ['consumer_full_name' => 'Juana Consumidora Pérez', 'consumer_document_type' => 'DNI', 'consumer_document_number' => '45678912',
         'consumer_email' => 'juana@prueba.test', 'consumer_address' => 'Av. Arequipa 123, Lima', 'item_type' => 'service',
         'item_description' => 'Suscripción plan Esencial', 'complaint_type' => 'claim', 'detail' => 'Me cobraron dos veces el mismo mes.',
@@ -149,7 +151,7 @@ it('la respuesta del Libro de Reclamaciones se escribe con formato, se guarda li
     $r->assertNoContent();
     expect($this->getJson("/api/v1/internal/site/complaints/{$id}", $h)->json('data.response_text'))
         ->not->toContain('<script')->not->toContain('onclick')->not->toContain('javascript:')->toContain('<strong>equipo</strong>');
-    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, function ($m) {
+    Mail::assertSent(SiteRequestMail::class, function ($m) {
         $html = $m->render();
 
         return str_contains($html, '<strong>equipo</strong>') && ! str_contains($html, '<script') && ! str_contains($html, 'onclick')
@@ -157,9 +159,9 @@ it('la respuesta del Libro de Reclamaciones se escribe con formato, se guarda li
     });
 
     // Texto simple con saltos de línea: el correo los conserva.
-    \Illuminate\Support\Facades\Mail::fake();
+    Mail::fake();
     $answer("Hola Juana.\nHemos devuelto el cobro.\n\nSaludos.")[1]->assertNoContent();
-    \Illuminate\Support\Facades\Mail::assertSent(\App\Modules\WEB\Mail\SiteRequestMail::class, fn ($m) => str_contains($m->render(), 'white-space:pre-line;">Hola Juana.'));
+    Mail::assertSent(SiteRequestMail::class, fn ($m) => str_contains($m->render(), 'white-space:pre-line;">Hola Juana.'));
 });
 
 it('los textos legales escritos con el editor se guardan y se publican limpios; los de texto simple quedan igual', function () {
