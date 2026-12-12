@@ -11,6 +11,7 @@ use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Core\Http\Middleware\RequirePlatformStaff;
 use App\Core\Http\Middleware\ResolveCompany;
 use App\Core\Http\Middleware\ScanUploads;
+use App\Core\Http\Middleware\SessionCookie;
 use App\Core\Http\Middleware\SetTenantContext;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -49,6 +50,8 @@ return Application::configure(basePath: dirname(__DIR__))
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO,
         );
         // docs/08 §8: Idempotency-Key en los POST (si la trae, repetir la misma petición devuelve la respuesta original).
+        // docs/10 §5: la sesión de la web llega en una cookie protegida con su token CSRF (antes de autenticar).
+        $middleware->prependToGroup('api', SessionCookie::class);
         $middleware->appendToGroup('api', Idempotency::class);
         $middleware->appendToGroup('api', ScanUploads::class);   // docs/10 §6: antivirus
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/login');

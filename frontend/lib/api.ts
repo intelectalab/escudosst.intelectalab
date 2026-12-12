@@ -33,7 +33,8 @@ type Options = {
 export async function api<T>(path: string, { method = "GET", body, withCompany = false, headers: extra }: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...extra };
   const token = session.getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  // Con la sesión en cookie (docs/10 §5) no hay token que mandar: lo pone la cookie (ver lib/session.ts).
+  if (token && token.includes("|")) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (withCompany) {
     const companyId = session.getCompanyId();

@@ -262,7 +262,11 @@ try {
     check('P17 Mi suscripción: dar de baja y revertir', in_array('POST api/v1/me/subscription/cancel', $routes, true) && in_array('POST api/v1/me/subscription/cancel/revert', $routes, true));
     check('P17 Plazos de retención de la baja (por definir)', (int) DB::connection('platform')->selectOne("select count(*) as n from legal_parameters where company_id is null and deleted_at is null and key in ('subscription_cancelled_retention_days', 'subscription_inactive_retention_days')")->n === 2);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P18...).
+    // ------------------------------------------------ P18: sesión de la web en cookie protegida con CSRF (docs/10 §5).
+    check('P18 La sesión de la web va en cookie HttpOnly con token CSRF', in_array(App\Core\Http\Middleware\SessionCookie::class, app(Illuminate\Contracts\Http\Kernel::class)->getMiddlewareGroups()['api'] ?? [], true));
+    check('P18 La API acepta la cookie solo desde el dominio de la app', (bool) config('cors.supports_credentials') && ! in_array('*', (array) config('cors.allowed_origins'), true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P19...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

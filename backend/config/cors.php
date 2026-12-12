@@ -17,5 +17,6 @@ return [
     'allowed_headers' => ['*'],
     'exposed_headers' => ['Content-Disposition', 'X-Trace-Id'],
     'max_age' => 600,
-    'supports_credentials' => false,
+    // docs/10 §5: la sesión de la web viaja en una cookie protegida; en desarrollo la API está en otro puerto.
+    'supports_credentials' => true,
 ];

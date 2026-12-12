@@ -48,7 +48,8 @@ self.addEventListener("message", (event) => {
 });
 
 async function apiCacheName(request) {
-  const auth = request.headers.get("Authorization") || "";
+  // Con la sesión en cookie (docs/10 §5) no hay Authorization: la copia se agrupa por el identificador de la sesión.
+  const auth = request.headers.get("Authorization") || request.headers.get("X-Session-Key") || "";
   const company = request.headers.get("X-Company-Id") || "";
   if (!auth) return null;
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(auth + "|" + company));

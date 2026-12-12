@@ -1,13 +1,53 @@
-// Sesión en el navegador: token de Sanctum y empresa activa.
-// Se guarda solo en la pestaña (sessionStorage): al cerrar la pestaña o el navegador la sesión se pierde y hay que
-// volver a ingresar. Además la API la cierra sola tras escudo.auth.idle_minutes sin uso (inactividad).
-// Pendiente de decidir con seguridad (docs/10): cookie de sesión de Sanctum con CSRF.
+// Sesión en el navegador (docs/10 §5 «Cookies HttpOnly, Secure, SameSite=Lax» y §6 «CSRF»).
+// El token de la sesión lo guarda la API en una cookie protegida (escudo_session, HttpOnly): el código de la página
+// nunca lo ve. Aquí solo queda una marca de «sesión iniciada» ("cookie") y la empresa activa, en la pestaña
+// (sessionStorage). La cookie es de sesión: se borra al cerrar el navegador. La API además cierra la sesión tras
+// escudo.auth.idle_minutes sin uso.
+// Todas las llamadas a la API (api() y los fetch directos de descargas y subidas) pasan por apiFetchGuard: van con la
+// cookie (credentials: include), llevan el token CSRF (X-XSRF-TOKEN) en las escrituras y no mandan la marca como token.
 
 const TOKEN_KEY = "escudo.token";
 const COMPANY_KEY = "escudo.companyId";
 const EXPIRED_KEY = "escudo.expired";
 // Copia del menú y del usuario para mostrar el panel al instante (app/(app)/layout.tsx); se borra con la sesión.
 const SHELL_KEY = "escudo.shell";
+// Identificador de la sesión, sin valor secreto: el service worker agrupa con él su copia sin señal (public/sw.js).
+const SESSION_KEY = "escudo.sessionKey";
+/** Marca de sesión en cookie (no es un token). */
+export const COOKIE_SESSION = "cookie";
+const API_PREFIX = `${(process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")}/api/`;
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const hit = document.cookie.split("; ").find((c) => c.startsWith(`${name}=`));
+  return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
+}
+
+/** Envuelve fetch una sola vez: las llamadas a la API viajan con la cookie de sesión y el token CSRF. */
+function apiFetchGuard() {
+  if (typeof window === "undefined") return;
+  const w = window as Window & { __escudoFetch?: boolean };
+  if (w.__escudoFetch) return;
+  w.__escudoFetch = true;
+  const original = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : null;
+    if (!url || !url.startsWith(API_PREFIX)) return original(input, init);
+    const headers = new Headers(init?.headers);
+    const auth = headers.get("Authorization");
+    if (auth && !auth.includes("|")) headers.delete("Authorization");   // la marca no es un token
+    headers.set("X-Session-Cookie", "1");
+    const key = window.sessionStorage.getItem(SESSION_KEY);
+    if (key) headers.set("X-Session-Key", key);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+      const xsrf = readCookie("XSRF-TOKEN");
+      if (xsrf) headers.set("X-XSRF-TOKEN", xsrf);
+    }
+    return original(input, { ...init, headers, credentials: "include" });
+  };
+}
+apiFetchGuard();
 
 function store(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -19,8 +59,10 @@ function store(): Storage | null {
 
 export const session = {
   getToken: () => store()?.getItem(TOKEN_KEY) ?? null,
-  setToken: (token: string) => {
-    store()?.setItem(TOKEN_KEY, token);
+  /** Sesión iniciada. Con la cookie de la API el token llega vacío y queda solo la marca. */
+  setToken: (token?: string | null) => {
+    store()?.setItem(TOKEN_KEY, token || COOKIE_SESSION);
+    store()?.setItem(SESSION_KEY, crypto.randomUUID());
     store()?.removeItem(EXPIRED_KEY);
     store()?.removeItem(SHELL_KEY);
   },
@@ -35,6 +77,7 @@ export const session = {
   },
   clear: () => {
     store()?.removeItem(TOKEN_KEY);
+    store()?.removeItem(SESSION_KEY);
     store()?.removeItem(COMPANY_KEY);
     store()?.removeItem(SHELL_KEY);
     // M-OFF RN-OFF-04: el material de la llave local sale de la sesión y se va con ella (los datos quedan cifrados en el equipo).
