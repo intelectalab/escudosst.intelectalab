@@ -176,7 +176,7 @@ services:
   # puede escribir en memoria su archivo de proceso, sus temporales y /tmp.
   proxy:
     <<: *hardening
-    image: nginx:1.27-alpine
+    image: nginx:1.31-alpine
     user: "101:101"
     cap_drop: [ALL]
     read_only: true
