@@ -14,13 +14,13 @@
     "next": "15.5.29",
     "qrcode": "^1.5.4",
     "quill": "^2.0.3",
-    "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.10.2",
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
