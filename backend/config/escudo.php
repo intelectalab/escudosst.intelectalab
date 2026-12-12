@@ -137,4 +137,6 @@ return [
         // Reseñas de Google (SCR-WEB-81): llave de la API de Places, solo en el archivo de secretos del servidor.
         'places_api_key' => env('GOOGLE_PLACES_API_KEY'),
     ],
+    // Aula virtual (docs/09 §10, AUL-T01): proveedor de video de las lecciones nuevas (hoy solo Vimeo).
+    'aul' => ['video_provider' => env('AUL_VIDEO_PROVIDER', 'vimeo')],
 ];

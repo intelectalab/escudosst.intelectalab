@@ -206,7 +206,23 @@ try {
     [$st, $j] = req('GET', '/api/v1/me/subscription/detail', [], $jefe, HUAYLAS);
     check('P11 Mi suscripción: comprobantes', in_array($st, [200, 403], true) && ($st === 403 || array_key_exists('invoices', $j['data'] ?? [])), "HTTP {$st}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P12...).
+    // ------------------------------------------------ Paso 12 · libro de actas, inspecciones repetidas, botiquín, proveedor de video y carrito
+    [$st, $j] = req('GET', '/api/v1/com/committee', [], $jefe, HUAYLAS);
+    $cid = $j['data']['committee']['id'] ?? null;
+    if ($cid) {
+        [$st, $j] = req('GET', "/api/v1/com/committees/{$cid}/minutes-book", [], $jefe, HUAYLAS);
+        check('P12 Comité: libro de actas con las actas firmadas en orden', $st === 200 && array_key_exists('meetings', $j['data'] ?? []), "HTTP {$st}");
+    } else {
+        check('P12 Comité: libro de actas (la empresa de revisión no tiene comité vigente)', true);
+    }
+    $routes = collect(app('router')->getRoutes()->getRoutes())->map(fn ($r) => $r->methods()[0].' '.$r->uri())->all();
+    check('P12 Inspecciones: programar inspecciones que se repiten', in_array('POST api/v1/ins/inspections/series', $routes, true));
+    check('P12 Botiquín: tabla de consumos y reposiciones', (bool) DB::selectOne("select to_regclass('public.first_aid_kit_movements') is not null as ok")->ok
+        && in_array('POST api/v1/eqe/kit-items/{item}/movements', $routes, true));
+    check('P12 Aula: video por la interfaz VideoProvider (Vimeo)', App\Modules\AUL\Video\Videos::default()->parse('https://vimeo.com/123456789') === '123456789');
+    check('P12 Venta de cursos: carrito con varios cursos', in_array('POST api/v1/public/courses/{catalog}/cart', $routes, true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P13...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

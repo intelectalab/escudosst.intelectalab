@@ -27,6 +27,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
 import { session } from "@/lib/session";
+import { KitMovements } from "@/components/modules/KitMovements";
 import { CHILDREN, HIDDEN, NEW_LABEL, NO_SIGN, TAB_LABEL, TAB_ORDER } from "@/lib/moduleScreens";
 
 export function ModuleRecords({ code, readOnly }: { code: string; readOnly: boolean }) {
@@ -587,6 +588,8 @@ export function RecordForm({
     ["resumen", "Resumen"],
     ["detalle", "Detalle"],
     ...children.map(({ res: c }) => [c.table, TAB_LABEL[c.table] ?? c.tab] as [string, string]),
+    // EQE-03: consumos y reposición del botiquín.
+    ...(res.table === "first_aid_kits" ? [["movimientos", "Consumos y reposición"] as [string, string]] : []),
     ...(signable ? [["firmas", "Firmas"] as [string, string]] : []),
     ["historial", "Historial"],
   ];
@@ -747,6 +750,7 @@ export function RecordForm({
           ) : null,
         )}
 
+        {full && !isNew && ftab === "movimientos" && res.table === "first_aid_kits" && <KitMovements kitId={full.id} readOnly={readOnly} />}
         {full && !isNew && ftab === "firmas" && <SignaturePanel table={res.table} id={full.id} version={version} />}
         {full && !isNew && ftab === "historial" && <RecordHistory code={code} table={res.table} id={full.id} version={version} />}
       </div>

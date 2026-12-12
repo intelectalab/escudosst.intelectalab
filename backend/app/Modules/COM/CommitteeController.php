@@ -3,11 +3,14 @@
 namespace App\Modules\COM;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\FIR\SignatureController;
+use App\Modules\FIR\SignatureService;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,8 +37,8 @@ class CommitteeController extends Controller
     {
         $c = DB::selectOne(
             "select id, committee_type, name, period_start_on, period_end_on, installation_on, status, members_required
-               from committees where deleted_at is null and status in ('active', 'forming')".\App\Core\Auth\Scope::andTable('committees', 'committees')."
-              order by (status = 'active') desc, ".(\App\Core\Auth\Scope::restricted() ? '(site_id is null), ' : '').'period_start_on desc limit 1');
+               from committees where deleted_at is null and status in ('active', 'forming')".Scope::andTable('committees', 'committees')."
+              order by (status = 'active') desc, ".(Scope::restricted() ? '(site_id is null), ' : '').'period_start_on desc limit 1');
         if (! $c) {
             return response()->json(['data' => null]);
         }
@@ -59,9 +62,9 @@ class CommitteeController extends Controller
             "select m.id, m.number, m.meeting_type, m.scheduled_at, m.held_at, m.status, m.quorum_reached,
                     coalesce(jsonb_array_length(case when jsonb_typeof(m.attendance) = 'array' then m.attendance end), 0) as attendees,
                     (select count(*) from meeting_agreements a where a.meeting_id = m.id and a.deleted_at is null) as agreements,
-                    (select count(*) from signatures s where s.subject_type = 'committee_meetings' and s.subject_id = m.id and ".\App\Modules\FIR\SignatureService::valid('s').") as signatures
+                    (select count(*) from signatures s where s.subject_type = 'committee_meetings' and s.subject_id = m.id and ".SignatureService::valid('s').') as signatures
                from committee_meetings m where m.committee_id = ? and m.deleted_at is null
-              order by coalesce(m.held_at, m.scheduled_at) desc nulls last limit 24", [$c->id]);
+              order by coalesce(m.held_at, m.scheduled_at) desc nulls last limit 24', [$c->id]);
 
         return response()->json(['data' => [
             'committee' => (array) $c + ['days_left' => $days, 'term_tone' => $days < 0 ? 'bad' : ($days <= 60 ? 'warn' : 'ok')],
@@ -120,6 +123,22 @@ class CommitteeController extends Controller
             'without_user' => count(array_filter($this->members($m->committee_id), fn ($x) => ! $x->user_id))]]);
     }
 
+    /**
+     * COM-05 (RN-COM-09, docs: «libro de actas electrónico con numeración correlativa»): actas firmadas del comité en orden, para
+     * armar el libro foliado en un solo PDF. GET /com/committees/{id}/minutes-book
+     */
+    public function minutesBook(string $id): JsonResponse
+    {
+        $c = DB::selectOne('select id, name, committee_type, period_start_on, period_end_on from committees where id = ? and deleted_at is null', [$id])
+            ?? throw ApiProblem::notFound('El comité no existe.');
+        $co = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
+        $rows = DB::select("select id, number, meeting_type, coalesce(held_at, scheduled_at) as held_at from committee_meetings
+                             where committee_id = ? and status = 'minutes_signed' and deleted_at is null order by number nulls last, coalesce(held_at, scheduled_at)", [$id]);
+
+        return response()->json(['data' => ['company' => ['name' => $co->trade_name ?: $co->legal_name, 'legal_name' => $co->legal_name, 'ruc' => trim((string) $co->ruc)],
+            'committee' => $c, 'meetings' => $rows]]);
+    }
+
     public function minutes(string $id): JsonResponse
     {
         $m = $this->meeting($id);
@@ -132,13 +151,13 @@ class CommitteeController extends Controller
             $mem->present = in_array((string) $mem->id, $present, true) || in_array((string) $mem->worker_id, $present, true);
         }
         $agreements = DB::select(
-            "select a.number, a.description, a.due_on, a.status, coalesce(w.full_name, u.full_name) as responsible
+            'select a.number, a.description, a.due_on, a.status, coalesce(w.full_name, u.full_name) as responsible
                from meeting_agreements a left join workers w on w.id = a.responsible_worker_id left join users u on u.id = a.responsible_user_id
-              where a.meeting_id = ? and a.deleted_at is null order by a.number nulls last, a.created_at", [$m->id]);
+              where a.meeting_id = ? and a.deleted_at is null order by a.number nulls last, a.created_at', [$m->id]);
         $signatures = DB::select(
             "select s.id, s.signer_name, s.signed_at, s.method, k.mime_type, encode(k.image, 'base64') as image
                from signatures s left join signature_strokes k on k.signature_id = s.id
-              where s.subject_type = 'committee_meetings' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at", [$m->id]);
+              where s.subject_type = 'committee_meetings' and s.subject_id = ? and ".SignatureService::valid('s').' order by s.signed_at', [$m->id]);
         foreach ($signatures as $s) {
             $s->image = $s->image ? 'data:'.$s->mime_type.';base64,'.str_replace(["\n", "\r"], '', $s->image) : null;
             unset($s->mime_type);
@@ -158,7 +177,7 @@ class CommitteeController extends Controller
                 // El acta se redacta en el editor del registro; aquí se muestra como texto (sin HTML) para imprimir.
                 'minutes_text' => $m->minutes_html ? trim(html_entity_decode(strip_tags(preg_replace('/<(br|\/p|\/li|\/h\d)\s*\/?>/i', "\n", (string) $m->minutes_html)), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : null,
                 // Y con su formato (títulos, listas, negrita), limpio, para la vista del acta.
-                'minutes_html' => $m->minutes_html ? \App\Core\Support\RichText::clean((string) $m->minutes_html) : null,
+                'minutes_html' => $m->minutes_html ? RichText::clean((string) $m->minutes_html) : null,
                 'has_minutes_file' => (bool) $m->minutes_file_id,
             ],
             'members' => array_map(fn ($x) => ['id' => $x->id, 'name' => $x->full_name, 'role' => self::ROLE[$x->role_in_committee] ?? $x->role_in_committee,

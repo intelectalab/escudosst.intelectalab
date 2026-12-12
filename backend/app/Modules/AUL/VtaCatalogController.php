@@ -12,7 +12,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Catálogo público de cursos de una empresa (VTA · SCR-VTA-12, 15 y 16), sin sesión y con límite de uso por IP:
@@ -33,7 +35,7 @@ use Illuminate\Support\Str;
  */
 class VtaCatalogController extends Controller
 {
-    public function index(string $catalog): \Symfony\Component\HttpFoundation\Response
+    public function index(string $catalog): Response
     {
         return $this->inCatalog($catalog, function (object $c) {
             $offers = DB::select(
@@ -49,7 +51,7 @@ class VtaCatalogController extends Controller
         });
     }
 
-    public function show(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
+    public function show(Request $request, string $catalog, string $offer): Response
     {
         $preview = $request->query('vista_previa');
 
@@ -90,9 +92,34 @@ class VtaCatalogController extends Controller
         });
     }
 
-    public function order(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
+    public function order(Request $request, string $catalog, string $offer): Response
     {
-        $d = $request->validate([
+        $d = $this->buyer($request);
+
+        return $this->inCatalog($catalog, fn (object $c) => $this->place($c, $d, [['offer' => $offer, 'seats' => $d['seats'] ?? null]], $request));
+    }
+
+    /**
+     * VTA-05 (SCR-VTA-16 «Carrito y pago»): un pedido con varios cursos. POST /public/courses/{catalog}/cart
+     * {items: [{offer, seats?}], datos del comprador, coupon_code?}. Cada curso es una línea del pedido con su aforo y su precio; el
+     * cupón se aplica a la primera línea donde vale. Al confirmarse el pago se matricula en cada curso (como con un solo curso).
+     */
+    public function cart(Request $request, string $catalog): Response
+    {
+        $d = $this->buyer($request);
+        $items = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:10'],
+            'items.*.offer' => ['required', 'string', 'max:120', 'distinct'],
+            'items.*.seats' => ['nullable', 'integer', 'min:1', 'max:500'],
+        ], ['items.required' => 'El carrito está vacío.', 'items.max' => 'Hasta 10 cursos por pedido.', 'items.*.offer.distinct' => 'Ese curso ya está en el carrito.'])['items'];
+
+        return $this->inCatalog($catalog, fn (object $c) => $this->place($c, $d, $items, $request));
+    }
+
+    /** Datos del comprador y aceptaciones (mismas reglas para un curso o el carrito). */
+    private function buyer(Request $request): array
+    {
+        return $request->validate([
             'buyer_type' => ['required', 'in:person,company'],
             'document_type' => ['required_if:buyer_type,person', 'nullable', 'in:DNI,CE,PTP,PASSPORT'],
             'document_number' => ['required_if:buyer_type,person', 'nullable', 'string', 'min:6', 'max:20', 'regex:/^[A-Za-z0-9]+$/'],
@@ -118,56 +145,89 @@ class VtaCatalogController extends Controller
             'privacy_consent.accepted' => 'Para comprar, acepta el tratamiento de tus datos.',
             'terms_accepted.accepted' => 'Para comprar, acepta las condiciones de compra y la política de reembolso del curso.',
         ]);
+    }
 
-        return $this->inCatalog($catalog, function (object $c) use ($d, $offer, $request) {
-            $o = $this->findOffer($offer);
-            $key = $d['idempotency_key'] ?? (string) Str::uuid();
-            // Doble clic o reintento: devuelve el mismo pedido, sin crear otro.
-            if ($prev = DB::selectOne('select order_number, total, expires_at from orders where idempotency_key = ?', [$key])) {
-                return $this->orderResponse($c, $prev, 200);
-            }
-            $company = $d['buyer_type'] === 'company';
-            $qty = $company ? (int) ($d['seats'] ?? max(1, (int) $o->min_company_seats)) : 1;
+    /** Crea el pedido con sus líneas. @param list<array{offer: string, seats?: int|null}> $lines */
+    private function place(object $c, array $d, array $lines, Request $request): Response
+    {
+        $key = $d['idempotency_key'] ?? (string) Str::uuid();
+        // Doble clic o reintento: devuelve el mismo pedido, sin crear otro.
+        if ($prev = DB::selectOne('select order_number, total, expires_at from orders where idempotency_key = ?', [$key])) {
+            return $this->orderResponse($c, $prev, 200);
+        }
+        $company = $d['buyer_type'] === 'company';
+        $rows = [];
+        foreach ($lines as $line) {
+            $o = $this->findOffer((string) $line['offer']);
+            $qty = $company ? (int) ($line['seats'] ?? max(1, (int) $o->min_company_seats)) : 1;
             if ($company && ! $o->allows_company_purchase) {
-                $this->fail('buyer_type', 'Este curso no se vende como cupos para empresas.');
+                $this->fail('buyer_type', "«{$o->title}» no se vende como cupos para empresas.");
             }
             if ($company && $o->min_company_seats && $qty < (int) $o->min_company_seats) {
-                $this->fail('seats', "La compra para empresas es desde {$o->min_company_seats} cupos.");
+                $this->fail('seats', "«{$o->title}»: la compra para empresas es desde {$o->min_company_seats} cupos.");
             }
             // El aforo cuenta lo vendido y lo reservado por pedidos pendientes que aún no vencen (RN-VTA-12).
             if ($o->seats_total && (int) $o->seats_left < $qty) {
-                $this->fail('seats', (int) $o->seats_left > 0 ? "Solo quedan {$o->seats_left} cupos." : 'Ya no quedan cupos en este curso.');
+                $this->fail('seats', (int) $o->seats_left > 0 ? "«{$o->title}»: solo quedan {$o->seats_left} cupos." : "«{$o->title}»: ya no quedan cupos.");
             }
-
             $unit = (float) ($o->sale_price ?? $o->list_price);
-            $gross = round($unit * $qty, 2);
-            $cp = VtaSales::coupon($d['coupon_code'] ?? null, $o, $gross, $d['email'], $company ? $d['ruc'] : strtoupper((string) $d['document_number']));
-            ['total' => $total, 'subtotal' => $sub, 'igv' => $igv] = VtaSales::amounts($o, $gross - $cp['discount']);
-            $n = (int) DB::selectOne('select count(*) + 1 as n from orders')->n;
-            do {
-                $number = sprintf('PED-%s-%05d', date('Y'), $n++);
-            } while (DB::selectOne('select 1 as ok from orders where order_number = ? and deleted_at is null', [$number]));
-            $name = $company ? $d['legal_name'] : trim($d['first_name'].' '.$d['last_name']);
-            $learner = $company ? null : $this->learner($c->company_id, $d);
-            // Copia de lo que acepta el comprador: la frase de la casilla y la política de reembolso de la oferta hoy.
-            $terms = self::termsText($c->name, $o->title, $o->refund_policy);
+            $rows[] = ['offer' => $o, 'qty' => $qty, 'unit' => $unit, 'gross' => round($unit * $qty, 2), 'discount' => 0.0];
+        }
+        // Un cupón por pedido: se aplica a la primera línea donde vale (con una sola línea, igual que antes).
+        $couponId = null;
+        if (trim((string) ($d['coupon_code'] ?? '')) !== '') {
+            $error = null;
+            foreach ($rows as $i => $r) {
+                try {
+                    $cp = VtaSales::coupon($d['coupon_code'], $r['offer'], $r['gross'], $d['email'], $company ? $d['ruc'] : strtoupper((string) $d['document_number']));
+                    $rows[$i]['discount'] = $cp['discount'];
+                    $couponId = $cp['coupon_id'];
+                    $error = null;
+                    break;
+                } catch (ApiProblem $e) {
+                    $error = $e;
+                }
+            }
+            if ($error) {
+                throw $error;
+            }
+        }
+        $totals = ['total' => 0.0, 'subtotal' => 0.0, 'igv' => 0.0, 'discount' => 0.0];
+        foreach ($rows as $i => $r) {
+            $rows[$i]['amounts'] = VtaSales::amounts($r['offer'], $r['gross'] - $r['discount']);
+            $totals['total'] += $rows[$i]['amounts']['total'];
+            $totals['subtotal'] += $rows[$i]['amounts']['subtotal'];
+            $totals['igv'] += $rows[$i]['amounts']['igv'];
+            $totals['discount'] += $r['discount'];
+        }
+        $n = (int) DB::selectOne('select count(*) + 1 as n from orders')->n;
+        do {
+            $number = sprintf('PED-%s-%05d', date('Y'), $n++);
+        } while (DB::selectOne('select 1 as ok from orders where order_number = ? and deleted_at is null', [$number]));
+        $name = $company ? $d['legal_name'] : trim($d['first_name'].' '.$d['last_name']);
+        $learner = $company ? null : $this->learner($c->company_id, $d);
+        // Copia de lo que acepta el comprador: la frase de la casilla y la política de reembolso de cada curso hoy.
+        $terms = implode("\n\n---\n\n", array_map(fn ($r) => self::termsText($c->name, $r['offer']->title, $r['offer']->refund_policy), $rows));
 
-            $id = DB::selectOne(
-                "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_phone,
-                    buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at, terms_accepted_text, terms_accepted_sha256)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now(), ?, sha256(convert_to(?, 'UTF8'))) returning id",
-                [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
-                    mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
-                    $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, $key, VtaSales::ttlMinutes(), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), $terms, $terms]
-            )->id;
+        $id = DB::selectOne(
+            "insert into orders (company_id, order_number, external_learner_id, buyer_type, buyer_document_type, buyer_document_number, buyer_name, buyer_email, buyer_phone,
+                buyer_ruc, buyer_legal_name, billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, customer_ip_hash, terms_accepted_at, terms_accepted_text, terms_accepted_sha256)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now(), ?, sha256(convert_to(?, 'UTF8'))) returning id",
+            [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
+                mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
+                $couponId, round($totals['discount'], 2), round($totals['subtotal'], 2), round($totals['igv'], 2), round($totals['total'], 2), $key, VtaSales::ttlMinutes(),
+                hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), $terms, $terms]
+        )->id;
+        foreach ($rows as $r) {
             DB::insert(
                 'insert into order_items (company_id, order_id, course_offer_id, course_id, description, item_type, quantity, unit_price, discount_amount, subtotal, igv_amount, total)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$c->company_id, $id, $o->id, $o->course_id, mb_substr($o->title, 0, 300), $company ? 'license' : 'individual', $qty, $unit, $cp['discount'], $sub, $igv, $total]
+                [$c->company_id, $id, $r['offer']->id, $r['offer']->course_id, mb_substr($r['offer']->title, 0, 300), $company ? 'license' : 'individual', $r['qty'], $r['unit'],
+                    $r['discount'], $r['amounts']['subtotal'], $r['amounts']['igv'], $r['amounts']['total']]
             );
+        }
 
-            return $this->orderResponse($c, DB::selectOne('select order_number, total, discount_total, expires_at from orders where id = ?', [$id]), 201);
-        });
+        return $this->orderResponse($c, DB::selectOne('select order_number, total, discount_total, expires_at from orders where id = ?', [$id]), 201);
     }
 
     /** Texto que acepta el comprador en el carrito (se guarda en el pedido con su huella). */
@@ -217,7 +277,7 @@ class VtaCatalogController extends Controller
      * Ubica la empresa del catálogo (la tabla companies no se lee sin sesión: se consulta con el rol de plataforma solo
      * su nombre y si VTA está activo) y ejecuta con el contexto RLS de esa empresa.
      */
-    private function inCatalog(string $catalog, callable $fn): \Symfony\Component\HttpFoundation\Response
+    private function inCatalog(string $catalog, callable $fn): Response
     {
         $ref = strtolower($catalog);
         $isId = Str::isUuid($ref);
@@ -271,7 +331,7 @@ class VtaCatalogController extends Controller
      * GET /public/courses/{catalog}/{offer}/image — imagen de la oferta (SCR-VTA-03) para el catálogo público. Solo de
      * ofertas a la venta (o con el código de vista previa) y solo si el archivo es una imagen.
      */
-    public function image(Request $request, string $catalog, string $offer): \Symfony\Component\HttpFoundation\Response
+    public function image(Request $request, string $catalog, string $offer): Response
     {
         $preview = $request->query('vista_previa');
 
@@ -279,7 +339,7 @@ class VtaCatalogController extends Controller
             $o = $this->findOffer($offer, is_string($preview) ? $preview : null);
             $f = $o->image_file_id ? DB::selectOne("select bucket, object_key, mime_type from files where id = ? and deleted_at is null and status = 'available' and not is_medical
                                                       and mime_type in ('image/png', 'image/jpeg', 'image/webp')", [$o->image_file_id]) : null;
-            $bytes = $f ? \Illuminate\Support\Facades\Storage::disk($f->bucket)->get($f->object_key) : null;
+            $bytes = $f ? Storage::disk($f->bucket)->get($f->object_key) : null;
             if ($bytes === null) {
                 throw ApiProblem::notFound('Este curso no tiene imagen.');
             }

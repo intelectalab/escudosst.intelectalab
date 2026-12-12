@@ -51,7 +51,7 @@ import { ObsModule } from "@/components/modules/ObsModule";
 import { RebaForm } from "@/components/modules/RebaForm";
 import { PolOverview } from "@/components/modules/PolOverview";
 import { PreExecution } from "@/components/modules/PreExecution";
-import { EppPanel, InsDashboard } from "@/components/modules/FieldPanels";
+import { EppPanel, InsDashboard, InsSeries } from "@/components/modules/FieldPanels";
 import { RisOverview } from "@/components/modules/RisOverview";
 import { PlaWizard } from "@/components/modules/PlaWizard";
 import { AuiTools } from "@/components/modules/AuiTools";
@@ -256,6 +256,7 @@ export default function ModulePage() {
         <div className="space-y-6">
           {m.code === "EPP" && m.mode !== "read_only" && <EppQuick />}
           {m.code === "EPP" ? <EppPanel readOnly={m.mode === "read_only"} /> : <InsDashboard />}
+          {m.code === "INS" && m.mode !== "read_only" && <InsSeries />}
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>
       ) : m.code === "PRE" || m.code === "RIS" ? (

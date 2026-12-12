@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import type { Election } from "./ComElection";
 import { fmtDateTime } from "./ComElection";
-import { MinutesPaper, SignatureGrid, type Minutes } from "./ComModule";
+import { fmtDate, MinutesPaper, SignatureGrid, type Minutes } from "./ComModule";
 import { BrandFooter, BrandLogo, useBrand } from "./FieldReports";
 
 function useSheet<T>(path: string) {
@@ -111,6 +111,49 @@ export function MeetingMinutesSheet({ id }: { id: string }) {
         <SignatureGrid d={data} />
       </div>
       <p className="pt-4 text-xs text-gray-500">Generada el {fmtDateTime(new Date().toISOString())} · {data.company.name}</p>
+    </Sheet>
+  );
+}
+
+type Book = { company: { name: string; legal_name: string; ruc: string }; committee: { id: string; name: string; committee_type: string; period_start_on: string; period_end_on: string };
+  meetings: { id: string; number: number | null; meeting_type: string; held_at: string }[] };
+
+/**
+ * COM-05 · Libro de actas (RN-COM-09: actas firmadas numeradas correlativamente): portada y todas las actas firmadas del comité en
+ * un solo documento, cada una en hoja nueva y con el folio impreso en cada página.
+ */
+export function MinutesBookSheet({ committeeId }: { committeeId: string }) {
+  const { data, error } = useSheet<Book>(`/com/committees/${committeeId}/minutes-book`);
+  const [acts, setActs] = useState<Minutes[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    Promise.all(data.meetings.map((m) => api<{ data: Minutes }>(`/com/meetings/${m.id}/minutes`, { withCompany: true }).then((r) => r.data)))
+      .then(setActs).catch((e: ApiError) => setErr(e.detail ?? e.title));
+  }, [data]);
+  if (error || err) return <p className="p-8">{error ?? err}</p>;
+  if (!data || !acts) return <p className="p-8">Preparando el libro de actas…</p>;
+  const who = data.committee.committee_type === "supervisor" ? "Supervisor" : "Comité";
+  return (
+    <Sheet>
+      <style>{`@page { @bottom-right { content: "Folio " counter(page) " de " counter(pages); font-size: 9pt; color: #555 } } .book-act { break-before: page }`}</style>
+      <div className="space-y-2 py-10 text-center">
+        <p className="text-xl font-bold uppercase">Libro de actas del {who} de Seguridad y Salud en el Trabajo</p>
+        <p className="text-sm">{data.company.legal_name} · RUC {data.company.ruc}</p>
+        <p className="text-sm">{data.committee.name} · Mandato del {fmtDate(data.committee.period_start_on)} al {fmtDate(data.committee.period_end_on)}</p>
+        <p className="text-sm">{acts.length} acta(s) firmada(s), numeradas correlativamente.</p>
+      </div>
+      {acts.length === 0 && <p className="text-center text-sm text-gray-600">Aún no hay actas firmadas en este comité.</p>}
+      {acts.map((a) => (
+        <div key={a.meeting.id} className="book-act space-y-4">
+          <MinutesPaper d={a} />
+          <div>
+            <p className="mb-2 text-sm font-bold">Firmas</p>
+            <SignatureGrid d={a} />
+          </div>
+        </div>
+      ))}
+      <p className="pt-4 text-xs text-gray-500">Generado el {fmtDateTime(new Date().toISOString())} · {data.company.name}</p>
     </Sheet>
   );
 }

@@ -195,6 +195,13 @@ function CommitteeTabs({ tab, readOnly }: { tab: "committee" | "meetings"; readO
           </div>
         </div>
       ) : (
+        <div className="space-y-2">
+        {/* COM-05: libro de actas foliado (todas las actas firmadas en un solo PDF). */}
+        <div className="flex justify-end">
+          <a href={`/imprimir/libro-actas/${c.id}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand">
+            Libro de actas (PDF)
+          </a>
+        </div>
         <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line bg-bg text-xs font-semibold text-muted">
@@ -220,6 +227,7 @@ function CommitteeTabs({ tab, readOnly }: { tab: "committee" | "meetings"; readO
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
       {acta && <MeetingActa id={acta} readOnly={readOnly} onClose={() => { setActa(null); load(); }} />}

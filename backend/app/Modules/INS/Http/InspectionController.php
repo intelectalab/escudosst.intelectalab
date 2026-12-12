@@ -49,6 +49,7 @@ class InspectionController extends Controller
     public function action(Request $request, string $finding): JsonResponse
     {
         Scope::assertRow('findings', $finding);
+
         return response()->json(['data' => $this->service->actionFromFinding($finding, $request->all())], 201);
     }
 }

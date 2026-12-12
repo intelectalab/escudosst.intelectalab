@@ -18049,3 +18049,32 @@ ALTER TABLE change_requests ADD COLUMN IF NOT EXISTS pets_review text CHECK (pet
 ALTER TABLE change_requests ADD COLUMN IF NOT EXISTS training_review text CHECK (training_review IN ('updated', 'not_applicable'));
 COMMENT ON COLUMN change_requests.pets_review IS 'MOC-03: PETS actualizados al cerrar el cambio (updated / not_applicable)';
 COMMENT ON COLUMN change_requests.training_review IS 'MOC-03: capacitaciones actualizadas al cerrar el cambio (updated / not_applicable)';
+
+-- 2026_12_11_000300_first_aid_kit_movements: EQE-03, consumos y reposiciones de los ítems del botiquín.
+CREATE TABLE IF NOT EXISTS first_aid_kit_movements (
+    id uuid not null default uuidv7(),
+    company_id uuid not null references companies (id),
+    kit_id uuid not null,
+    item_id uuid not null,
+    movement_type text not null check (movement_type in ('consumption', 'replenishment')),
+    quantity numeric(12,2) not null check (quantity > 0),
+    quantity_after numeric(12,2) not null check (quantity_after >= 0),
+    reason text,
+    expires_on date,
+    lot text,
+    moved_at timestamptz not null default now(),
+    created_at timestamptz not null default now(),
+    created_by uuid references users (id),
+    primary key (id),
+    constraint fk_first_aid_kit_movements_kit foreign key (company_id, kit_id) references first_aid_kits (company_id, id),
+    constraint fk_first_aid_kit_movements_item foreign key (company_id, item_id) references first_aid_kit_items (company_id, id)
+);
+ALTER TABLE first_aid_kit_movements OWNER TO escudo_owner;
+COMMENT ON TABLE first_aid_kit_movements IS '[EQE] Consumos y reposiciones de los ítems del botiquín (EQE-03)';
+CREATE INDEX IF NOT EXISTS idx_first_aid_kit_movements_item ON first_aid_kit_movements (item_id, moved_at desc);
+ALTER TABLE first_aid_kit_movements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE first_aid_kit_movements FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rls_first_aid_kit_movements_company ON first_aid_kit_movements;
+CREATE POLICY rls_first_aid_kit_movements_company ON first_aid_kit_movements USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+GRANT SELECT, INSERT ON first_aid_kit_movements TO escudo_app;
+GRANT SELECT, INSERT ON first_aid_kit_movements TO escudo_definer;

@@ -3,9 +3,13 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
+use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\Video\Videos;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +50,7 @@ class AulAdminController extends Controller
         $this->staff();
         $trainer = $this->trainerFilter('c.id');
         // Alcance por sede/área: las matrículas se cuentan por el trabajador (los participantes externos cuentan para todos).
-        $scope = \App\Core\Auth\Scope::andWorker('e.worker_id');
+        $scope = Scope::andWorker('e.worker_id');
         $courses = DB::select(
             "select c.id, c.code, c.title, c.category, c.hours, c.status, c.sequential, c.public_verification_enabled, c.certificate_enabled, c.passing_score,
                     c.max_attempts, c.completion_commitment, g.name as scale_name,
@@ -82,7 +86,7 @@ class AulAdminController extends Controller
                              where e.deleted_at is null and e.status <> 'cancelled'{$scope}{$in} group by 1 order by 4 desc limit 30", $ids));
         }
         // SCR-AUL-01: cursos por vencer sin completar (fecha límite o fin del acceso dentro de course_due_notice_days, como el aviso).
-        $days = max(0, (int) \App\Core\Support\LegalParams::number('course_due_notice_days', 7));
+        $days = max(0, (int) LegalParams::number('course_due_notice_days', 7));
         $due = "least(e.due_on, (e.access_until at time zone 'America/Lima')::date)";
         $dueSoon = DB::select(
             "select c.id, c.code, c.title, count(*) as pending, min({$due}) as first_due
@@ -308,13 +312,16 @@ class AulAdminController extends Controller
             'is_required' => $d['is_required'] ?? true, 'duration_minutes' => $d['duration_minutes'] ?? null];
         switch ($d['lesson_type']) {
             case 'text':
-                $values['content_html'] = \App\Core\Support\RichText::cleanOrNull($d['content_html']);
+                $values['content_html'] = RichText::cleanOrNull($d['content_html']);
                 break;
             case 'video':
-                if (! preg_match('~^(?:https://(?:www\.|player\.)?vimeo\.com/(?:video/)?)?(\d{5,12})(?:[/?#].*)?$~', trim($d['video_url']), $m)) {
-                    $this->fail('video_url', 'No reconocemos ese video de Vimeo: pega el enlace (https://vimeo.com/123456789) o su número.');
+                // AUL-T01: el proveedor de video va detrás de la interfaz VideoProvider (docs/09 §10; hoy Vimeo).
+                $video = Videos::default();
+                $videoId = $video->parse((string) $d['video_url']);
+                if ($videoId === null) {
+                    $this->fail('video_url', $video->invalidMessage());
                 }
-                $values += ['video_provider' => 'vimeo', 'video_external_id' => $m[1], 'min_view_pct' => $d['min_view_pct'] ?? 90];
+                $values += ['video_provider' => $video->code(), 'video_external_id' => $videoId, 'min_view_pct' => $d['min_view_pct'] ?? 90];
                 break;
             case 'document':
                 $values['file_id'] = $d['file_id'];
@@ -407,7 +414,7 @@ class AulAdminController extends Controller
             throw new ApiProblem(409, 'conflict', 'Curso en borrador', 'Publica el curso antes de matricular.');
         }
         TrainerAccess::require($id, 'can_enroll', 'No tienes permiso para matricular en este curso.');
-        $where = ["w.deleted_at is null", "w.status = 'active'"];
+        $where = ['w.deleted_at is null', "w.status = 'active'"];
         $bind = [];
         if (! empty($d['worker_ids'])) {
             $where[] = 'w.id in ('.implode(',', array_fill(0, count($d['worker_ids']), '?')).')';
@@ -574,6 +581,7 @@ class AulAdminController extends Controller
     /**
      * M-AUL §11 «Conversión de recomendaciones»: embudo por fuente (regla, manual, IA), regla, curso, canal, área y empresa compradora,
      * con la tasa de matrícula o compra (convertidas / enviadas) y los descartes.
+     *
      * @return array<string, list<array<string, mixed>>>
      */
     public static function funnelBreakdown(): array
@@ -593,7 +601,7 @@ class AulAdminController extends Controller
                    left join recommendation_rules rr on rr.id = r.rule_id left join workers w on w.id = r.worker_id
                    left join areas a on a.id = coalesce(r.target_area_id, w.current_area_id)
                    left join external_learners xl on xl.id = r.external_learner_id
-                  where r.deleted_at is null".\App\Core\Auth\Scope::andSql('w.current_site_id', 'coalesce(r.target_area_id, w.current_area_id)').' group by 1 order by count(*) desc, 2');
+                  where r.deleted_at is null".Scope::andSql('w.current_site_id', 'coalesce(r.target_area_id, w.current_area_id)').' group by 1 order by count(*) desc, 2');
             $out[$dim] = array_map(function ($r) use ($dim, $names, $empty) {
                 $sent = (int) $r->sent;
 
@@ -619,7 +627,9 @@ class AulAdminController extends Controller
         if ($c->status !== 'published') {
             $this->fail('course_id', 'Solo se recomiendan cursos publicados.');
         }
-        [$col, $val] = match ($d['target_scope']) { 'person' => ['w.id', $d['worker_id']], 'position' => ['w.current_position_id', $d['position_id']], default => ['w.current_area_id', $d['area_id']] };
+        [$col, $val] = match ($d['target_scope']) {
+            'person' => ['w.id', $d['worker_id']], 'position' => ['w.current_position_id', $d['position_id']], default => ['w.current_area_id', $d['area_id']]
+        };
         $workers = array_column(DB::select("select w.id from workers w where w.deleted_at is null and w.status = 'active' and {$col} = ?", [$val]), 'id');
         $enrolled = array_column(DB::select("select worker_id from course_enrollments where course_id = ? and deleted_at is null and status <> 'cancelled' and worker_id is not null", [$c->id]), 'worker_id');
         $approved = array_column(DB::select("select worker_id from training_certificates where course_id = ? and deleted_at is null and status = 'validated' and worker_id is not null

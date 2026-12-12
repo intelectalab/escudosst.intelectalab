@@ -3,10 +3,15 @@
 namespace App\Modules\INS\Http;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -18,6 +23,48 @@ use Illuminate\Support\Str;
  */
 class InsToolsController extends Controller
 {
+    /** Meses (o semanas) entre una inspección y la siguiente, por frecuencia. */
+    private const FREQ = ['weekly' => '1 week', 'biweekly' => '2 weeks', 'monthly' => '1 month', 'bimonthly' => '2 months', 'quarterly' => '3 months', 'semiannual' => '6 months'];
+
+    /**
+     * INS-03 (SCR-INS-01 «Programa de inspecciones»): programa de una vez una inspección que se repite por sede, área y responsable con
+     * una frecuencia. Crea cada inspección «programada» con el mismo motor de registros (mismas reglas y avisos).
+     * POST /ins/inspections/series {title, inspection_type, site_id, area_id?, template_id?, inspector_user_id?, start_on, frequency, occurrences}
+     */
+    public function series(Request $request, RecordsService $records): JsonResponse
+    {
+        $d = $request->validate([
+            'title' => ['required', 'string', 'max:200'],
+            'inspection_type' => ['required', 'string', 'max:40'],
+            'site_id' => ['required', 'uuid'],
+            'area_id' => ['nullable', 'uuid'],
+            'template_id' => ['nullable', 'uuid'],
+            'inspector_user_id' => ['nullable', 'uuid'],
+            'start_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'frequency' => ['required', 'in:'.implode(',', array_keys(self::FREQ))],
+            'occurrences' => ['required', 'integer', 'min:2', 'max:52'],
+        ], ['start_on.after_or_equal' => 'La primera inspección no puede ser en el pasado.', 'occurrences.max' => 'Hasta 52 inspecciones por programación.',
+            'occurrences.min' => 'Para una sola inspección usa «Nueva inspección».', 'frequency.in' => 'Elige la frecuencia de la lista.']);
+        $res = Registry::resource('INS', 'inspections');
+        $records->authorize($res, 'create');
+        $ids = DB::transaction(function () use ($d, $records, $res) {
+            $out = [];
+            $date = Carbon::parse($d['start_on']);
+            for ($i = 0; $i < $d['occurrences']; $i++) {
+                $out[] = $records->create($res, array_filter([
+                    'title' => $d['title'], 'inspection_type' => $d['inspection_type'], 'site_id' => $d['site_id'], 'area_id' => $d['area_id'] ?? null,
+                    'template_id' => $d['template_id'] ?? null, 'inspector_user_id' => $d['inspector_user_id'] ?? null,
+                    'scheduled_on' => $date->toDateString(), 'status' => 'scheduled',
+                ], fn ($v) => $v !== null))['id'];
+                $date = $date->copy()->add(self::FREQ[$d['frequency']]);
+            }
+
+            return $out;
+        });
+
+        return response()->json(['data' => ['created' => count($ids), 'ids' => $ids, 'last_on' => DB::selectOne('select max(scheduled_on)::text as d from inspections where id = any(?::uuid[])', ['{'.implode(',', $ids).'}'])->d]], 201);
+    }
+
     public function newVersion(string $id): JsonResponse
     {
         if (! in_array('ins.inspection_templates.create', Permissions::effective(), true)) {
@@ -37,11 +84,11 @@ class InsToolsController extends Controller
             $new = DB::selectOne(
                 "insert into inspection_templates (company_id, code, name, inspection_type, sector, sector_pack_id, version_number, description, scoring_method, requires_signature, status, previous_template_id, created_by, updated_by)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?) returning id",
-                [app(\App\Core\Tenancy\CompanyContext::class)->companyId, $t->code, $t->name, $t->inspection_type, $t->sector, $t->sector_pack_id, $n, $t->description, $t->scoring_method, $t->requires_signature, $t->id, $uid, $uid])->id;
+                [app(CompanyContext::class)->companyId, $t->code, $t->name, $t->inspection_type, $t->sector, $t->sector_pack_id, $n, $t->description, $t->scoring_method, $t->requires_signature, $t->id, $uid, $uid])->id;
             DB::insert(
                 'insert into inspection_template_items (company_id, template_id, section, item_code, question, answer_type, weight, is_critical, requires_photo_on_fail, legal_reference, sort_order, created_by, updated_by)
                  select ?, ?, section, item_code, question, answer_type, weight, is_critical, requires_photo_on_fail, legal_reference, sort_order, ?, ?
-                   from inspection_template_items where template_id = ? and deleted_at is null', [app(\App\Core\Tenancy\CompanyContext::class)->companyId, $new, $uid, $uid, $t->id]);
+                   from inspection_template_items where template_id = ? and deleted_at is null', [app(CompanyContext::class)->companyId, $new, $uid, $uid, $t->id]);
 
             return response()->json(['data' => ['id' => $new, 'version_number' => $n]], 201);
         });
@@ -62,8 +109,8 @@ class InsToolsController extends Controller
                     round(avg(i.score_pct) filter (where i.status in ('completed', 'signed', 'closed')), 1) as avg_score,
                     count(*) filter (where exists (select 1 from inspection_answers x where x.inspection_id = i.id and x.deleted_at is null and x.is_critical and x.is_compliant = false)) as critical
                from inspections i left join areas a on a.id = i.area_id left join sites s on s.id = i.site_id
-              where i.deleted_at is null and extract(year from coalesce(i.scheduled_on, i.created_at::date)) = ?".\App\Core\Auth\Scope::andSql('i.site_id', 'i.area_id')."
-              group by a.name, s.name order by s.name nulls last, a.name nulls last", [$today, $today, $year]);
+              where i.deleted_at is null and extract(year from coalesce(i.scheduled_on, i.created_at::date)) = ?".Scope::andSql('i.site_id', 'i.area_id').'
+              group by a.name, s.name order by s.name nulls last, a.name nulls last', [$today, $today, $year]);
         foreach ($rows as $r) {
             $r->due = (int) $r->due;
             $r->done = (int) $r->done;

@@ -9,6 +9,7 @@ import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
 import { ReportButton } from "./CtrExtras";
+import { RefSelect } from "./RefSelect";
 
 type W = { worker_id: string; name: string; position_id: string; compliant: boolean; pct: number; items: { ppe_item_id: string; item: string; state: "ok" | "expired" | "missing" }[] };
 type Matrix = { positions: { position_id: string; position: string; items: { ppe_item_id: string; item: string; quantity: number; mandatory: boolean }[] }[]; workers: W[]; compliance: number | null };
@@ -132,5 +133,63 @@ export function InsDashboard() {
         ))}</tbody>
       </table>
     </Card>
+  );
+}
+
+const INS_TYPES: [string, string][] = [["planned", "Planificada"], ["housekeeping", "Orden y limpieza"], ["ppe", "EPP"], ["emergency_equipment", "Equipos de emergencia"],
+  ["first_aid", "Primeros auxilios"], ["pre_use", "Previa al uso"], ["vehicle", "Vehículo"], ["tool", "Herramienta"], ["other", "Otro"]];
+const FREQS: [string, string][] = [["weekly", "Cada semana"], ["biweekly", "Cada 2 semanas"], ["monthly", "Cada mes"], ["bimonthly", "Cada 2 meses"], ["quarterly", "Cada 3 meses"], ["semiannual", "Cada 6 meses"]];
+
+/** INS-03 (SCR-INS-01): programa de una vez una inspección que se repite por sede, área y responsable con una frecuencia. */
+export function InsSeries() {
+  const [open, setOpen] = useState(false);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  const [f, setF] = useState({ title: "", inspection_type: "planned", site_id: "", area_id: "", template_id: "", inspector_user_id: "", start_on: today, frequency: "monthly", occurrences: "12" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ data: { created: number; last_on: string } }>("/ins/inspections/series", { method: "POST", withCompany: true,
+        body: { ...f, occurrences: Number(f.occurrences), area_id: f.area_id || null, template_id: f.template_id || null, inspector_user_id: f.inspector_user_id || null } });
+      setMsg({ ok: true, text: `Se programaron ${r.data.created} inspecciones, de la ${f.start_on.split("-").reverse().join("/")} a la ${r.data.last_on.split("-").reverse().join("/")}. Las ves en la lista de abajo.` });
+      setOpen(false);
+    } catch (e) {
+      const err = e as ApiError;
+      setMsg({ ok: false, text: err.errors ? Object.values(err.errors).flat()[0] : (err.detail ?? err.title) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span><b>Programar inspecciones que se repiten</b><span className="block text-xs text-muted">Por sede, área y responsable, con la frecuencia que elijas.</span></span>
+        {!open && <Button onClick={() => setOpen(true)}>Programar</Button>}
+      </div>
+      {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
+      {open && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-muted">Título<input className="input mt-1" maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ej.: Inspección mensual de extintores" /></label>
+          <label className="text-xs font-semibold text-muted">Tipo
+            <select className="input mt-1" value={f.inspection_type} onChange={(e) => setF({ ...f, inspection_type: e.target.value })}>{INS_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </label>
+          <RefSelect label="Sede" module="INS" table="inspections" field="site_id" value={f.site_id} onChange={(id) => setF({ ...f, site_id: id })} />
+          <RefSelect label="Área (opcional)" module="INS" table="inspections" field="area_id" value={f.area_id} onChange={(id) => setF({ ...f, area_id: id })} />
+          <RefSelect label="Plantilla (opcional)" module="INS" table="inspections" field="template_id" value={f.template_id} onChange={(id) => setF({ ...f, template_id: id })} />
+          <RefSelect label="Responsable (opcional)" module="INS" table="inspections" field="inspector_user_id" value={f.inspector_user_id} onChange={(id) => setF({ ...f, inspector_user_id: id })} />
+          <label className="text-xs font-semibold text-muted">Primera inspección<input className="input mt-1" type="date" min={today} value={f.start_on} onChange={(e) => setF({ ...f, start_on: e.target.value })} /></label>
+          <label className="text-xs font-semibold text-muted">Frecuencia
+            <select className="input mt-1" value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value })}>{FREQS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </label>
+          <label className="text-xs font-semibold text-muted">Cuántas veces<input className="input mt-1" type="number" min={2} max={52} value={f.occurrences} onChange={(e) => setF({ ...f, occurrences: e.target.value })} /></label>
+          <div className="flex items-end gap-2">
+            <Button variant="primary" loading={busy} disabled={!f.title.trim() || !f.site_id || !f.start_on} onClick={() => void save()}>Programar inspecciones</Button>
+            <Button onClick={() => setOpen(false)}>Cancelar</Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

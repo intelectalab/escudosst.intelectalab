@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\INS\Http\InspectionController;
+use App\Modules\INS\Http\InsToolsController;
 use Illuminate\Support\Facades\Route;
 
 // Ejecución de inspecciones y hallazgos (M-INS). El resto de registros: /records/INS/...
@@ -14,6 +15,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:INS'])->prefix('ins')->gro
 
 // Versiones de las plantillas y tablero por área (M-INS RN-INS-04).
 Route::middleware(['auth:sanctum', 'company', 'module:INS'])->prefix('ins')->group(function () {
-    Route::post('templates/{id}/new-version', [\App\Modules\INS\Http\InsToolsController::class, 'newVersion'])->whereUuid('id');
-    Route::get('dashboard', [\App\Modules\INS\Http\InsToolsController::class, 'dashboard']);
+    Route::post('templates/{id}/new-version', [InsToolsController::class, 'newVersion'])->whereUuid('id');
+    Route::get('dashboard', [InsToolsController::class, 'dashboard']);
+    Route::post('inspections/series', [InsToolsController::class, 'series'])->middleware('throttle:20,1');
 });

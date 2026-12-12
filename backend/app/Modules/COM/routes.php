@@ -11,6 +11,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:COM'])->prefix('com')->gro
     Route::get('committee', [CommitteeController::class, 'current'])->middleware('permission:com.committees.read');
     Route::post('meetings/{id}/notify', [CommitteeController::class, 'notify'])->whereUuid('id')->middleware('permission:com.committee_meetings.update');
     Route::get('meetings/{id}/minutes', [CommitteeController::class, 'minutes'])->whereUuid('id')->middleware('permission:com.committee_meetings.read');
+    Route::get('committees/{id}/minutes-book', [CommitteeController::class, 'minutesBook'])->whereUuid('id')->middleware('permission:com.committee_meetings.read');
     Route::post('meetings/{id}/attendance', [CommitteeController::class, 'attendance'])->whereUuid('id')->middleware('permission:com.committee_meetings.update');
     Route::post('meetings/{id}/request-signatures', [CommitteeController::class, 'requestSignatures'])->whereUuid('id')->middleware('permission:com.committee_meetings.update');
 

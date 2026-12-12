@@ -5,10 +5,11 @@
 // pendiente y la empresa lo confirma al recibir el pago; aquí no se piden datos de tarjeta.
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Check, Done, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { type CatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
+import { addToCart, CART_EVENT, cartItems, clearCart, removeFromCart, type CartItem } from "@/lib/courseCart";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 type Errors = Record<string, string[]>;
@@ -111,12 +112,70 @@ export function CatalogGrid({ catalog, offers }: { catalog: string; offers: Cata
   );
 }
 
-type Offer = { slug: string; price: number; allows_company_purchase: boolean; min_company_seats: number | null; seats_left: number | null };
+type Offer = { slug: string; title?: string; price: number; allows_company_purchase: boolean; min_company_seats: number | null; seats_left: number | null };
 type Placed = { order_number: string; total: number; discount?: number; expires_at: string | null; payment_instructions: string | null; online_payment?: { available: boolean; label?: string } };
 
 const onlyDigits = (v: string, max: number) => v.replace(/\D/g, "").slice(0, max);
 
-export function CoursePurchaseForm({ catalog, company, offer }: { catalog: string; company: string; offer: Offer }) {
+/** VTA-05: botón para sumar el curso al carrito y enlace al carrito con la cantidad de cursos. */
+export function AddToCart({ catalog, offer }: { catalog: string; offer: Offer & { title: string } }) {
+  const [items, setItems] = useState<CartItem[]>([]);
+  useEffect(() => {
+    const load = () => setItems(cartItems(catalog));
+    load();
+    window.addEventListener(CART_EVENT, load);
+    return () => window.removeEventListener(CART_EVENT, load);
+  }, [catalog]);
+  const inCart = items.some((i) => i.slug === offer.slug);
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+      {inCart ? <span className="font-semibold text-[var(--site-navy-title)]">Este curso está en tu carrito.</span> : (
+        <button type="button" className="site-btn site-btn-secondary" onClick={() => addToCart(catalog, { slug: offer.slug, title: offer.title, price: offer.price, allows_company_purchase: offer.allows_company_purchase, min_company_seats: offer.min_company_seats })}>
+          Agregar al carrito
+        </button>
+      )}
+      {items.length > 0 && <Link className="font-semibold text-[var(--site-action)]" href={`/cursos/${encodeURIComponent(catalog)}/carrito`}>Ver carrito ({items.length})</Link>}
+    </div>
+  );
+}
+
+/** VTA-05 (SCR-VTA-16 «Carrito y pago»): los cursos elegidos y un solo pedido para todos. */
+export function CourseCart({ catalog, company }: { catalog: string; company: string }) {
+  const [items, setItems] = useState<CartItem[] | null>(null);
+  useEffect(() => {
+    const load = () => setItems(cartItems(catalog));
+    load();
+    window.addEventListener(CART_EVENT, load);
+    return () => window.removeEventListener(CART_EVENT, load);
+  }, [catalog]);
+  if (!items) return null;
+  if (items.length === 0)
+    return (
+      <div className="space-y-3 text-center">
+        <p className="font-semibold text-[var(--site-navy-title)]">Tu carrito está vacío.</p>
+        <Link className="site-btn site-btn-primary" href={`/cursos/${encodeURIComponent(catalog)}`}>Ver los cursos</Link>
+      </div>
+    );
+  return (
+    <div className="space-y-6">
+      <ul className="divide-y divide-[var(--site-border)] rounded-2xl border border-[var(--site-border)] bg-white">
+        {items.map((i) => (
+          <li key={i.slug} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+            <Link className="min-w-0 flex-1 font-semibold text-[var(--site-navy-title)] hover:underline" href={`/cursos/${encodeURIComponent(catalog)}/${encodeURIComponent(i.slug)}`}>{i.title}</Link>
+            <span className="font-display font-bold text-[var(--site-navy-title)]">{soles(i.price)}</span>
+            <button type="button" className="text-xs font-semibold text-[var(--site-text-2)] hover:text-[#a3261f]" onClick={() => removeFromCart(catalog, i.slug)}>Quitar</button>
+          </li>
+        ))}
+      </ul>
+      <CoursePurchaseForm catalog={catalog} company={company} cart={items} />
+    </div>
+  );
+}
+
+export function CoursePurchaseForm({ catalog, company, offer: single, cart }: { catalog: string; company: string; offer?: Offer; cart?: CartItem[] }) {
+  // Con carrito, el formulario pide una sola vez los datos y crea un pedido con todos los cursos (VTA-05).
+  const lines: CartItem[] = cart ?? (single ? [{ slug: single.slug, title: single.title ?? "", price: single.price, allows_company_purchase: single.allows_company_purchase, min_company_seats: single.min_company_seats }] : []);
+  const offer: Offer = single ?? { slug: "", price: 0, allows_company_purchase: lines.length > 0 && lines.every((l) => l.allows_company_purchase), min_company_seats: Math.max(0, ...lines.map((l) => l.min_company_seats ?? 0)) || null, seats_left: null };
   const minSeats = Math.max(2, offer.min_company_seats ?? 2);
   const [buyer, setBuyer] = useState<"person" | "company">("person");
   const [f, setF] = useState({ document_type: "DNI", document_number: "", first_name: "", last_name: "", legal_name: "", ruc: "", email: "", phone: "", seats: String(minSeats), coupon_code: "", website: "" });
@@ -141,15 +200,19 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
       ? { buyer_type: "company", legal_name: f.legal_name, ruc: f.ruc, email: f.email, phone: f.phone || null, seats: qty }
       : { buyer_type: "person", document_type: f.document_type, document_number: f.document_number, first_name: f.first_name, last_name: f.last_name, email: f.email, phone: f.phone || null };
     try {
-      const res = await fetch(`${API}/api/v1/public/courses/${encodeURIComponent(catalog)}/${encodeURIComponent(offer.slug)}/order`, {
+      const res = await fetch(cart
+        ? `${API}/api/v1/public/courses/${encodeURIComponent(catalog)}/cart`
+        : `${API}/api/v1/public/courses/${encodeURIComponent(catalog)}/${encodeURIComponent(offer.slug)}/order`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, terms_accepted: terms, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined }),
+        body: JSON.stringify({ ...body, ...(cart ? { items: cart.map((l) => ({ offer: l.slug, seats: isCompany ? qty : null })) } : {}),
+          coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, terms_accepted: terms, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {
         setPlaced(j.data as Placed);
         setErrors({});
+        if (cart) clearCart(catalog);
       } else if (res.status === 429) {
         setMessage("Hiciste varios intentos seguidos. Espera unos minutos e inténtalo otra vez.");
       } else {
@@ -267,12 +330,12 @@ export function CoursePurchaseForm({ catalog, company, offer }: { catalog: strin
         <input className="input" maxLength={40} autoComplete="off" value={f.coupon_code} onChange={(e) => set("coupon_code", e.target.value.toUpperCase())} aria-invalid={!!err("coupon_code")} />
       </Field>
       <div className="flex items-center justify-between rounded-xl bg-[var(--site-surface)] px-4 py-3 text-sm">
-        <span className="text-[var(--site-text-2)]">{isCompany ? `${qty} cupos × ${soles(offer.price)}` : "Total"}{f.coupon_code.trim() ? " (antes del cupón)" : ""}</span>
-        <b className="font-display text-lg text-[var(--site-navy-title)]">{soles(offer.price * qty)}</b>
+        <span className="text-[var(--site-text-2)]">{cart ? `${cart.length} curso(s)${isCompany ? ` × ${qty} cupos` : ""}` : isCompany ? `${qty} cupos × ${soles(offer.price)}` : "Total"}{f.coupon_code.trim() ? " (antes del cupón)" : ""}</span>
+        <b className="font-display text-lg text-[var(--site-navy-title)]">{soles(lines.reduce((t, l) => t + l.price, 0) * qty)}</b>
       </div>
       {/* SCR-VTA-16 / RN-VTA-19: aceptación de los términos de la compra (condiciones y política de reembolso de esta ficha). */}
       <Check checked={terms} onChange={setTerms} error={err("terms_accepted")}>
-        Acepto las condiciones de compra y la política de reembolso de este curso.
+        {cart && cart.length > 1 ? "Acepto las condiciones de compra y la política de reembolso de cada curso." : "Acepto las condiciones de compra y la política de reembolso de este curso."}
       </Check>
       <Check checked={privacy} onChange={setPrivacy} error={err("privacy_consent")}>
         Acepto que {company} use mis datos para atender mi compra, matricularme y emitir el comprobante.

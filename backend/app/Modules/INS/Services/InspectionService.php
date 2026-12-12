@@ -4,6 +4,9 @@ namespace App\Modules\INS\Services;
 
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\API\Webhooks;
+use App\Modules\REC\Rules\AcrRules;
+use App\Modules\REC\Rules\DocsFieldRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -147,8 +150,8 @@ final class InspectionService
         if ($critical) {
             $this->notifyCritical($i);
         }
-        \App\Modules\REC\Rules\DocsFieldRules::programExecutionFor('inspections', $id, 'INS');
-        \App\Modules\API\Webhooks::queue('inspections', 'update', $id, ['status' => 'completed']);
+        DocsFieldRules::programExecutionFor('inspections', $id, 'INS');
+        Webhooks::queue('inspections', 'update', $id, ['status' => 'completed']);
 
         return ['score_pct' => $score, 'findings_created' => $created, 'critical' => $critical];
     }
@@ -215,7 +218,7 @@ final class InspectionService
                 in_array($f->severity, ['high', 'critical'], true) ? 'high' : 'medium', (string) auth()->id(), (string) auth()->id()]
         )->id;
         DB::update("update findings set corrective_action_id = ?, status = 'action_assigned' where id = ?", [$id, $findingId]);
-        \App\Modules\REC\Rules\AcrRules::notifyAssigned($id);
+        AcrRules::notifyAssigned($id);
 
         return ['id' => $id, 'code' => $code];
     }

@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CatalogUnavailable, CoursePurchaseForm, OfferCard } from "@/components/site/CourseCatalog";
+import { AddToCart, CatalogUnavailable, CoursePurchaseForm, OfferCard } from "@/components/site/CourseCatalog";
 import { HtmlContent } from "@/components/ui/HtmlContent";
 import { Icon } from "@/components/ui/Icon";
 import { isHtml } from "@/lib/richText";
@@ -129,7 +129,11 @@ export default async function CourseOfferPage({ params, searchParams }: Props) {
                 <p className="font-semibold text-[var(--site-navy-title)]">Ya no quedan cupos en este curso.</p>
               </div>
             ) : (
-              <CoursePurchaseForm catalog={company.catalog} company={company.name} offer={o} />
+              <div className="space-y-4">
+                <CoursePurchaseForm catalog={company.catalog} company={company.name} offer={o} />
+                {/* VTA-05: o súmalo al carrito para comprar varios cursos en un solo pedido. */}
+                <AddToCart catalog={company.catalog} offer={o} />
+              </div>
             )}
           </div>
         </div>
