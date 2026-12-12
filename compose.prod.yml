@@ -63,7 +63,7 @@ x-api: &api-base
 services:
   pg-main:
     <<: *hardening
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_DB: escudo_main
       POSTGRES_USER: postgres
@@ -92,7 +92,7 @@ services:
   # Base médica separada (por ahora en el mismo VPS; docs/15 §3 la lleva a DigitalOcean cuando exista el módulo).
   pg-medical:
     <<: *hardening
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_DB: escudo_medical
       POSTGRES_USER: postgres
