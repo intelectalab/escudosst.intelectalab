@@ -2,7 +2,7 @@
 # PHP 8.4 FPM con opcache; el código va dentro de la imagen (no se monta la carpeta) y sin dependencias de desarrollo.
 # Se construye desde la raíz del repositorio:  docker compose -f compose.prod.yml build api
 
-FROM php:8.4-fpm
+FROM php:8.6-fpm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git unzip libpq-dev libicu-dev libzip-dev libpng-dev libjpeg-dev libfreetype6-dev \
