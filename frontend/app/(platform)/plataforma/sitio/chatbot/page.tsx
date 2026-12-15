@@ -16,7 +16,7 @@ import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 
 type Intent = { id: string; name: string; trigger_phrases_json: string[]; answer: string; cta_type: string; cta_url: string | null; sort_order: number; status: "draft" | "published" | "archived"; uses: number };
-type Settings = { enabled: boolean; greeting: string; offline_message: string | null; handoff_whatsapp: boolean; ask_lead_after_messages: number; avatar_media_id: string | null; business_hours_json: Record<string, [string, string][] | string>; ai_ready: boolean };
+type Settings = { enabled: boolean; greeting: string; offline_message: string | null; handoff_whatsapp: boolean; ask_lead_after_messages: number; avatar_media_id: string | null; business_hours_json: Record<string, [string, string][] | string>; ai_ready: boolean; mode: "guided" | "ai" };
 type Conv = { id: string; started_at: string; path: string | null; message_count: number; handoff: string; rating: number | null; lead_id: string | null; lead_name: string | null; lead_email: string | null };
 type Data = { settings: Settings; intents: Intent[]; conversations: Conv[]; unanswered: { body: string; n: number; last_at: string }[]; stats: { total: number; leads: number; whatsapp: number; rating: string | null } };
 
@@ -507,7 +507,7 @@ function IntentModal({ row, prefill, ctas, onClose, onDone }: { row: Intent | nu
 
 function SettingsForm({ s, owner, onDone }: { s: Settings; owner: boolean; onDone: (t: string) => void }) {
   const hours0 = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, (s.business_hours_json?.[String(d)] as [string, string][] | undefined)?.[0] ?? null]));
-  const [f, setF] = useState({ enabled: s.enabled, greeting: s.greeting, offline_message: s.offline_message ?? "", handoff_whatsapp: s.handoff_whatsapp, ask_lead_after_messages: s.ask_lead_after_messages });
+  const [f, setF] = useState({ enabled: s.enabled, greeting: s.greeting, offline_message: s.offline_message ?? "", handoff_whatsapp: s.handoff_whatsapp, ask_lead_after_messages: s.ask_lead_after_messages, mode: s.mode });
   const [hours, setHours] = useState<Record<number, [string, string] | null>>(hours0);
   const [allDay, setAllDay] = useState(!s.business_hours_json || Object.keys(s.business_hours_json).filter((k) => k !== "timezone").length === 0);
   const [error, setError] = useState<string | null>(null);
@@ -530,8 +530,16 @@ function SettingsForm({ s, owner, onDone }: { s: Settings; owner: boolean; onDon
   return (
     <form onSubmit={save} className="max-w-3xl space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
       <SwitchRow label="Chatbot activo en el sitio" hint="Aparece el botón azul en todas las páginas públicas." checked={f.enabled} onChange={(v) => owner && setF({ ...f, enabled: v })} />
+      <FormField label="Modo de respuesta" hint={s.ai_ready ? undefined : "Para el modo IA primero enciende el Asistente IA en Proveedores y claves."}>
+        <select className="input" disabled={!owner} value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as Settings["mode"] })}>
+          <option value="guided">Guiado (reglas propias, sin IA)</option>
+          <option value="ai" disabled={!s.ai_ready && f.mode !== "ai"}>Con IA (solo con lo publicado)</option>
+        </select>
+      </FormField>
       <p className="rounded-xl bg-bg p-3 text-xs text-muted">
-        Responde con reglas propias y con lo que ya está publicado en el sitio (sin inteligencia artificial externa ni internet). Si no sabe algo, lo dice y ofrece dejar datos o WhatsApp.
+        {f.mode === "ai"
+          ? "Las preguntas libres las responde la IA solo con las preguntas frecuentes y los artículos del centro de ayuda publicados, y cita la fuente. No inventa precios, plazos ni normas: si no está publicado, ofrece WhatsApp, dejar datos o una demo. Antes de enviar la pregunta se quitan correos, teléfonos, DNI y RUC. Precios, demos y estado siguen saliendo de los datos del sistema."
+          : "Responde con reglas propias y con lo que ya está publicado en el sitio (sin inteligencia artificial externa ni internet). Si no sabe algo, lo dice y ofrece dejar datos o WhatsApp."}
       </p>
       <FormField label="Saludo">
         <textarea className="input min-h-16" disabled={!owner} maxLength={300} value={f.greeting} onChange={(e) => setF({ ...f, greeting: e.target.value })} />

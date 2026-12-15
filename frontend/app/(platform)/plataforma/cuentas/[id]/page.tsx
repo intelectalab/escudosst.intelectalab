@@ -409,6 +409,7 @@ function CompanyCard({
           )}
           {owner && c.modules.all && <ModuleOverrides company={c} />}
         </Block>
+        <RetentionBlock companyId={c.id} owner={owner} />
 
         {/* Administradores */}
         <Block title="Administradores de cuenta" icon="people" count={c.admins.length}>
@@ -607,5 +608,65 @@ function DueNotice({ sub }: { sub: NonNullable<CompanyDetail["subscription"]> })
       <Icon name="clock" size={16} className="mt-0.5 shrink-0" />
       {text}
     </p>
+  );
+}
+
+type Retention = { until: string | null; notice_at: string | null; anonymized_at: string | null; preview: Record<string, number> | null };
+const PREVIEW_LABEL: Record<string, string> = {
+  workers: "Trabajadores", contractor_workers: "Trabajadores de contratistas", external_learners: "Participantes externos", contractors: "Contactos de contratistas",
+  event_people: "Personas externas en eventos", dossier_share_links: "Destinatarios de enlaces", course_licenses: "Compradores de licencias",
+  memberships: "Accesos a la empresa", users: "Usuarios (solo de esta empresa)", files: "Archivos sin plazo legal",
+};
+
+/** Conservación de una empresa cancelada: hasta cuándo, aviso, qué se borraría y postergar (solo el Dueño). */
+function RetentionBlock({ companyId, owner }: { companyId: string; owner: boolean }) {
+  const [r, setR] = useState<Retention | null>(null);
+  const [until, setUntil] = useState("");
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<{ data: Retention }>(`/internal/companies/${companyId}/retention`).then((x) => setR(x.data)).catch(() => setR(null));
+  }, [companyId]);
+  useEffect(load, [load]);
+  if (!r || (!r.until && !r.anonymized_at)) return null;
+  const day = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00-05:00` : d).toLocaleDateString("es-PE", { timeZone: "America/Lima", day: "numeric", month: "long", year: "numeric" });
+  async function postpone() {
+    try {
+      await api(`/internal/companies/${companyId}/retention/postpone`, { method: "POST", body: { until, reason } });
+      setMsg("Fecha postergada. Se avisará otra vez 30 días antes.");
+      setUntil("");
+      setReason("");
+      load();
+    } catch (e) {
+      setMsg(e instanceof ApiError ? (e.detail ?? e.message) : "No se pudo.");
+    }
+  }
+  return (
+    <Block title="Conservación de datos" icon="shield">
+      {r.anonymized_at ? (
+        <p className="text-sm">Datos personales borrados el {day(r.anonymized_at)}. Quedan los registros que la ley obliga a conservar (firmas, bitácora, pagos y archivos con plazo legal).</p>
+      ) : (
+        <div className="space-y-3 text-sm">
+          <p>
+            Empresa cancelada: sus datos se conservan hasta el <b>{day(r.until!)}</b>. {r.notice_at ? `Se avisó al administrador el ${day(r.notice_at)}.` : "El aviso al administrador sale 30 días antes."} Después se borran los datos personales; los registros legales, los exámenes médicos y los archivos con plazo legal se conservan bloqueados hasta su propio plazo.
+          </p>
+          {r.preview && (
+            <ul className="grid gap-1 text-xs text-muted sm:grid-cols-2">
+              {Object.entries(r.preview).filter(([, n]) => n > 0).map(([k, n]) => (
+                <li key={k}>{PREVIEW_LABEL[k] ?? k}: {n}</li>
+              ))}
+            </ul>
+          )}
+          {owner && (
+            <div className="flex flex-wrap items-end gap-2">
+              <input className="input h-9 w-40" type="date" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Nueva fecha" />
+              <input className="input h-9 min-w-56 flex-1" placeholder="Motivo para postergar" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Button variant="secondary" onClick={postpone} disabled={!until || reason.trim().length < 5}>Postergar</Button>
+            </div>
+          )}
+          {msg && <p className="text-xs text-muted">{msg}</p>}
+        </div>
+      )}
+    </Block>
   );
 }

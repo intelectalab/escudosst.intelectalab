@@ -4,6 +4,7 @@ use App\Modules\SUS\Http\Controllers\AccountsController;
 use App\Modules\SUS\Http\Controllers\BackupsController;
 use App\Modules\SUS\Http\Controllers\BillingController;
 use App\Modules\SUS\Http\Controllers\CatalogsController;
+use App\Modules\SUS\Http\Controllers\CompanyRetentionController;
 use App\Modules\SUS\Http\Controllers\EmailWebhookController;
 use App\Modules\SUS\Http\Controllers\GlobalCatalogsController;
 use App\Modules\SUS\Http\Controllers\HealthController;
@@ -61,6 +62,9 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::get('accounts', [AccountsController::class, 'index']);
     Route::post('accounts', [AccountsController::class, 'store'])->middleware('platform.owner');
     Route::get('accounts/{account}', [AccountsController::class, 'show']);
+    // Conservación de una empresa cancelada: fecha, aviso, vista previa de lo que se borraría y postergar (solo el Dueño).
+    Route::get('companies/{company}/retention', [CompanyRetentionController::class, 'show'])->whereUuid('company');
+    Route::post('companies/{company}/retention/postpone', [CompanyRetentionController::class, 'postpone'])->whereUuid('company')->middleware('platform.owner');
     Route::post('accounts/{account}/companies/{company}/admins/{user}/resend', [AccountsController::class, 'resendInvitation'])->middleware('platform.owner');
     Route::get('billing', [BillingController::class, 'index']);
     Route::get('metrics', [MetricsController::class, 'index']);

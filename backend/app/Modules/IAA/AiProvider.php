@@ -5,6 +5,7 @@ namespace App\Modules\IAA;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use Anthropic\Core\Exceptions\APIStatusException;
+use App\Core\Support\Providers;
 
 /**
  * Conexión opcional a un proveedor de IA (M-IAA RN-IAA-07: detrás de esta interfaz se cambia de proveedor). APAGADA por
@@ -44,6 +45,12 @@ final class AiProvider
             'required' => ['minutes_text', 'agreements'],
             'additionalProperties' => false,
         ],
+        'site_chat' => [
+            'type' => 'object',
+            'properties' => ['found' => ['type' => 'boolean'], 'answer' => ['type' => 'string'], 'source' => ['type' => 'integer']],
+            'required' => ['found', 'answer', 'source'],
+            'additionalProperties' => false,
+        ],
     ];
 
     /** Pruebas: respuesta simulada del proveedor (fn (string $code, string $prompt) => array|null). Con ella el proveedor figura «encendido». */
@@ -61,7 +68,7 @@ final class AiProvider
     private static function settings(): array
     {
         try {
-            $p = \App\Core\Support\Providers::get('ai');
+            $p = Providers::get('ai');
             if ($p['live'] && $p['provider'] === 'anthropic') {
                 return ['key' => (string) $p['secrets']['api_key'], 'model' => trim((string) ($p['settings']['model'] ?? '')) ?: 'claude-opus-5-5'];
             }
@@ -108,6 +115,34 @@ final class AiProvider
         return self::validateMinutes(self::call('minutes_draft', ['text' => mb_substr($redactedInput, 0, 12000)]));
     }
 
+    /**
+     * Chatbot del sitio en modo IA (RN-WEB-76): responde solo con las fuentes dadas (preguntas frecuentes y artículos de
+     * ayuda publicados). La pregunta llega ya sin correos, teléfonos, DNI ni RUC.
+     *
+     * @param  list<array{title: string, text: string}>  $sources
+     * @return array{found: bool, answer: string, source: int}|null null = sin proveedor, error o respuesta no válida
+     */
+    public static function siteChat(string $redactedQuestion, array $sources): ?array
+    {
+        $text = 'Pregunta del visitante: '.mb_substr(trim($redactedQuestion), 0, 500)."\n\nFuentes:";
+        foreach (array_values($sources) as $i => $src) {
+            $text .= "\n[".($i + 1).'] '.$src['title']."\n".mb_substr($src['text'], 0, 1500);
+        }
+        $d = self::call('site_chat', ['text' => $text]);
+        if (! is_array($d) || ! is_bool($d['found'] ?? null) || ! is_string($d['answer'] ?? null) || ! is_int($d['source'] ?? null)) {
+            return null;
+        }
+        if (! $d['found']) {
+            return ['found' => false, 'answer' => '', 'source' => 0];
+        }
+        $answer = trim($d['answer']);
+        if ($d['source'] < 1 || $d['source'] > count($sources) || mb_strlen($answer) < 2 || mb_strlen($answer) > 1200) {
+            return null;
+        }
+
+        return ['found' => true, 'answer' => $answer, 'source' => $d['source']];
+    }
+
     /** Llama al proveedor con el prompt versionado del caso; null si está apagado, falla o no responde JSON. */
     private static function call(string $code, array $vars): mixed
     {
@@ -124,7 +159,9 @@ final class AiProvider
             $client = new Client(apiKey: self::settings()['key']);
             $message = $client->messages->create(
                 model: self::model(),
-                maxTokens: $code === 'minutes_draft' ? 8000 : 4000,
+                maxTokens: match ($code) {
+                    'minutes_draft' => 8000, 'site_chat' => 1000, default => 4000
+                },
                 system: PromptTemplates::system(),
                 messages: [['role' => 'user', 'content' => $prompt]],
                 outputConfig: ['format' => ['type' => 'json_schema', 'schema' => self::SCHEMAS[$tpl['schema'] ?? 'items'] ?? self::SCHEMAS['items']]],

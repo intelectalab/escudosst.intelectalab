@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Modules\IAA\AiProvider;
 use App\Modules\WEB\Http\Controllers\SiteMenuController;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
@@ -114,13 +115,13 @@ class ChatbotAssistant
     // ---------------------------------------------------------------- Responder
 
     /** @return array{reply: string, card: ?array, kind: string, intent: string, term: string, intent_id?: ?string, cta_type?: string, cta_url?: ?string} */
-    public function answer(string $text): array
+    public function answer(string $text, bool $ai = false): array
     {
         $term = self::term($text);
         if ($term !== '' && ($alias = $this->db()->selectOne("select target_type, target_key from chatbot_aliases where term = ? and status = 'active' order by uses desc limit 1", [$term]))) {
             $hit = $this->byTarget($alias->target_type, $alias->target_key);
             if ($hit) {
-                $this->db()->update("update chatbot_aliases set uses = uses + 1, updated_at = now() where term = ? and target_type = ? and target_key = ?", [$term, $alias->target_type, $alias->target_key]);
+                $this->db()->update('update chatbot_aliases set uses = uses + 1, updated_at = now() where term = ? and target_type = ? and target_key = ?', [$term, $alias->target_type, $alias->target_key]);
 
                 return $hit + ['term' => $term];
             }
@@ -130,6 +131,11 @@ class ChatbotAssistant
             return $guided + ['term' => $term];
         }
         ['intent' => $intent] = $this->interpret($text);
+        // Modo IA (RN-WEB-76): las preguntas libres las responde la IA solo con preguntas frecuentes y artículos de ayuda
+        // publicados. Precios, demo, estado y demás intenciones siguen con datos reales del sistema.
+        if ($ai && in_array($intent, ['buscar', 'como', 'faq'], true) && ($r = $this->aiAnswer($text, $term))) {
+            return $r + ['intent' => $intent, 'term' => $term];
+        }
         if (! in_array($intent, ['ayuda', 'reclamo', 'estado', 'demo'], true) && ($faq = $this->faqCovered($term))) {
             return $faq + ['intent' => 'faq', 'term' => $term];
         }
@@ -141,6 +147,27 @@ class ChatbotAssistant
         };
 
         return $r + ['intent' => $intent, 'term' => $term];
+    }
+
+    /**
+     * Respuesta con IA desde las fuentes publicadas más parecidas. Si no hay fuentes o la IA dice que no responden, no
+     * inventa: ofrece WhatsApp, dejar los datos o una demo (criterio 58). Null si el proveedor falla (sigue el modo guiado).
+     */
+    private function aiAnswer(string $text, string $term): ?array
+    {
+        $sources = $this->rank($term, ['faq', 'help_article'], 4);
+        $r = $sources ? AiProvider::siteChat(self::redact($text), array_map(fn ($h) => ['title' => $h['title'], 'text' => (string) ($h['answer'] ?? $h['desc'] ?? '')], $sources)) : null;
+        if ($sources && $r === null) {
+            return null;
+        }
+        if (! $r || ! $r['found']) {
+            return ['reply' => 'No tengo esa respuesta en nuestras preguntas frecuentes ni en el centro de ayuda. Escríbenos, déjanos tus datos o agenda una demo y una persona te ayuda.',
+                'card' => ['type' => 'buttons', 'items' => [['label' => 'Quiero una demo', 'ask' => 'Quiero una demo'], ['label' => 'Contacto', 'ask' => 'Contacto']]],
+                'kind' => 'fallback', 'used_ai' => $sources !== []];
+        }
+        $src = $sources[$r['source'] - 1];
+
+        return ['reply' => $r['answer'], 'card' => ['type' => 'source', 'label' => 'Fuente: '.$src['label'].' · '.$src['title'], 'href' => $src['href']], 'kind' => 'ai', 'used_ai' => true];
     }
 
     /** Respuestas guiadas que escribe el Dueño en el panel: tienen prioridad cuando coinciden. */

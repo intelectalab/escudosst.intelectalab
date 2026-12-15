@@ -5,7 +5,6 @@ namespace App\Core\Auth;
 use App\Core\Tenancy\DbContext;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken as SanctumToken;
 
@@ -35,22 +34,12 @@ class PersonalAccessToken extends SanctumToken
         }
         $found = parent::findToken($token);
 
-        $idle = (int) config('escudo.auth.idle_minutes');
+        // Inactividad (IdlePolicy): valor del servidor o el que fijó cada empresa, el más estricto; los roles médicos
+        // tienen el suyo (docs/10 §5). Solo se calcula cuando el token lleva al menos el mínimo permitido sin usarse.
         $lastUse = $found?->last_used_at ?? $found?->created_at;
-        if ($found !== null && $idle > 0 && $lastUse !== null && $lastUse->lt(now()->subMinutes($idle))) {
-            $found->delete();
-
-            return null;
-        }
-        // docs/10 §5: los roles médicos se cierran antes por inactividad. Solo se consulta el rol cuando ya pasó ese tiempo.
-        $medIdle = (int) config('escudo.auth.idle_minutes_medical');
-        if ($found !== null && $medIdle > 0 && ($idle <= 0 || $medIdle < $idle) && $lastUse !== null && $lastUse->lt(now()->subMinutes($medIdle))) {
-            DbContext::setUser($found->tokenable_id);
-            if (DB::selectOne(
-                // app_my_memberships ve las empresas de la persona sin contexto de empresa (las membresías tienen RLS por empresa).
-                "select 1 as ok from app_my_memberships() m
-                  where m.role_code in ('occupational_doctor', 'health_staff')
-                     or m.role_code in (select code from roles where base_role_code in ('occupational_doctor', 'health_staff')) limit 1")) {
+        if ($found !== null && $lastUse !== null && $lastUse->lt(now()->subMinutes(IdlePolicy::MIN))) {
+            $idle = IdlePolicy::minutesFor($found->tokenable_id);
+            if ($idle > 0 && $lastUse->lt(now()->subMinutes($idle))) {
                 $found->delete();
 
                 return null;

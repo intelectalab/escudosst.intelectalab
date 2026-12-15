@@ -18331,3 +18331,8 @@ drop policy if exists rls_email_suppressions_platform on email_suppressions;
 create policy rls_email_suppressions_platform on email_suppressions to escudo_platform using (true) with check (true);
 grant select, insert, update on email_suppressions to escudo_platform;
 comment on table email_suppressions is '[SUS] Correos con rebote permanente, queja o baja avisados por el proveedor de correo';
+
+-- 2026_12_15_001700_company_retention: aviso y anonimización al vencer la conservación de una empresa cancelada.
+alter table companies add column if not exists retention_notice_at timestamptz;
+alter table companies add column if not exists anonymized_at timestamptz;
+comment on column companies.anonymized_at is 'Al vencer data_retention_until: datos personales borrados; registros legales conservados';

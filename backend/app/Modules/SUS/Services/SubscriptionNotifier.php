@@ -166,6 +166,13 @@ class SubscriptionNotifier
                 'danger',
                 'critical',
             ],
+            'retention_notice' => [
+                'Se borrarán los datos personales de tu empresa',
+                "La conservación de los datos de {$company} vence el ".$this->date((string) ($data['retention_until'] ?? $data['end'] ?? 'now'))
+                    .'. Después se borrarán los datos personales (nombres, documentos, contactos, fotos y archivos) y quedarán solo los registros que la ley obliga a conservar. Si necesitas tus registros, descárgalos antes de esa fecha o contrata un plan para seguir usándolos.',
+                'danger',
+                'critical',
+            ],
             'paid' => [
                 'Pago registrado: cuenta al día',
                 "Registramos el pago de {$company}. Tu plan {$sub->plan_name} está activo hasta el {$end}. ¡Gracias!",

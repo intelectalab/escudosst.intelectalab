@@ -383,7 +383,13 @@ try {
     check('P29 Existe la lista de correos con rebote, queja o baja', $hasCol('email_suppressions', 'reason') && $hasCol('email_suppressions', 'cleared_at'));
     check('P29 El enlace del webhook de correo está publicado', $routeHas('api/v1/webhooks/email/{token}', 'throttle:600,1'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P30...).
+    // ------------------------------------------------ P30: inactividad por empresa, chatbot con IA y conservación de empresas.
+    check('P30 La inactividad se puede ajustar por empresa', isset(\App\Core\Support\CompanySettings::DEFS['idle_minutes'], \App\Core\Support\CompanySettings::DEFS['idle_minutes_medical']));
+    check('P30 El chatbot tiene su prompt de IA', in_array('site_chat', \App\Modules\IAA\PromptTemplates::codes(), true));
+    check('P30 La empresa guarda el aviso y la anonimización', $hasCol('companies', 'retention_notice_at') && $hasCol('companies', 'anonymized_at'));
+    check('P30 Está publicada la conservación de empresas en el panel', $routeHas('api/v1/internal/companies/{company}/retention/postpone', 'platform.owner'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P31...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

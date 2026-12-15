@@ -30,6 +30,7 @@ class RenewalService
     public function __construct(
         private readonly SubscriptionNotifier $notifier,
         private readonly AccountsService $accounts,
+        private readonly CompanyAnonymizer $anonymizer,
     ) {}
 
     private function db(): ConnectionInterface
@@ -40,7 +41,7 @@ class RenewalService
     /** @return array{reminders: int, past_due: int, trial_expired: int, blocked: int, cancelled: int} */
     public function run(): array
     {
-        $summary = ['reminders' => 0, 'past_due' => 0, 'trial_expired' => 0, 'blocked' => 0, 'cancelled' => 0];
+        $summary = ['reminders' => 0, 'past_due' => 0, 'trial_expired' => 0, 'blocked' => 0, 'cancelled' => 0, 'retention_notices' => 0, 'anonymized' => 0];
 
         // 1. Avisos antes del vencimiento.
         // M-SUS §10: días de aviso del parámetro renewal_notice_days (si no existe, la configuración del servidor).
@@ -94,6 +95,30 @@ class RenewalService
                 $this->cancel($sub, 'subscription_retention_ended');
                 $summary['cancelled']++;
             }
+        }
+
+        // 7 y 8. Fin de la conservación de una empresa cancelada (decisión del 15/12/2026): aviso 30 días antes y, vencida,
+        // anonimización (CompanyAnonymizer). Solo si ninguna otra suscripción de la empresa sigue viva.
+        $alive = "not exists (select 1 from subscriptions s2 where s2.company_id = s.company_id and s2.deleted_at is null and s2.status <> 'cancelled')";
+        foreach ($this->rows("s.status = 'cancelled' and s.data_retention_until is not null and s.anonymized_at is null and s.retention_notice_at is null
+                               and s.data_retention_until <= (now() at time zone 'America/Lima')::date + 30 and {$alive}") as $sub) {
+            $this->db()->update('update companies set retention_notice_at = now() where id = ? and retention_notice_at is null', [$sub->company_id]);
+            $this->notifier->notify($sub, 'retention_notice', ['end' => (string) $sub->data_retention_until, 'retention_until' => (string) $sub->data_retention_until],
+                'retention_notice:'.$sub->data_retention_until);
+            $this->accounts->audit(null, 'company_retention_notice', 'companies', $sub->company_id, ['company' => $sub->company_name, 'until' => $sub->data_retention_until]);
+            $summary['retention_notices']++;
+        }
+        $done = [];
+        foreach ($this->rows("s.status = 'cancelled' and s.data_retention_until is not null and s.anonymized_at is null and s.retention_notice_at is not null
+                               and s.retention_notice_at <= now() - interval '30 days'
+                               and s.data_retention_until < (now() at time zone 'America/Lima')::date and {$alive}") as $sub) {
+            if (isset($done[$sub->company_id])) {
+                continue;
+            }
+            $done[$sub->company_id] = true;
+            $counts = $this->anonymizer->run($sub->company_id);
+            $this->accounts->audit(null, 'company_anonymized', 'companies', $sub->company_id, ['company' => $sub->company_name, 'until' => $sub->data_retention_until, 'counts' => $counts]);
+            $summary['anonymized']++;
         }
 
         return $summary;
@@ -159,6 +184,7 @@ class RenewalService
         return $this->db()->select(
             "select * from (
                 select s.*, p.code as plan_code, p.name as plan_name, coalesce(c.trade_name, c.legal_name) as company_name, a.billing_email,
+                       c.data_retention_until, c.retention_notice_at, c.anonymized_at,
                        case when s.status = 'trialing' then s.trial_ends_at else s.current_period_end end as period_end,
                        ((case when s.status = 'trialing' then s.trial_ends_at else s.current_period_end end) at time zone 'America/Lima')::date
                          - (now() at time zone 'America/Lima')::date as days_left

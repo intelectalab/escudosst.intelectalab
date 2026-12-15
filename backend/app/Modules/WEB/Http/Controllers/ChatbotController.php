@@ -4,9 +4,11 @@ namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
+use App\Modules\IAA\AiProvider;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use App\Modules\WEB\Services\ChatbotAssistant;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -68,11 +70,17 @@ class ChatbotController extends Controller
 
     // ---------------------------------------------------------------- Público
 
+    private function aiOn(): bool
+    {
+        return $this->db()->selectOne('select mode from chatbot_settings where singleton')?->mode === 'ai' && AiProvider::enabled();
+    }
+
     public function config(): JsonResponse
     {
         $r = $this->call('public_chatbot_config()', []);
         if (($r['result'] ?? '') === 'ok') {
-            $r['mode'] = 'guided';   // sin proveedor de IA elegido, siempre guiado
+            // Modo IA solo si el Dueño lo eligió y el Asistente IA está encendido en Proveedores y claves.
+            $r['mode'] = $this->aiOn() ? 'ai' : 'guided';
         }
 
         return response()->json(['data' => $r])->header('Cache-Control', 'public, max-age=60');
@@ -94,7 +102,7 @@ class ChatbotController extends Controller
     {
         $d = $request->validate(['body' => ['required', 'string', 'min:1', 'max:500'], 'intent_id' => ['nullable', 'uuid'], 'ask' => ['nullable', 'string', 'max:60']], self::MESSAGES);
         $conv = $this->liveConversation($request);
-        $s = $this->db()->selectOne('select enabled, ask_lead_after_messages, handoff_whatsapp from chatbot_settings where singleton');
+        $s = $this->db()->selectOne('select enabled, mode, ask_lead_after_messages, handoff_whatsapp from chatbot_settings where singleton');
         if (! $s->enabled) {
             return response()->json(['data' => ['result' => 'disabled']], 409);
         }
@@ -110,13 +118,13 @@ class ChatbotController extends Controller
         if (! $r && ! empty($d['ask']) && isset(ChatbotAssistant::INTENTS[$d['ask']])) {   // botón de atajo del asistente
             $r = $this->assistant->byTarget('intent', $d['ask']);
         }
-        $r ??= $this->assistant->answer($body);
+        $r ??= $this->assistant->answer($body, $s->mode === 'ai' && AiProvider::enabled());
         $db = $this->db();
         $db->transaction(function () use ($db, $conv, $body, $r) {
             // Lo que escribió el visitante se guarda sin correos, teléfonos, DNI ni RUC (sus datos van solo por el formulario).
             $db->insert("insert into chatbot_messages (conversation_id, sender, body) values (?, 'visitor', ?)", [$conv->id, mb_substr(ChatbotAssistant::redactForStorage($body), 0, 2000)]);
-            $db->insert("insert into chatbot_messages (conversation_id, sender, body, intent_id, answer_kind, occurred_at) values (?, 'bot', ?, ?, ?, now() + interval '1 millisecond')",
-                [$conv->id, mb_substr($r['reply'], 0, 2000), $r['intent_id'] ?? null, $r['kind']]);
+            $db->insert("insert into chatbot_messages (conversation_id, sender, body, intent_id, answer_kind, used_ai, occurred_at) values (?, 'bot', ?, ?, ?, ?, now() + interval '1 millisecond')",
+                [$conv->id, mb_substr($r['reply'], 0, 2000), $r['intent_id'] ?? null, $r['kind'], ! empty($r['used_ai'])]);
             $db->update('update chatbot_conversations set message_count = message_count + 2 where id = ?', [$conv->id]);
         });
         $visitor = (int) $db->selectOne("select count(*) as n from chatbot_messages where conversation_id = ? and sender = 'visitor'", [$conv->id])->n;
@@ -203,7 +211,7 @@ class ChatbotController extends Controller
 
     private function notifyTeam(array $d, string $conversationId): void
     {
-        if (! \App\Modules\WEB\Services\FormShield::teamAlert('chat-lead', $d['email'] ?? null)) {
+        if (! FormShield::teamAlert('chat-lead', $d['email'] ?? null)) {
             return;
         }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
@@ -228,19 +236,20 @@ class ChatbotController extends Controller
     {
         $db = $this->db();
         $settings = $db->selectOne('select enabled, mode, greeting, avatar_media_id, business_hours_json, offline_message, handoff_whatsapp, ask_lead_after_messages, (ai_provider_secret_ref is not null) as ai_ready from chatbot_settings where singleton');
+        $settings->ai_ready = AiProvider::enabled();
         $settings->business_hours_json = json_decode($settings->business_hours_json, true) ?: new \stdClass;
         $intents = $db->select(
-            "select i.id, i.name, i.trigger_phrases_json, i.answer, i.cta_type, i.cta_url, i.sort_order, i.status,
+            'select i.id, i.name, i.trigger_phrases_json, i.answer, i.cta_type, i.cta_url, i.sort_order, i.status,
                     (select count(*) from chatbot_messages m where m.intent_id = i.id)::int as uses
-               from chatbot_intents i where i.deleted_at is null order by i.sort_order, i.name"
+               from chatbot_intents i where i.deleted_at is null order by i.sort_order, i.name'
         );
         foreach ($intents as $i) {
             $i->trigger_phrases_json = json_decode($i->trigger_phrases_json, true);
         }
         $convs = $db->select(
-            "select c.id, c.started_at, c.path, c.message_count, c.handoff, c.rating, c.lead_id, l.full_name as lead_name, l.email as lead_email
+            'select c.id, c.started_at, c.path, c.message_count, c.handoff, c.rating, c.lead_id, l.full_name as lead_name, l.email as lead_email
                from chatbot_conversations c left join marketing_leads l on l.id = c.lead_id
-              where c.deleted_at is null order by c.started_at desc limit 100"
+              where c.deleted_at is null order by c.started_at desc limit 100'
         );
         // Preguntas sin respuesta: lo que escribió el visitante justo antes de una respuesta sin intención.
         $unanswered = $db->select(
@@ -280,6 +289,7 @@ class ChatbotController extends Controller
             'offline_message' => ['nullable', 'string', 'max:300'],
             'handoff_whatsapp' => ['required', 'boolean'],
             'ask_lead_after_messages' => ['required', 'integer', 'between:1,50'],
+            'mode' => ['nullable', 'in:guided,ai'],
             'avatar_media_id' => ['nullable', 'uuid'],
             'business_hours' => ['nullable', 'array'],
             'business_hours.*' => ['array', 'max:3'],
@@ -301,12 +311,18 @@ class ChatbotController extends Controller
         if (! empty($d['avatar_media_id']) && ! $this->db()->selectOne("select 1 from site_media where id = ? and kind = 'image' and deleted_at is null", [$d['avatar_media_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El avatar debe ser una imagen de la biblioteca.', ['errors' => ['avatar_media_id' => ['El avatar debe ser una imagen de la biblioteca.']]]);
         }
+        $mode = $d['mode'] ?? $this->db()->selectOne('select mode from chatbot_settings where singleton')->mode;
+        if ($mode === 'ai' && ! AiProvider::enabled()) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Para el modo IA primero enciende el Asistente IA en Proveedores y claves.', ['errors' => ['mode' => ['Para el modo IA primero enciende el Asistente IA en Proveedores y claves.']]]);
+        }
+        // El secreto vive en Proveedores y claves; aquí solo queda la referencia (RN-WEB-76).
+        $this->db()->update("update chatbot_settings set mode = ?, ai_provider_secret_ref = case when ? = 'ai' then 'panel://providers/ai' else ai_provider_secret_ref end where singleton", [$mode, $mode]);
         $this->db()->update(
             'update chatbot_settings set enabled = ?, greeting = ?, offline_message = ?, handoff_whatsapp = ?, ask_lead_after_messages = ?, avatar_media_id = ?, business_hours_json = ?::jsonb, updated_by = ?, updated_at = now() where singleton',
             [(bool) $d['enabled'], trim($d['greeting']), $d['offline_message'] ?? null, (bool) $d['handoff_whatsapp'], $d['ask_lead_after_messages'],
                 $d['avatar_media_id'] ?? null, json_encode($hours ? $hours + ['timezone' => 'America/Lima'] : new \stdClass), $request->user()->id]
         );
-        $accounts->audit($request->user()->id, 'chatbot_settings_updated', 'chatbot_settings', null, ['enabled' => (bool) $d['enabled']]);
+        $accounts->audit($request->user()->id, 'chatbot_settings_updated', 'chatbot_settings', null, ['enabled' => (bool) $d['enabled'], 'mode' => $mode]);
 
         return response()->noContent();
     }

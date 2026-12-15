@@ -70,7 +70,8 @@ it('el médico ocupacional se cierra antes por inactividad que el resto', functi
     DB::update("update personal_access_tokens set last_used_at = now() - interval '20 minutes' where id = ?", [explode('|', $doctor)[0]]);
     $this->getJson('/api/v1/me', authHeaders($doctor))->assertOk();
 
-    g6Doctor();
+    $uid = g6Doctor();
+    Cache::forget("idle-policy:{$uid}");
     DB::update("update personal_access_tokens set last_used_at = now() - interval '20 minutes' where id in (?, ?)", [explode('|', $doctor)[0], explode('|', $other)[0]]);
     $this->getJson('/api/v1/me', authHeaders($doctor))->assertStatus(401);
     $this->getJson('/api/v1/me', authHeaders($other))->assertOk();
@@ -97,4 +98,18 @@ it('con captcha configurado, la activación del trabajador y la compra de cursos
 
     // Con un captcha válido pasa a la validación normal.
     $this->postJson('/api/v1/auth/worker/activate', ['cf_token' => 'bueno'])->assertStatus(422);
+});
+
+it('cada empresa ajusta los minutos sin uso; con varias empresas rige el más corto', function () {
+    $token = loginAs(CORPORATIVO_EMAIL);
+    $id = explode('|', $token)[0];
+    $uid = DB::selectOne('select tokenable_id from personal_access_tokens where id = ?', [$id])->tokenable_id;
+    $this->putJson('/api/v1/company-settings/idle_minutes', ['value' => 3], authHeaders($token, HUAYLAS_ID))->assertStatus(422);
+    $this->putJson('/api/v1/company-settings/idle_minutes', ['value' => 10], authHeaders($token, HUAYLAS_ID))->assertOk();
+    Cache::forget("idle-policy:{$uid}");
+
+    DB::update("update personal_access_tokens set last_used_at = now() - interval '8 minutes' where id = ?", [$id]);
+    $this->getJson('/api/v1/me', authHeaders($token))->assertOk();
+    DB::update("update personal_access_tokens set last_used_at = now() - interval '12 minutes' where id = ?", [$id]);
+    $this->getJson('/api/v1/me', authHeaders($token))->assertStatus(401);
 });

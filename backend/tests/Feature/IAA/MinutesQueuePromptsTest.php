@@ -143,13 +143,14 @@ it('la consulta rápida sin tema en la biblioteca va a la cola si hay proveedor;
 // un caso ficticio, y si cambia el texto debe cambiar la versión (la huella de cada versión queda fijada aquí).
 it('cada prompt versionado se arma con un caso ficticio y su texto corresponde a su versión', function () {
     $fixed = [
-        'causes' => ['3', '2828b6c2'], 'controls' => ['3', 'a0b047a2'], 'minutes_draft' => ['1', '394a177a'], 'talk' => ['3', '86f67045'],
+        'causes' => ['3', '2828b6c2'], 'controls' => ['3', 'a0b047a2'], 'minutes_draft' => ['1', '394a177a'], 'site_chat' => ['1', 'e48ddca1'], 'talk' => ['3', '86f67045'],
     ];
     expect(PromptTemplates::codes())->toBe(array_keys($fixed));
     $cases = [
         'controls' => 'Trabajo en altura sobre andamio para pintar fachada',
         'causes' => 'Trabajador A se cortó la mano al cambiar el disco de la amoladora',
         'talk' => 'Orden y limpieza en el almacén',
+        'site_chat' => "Pregunta del visitante: ¿Exporta a Excel?\n\nFuentes:\n[1] ¿Puedo exportar a Excel?\nSí.",
         'minutes_draft' => "Sesión: ordinaria N.° 4\nAsistentes por cargo:\n- Presidente · representante del empleador\nAgenda:\n1. Revisión de accidentes",
     ];
     foreach ($fixed as $code => [$version, $hash]) {
