@@ -58,7 +58,7 @@ class DemoService
     public function ics(object $m): string
     {
         $fmt = fn ($t) => Carbon::parse($t)->utc()->format('Ymd\THis\Z');
-        $esc = fn (string $s) => str_replace(["\\", ';', ',', "\n"], ["\\\\", '\;', '\,', '\n'], $s);
+        $esc = fn (string $s) => str_replace(['\\', ';', ',', "\n"], ['\\\\', '\;', '\,', '\n'], $s);
         $desc = 'Demo de EscudoSST con '.($m->host_name ?? 'nuestro equipo').'.'
             .($m->meeting_url ? ' Enlace: '.$m->meeting_url : ($m->meeting_provider === 'phone' ? ' Te llamaremos al número que dejaste.' : ' Te enviaremos el enlace al confirmar.'));
 
@@ -114,9 +114,25 @@ class DemoService
         ));
     }
 
+    /** M-WEB §10: el recordatorio de la demo (24 h y 1 h) también le llega al anfitrión. */
+    public function mailHost(object $m, string $kind): void
+    {
+        if (! $m->host_email) {
+            return;
+        }
+        $title = $kind === 'reminder_1h' ? 'Tu demo empieza en una hora' : 'Mañana tienes una demo';
+        $this->send($m->host_email, new SiteRequestMail(
+            explode(' ', trim((string) $m->host_name))[0] ?: 'equipo', $title.': '.$m->company_name, 'Te recordamos la demo que tienes a cargo.',
+            array_values(array_filter([['Fecha y hora', $this->when($m->starts_at)], ['Empresa', (string) $m->company_name], ['Contacto', (string) $m->full_name],
+                ['Modalidad', self::PROVIDERS[$m->meeting_provider] ?? $m->meeting_provider], $m->meeting_url ? ['Enlace', $m->meeting_url] : null])),
+            null, 'Ver la agenda', rtrim(config('escudo.frontend_url'), '/').'/plataforma/sitio/agenda',
+            [$this->ics($m), 'demo-escudosst.ics'],
+        ));
+    }
+
     public function mailTeam(object $m, string $title): void
     {
-        if (! \App\Modules\WEB\Services\FormShield::teamAlert('demo-team', null)) {
+        if (! FormShield::teamAlert('demo-team', null)) {
             return;
         }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
@@ -148,7 +164,9 @@ class DemoService
             foreach ($due as $d) {
                 // Se marca antes de enviar: si el correo falla no se repite en bucle.
                 if ($this->db()->update("update demo_meetings set {$col} = now() where id = ? and {$col} is null", [$d->id])) {
-                    $this->mailVisitor($this->meeting($d->id), $kind);
+                    $m = $this->meeting($d->id);
+                    $this->mailVisitor($m, $kind);
+                    $this->mailHost($m, $kind);
                     $n++;
                 }
             }

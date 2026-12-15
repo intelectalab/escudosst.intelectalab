@@ -2,10 +2,23 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Auth\Scope;
+use App\Core\Support\CompanySettings;
+use App\Core\Support\LegalParams;
+use App\Modules\Consultora\MailBrand;
+use App\Modules\DSH\Services\KpiService;
+use App\Modules\PAS\OverdueActions;
+use App\Modules\PSI\PsychosocialSurvey;
+use App\Modules\REC\AnnualPlanDocs;
+use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\PeopleRules;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\USR\Services\InvitationService;
+use Carbon\Carbon;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -89,7 +102,7 @@ final class SstAlerts
                       and exists (select 1 from first_aid_kit_items i where i.kit_id = k.id and i.deleted_at is null and i.expires_on < current_date)");
         $db->update("update training_certificates set status = 'expired' where deleted_at is null and status = 'validated' and expires_on < current_date");
         // M-ING RN-ING-05: los eventos de garita se conservan access_retention_days (0 = sin purga hasta que la empresa lo defina).
-        $retention = (int) \App\Core\Support\LegalParams::number('access_retention_days', 0);
+        $retention = (int) LegalParams::number('access_retention_days', 0);
         if ($retention > 0) {
             // Son inalterables: borra solo la tarea de conservación con el rol dueño y la empresa fijada (migración 2026_12_02_001240).
             $company = (string) $db->selectOne("select current_setting('app.company_id', true) as c")->c;
@@ -120,12 +133,12 @@ final class SstAlerts
         foreach ($db->select("update annual_plans set status = 'closed', closed_at = now(), closed_by = null, updated_at = now()
                                where deleted_at is null and status = 'current' and year < extract(year from (now() at time zone 'America/Lima'))::int
                               returning id") as $p) {
-            \App\Modules\REC\AnnualPlanDocs::closure($p->id);
+            AnnualPlanDocs::closure($p->id);
         }
         // M-HOM RN-HOM-05: la homologación aprobada que pasó su vigencia queda «vencida».
         $db->update("update vendor_evaluations set status = 'expired', updated_at = now() where deleted_at is null and status = 'approved' and valid_until < current_date");
         // M-EQE RN-EQE-07: el extintor que superó su vida útil desde la fabricación queda fuera de servicio aunque tenga recarga vigente.
-        $life = (int) \App\Core\Support\LegalParams::number('extinguisher_max_life_years', 20);
+        $life = (int) LegalParams::number('extinguisher_max_life_years', 20);
         $db->update("update emergency_equipment set status = 'out_of_service', updated_at = now() where deleted_at is null and equipment_type = 'fire_extinguisher'
                       and status not in ('out_of_service', 'retired') and manufacture_date is not null and manufacture_date + make_interval(years => ?::int) < current_date", [$life]);
         // EMO periódico (R.M. 312-2011-MINSA): a quien su aptitud vence en 30 días (o no tiene) y su puesto exige EMO,
@@ -143,10 +156,10 @@ final class SstAlerts
         $db->update("update fitness_status set status = 'expired', updated_at = now()
                       where is_current and status in ('fit', 'fit_with_restrictions') and valid_until < current_date and deleted_at is null");
         // M-DES RN-DES-05: en licencia mientras dure su descanso; vuelve a activo al terminar.
-        \App\Modules\REC\Rules\PeopleRules::syncLeave($db);
+        PeopleRules::syncLeave($db);
         foreach ($db->select("select id, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status from credentials where deleted_at is null and status in ('issued', 'enabled', 'expiring', 'not_enabled')") as $c) {
             // RN-FOT-02: el fin de vigencia sigue al requisito que vence primero (si se renovó, se extiende hasta la vigencia del tipo).
-            \App\Modules\REC\Rules\PeopleRules::refreshCredential($db, $c);
+            PeopleRules::refreshCredential($db, $c);
         }
     }
 
@@ -171,7 +184,7 @@ final class SstAlerts
             $answered = array_flip(array_map(fn ($r) => bin2hex(is_resource($r->h) ? stream_get_contents($r->h) : $r->h),
                 $db->select('select respondent_token_hash as h from psychosocial_responses where survey_id = ? and deleted_at is null and respondent_token_hash is not null', [$s->id])));
             foreach ($workers as $w) {
-                if (isset($answered[\App\Modules\PSI\PsychosocialSurvey::respondentHash($s->id, $w->id)])) {
+                if (isset($answered[PsychosocialSurvey::respondentHash($s->id, $w->id)])) {
                     continue;
                 }
                 $n += $db->affectingStatement(
@@ -203,7 +216,7 @@ final class SstAlerts
         // M-DSH §10: KPI en rojo al recalcular (cada revisión) → Jefe SST, una vez por indicador y mes; resumen mensual a gerencia el día dsh_report_day.
         if (in_array('DSH', $enabled, true)) {
             try {
-                $kpis = app(\App\Modules\DSH\Services\KpiService::class)->overview((int) $lima->format('Y'), null);
+                $kpis = app(KpiService::class)->overview((int) $lima->format('Y'), null);
                 foreach ($kpis as $k) {
                     if (($k['color'] ?? null) === 'red') {
                         $ins($sst, 'dsh.kpi_red', 'DSH', $company, 'Indicador en rojo', "El indicador «{$k['name']}» está en rojo: ".($k['label'] ?? '').'.', '/inicio', 'dsh.kpi_red:'.$k['code'].':'.$lima->format('Y-m'));
@@ -239,7 +252,7 @@ final class SstAlerts
                                  and m.invited_at < now() - make_interval(days => ?::int)
                                  and not exists (select 1 from notifications x where x.dedupe_key = 'usr.invite_reminder:'||m.id and x.deleted_at is null)", [self::days('invite_reminder_days', 3)]) as $m) {
             try {
-                app(\App\Modules\USR\Services\InvitationService::class)->send($m->user_id, $m->email, $m->full_name, $company, $m->company_name, $m->id, true, $m->role_name);
+                app(InvitationService::class)->send($m->user_id, $m->email, $m->full_name, $company, $m->company_name, $m->id, true, $m->role_name);
                 $db->insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key, read_at)
                              values (?, 'usr.invite_reminder', 'USR', ?, ?, 'Recordatorio de invitación', 'Te recordamos tu invitación a EscudoSST.', '/inicio', 'low', ?, now()) on conflict do nothing",
                     [$company, $m->id, $m->user_id, 'usr.invite_reminder:'.$m->id]);
@@ -253,6 +266,15 @@ final class SstAlerts
                                    where e.deleted_at is null and (d.deleted_at is not null or d.status in ('obsolete', 'archived'))") as $e) {
                 $ins($sst, 'iso.evidence_obsolete', 'ISO', $e->id, 'Evidencia ISO obsoleta', 'La evidencia «'.mb_substr((string) $e->description, 0, 120).'» apunta a un documento que ya no está vigente.',
                     '/m/iso?t=iso_evidences&open='.$e->id, 'iso.evidence_obsolete:'.$e->id.':'.date('o-W'));
+            }
+            // RN-ISO-03: también la evidencia de un registro que no se revisó en iso_record_evidence_max_age_months (si la empresa lo fijó).
+            if ($months = CompanySettings::value('iso_record_evidence_max_age_months', $company)) {
+                foreach ($db->select("select e.id, e.description from iso_evidences e
+                                       where e.deleted_at is null and e.document_id is null and e.source_type is not null
+                                         and coalesce(e.last_reviewed_on, e.created_at::date) < (now() at time zone 'America/Lima')::date - make_interval(months => ?::int)", [(int) $months]) as $e) {
+                    $ins($sst, 'iso.evidence_obsolete', 'ISO', $e->id, 'Evidencia ISO por revisar', 'La evidencia «'.mb_substr((string) $e->description, 0, 120)."» no se revisa hace más de {$months} meses: revísala o reemplázala.",
+                        '/m/iso?t=iso_evidences&open='.$e->id, 'iso.evidence_obsolete:'.$e->id.':'.date('o-W'));
+                }
             }
         }
         // M-PSE §10: nueva versión publicada de un paquete sectorial instalado → Jefe SST (una vez por versión).
@@ -271,7 +293,7 @@ final class SstAlerts
      * M-NOT §9 «pending → cancelled si el objeto se resolvió antes del envío»: ¿el registro sigue cumpliendo la condición de su
      * alerta por tiempo? null si el evento no es de este catálogo (no se puede saber; se envía).
      */
-    public static function stillPending(\Illuminate\Database\ConnectionInterface $db, string $event, ?string $subjectId): ?bool
+    public static function stillPending(ConnectionInterface $db, string $event, ?string $subjectId): ?bool
     {
         static $byEvent = null;
         if ($byEvent === null) {
@@ -280,7 +302,7 @@ final class SstAlerts
                 $byEvent[$c[2]][] = $c[1];
             }
         }
-        if (! isset($byEvent[$event]) || ! $subjectId || ! \Illuminate\Support\Str::isUuid($subjectId)) {
+        if (! isset($byEvent[$event]) || ! $subjectId || ! Str::isUuid($subjectId)) {
             return null;
         }
         foreach ($byEvent[$event] as $sql) {
@@ -289,7 +311,7 @@ final class SstAlerts
                 if ($db->transaction(fn () => $db->selectOne("select 1 as ok from ({$sql}) q where q.id::text = ? limit 1", [$subjectId]))) {
                     return true;
                 }
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 return null;   // si la consulta no se puede volver a correr, no se cancela
             }
         }
@@ -304,7 +326,7 @@ final class SstAlerts
      */
     private static function brigadeTrainingSql(string $t, string $b): string
     {
-        $map = json_decode(\App\Core\Support\LegalParams::text('brigade_required_trainings', '{}'), true);
+        $map = json_decode(LegalParams::text('brigade_required_trainings', '{}'), true);
         $map = is_array($map) ? $map : [];
         $refs = function ($list) use ($t): string {
             $vals = array_values(array_filter(array_map(fn ($r) => is_string($r) ? preg_replace('/[^A-Za-z0-9_.\-]/', '', $r) : '', (array) $list)));
@@ -329,7 +351,7 @@ final class SstAlerts
 
     private static function days(string $key, int $default): int
     {
-        return max(0, (int) \App\Core\Support\LegalParams::number($key, $default));
+        return max(0, (int) LegalParams::number($key, $default));
     }
 
     /**
@@ -340,8 +362,8 @@ final class SstAlerts
     {
         return [
             // M-ACR §10: acción vencida → responsable, jefe del área y Jefe SST; al vencer y cada overdue_repeat_days.
-            ['ACR', "select a.id, a.code as ref, a.title as name, a.responsible_user_id as owner, (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = a.area_id) as owner2, a.due_on as due,
-                            ((current_date - a.due_on - 1) / ".max(1, self::days('overdue_repeat_days', 7)).")::text as dk, 'overdue' as kind from corrective_actions a
+            ['ACR', 'select a.id, a.code as ref, a.title as name, a.responsible_user_id as owner, (select mw.user_id from areas ar join workers mw on mw.id = ar.manager_worker_id where ar.id = a.area_id) as owner2, a.due_on as due,
+                            ((current_date - a.due_on - 1) / '.max(1, self::days('overdue_repeat_days', 7)).")::text as dk, 'overdue' as kind from corrective_actions a
                       where a.deleted_at is null and a.status in ('open','in_progress','overdue') and a.due_on < current_date",
                 'acr.overdue', 'high', 'Acción correctiva vencida', fn ($r) => "{$r->ref} · {$r->name} venció el ".date('d/m/Y', strtotime($r->due)).'.', '/m/acr?t=corrective_actions&open=', ['sst_manager'], false],
             ['ACR', "select id, code as ref, title as name, responsible_user_id as owner, due_on as due, 'soon' as kind from corrective_actions
@@ -418,7 +440,7 @@ final class SstAlerts
                        from elections e join election_roll r on r.election_id = e.id and not r.excluded and not r.has_voted
                       where e.deleted_at is null and e.status = 'voting_open' and e.voting_closes_at between now() and now() + make_interval(hours => ".self::days('vote_reminder_hours', 24).')',
                 'com.vote_reminder', 'normal', 'Aún no votas', fn ($r) => "La votación «{$r->ref}» cierra el ".date('d/m/Y H:i', strtotime($r->due)).'.', '/mi', [], false,
-                fn ($r) => "La votación del Comité cierra el ".date('d/m/Y H:i', strtotime($r->due)).': entra a tu app y vota.'],
+                fn ($r) => 'La votación del Comité cierra el '.date('d/m/Y H:i', strtotime($r->due)).': entra a tu app y vota.'],
             // M-AUI: auditoría próxima (audit_notice_days).
             ['AUI', "select id, code as ref, scope as name, null as owner, starts_on as due, 'aui' as kind from audits
                       where deleted_at is null and status = 'planned' and starts_on between current_date and current_date + ".self::days('audit_notice_days', 15),
@@ -521,7 +543,7 @@ final class SstAlerts
                        from emergency_equipment e
                       where e.deleted_at is null and e.status <> 'retired' and coalesce(e.installed_on, e.created_at::date) < current_date - ".self::days('equipment_check_days', 30)."
                         and not exists (select 1 from equipment_checks c where c.equipment_id = e.id and c.check_type = 'monthly_inspection' and c.deleted_at is null
-                                          and c.checked_at > now() - make_interval(days => ".self::days('equipment_check_days', 30)."))",
+                                          and c.checked_at > now() - make_interval(days => ".self::days('equipment_check_days', 30).'))',
                 'eqe.monthly_overdue', 'normal', 'Inspección mensual vencida', fn ($r) => "El equipo {$r->ref} no tiene su inspección mensual.", '/m/eqe?t=emergency_equipment&open=', [], false],
             // M-EQE §10: botiquín con ítems vencidos o faltantes → su responsable (una vez por semana mientras siga así).
             ['EQE', "select k.id, k.code as ref, '' as name, (select w.user_id from workers w where w.id = k.responsible_worker_id) as owner, k.responsible_worker_id as worker, current_date as due, 'kit' as kind
@@ -533,7 +555,7 @@ final class SstAlerts
             // M-IPC §10: control propuesto vencido → responsable del control.
             ['IPC', "select c.id, c.description as ref, '' as name, c.responsible_user_id as owner, c.due_on as due, 'control' as kind from iperc_controls c
                       where c.deleted_at is null and c.status = 'proposed' and c.due_on < current_date",
-                'ipc.control_overdue', 'normal', 'Control del IPERC vencido', fn ($r) => "El control «".mb_substr((string) $r->ref, 0, 100)."» debía implementarse el ".date('d/m/Y', strtotime($r->due)).'.', '/m/ipc?t=iperc_controls&open=', [], false],
+                'ipc.control_overdue', 'normal', 'Control del IPERC vencido', fn ($r) => 'El control «'.mb_substr((string) $r->ref, 0, 100).'» debía implementarse el '.date('d/m/Y', strtotime($r->due)).'.', '/m/ipc?t=iperc_controls&open=', [], false],
             // M-MAG RN-MAG-07: punto sin medición en monitoring_frequency_months → Jefe SST (semanal mientras siga así).
             ['MAG', "select p.id, p.name as ref, '' as name, null as owner, current_date as due, 'point' as kind from monitoring_points p
                       where p.deleted_at is null and p.status = 'active'
@@ -548,7 +570,7 @@ final class SstAlerts
                        from program_activities a join annual_programs p on p.id = a.program_id and p.deleted_at is null and p.status in ('approved', 'in_execution')
                       where a.deleted_at is null and a.status in ('planned', 'in_progress')
                         and p.year = extract(year from date_trunc('month', current_date + ".self::days('activity_notice_days', 5)."))
-                        and extract(month from date_trunc('month', current_date + ".self::days('activity_notice_days', 5)."))::int2 = any(a.planned_months)",
+                        and extract(month from date_trunc('month', current_date + ".self::days('activity_notice_days', 5).'))::int2 = any(a.planned_months)',
                 'pas.activity_upcoming', 'normal', 'Actividad del programa este mes', fn ($r) => "La actividad «{$r->ref}» está programada para {$r->name}.", '/m/pas?t=program_activities&open=', [], false],
             // M-PAS §10: actividad del mes que cerró sin ejecutarse → responsable y Jefe SST.
             ['PAS', "select a.id, a.title as ref, to_char(current_date - interval '1 month', 'MM/YYYY') as name, a.responsible_user_id as owner, current_date as due,
@@ -603,6 +625,11 @@ final class SstAlerts
                        from companies c where c.id = nullif(current_setting('app.company_id', true), '')::uuid and coalesce(c.sst_model, '') <> 'committee'
                         and (select count(*) from workers w where w.status = 'active' and w.deleted_at is null) >= ".self::days('committee_threshold_workers', 20),
                 'ten.committee_threshold', 'high', 'La empresa necesita Comité SST', fn ($r) => "Ya tienen {$r->ref} trabajadores activos: la ley pide Comité de SST en lugar de supervisor.", '/m/ten', ['sst_manager', 'account_admin'], false],
+            // M-TEN §7 (cambio de modelo SST): la empresa con Comité que baja del umbral recibe una alerta informativa (puede operar con Supervisor).
+            ['TEN', "select c.id, (select count(*) from workers w where w.status = 'active' and w.deleted_at is null)::text as ref, '' as name, null as owner, current_date as due, 'ten' as kind
+                       from companies c where c.id = nullif(current_setting('app.company_id', true), '')::uuid and c.sst_model = 'committee'
+                        and (select count(*) from workers w where w.status = 'active' and w.deleted_at is null) < ".self::days('committee_threshold_workers', 20),
+                'ten.below_committee_threshold', 'low', 'La empresa podría operar con Supervisor SST', fn ($r) => "Hoy tienen {$r->ref} trabajadores activos, por debajo del umbral de Comité: pueden seguir con el Comité u operar con un Supervisor SST.", '/m/ten', ['sst_manager', 'account_admin'], false],
             // M-TEN §10: sede temporal próxima a cerrar (site_close_notice_days) → Jefe SST.
             ['TEN', "select id, name as ref, '' as name, null as owner, ends_on as due, 'site' as kind from sites
                       where deleted_at is null and is_temporary and status <> 'closed' and ends_on between current_date and current_date + ".self::days('site_close_notice_days', 15),
@@ -615,7 +642,7 @@ final class SstAlerts
             ['AUI', "select a.id, a.code as ref, '' as name, null as owner, (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date as due, 'external' as kind
                        from (select distinct on (company_id) * from audits where deleted_at is null and audit_type = 'legal_mandatory' and status in ('report_pending', 'closed')
                               order by company_id, coalesce(ends_on, starts_on) desc) a
-                      where (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date <= current_date + ".self::days('external_audit_notice_days', 60)."
+                      where (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2).'))::date <= current_date + '.self::days('external_audit_notice_days', 60)."
                         and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status in ('planned', 'in_progress'))",
                 'aui.external_due', 'normal', 'Auditoría externa legal pendiente', fn ($r) => 'Toca la auditoría externa legal del SG-SST antes del '.date('d/m/Y', strtotime($r->due)).': prográmala.', '/m/aui?t=audits&open=', ['sst_manager', 'management'], true],
             // M-SUN §10: autodiagnóstico periódico cada self_diagnostic_days → Jefe SST.
@@ -678,15 +705,15 @@ final class SstAlerts
             ['MRL', "select id, coalesce(article, 'requisito') as ref, requirement as name, next_evaluation_on::text as dk, responsible_user_id as owner, next_evaluation_on as due, 'mrl' as kind from legal_requirements
                       where deleted_at is null and status = 'active' and coalesce(applies, true)
                         and next_evaluation_on between current_date and current_date + ".self::days('legal_eval_notice_days', 15),
-                'mrl.eval_due', 'normal', 'Requisito legal por evaluar', fn ($r) => "Toca evaluar «".mb_substr((string) $r->name, 0, 120)."» antes del ".date('d/m/Y', strtotime($r->due)).'.', '/m/mrl?t=legal_requirements&open=', [], false],
+                'mrl.eval_due', 'normal', 'Requisito legal por evaluar', fn ($r) => 'Toca evaluar «'.mb_substr((string) $r->name, 0, 120).'» antes del '.date('d/m/Y', strtotime($r->due)).'.', '/m/mrl?t=legal_requirements&open=', [], false],
             // M-LBA §10: brecha con fecha meta próxima (gap_due_notice_days) → al responsable.
             ['LBA', "select id, priority as ref, description as name, due_on::text as dk, responsible_user_id as owner, due_on as due, 'gap' as kind from baseline_gaps
                       where deleted_at is null and status in ('open', 'in_progress') and due_on between current_date and current_date + ".self::days('gap_due_notice_days', 7),
-                'lba.gap_due', 'normal', 'Brecha por cerrar', fn ($r) => "La brecha «".mb_substr((string) $r->name, 0, 120)."» tiene fecha meta el ".date('d/m/Y', strtotime($r->due)).'.', '/m/lba?t=baseline_gaps&open=', [], false],
+                'lba.gap_due', 'normal', 'Brecha por cerrar', fn ($r) => 'La brecha «'.mb_substr((string) $r->name, 0, 120).'» tiene fecha meta el '.date('d/m/Y', strtotime($r->due)).'.', '/m/lba?t=baseline_gaps&open=', [], false],
             // M-LBA §10: se acerca la reevaluación de la línea base (baseline_reassessment_months desde la última aprobada).
             ['LBA', "select b.id, b.title as ref, '' as name, null as owner, (b.assessment_on + make_interval(months => ".self::days('baseline_reassessment_months', 12)."))::date as due, 'lba' as kind
                        from (select distinct on (company_id) * from baseline_assessments where deleted_at is null and status = 'approved' order by company_id, assessment_on desc) b
-                      where (b.assessment_on + make_interval(months => ".self::days('baseline_reassessment_months', 12)."))::date <= current_date + ".self::days('baseline_reassessment_notice_days', 30),
+                      where (b.assessment_on + make_interval(months => ".self::days('baseline_reassessment_months', 12).'))::date <= current_date + '.self::days('baseline_reassessment_notice_days', 30),
                 'lba.reassessment_due', 'normal', 'Reevaluación de la línea base', fn ($r) => "La línea base «{$r->ref}» debe reevaluarse antes del ".date('d/m/Y', strtotime($r->due)).'.', '/m/lba?t=baseline_assessments&open=', ['sst_manager'], true],
             // M-PLA §10: plan_missing_notice_days antes del nuevo año (o ya en el año) sin Plan Anual aprobado para ese año.
             ['PLA', "select c.id, y.yr::text as ref, y.yr::text as dk, '' as name, null as owner, make_date(y.yr, 1, 1) as due, 'pla' as kind
@@ -728,7 +755,7 @@ final class SstAlerts
             ['ATS', "select id, code as ref, task as name, supervisor_user_id as owner, performed_on as due, 'ats' as kind from ats_forms
                       where deleted_at is null and status in ('signed_by_team', 'active', 'not_closed')
                         and (performed_on < (now() at time zone 'America/Lima')::date
-                             or (performed_on = (now() at time zone 'America/Lima')::date and extract(hour from now() at time zone 'America/Lima') >= ".self::days('ats_close_check_hour', 18)."))",
+                             or (performed_on = (now() at time zone 'America/Lima')::date and extract(hour from now() at time zone 'America/Lima') >= ".self::days('ats_close_check_hour', 18).'))',
                 'ats.not_closed', 'normal', 'ATS sin cerrar', fn ($r) => "El ATS {$r->ref} del ".date('d/m/Y', strtotime($r->due)).' sigue abierto: ciérralo.', '/m/ats?t=ats_forms&open=', [], false],
             // M-EST §10: pasado el día man_hours_due_day, el mes anterior sin horas-hombre registradas.
             ['EST', "select c.id, to_char(current_date - interval '1 month', 'MM/YYYY') as ref, to_char(current_date - interval '1 month', 'YYYY-MM') as dk, '' as name, null as owner, current_date as due, 'est' as kind from companies c
@@ -740,7 +767,7 @@ final class SstAlerts
             // M-EST §10: mes con estadísticas sin cerrar, stats_close_notice_days después del fin de mes → Jefe SST.
             ['EST', "select m.id, to_char(make_date(m.period_year, m.period_month, 1), 'MM/YYYY') as ref, '' as name, null as owner, current_date as due, 'est_close' as kind from monthly_statistics m
                       where m.deleted_at is null and not m.is_closed
-                        and (make_date(m.period_year, m.period_month, 1) + interval '1 month')::date + ".self::days('stats_close_notice_days', 10)." <= current_date",
+                        and (make_date(m.period_year, m.period_month, 1) + interval '1 month')::date + ".self::days('stats_close_notice_days', 10).' <= current_date',
                 'est.month_not_closed', 'normal', 'Mes de estadísticas sin cerrar', fn ($r) => "Las estadísticas de {$r->ref} siguen sin cerrar.", '/m/est?t=monthly_statistics&open=', ['sst_manager'], true],
             // M-ATS §10: ATS firmados tardíamente el día anterior (RN-ATS-02) → Jefe SST, en un aviso diario resumido.
             ['ATS', "select c.id, count(distinct p.ats_form_id)::text as ref, '' as name, (current_date - 1)::text as dk, null as owner, current_date - 1 as due, 'ats_late' as kind from companies c
@@ -750,11 +777,11 @@ final class SstAlerts
             // M-PRE §10: línea del presupuesto que llega al budget_line_alert_pct de lo planificado.
             ['PRE', "select l.id, l.description as ref, b.title as name, null as owner, current_date as due, 'pre' as kind from budget_lines l
                       join budgets b on b.id = l.budget_id and b.deleted_at is null and b.status in ('approved', 'in_execution')
-                      where l.deleted_at is null and l.planned_amount > 0 and l.executed_amount >= l.planned_amount * ".self::days('budget_line_alert_pct', 80)." / 100.0",
+                      where l.deleted_at is null and l.planned_amount > 0 and l.executed_amount >= l.planned_amount * ".self::days('budget_line_alert_pct', 80).' / 100.0',
                 'pre.line_alert', 'normal', 'Presupuesto casi agotado', fn ($r) => "La línea «{$r->ref}» del presupuesto «{$r->name}» pasó el porcentaje de alerta de lo planificado.", '/m/pre?t=budget_lines&open=', ['sst_manager'], false],
             // M-SUN §10: enlace del inspector por vencer (share_link_notice_hours antes) → al Jefe SST.
             ['SUN', "select id, coalesce(recipient_name, 'inspector') as ref, '' as name, null as owner, expires_at as due, 'sun' as kind from dossier_share_links
-                      where deleted_at is null and status = 'active' and expires_at between now() and now() + make_interval(hours => ".self::days('share_link_notice_hours', 24).")",
+                      where deleted_at is null and status = 'active' and expires_at between now() and now() + make_interval(hours => ".self::days('share_link_notice_hours', 24).')',
                 'sun.link_expiring', 'low', 'Enlace del inspector por vencer', fn ($r) => "El enlace del expediente para {$r->ref} vence el ".date('d/m/Y H:i', strtotime($r->due)).'.', '/m/sun?t=dossier_share_links&open=', ['sst_manager'], false],
             // M-COM §10: al terminar el mes, comité activo que no registró sesión ordinaria en ese mes → Jefe SST y presidente.
             ['COM', "select c.id, c.name as ref, to_char(current_date - interval '1 month', 'MM/YYYY') as name, to_char(current_date - interval '1 month', 'YYYY-MM') as dk,
@@ -768,7 +795,7 @@ final class SstAlerts
                 'com.no_monthly_meeting', 'normal', 'Sesión mensual no registrada', fn ($r) => "«{$r->ref}» no registró su sesión ordinaria de {$r->name}.", '/m/com?t=committees&open=', ['sst_manager'], false],
             // M-HOM RN-HOM-05: la calificación del proveedor por vencer se alerta (vendor_notice_days).
             ['HOM', "select e.id, coalesce(e.vendor_name, e.vendor_ruc) as ref, '' as name, e.evaluator_user_id as owner, e.valid_until as due, 'hom' as kind from vendor_evaluations e
-                      where e.deleted_at is null and e.status = 'approved' and e.valid_until between current_date and current_date + ".(int) \App\Core\Support\LegalParams::number('vendor_notice_days', 30),
+                      where e.deleted_at is null and e.status = 'approved' and e.valid_until between current_date and current_date + ".(int) LegalParams::number('vendor_notice_days', 30),
                 'hom.expiring', 'normal', 'Homologación de proveedor por vencer', fn ($r) => "La homologación de {$r->ref} vence el ".date('d/m/Y', strtotime($r->due)).'.', '/m/hom?t=vendor_evaluations&open=', self::SST_ROLES, false],
             // M-FOT §10: fotocheck por vencer → trabajador y jefe del área (credential_expiry_notice_days).
             // RN-FOT-12: si el aula ya recomendó la recapacitación de un requisito de capacitación de ese fotocheck (regla «certificado por
@@ -863,8 +890,8 @@ final class SstAlerts
                                             where x.user_id = s.user_id and x.worker_id is not null and x.result = 'granted'
                                               and x.occurred_at between s.occurred_at - make_interval(mins => ".max(1, self::days('sensitive_access_anomaly_minutes', 60)).") and s.occurred_at) c
                       where s.result = 'granted' and s.worker_id is not null
-                        and s.occurred_at > now() - make_interval(mins => ".(60 + max(1, self::days('sensitive_access_anomaly_minutes', 60))).")
-                      group by s.user_id, u.full_name, u.email having max(c.n) >= ".max(1, self::days('sensitive_access_anomaly_workers', 20)),
+                        and s.occurred_at > now() - make_interval(mins => ".(60 + max(1, self::days('sensitive_access_anomaly_minutes', 60))).')
+                      group by s.user_id, u.full_name, u.email having max(c.n) >= '.max(1, self::days('sensitive_access_anomaly_workers', 20)),
                 'aud.sensitive_anomaly', 'critical', 'Acceso anómalo a datos sensibles', fn ($r) => "{$r->ref} abrió los datos sensibles de {$r->name} trabajadores distintos en ".self::days('sensitive_access_anomaly_minutes', 60).' minutos o menos. Revisa el reporte de accesos a datos sensibles.', '/m/aud?open=', ['account_admin', 'occupational_doctor'], false],
         ];
     }
@@ -887,7 +914,7 @@ final class SstAlerts
     public function forCompany(ConnectionInterface $db, string $company, ?bool $digest = null): int
     {
         $enabled = array_column($db->select("select module_code from feature_flags where mode = 'enabled' and deleted_at is null"), 'module_code');
-        \App\Core\Auth\Scope::flush();   // el alcance de los destinatarios se lee de nuevo en cada corrida
+        Scope::flush();   // el alcance de los destinatarios se lee de nuevo en cada corrida
         $this->refreshStatuses($db);
         $week = date('o-W');
         $created = 0;
@@ -914,7 +941,7 @@ final class SstAlerts
                     if (empty($r->due)) {
                         return true;
                     }
-                    $left = (int) $today->diffInDays(\Carbon\Carbon::parse(substr((string) $r->due, 0, 10), 'America/Lima')->startOfDay(), false);
+                    $left = (int) $today->diffInDays(Carbon::parse(substr((string) $r->due, 0, 10), 'America/Lima')->startOfDay(), false);
                     if ($left < 0) {
                         return true;
                     }
@@ -935,10 +962,10 @@ final class SstAlerts
             ), 'user_id') : [];
             // M-NOT §4 / docs/05 §2: los roles reciben el aviso de un registro de sede o área solo si su alcance lo cubre
             // (el registro del aviso es la tabla del enlace «?t=»); el responsable del registro lo recibe siempre.
-            $subjectTable = preg_match('/[?&]t=([a-z_]+)/', $link, $mt) && \App\Modules\REC\Registry::has($mt[1]) ? $mt[1] : null;
+            $subjectTable = preg_match('/[?&]t=([a-z_]+)/', $link, $mt) && Registry::has($mt[1]) ? $mt[1] : null;
             foreach ($rows as $r) {
                 $workerUser = isset($r->worker) && $r->worker ? $db->selectOne('select user_id from workers where id = ?', [$r->worker])?->user_id : null;
-                $roleTeam = $subjectTable && $team ? \App\Core\Auth\Scope::usersSeeing($team, $subjectTable, (string) $r->id, $db) : $team;
+                $roleTeam = $subjectTable && $team ? Scope::usersSeeing($team, $subjectTable, (string) $r->id, $db) : $team;
                 $to = array_diff(array_unique(array_filter([...$roleTeam, $r->owner, $r->owner2 ?? null, $r->owner3 ?? null])), array_filter([$workerUser]));
                 $dedupe = $event.':'.$r->id.(isset($r->dk) ? ':'.$r->dk : '').($weekly ? ':'.$week : '');
                 foreach ($to as $user) {
@@ -971,7 +998,7 @@ final class SstAlerts
         $created += AckCampaigns::daily($db, $company, $enabled);
         $created += $this->extras($db, $company, $enabled);
         // M-PAS §12: acción correctiva por actividad vencida, si la empresa lo activó (ajuste pas_overdue_creates_action).
-        $created += in_array('PAS', $enabled, true) && in_array('ACR', $enabled, true) ? \App\Modules\PAS\OverdueActions::daily($db, $company) : 0;
+        $created += in_array('PAS', $enabled, true) && in_array('ACR', $enabled, true) ? OverdueActions::daily($db, $company) : 0;
 
         if ($digest ?? ((int) now('America/Lima')->format('G') === self::days('digest_hour', 7))) {
             $this->email($db, $company);
@@ -1024,7 +1051,7 @@ final class SstAlerts
             $status = 'sent';
             $error = null;
             try {
-                \App\Modules\Consultora\MailBrand::use($company);
+                MailBrand::use($company);
                 Mail::to($user->email)->send(new SstDigestMail(explode(' ', $user->full_name)[0], $companyName,
                     array_map(fn ($i) => ['title' => $i['title'], 'body' => $i['body'], 'url' => $front.$i['link'], 'priority' => $i['priority']], $items), $front.'/inicio'));
             } catch (Throwable $e) {

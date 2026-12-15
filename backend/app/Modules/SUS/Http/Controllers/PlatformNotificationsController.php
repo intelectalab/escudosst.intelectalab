@@ -3,7 +3,11 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\SUS\Services\BackupRestoreTestService;
+use App\Modules\SUS\Services\BackupService;
 use App\Modules\WEB\Services\ComplaintsService;
+use App\Modules\WEB\Services\CrmService;
+use App\Modules\WEB\Services\GoogleCalendarService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +29,7 @@ class PlatformNotificationsController extends Controller
         $db = DB::connection('platform');
         $isOwner = $request->user()?->platform_role === 'owner';
         $me = (string) $request->user()?->id;
-        $param = fn (string $key) => (int) ($db->selectOne("select web_try_numeric(platform_legal_param(?)) as v", [$key])->v ?? 0);
+        $param = fn (string $key) => (int) ($db->selectOne('select web_try_numeric(platform_legal_param(?)) as v', [$key])->v ?? 0);
         $items = [];
         $add = function (string $key, string $group, string $icon, string $tone, int $count, ?string $at, string $title, string $detail, string $href) use (&$items) {
             if ($count > 0) {
@@ -35,7 +39,7 @@ class PlatformNotificationsController extends Controller
         $plural = fn (int $n, string $one, string $many) => $n === 1 ? $one : $many;
 
         // Copias de seguridad: si la última buena es vieja o la última falló (docs/15 §10).
-        foreach (app(\App\Modules\SUS\Services\BackupService::class)->status()['targets'] as $b) {
+        foreach (app(BackupService::class)->status()['targets'] as $b) {
             $failed = $b['last_status'] === 'failed';
             $add("backup_{$b['target']}", 'Sistema', 'database', 'bad', ($b['overdue'] || $failed) ? 1 : 0, $b['last_ok_at'],
                 $failed ? "Falló la copia de seguridad: {$b['label']}" : "Copia de seguridad atrasada: {$b['label']}",
@@ -43,7 +47,7 @@ class PlatformNotificationsController extends Controller
         }
 
         // Prueba de restauración: avisa si la última falló (docs/15 §9). Si solo está vencida, se ve en Salud del sistema.
-        foreach (app(\App\Modules\SUS\Services\BackupRestoreTestService::class)->status()['targets'] as $b) {
+        foreach (app(BackupRestoreTestService::class)->status()['targets'] as $b) {
             $add("restore_test_{$b['target']}", 'Sistema', 'database', 'bad', $b['last_status'] === 'failed' ? 1 : 0, $b['last_ok_at'],
                 "Falló la prueba de restauración: {$b['label']}", 'La copia no se pudo restaurar o no pasó las revisiones. Revisa Salud del sistema.', '/plataforma/salud');
         }
@@ -66,6 +70,14 @@ class PlatformNotificationsController extends Controller
         $add('requests_new', 'Ventas', 'clock', 'brand', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 solicitud nueva', "{$r->n} solicitudes nuevas"), 'Demos, cotizaciones y consultas sin atender.', '/plataforma/sitio/solicitudes');
 
+        // M-WEB §10: lo que está asignado a esta persona y sigue sin atender (solicitudes nuevas e interesados nuevos).
+        $r = $db->selectOne("select count(*) as n, max(updated_at) as at from demo_requests where status = 'new' and assigned_to = ?::uuid and deleted_at is null", [$me ?: null]);
+        $add('requests_mine', 'Ventas', 'clock', 'amber', (int) $r->n, $r->at,
+            $plural((int) $r->n, '1 solicitud asignada a ti', "{$r->n} solicitudes asignadas a ti"), 'Están a tu cargo y aún no se atienden.', '/plataforma/sitio/solicitudes');
+        $r = $db->selectOne("select count(*) as n, max(updated_at) as at from marketing_leads where status = 'new' and assigned_to = ?::uuid and deleted_at is null", [$me ?: null]);
+        $add('leads_mine', 'Ventas', 'people', 'amber', (int) $r->n, $r->at,
+            $plural((int) $r->n, '1 interesado asignado a ti', "{$r->n} interesados asignados a ti"), 'Están a tu cargo y aún no se contactan.', '/plataforma/sitio/interesados');
+
         // Cotizaciones: constancia de pago por revisar (el cliente espera su acceso) y aceptadas que aún no pagan.
         $r = $db->selectOne("select count(*) as n, max(payment_submitted_at) as at from sales_quotes where status = 'payment_submitted' and deleted_at is null");
         $add('quotes_payment', 'Ventas', 'check', 'amber', (int) $r->n, $r->at,
@@ -80,11 +92,11 @@ class PlatformNotificationsController extends Controller
         $r = $db->selectOne("select count(*) as n, max(started_at) as at from status_incidents where status <> 'resolved' and published_at is not null and deleted_at is null");
         $add('incidents_open', 'Estado del servicio', 'shield', 'bad', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 incidente abierto', "{$r->n} incidentes abiertos"), 'Se ve en /estado. Agrega actualizaciones hasta resolverlo.', '/plataforma/sitio/estado');
-        $r = $db->selectOne("select count(*) as n, max(created_at) as at from status_incidents where published_at is null and deleted_at is null");
+        $r = $db->selectOne('select count(*) as n, max(created_at) as at from status_incidents where published_at is null and deleted_at is null');
         $add('incidents_draft', 'Estado del servicio', 'shield', 'amber', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 incidente por publicar', "{$r->n} incidentes por publicar"), 'Registrado por el equipo; aún no se ve en /estado.', '/plataforma/sitio/estado');
 
-        $r = $db->selectOne("select count(*) as n, max(updated_at) as at from crm_sync_events where status = 'failed' and attempts >= ?", [\App\Modules\WEB\Services\CrmService::MAX_ATTEMPTS]);
+        $r = $db->selectOne("select count(*) as n, max(updated_at) as at from crm_sync_events where status = 'failed' and attempts >= ?", [CrmService::MAX_ATTEMPTS]);
         $add('crm_failed', 'Ventas', 'refresh', 'bad', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 envío al CRM falló', "{$r->n} envíos al CRM fallaron"), 'Se agotaron los reintentos. Revisa la conexión y reintenta.', '/plataforma/sitio/crm');
 
@@ -126,7 +138,7 @@ class PlatformNotificationsController extends Controller
         $r = $db->selectOne(
             'select count(*) as n, max(t.updated_at) as at from demo_calendar_tokens t join demo_hosts h on h.id = t.host_id
               where t.last_error = ? and h.deleted_at is null and (?::boolean or h.user_id = ?::uuid)',
-            [\App\Modules\WEB\Services\GoogleCalendarService::REFRESH_FAILED, $isOwner ? 'true' : 'false', $me ?: null]
+            [GoogleCalendarService::REFRESH_FAILED, $isOwner ? 'true' : 'false', $me ?: null]
         );
         $add('calendar_disconnected', 'Ventas', 'refresh', 'bad', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 calendario desconectado', "{$r->n} calendarios desconectados"), 'Google ya no acepta el permiso. Vuelve a conectar el calendario en la agenda.', '/plataforma/sitio/agenda');

@@ -152,12 +152,21 @@ class TrustStatusController extends Controller
     {
         $d = $request->validate(['summary' => ['required', 'string', 'min:10', 'max:600']], self::MESSAGES);
         $emails = [];
+        $key = 'web.subprocessors_changed:'.now()->format('YmdHis');
+        $body = mb_substr(strip_tags($d['summary']), 0, 480);
         foreach ($this->db()->select("select id from companies where deleted_at is null and status = 'active'") as $c) {
-            foreach ($accounts->companyAdmins($c->id) as $a) {
-                if ($a['status'] === 'active') {
-                    $emails[mb_strtolower($a['email'])] = $a['full_name'];
-                }
+            $admins = array_filter($accounts->companyAdmins($c->id), fn ($a) => $a['status'] === 'active');
+            foreach ($admins as $a) {
+                $emails[mb_strtolower($a['email'])] = $a['full_name'];
             }
+            // M-WEB §10: también en la campana de cada administrador de cuenta (canal «app»).
+            $accounts->withCompany($c->id, function ($db) use ($c, $admins, $key, $body) {
+                foreach ($admins as $a) {
+                    $db->insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
+                                 values (?, 'web.subprocessors_changed', 'WEB', ?, ?, 'Actualizamos la lista de subencargados', ?, '/confianza', 'normal', ?) on conflict do nothing",
+                        [$c->id, $c->id, $a['user_id'], $body, $key.':'.$a['user_id']]);
+                }
+            });
         }
         $sent = 0;
         foreach ($emails as $email => $name) {

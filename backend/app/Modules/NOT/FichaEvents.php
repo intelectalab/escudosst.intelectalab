@@ -2,7 +2,15 @@
 
 namespace App\Modules\NOT;
 
+use App\Modules\AUL\LearnerMail;
+use App\Modules\FIR\SignatureService;
+use App\Modules\IPC\Services\IpercReview;
+use App\Modules\PET\PetStepsController;
+use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\PeopleRules;
+use App\Modules\TRB\WorkerRequirements;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Avisos inmediatos (§10 de las fichas) que nacen al guardar un registro desde las pantallas: se llaman después
@@ -65,18 +73,18 @@ final class FichaEvents
         $row = fn (string $sql) => DB::selectOne($sql, [$id]);
         match ($table) {
             'training_certificates' => ($r = $row('select worker_id, contractor_worker_id from training_certificates where id = ?'))
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
+                && PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
             'fitness_status', 'ppe_deliveries', 'worker_documents' => ($r = $row("select worker_id from {$table} where id = ?"))
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id]),
+                && PeopleRules::refreshCredentialsFor([$r->worker_id]),
             'sctr_coverages' => ($r = $row('select worker_id, contractor_worker_id from sctr_coverages where id = ?'))
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
+                && PeopleRules::refreshCredentialsFor([$r->worker_id], [$r->contractor_worker_id]),
             'workers' => array_key_exists('current_position_id', $values) && ($values['current_position_id'] ?? null) !== ($current?->current_position_id ?? null)
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$id]),
+                && PeopleRules::refreshCredentialsFor([$id]),
             'position_training_requirements' => ($r = $row('select position_id from position_training_requirements where id = ?'))
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor(array_column(DB::select("select id from workers where current_position_id = ? and deleted_at is null and status = 'active'", [$r->position_id]), 'id')),
+                && PeopleRules::refreshCredentialsFor(array_column(DB::select("select id from workers where current_position_id = ? and deleted_at is null and status = 'active'", [$r->position_id]), 'id')),
             'credential_requirements' => ($r = $row('select credential_type_id from credential_requirements where id = ?'))
-                && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([], [], $r->credential_type_id),
-            'credential_types' => $op !== 'create' && \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([], [], $id),
+                && PeopleRules::refreshCredentialsFor([], [], $r->credential_type_id),
+            'credential_types' => $op !== 'create' && PeopleRules::refreshCredentialsFor([], [], $id),
             default => null,
         };
     }
@@ -114,7 +122,7 @@ final class FichaEvents
     {
         try {
             $r = DB::selectOne('select id, subject_type, signer_user_id, signer_worker_id, role_in_document, expires_at from signature_requests where id = ?', [$requestId]);
-            $what = \App\Modules\REC\Registry::data()['resources'][$r->subject_type]['title'] ?? 'un registro';
+            $what = Registry::data()['resources'][$r->subject_type]['title'] ?? 'un registro';
             $body = "Te pidieron firmar {$what}".($r->expires_at ? ' antes del '.date('d/m/Y', strtotime($r->expires_at)) : '').'.';
             if ($r->signer_user_id) {
                 Notify::users([$r->signer_user_id], 'fir.signature_requested', 'FIR', $r->id, 'Firma solicitada', $body, '/inicio', 'normal', 'fir.signature_requested:'.$r->id);
@@ -139,7 +147,7 @@ final class FichaEvents
             }
             // M-EPP RN-EPP-02: con la firma del trabajador la entrega pendiente queda «entregada».
             if ($r->subject_type === 'ppe_deliveries') {
-                DB::update("update ppe_deliveries d set status = 'delivered', signature_id = coalesce(d.signature_id, (select s.id from signatures s where s.subject_type = 'ppe_deliveries' and s.subject_id = d.id and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at desc limit 1)),
+                DB::update("update ppe_deliveries d set status = 'delivered', signature_id = coalesce(d.signature_id, (select s.id from signatures s where s.subject_type = 'ppe_deliveries' and s.subject_id = d.id and ".SignatureService::valid('s')." order by s.signed_at desc limit 1)),
                              updated_at = now() where d.id = ? and d.status = 'pending_signature'", [$r->subject_id]);
             }
             // M-INS §9: la inspección finalizada con todas sus firmas queda «firmada».
@@ -148,7 +156,7 @@ final class FichaEvents
             }
             $who = array_column(DB::select("select distinct requested_by from signature_requests where subject_type = ? and subject_id = ? and deleted_at is null and status = 'signed' and requested_by is not null",
                 [$r->subject_type, $r->subject_id]), 'requested_by');
-            $what = \App\Modules\REC\Registry::data()['resources'][$r->subject_type]['title'] ?? 'El registro';
+            $what = Registry::data()['resources'][$r->subject_type]['title'] ?? 'El registro';
             Notify::users($who, 'fir.completed', 'FIR', $r->subject_id, 'Registro firmado', "{$what} ya tiene todas sus firmas.", '/inicio', 'normal', 'fir.completed:'.$r->subject_id);
         } catch (\Throwable) {
         }
@@ -243,18 +251,41 @@ final class FichaEvents
         if (! in_array($to, ['validated', 'voided'], true) || $to === $from) {
             return false;
         }
-        $c = DB::selectOne('select id, worker_id, course_title, certificate_code, void_reason from training_certificates where id = ?', [$id]);
+        $c = DB::selectOne('select c.id, c.company_id, c.worker_id, c.course_title, c.certificate_code, c.void_reason, c.verification_code,
+                                   x.user_id as learner_user, case when x.anonymized_at is null then x.email end as learner_email, x.first_name as learner_name
+                              from training_certificates c left join external_learners x on x.id = c.external_learner_id and x.deleted_at is null where c.id = ?', [$id]);
         if ($to === 'validated') {
             Notify::workers([$c->worker_id], 'cap.certificate_valid', 'CAP', $id, 'Certificado listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido.",
                 '/mi/capacitaciones', 'normal', 'cap.certificate_valid:'.$id);
+            self::externalHolder($c, 'Tu certificado está listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido. Puedes verificarlo en "
+                .rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.$c->verification_code.'?empresa='.$c->company_id.'.', 'cap.certificate_valid');
         } else {
             $body = "Se anuló el certificado {$c->certificate_code} de «{$c->course_title}».";
             Notify::workers([$c->worker_id], 'cap.certificate_voided', 'CAP', $id, 'Certificado anulado', $body, '/mi/capacitaciones', 'normal', 'cap.certificate_voided:'.$id);
+            self::externalHolder($c, 'Certificado anulado', $body, 'cap.certificate_voided');
             Notify::users(Notify::roles(['sst_manager']), 'cap.certificate_voided', 'CAP', $id, 'Certificado anulado', $body.($c->void_reason ? " Motivo: {$c->void_reason}" : ''),
                 '/m/cap?t=training_certificates&open='.$id, 'normal', 'cap.certificate_voided:'.$id);
         }
 
         return true;
+    }
+
+    /**
+     * M-CAP §10: el titular que es participante externo también recibe el aviso: en la app si tiene cuenta, si no por correo.
+     * El trabajador de contratista no tiene cuenta ni correo en el sistema, así que no se le puede avisar.
+     */
+    private static function externalHolder(object $c, string $title, string $body, string $event): void
+    {
+        if ($c->learner_user) {
+            Notify::users([$c->learner_user], $event, 'CAP', $c->id, $title, $body, '/inicio', 'normal', $event.':'.$c->id);
+        } elseif ($c->learner_email && filter_var($c->learner_email, FILTER_VALIDATE_EMAIL)) {
+            try {
+                $from = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$c->company_id])?->n ?? 'EscudoSST';
+                Mail::to($c->learner_email)->send(new LearnerMail($c->learner_name ?: 'Hola', $from, $title, $body));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /** M-CAP §10: evaluación desaprobada → participante y capacitador. */
@@ -275,7 +306,7 @@ final class FichaEvents
     /** M-IPC RN-IPC-09 / M-ACC RN-ACC-08: evento ligado a una fila, o cambio aprobado ligado a una versión, marca la matriz. */
     private static function iperReview(string $table, string $id): bool
     {
-        $table === 'sst_events' ? \App\Modules\IPC\Services\IpercReview::fromEvent($id) : \App\Modules\IPC\Services\IpercReview::fromChange($id);
+        $table === 'sst_events' ? IpercReview::fromEvent($id) : IpercReview::fromChange($id);
 
         return true;
     }
@@ -307,7 +338,7 @@ final class FichaEvents
         self::ppePending($table, $id, $values, $current);
         if ($table === 'workers' && $op === 'create') {
             AckCampaigns::newWorker($id);
-            $req = app(\App\Modules\TRB\WorkerRequirements::class)->evaluate([$id])[0] ?? null;
+            $req = app(WorkerRequirements::class)->evaluate([$id])[0] ?? null;
             $missing = array_values(array_filter($req['checks'] ?? [], fn ($c) => $c['status'] === 'bad'));
             if ($missing) {
                 $w = DB::selectOne('select full_name from workers where id = ?', [$id]);
@@ -322,7 +353,7 @@ final class FichaEvents
     /** Tabla del registro del aviso según su enlace («?t=»), para filtrar los destinatarios por alcance. */
     private static function linkTable(string $link): ?string
     {
-        return preg_match('/[?&]t=([a-z_]+)/', $link, $m) && \App\Modules\REC\Registry::has($m[1]) ? $m[1] : null;
+        return preg_match('/[?&]t=([a-z_]+)/', $link, $m) && Registry::has($m[1]) ? $m[1] : null;
     }
 
     private static function submitted(string $id, string $event, string $module, string $title, string $sql, string $link): bool
@@ -375,7 +406,7 @@ final class FichaEvents
         }
         // La capacitación pendiente (RN-PET-03) la deja DocsFieldRules al aprobar; aquí solo se avisa.
         $p = DB::selectOne('select p.id, p.code, p.title, v.version_number from procedure_versions v join procedures p on p.id = v.procedure_id where v.id = ?', [$id]);
-        $positions = \App\Modules\PET\PetStepsController::linkedPositions($id);
+        $positions = PetStepsController::linkedPositions($id);
         if (! $positions) {
             return false;
         }

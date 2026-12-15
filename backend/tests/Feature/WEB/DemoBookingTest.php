@@ -75,6 +75,9 @@ it('el equipo confirma con enlace, los recordatorios salen una vez y Soporte sol
     DB::connection('platform')->update("update demo_meetings set starts_at = now() + interval '23 hours 30 minutes', ends_at = now() + interval '24 hours' where id = ?", [$id]);
     $svc = app(DemoService::class);
     expect($svc->sendReminders())->toBe(1)->and($svc->sendReminders())->toBe(0);
+    // M-WEB §10: el recordatorio también le llega al anfitrión, con la empresa y el contacto.
+    Mail::assertSent(SiteRequestMail::class, fn ($m) => $m->title === 'Mañana es tu demo');
+    Mail::assertSent(SiteRequestMail::class, fn ($m) => str_starts_with($m->title, 'Mañana tienes una demo:') && collect($m->rows)->pluck(0)->contains('Contacto'));
 
     $this->postJson("/api/v1/internal/site/demos/meetings/{$id}/complete", ['no_show' => false], $h)->assertStatus(422)->assertJsonValidationErrors('outcome');
     $this->postJson("/api/v1/internal/site/demos/meetings/{$id}/complete", ['outcome' => 'interested', 'notes' => 'Pidió cotización'], $h)->assertOk()->assertJsonPath('data.status', 'completed');

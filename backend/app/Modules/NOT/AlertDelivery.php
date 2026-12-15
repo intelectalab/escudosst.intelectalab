@@ -2,12 +2,19 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Support\LegalParams;
 use App\Core\Support\Providers;
+use App\Modules\ACT\ReportPointController;
+use App\Modules\Consultora\MailBrand;
+use App\Modules\REC\RecordsService;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -45,7 +52,10 @@ final class AlertDelivery
         // M-CTR §10 (documento por vencer, observado; acreditación aprobada o suspendida), M-CON §10 (vinculación revocada) y M-API §10 (webhook con fallos).
         'ctr.document_expiring', 'ctr.document_observed', 'ctr.accreditation_accredited', 'ctr.accreditation_suspended', 'con.link_revoked', 'api.delivery_abandoned',
         // M-EMO §10: recordatorio de la cita del examen (correo, además de la app y WhatsApp).
-        'emo.appointment_reminder'];
+        'emo.appointment_reminder',
+        // Canal «correo» de M-PCA §10 (tema sin capacitación), M-MRL §10 (norma nueva o modificada, al publicar), M-RVD §10 (revisión
+        // pendiente, Jefe SST y gerencia) y M-EPP §10 (stock bajo el mínimo).
+        'pca.topic_without_training', 'mrl.norm_changed', 'rvd.missing', 'rvd.due', 'epp.low_stock'];
 
     /** Avisos que van por WhatsApp uno a uno (además de los críticos). */
     private const WHATSAPP_EVENTS = ['com.election_called', 'com.election_voting_open', 'com.vote_link', 'act.report_closed', 'aul.enrolled',
@@ -75,8 +85,8 @@ final class AlertDelivery
     {
         if (! array_key_exists($event, $this->rules)) {
             $this->rules[$event] = $db->selectOne(
-                "select is_active, channels, quiet_hours_start, quiet_hours_end from notification_rules
-                  where event_code = ? and deleted_at is null order by company_id nulls last limit 1", [$event]);
+                'select is_active, channels, quiet_hours_start, quiet_hours_end from notification_rules
+                  where event_code = ? and deleted_at is null order by company_id nulls last limit 1', [$event]);
         }
         $r = $this->rules[$event];
         if (! $r) {
@@ -124,7 +134,7 @@ final class AlertDelivery
     /** @return array{email: int, whatsapp: int} */
     public function forCompany(ConnectionInterface $db, string $company): array
     {
-        $this->wa = new WhatsAppCloud();
+        $this->wa = new WhatsAppCloud;
         $this->reportFeedback($db, $company);
         $front = rtrim((string) config('escudo.frontend_url'), '/');
         $name = $db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? 'tu empresa';
@@ -148,7 +158,7 @@ final class AlertDelivery
                 and not exists (select 1 from notification_deliveries d where d.notification_id = n.id and d.channel = 'email' and d.status <> 'failed')
                 and (select count(*) from notification_deliveries d where d.notification_id = n.id and d.channel = 'email' and d.status = 'failed') <= ?
               order by n.created_at limit 200",
-            [$company, '{'.implode(',', self::EMAIL_EVENTS).'}', (int) \App\Core\Support\LegalParams::number('max_retries', 3)]
+            [$company, '{'.implode(',', self::EMAIL_EVENTS).'}', (int) LegalParams::number('max_retries', 3)]
         );
         $sent = 0;
         foreach ($rows as $n) {
@@ -184,7 +194,7 @@ final class AlertDelivery
                 continue;
             }
             try {
-                \App\Modules\Consultora\MailBrand::use($company);
+                MailBrand::use($company);
                 Mail::to($n->email)->send(new AlertMail(explode(' ', (string) $n->full_name)[0], $companyName, $n->title, (string) $n->body,
                     $front.($n->link ?: '/inicio'), $n->priority));
                 $this->record($db, $company, $n->id, 'email', 'sent', null, null, null, (int) $n->failures + 1);
@@ -221,7 +231,7 @@ final class AlertDelivery
                              values (?, ?, 'email', ?, ?, 'bounced', 1, 'bounce', ?, now())", [$c->id, $last->notification_id, (string) config('mail.default'), $providerMessageId, mb_substr((string) $reason, 0, 300)]);
                 $bounces = (int) $db->selectOne("select count(*) as n from notification_deliveries d join notifications x on x.id = d.notification_id
                                                   where x.recipient_user_id = ? and d.channel = 'email' and d.status = 'bounced'", [$u->id])->n;
-                if (! $u->email_invalid_at && $bounces >= (int) \App\Core\Support\LegalParams::number('max_bounces', 3)) {
+                if (! $u->email_invalid_at && $bounces >= (int) LegalParams::number('max_bounces', 3)) {
                     DB::connection('platform')->update('update users set email_invalid_at = now() where id = ? and email_invalid_at is null', [$u->id]);
                     Notify::users(Notify::roles(['account_admin']), 'not.email_invalid', 'NOT', $u->id, 'Correo inválido de un usuario',
                         "El correo de {$u->full_name} rebotó {$bounces} veces y quedó marcado como inválido: actualízalo en Usuarios.", '/configuracion/usuarios', 'normal',
@@ -420,14 +430,14 @@ final class AlertDelivery
                 and reporter_user_id is null and reporter_worker_id is null and coalesce(reporter_contact, '') <> ''"
         );
         foreach ($guests as $g) {
-            $contact = (string) \App\Modules\REC\RecordsService::decryptValue($g->reporter_contact);   // [CIFRADO EN APLICACIÓN]
-            $phone = str_contains($contact, '·') ? trim((string) \Illuminate\Support\Str::afterLast($contact, '·')) : $contact;
+            $contact = (string) RecordsService::decryptValue($g->reporter_contact);   // [CIFRADO EN APLICACIÓN]
+            $phone = str_contains($contact, '·') ? trim((string) Str::afterLast($contact, '·')) : $contact;
             if (! WhatsAppCloud::normalize($phone)) {
                 $db->update('update substandard_reports set feedback_sent_at = now() where id = ?', [$g->id]);   // sin celular válido: no se reintenta
 
                 continue;
             }
-            $r = $this->wa->sendTemplate($phone, $this->wa->template('report'), [$g->code, \App\Modules\ACT\ReportPointController::trackUrl($company, $g->code)]);
+            $r = $this->wa->sendTemplate($phone, $this->wa->template('report'), [$g->code, ReportPointController::trackUrl($company, $g->code)]);
             if ($r['ok']) {
                 $db->update('update substandard_reports set feedback_sent_at = now() where id = ?', [$g->id]);
             }
@@ -463,15 +473,15 @@ final class AlertDelivery
     private function providerFailure(ConnectionInterface $db, string $channel, string $provider, string $error): void
     {
         try {
-            $n = max(1, (int) \App\Core\Support\LegalParams::number('provider_failure_threshold', 5));
+            $n = max(1, (int) LegalParams::number('provider_failure_threshold', 5));
             $last = array_column($db->select('select status from notification_deliveries where channel = ? and provider = ? and status in (\'sent\', \'failed\') order by attempted_at desc limit ?',
                 [$channel, $provider, $n]), 'status');
             $key = "provider-failure:{$channel}:{$provider}:".date('Ymd');
-            if (count($last) < $n || in_array('sent', $last, true) || ! \Illuminate\Support\Facades\Cache::add($key, 1, now()->addDay())) {
+            if (count($last) < $n || in_array('sent', $last, true) || ! Cache::add($key, 1, now()->addDay())) {
                 return;
             }
             foreach (DB::connection('platform')->select("select email, full_name from users where is_platform_staff and platform_role = 'owner' and deleted_at is null and status = 'active'") as $o) {
-                Mail::to($o->email)->send(new \App\Modules\USR\AccountNoticeMail(explode(' ', (string) $o->full_name)[0], 'Falla persistente de un proveedor de avisos',
+                Mail::to($o->email)->send(new AccountNoticeMail(explode(' ', (string) $o->full_name)[0], 'Falla persistente de un proveedor de avisos',
                     "Los últimos {$n} envíos por ".($channel === 'email' ? 'correo' : 'WhatsApp')." ({$provider}) fallaron. Último error: ".mb_substr($error, 0, 200)));
             }
         } catch (Throwable) {

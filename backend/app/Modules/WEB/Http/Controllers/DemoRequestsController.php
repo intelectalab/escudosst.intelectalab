@@ -6,6 +6,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\Sectors;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\WEB\Services\AssignmentNotice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -47,11 +48,17 @@ class DemoRequestsController extends Controller
         if (! empty($d['user_id']) && ! $db->selectOne("select 1 as ok from users where id = ? and is_platform_staff and status = 'active' and deleted_at is null", [$d['user_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige a una persona del equipo de la plataforma.', ['errors' => ['user_id' => ['Elige a una persona del equipo de la plataforma.']]]);
         }
-        $r = $db->selectOne('select email from demo_requests where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('La solicitud no existe.');
+        $r = $db->selectOne('select email, full_name, company_name, request_type, assigned_to from demo_requests where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('La solicitud no existe.');
         $db->update('update demo_requests set assigned_to = ?, updated_by = ? where id = ?', [$d['user_id'] ?? null, $request->user()->id, $id]);
         // El lead de la misma persona queda con el mismo responsable si aún no tiene uno.
         $db->update('update marketing_leads set assigned_to = coalesce(assigned_to, ?) where email = lower(?) and deleted_at is null', [$d['user_id'] ?? null, $r->email]);
         $this->accounts->audit($request->user()->id, 'demo_request_assigned', 'demo_requests', $id, ['assigned_to' => $d['user_id'] ?? null]);
+        if (($d['user_id'] ?? null) !== $r->assigned_to) {
+            $kind = ['demo' => 'solicitud de demo', 'contact' => 'consulta', 'quote' => 'solicitud de cotización'][$r->request_type] ?? 'solicitud';
+            AssignmentNotice::send($d['user_id'] ?? null, (string) $request->user()->id, "Te asignaron una {$kind}: {$r->company_name}",
+                'Quedó a tu cargo. Contáctala desde el panel.', [['Empresa', (string) $r->company_name], ['Contacto', (string) $r->full_name], ['Correo', (string) $r->email]],
+                '/plataforma/sitio/solicitudes');
+        }
 
         return response()->json(['data' => ['id' => $id, 'assigned_to' => $d['user_id'] ?? null]]);
     }

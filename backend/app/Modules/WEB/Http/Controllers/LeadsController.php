@@ -5,6 +5,7 @@ namespace App\Modules\WEB\Http\Controllers;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\WEB\Services\AssignmentNotice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -60,8 +61,16 @@ class LeadsController extends Controller
         if (! empty($d['user_id']) && ! $db->selectOne("select 1 as ok from users where id = ? and is_platform_staff and status = 'active' and deleted_at is null", [$d['user_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige a una persona del equipo de la plataforma.', ['errors' => ['user_id' => ['Elige a una persona del equipo de la plataforma.']]]);
         }
+        $new = empty($d['user_id']) ? [] : $db->table('marketing_leads')->whereIn('id', $d['ids'])->whereNull('deleted_at')
+            ->where(fn ($q) => $q->whereNull('assigned_to')->orWhere('assigned_to', '<>', $d['user_id']))->orderBy('created_at')->get(['full_name', 'company_name', 'email']);
         $n = $db->table('marketing_leads')->whereIn('id', $d['ids'])->whereNull('deleted_at')->update(['assigned_to' => $d['user_id'] ?? null, 'updated_by' => $request->user()->id]);
         $accounts->audit($request->user()->id, 'leads_assigned', 'marketing_leads', null, ['ids' => $d['ids'], 'assigned_to' => $d['user_id'] ?? null]);
+        // M-WEB §10 «Lead asignado»: un correo por asignación con los interesados nuevos para esa persona (hasta 10 en el detalle).
+        if (count($new) > 0) {
+            $rows = $new->take(10)->map(fn ($l) => [(string) ($l->company_name ?: $l->full_name ?: 'Interesado'), (string) $l->email])->values()->all();
+            AssignmentNotice::send($d['user_id'], (string) $request->user()->id, count($new) === 1 ? 'Te asignaron un interesado' : 'Te asignaron '.count($new).' interesados',
+                'Quedaron a tu cargo. Contáctalos desde el panel.', $rows, '/plataforma/sitio/interesados');
+        }
 
         return response()->json(['data' => ['updated' => $n]]);
     }

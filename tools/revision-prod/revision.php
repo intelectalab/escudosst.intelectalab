@@ -276,7 +276,20 @@ try {
     check('P19 App del trabajador: reportar un equipo dañado por QR', in_array('api/v1/me/worker/equipment/{id}/report', $routes, true));
     check('P19 El administrador de cuenta envía el testimonio de su empresa', in_array('api/v1/me/testimonials', $routes, true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P20...).
+    // ------------------------------------------------ P20: avisos que faltaban según la tabla §10 de las fichas (sin enviar nada).
+    $mailEvents = (new ReflectionClass(\App\Modules\NOT\AlertDelivery::class))->getConstant('EMAIL_EVENTS');
+    check('P20 Correo de norma nueva, revisión por la dirección, stock de EPP y tema sin capacitación',
+        ! array_diff(['mrl.norm_changed', 'rvd.missing', 'rvd.due', 'epp.low_stock', 'pca.topic_without_training'], $mailEvents));
+    check('P20 Aviso al responsable asignado de leads y solicitudes', class_exists(\App\Modules\WEB\Services\AssignmentNotice::class));
+    check('P20 Recordatorio de demo también al anfitrión', method_exists(\App\Modules\WEB\Services\DemoService::class, 'mailHost'));
+    $src = fn (string $cls) => (string) file_get_contents((new ReflectionClass($cls))->getFileName());
+    check('P20 Alerta informativa bajo el umbral de Comité y evidencia ISO por antigüedad',
+        str_contains($src(\App\Modules\NOT\SstAlerts::class), 'ten.below_committee_threshold') && str_contains($src(\App\Modules\NOT\SstAlerts::class), "iso_record_evidence_max_age_months', \$company"));
+    check('P20 Acreditación suspendida automática avisa', str_contains($src(\App\Modules\CTR\ExpiryAlerts::class), 'ctr.accreditation_suspended'));
+    check('P20 Cambio de subencargados en la campana', str_contains($src(\App\Modules\WEB\Http\Controllers\TrustStatusController::class), 'web.subprocessors_changed'));
+    check('P20 Certificado al participante externo', method_exists(\App\Modules\NOT\FichaEvents::class, 'externalHolder'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P21...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

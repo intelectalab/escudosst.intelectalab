@@ -46,6 +46,10 @@ final class ExpiryAlerts
               where deleted_at is null and status = 'approved' and expires_on < current_date
               returning id, contractor_id, contractor_worker_id, requirement_id, expires_on"
         );
+        $team = array_column($db->select(
+            "select m.user_id from memberships m join roles r on r.id = m.role_id
+              where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'", [$company]), 'user_id');
+        $created = 0;
         foreach ($expired as $d) {
             $mandatory = (bool) $db->selectOne('select 1 as ok from contractor_requirements where id = ? and is_mandatory', [$d->requirement_id]);
             if ($d->contractor_worker_id && $mandatory) {
@@ -53,9 +57,17 @@ final class ExpiryAlerts
             }
             // Documento obligatorio de la empresa contratista vencido: su acreditación queda suspendida hasta renovarlo.
             if (! $d->contractor_worker_id && $mandatory) {
-                $db->update("update contractor_accreditations set status = 'suspended', suspended_reason = ?, updated_at = now()
-                              where contractor_id = ? and status in ('accredited', 'expiring') and deleted_at is null",
-                    ['Venció un documento obligatorio de la empresa ('.date('d/m/Y', strtotime($d->expires_on)).')', $d->contractor_id]);
+                $why = 'Venció un documento obligatorio de la empresa ('.date('d/m/Y', strtotime($d->expires_on)).')';
+                $susp = $db->select("update contractor_accreditations a set status = 'suspended', suspended_reason = ?, updated_at = now()
+                                      where a.contractor_id = ? and a.status in ('accredited', 'expiring') and a.deleted_at is null
+                                  returning a.id, a.created_by, a.service_description, (select legal_name from contractors where id = a.contractor_id) as legal_name",
+                    [$why, $d->contractor_id]);
+                // M-CTR §10 «Acreditación suspendida»: al administrador del contratista, a quien la solicitó (jefe de área) y al Jefe SST.
+                foreach ($susp as $a) {
+                    $created += $this->notify($db, $company, $d->contractor_id, array_values(array_filter([...$team, $a->created_by])), 'ctr.accreditation_suspended', $a->id,
+                        'Acreditación de contratista: quedó suspendida', "La acreditación de {$a->legal_name} para «".mb_substr((string) $a->service_description, 0, 80)."» quedó suspendida: {$why}.",
+                        'high', date('Y-m-d'));
+                }
             }
         }
         // La acreditación que pasó su vigencia queda «vencida».
@@ -89,10 +101,6 @@ final class ExpiryAlerts
               where p.deleted_at is null and p.contractor_id is not null and p.status in ('expiring', 'expired') and p.ends_on >= current_date - 7"
         );
 
-        $team = array_column($db->select(
-            "select m.user_id from memberships m join roles r on r.id = m.role_id
-              where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'", [$company]), 'user_id');
-        $created = 0;
         foreach ($docs as $d) {
             $what = $d->worker ? "«{$d->name}» de {$d->worker}" : "«{$d->name}»";
             $expiredNow = $d->status === 'expired';
