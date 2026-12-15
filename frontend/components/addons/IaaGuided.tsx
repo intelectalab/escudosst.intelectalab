@@ -312,10 +312,10 @@ export function InvestigationGuide({ investigationId, investigationLabel, onAcce
               {items.map((s, i) => (
                 <div key={s.id} className={`flex flex-wrap items-start gap-2 rounded-lg border border-line p-2 text-sm ${s.state ? "opacity-70" : ""}`}>
                   <input type="checkbox" className="mt-2" aria-label="Incluir esta causa" checked={s.on} disabled={!!s.state} onChange={(e) => setItems(items.map((x, k) => (k === i ? { ...x, on: e.target.checked } : x)))} />
-                  <select className="input !h-9 !w-auto" aria-label="Nivel de la causa" disabled={!!s.state} value={s.payload.cause_level} onChange={(e) => edit(i, { cause_level: e.target.value })}>
+                  <select className="input !h-9 !w-auto !py-0" aria-label="Nivel de la causa" disabled={!!s.state} value={s.payload.cause_level} onChange={(e) => edit(i, { cause_level: e.target.value })}>
                     {Object.entries(CAUSE_LEVEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
-                  <input className="input !h-9 min-w-[12rem] flex-1" aria-label="Causa" disabled={!!s.state} value={s.payload.description} onChange={(e) => edit(i, { description: e.target.value })} />
+                  <input className="input !h-9 min-w-[12rem] flex-1 !py-0" aria-label="Causa" disabled={!!s.state} value={s.payload.description} onChange={(e) => edit(i, { description: e.target.value })} />
                   {s.state ? <Chip tone={s.state === "En el árbol" ? "ok" : "na"}>{s.state}</Chip> : <Button size="sm" variant="ghost" onClick={() => discard(i)}>Descartar</Button>}
                 </div>
               ))}

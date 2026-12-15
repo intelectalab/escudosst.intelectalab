@@ -87,7 +87,7 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
         </span>
         <label className="min-w-0 flex-1">
           <span className="block text-xs text-muted">Idioma</span>
-          <select className="input mt-1 !h-9" value={lang} onChange={(e) => void saveLang(e.target.value)}>
+          <select className="input mt-1 !py-2 text-sm" value={lang} onChange={(e) => void saveLang(e.target.value)}>
             {LOCALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           {langError && <span className="mt-1 block text-xs text-bad">{langError}</span>}
