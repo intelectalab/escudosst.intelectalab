@@ -2,6 +2,10 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use Anthropic\Client;
+use Anthropic\Core\Exceptions\APIStatusException;
+use Anthropic\Core\Exceptions\AuthenticationException;
+use Anthropic\Core\Exceptions\NotFoundException;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
@@ -10,9 +14,10 @@ use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\RemoteBackupStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Panel › Proveedores y claves: pagos, facturación electrónica, WhatsApp, firma digital y copias de seguridad externas.
@@ -84,7 +89,7 @@ class ProvidersController extends Controller
         );
         if ($code === 'email') {
             // Los procesos de la cola leen el correo al arrancar: se reinician para que tomen el cambio.
-            \Illuminate\Support\Facades\Artisan::call('queue:restart');
+            Artisan::call('queue:restart');
         }
         // En la bitácora: qué cambió, nunca las claves.
         $accounts->audit($request->user()->id, 'platform_provider_updated', 'platform_providers', null, ['code' => $code, 'provider' => $d['provider'] ?? null, 'mode' => $d['mode'],
@@ -201,10 +206,19 @@ class ProvidersController extends Controller
         config(['mail.mailers.panel_test' => ['transport' => 'smtp', 'scheme' => $port === 465 ? 'smtps' : null, 'host' => $s['host'], 'port' => $port,
             'username' => ($s['username'] ?? '') !== '' ? $s['username'] : null, 'password' => $p['secrets']['password'] ?? null, 'timeout' => 20]]);
         try {
-            \Illuminate\Support\Facades\Mail::mailer('panel_test')->raw('Correo de prueba de EscudoSST: el correo saliente está bien configurado.',
+            Mail::mailer('panel_test')->raw('Correo de prueba de EscudoSST: el correo saliente está bien configurado.',
                 fn ($m) => $m->to($to)->from($s['from_address'], ($s['from_name'] ?? '') !== '' ? $s['from_name'] : 'EscudoSST')->subject('Prueba de correo saliente'));
         } catch (\Throwable $e) {
-            return [false, 'No se pudo enviar: '.mb_substr($e->getMessage(), 0, 200)];
+            $msg = $e->getMessage();
+            // Los dos errores más comunes con Elastic Email y sus marcas, explicados en simple.
+            $why = match (true) {
+                (bool) preg_match('/authenticat|535/i', $msg) => ' El usuario o la contraseña SMTP no sirven: usa los de una credencial SMTP creada en el panel del proveedor (la API key no sirve como contraseña).',
+                (bool) preg_match('/553|not allowed|sender/i', $msg) => " El proveedor no permite enviar como {$s['from_address']}: usa un correo del dominio verificado y permitido para esa credencial.",
+                (bool) preg_match('/connection|timed out|refused|resolve/i', $msg) => " No se pudo conectar con {$s['host']}:{$port}: revisa el servidor y el puerto.",
+                default => '',
+            };
+
+            return [false, 'No se pudo enviar.'.$why.' Detalle: '.mb_substr($msg, 0, 200)];
         }
 
         return [true, "Correo de prueba enviado a {$to}. Revisa la bandeja (y la carpeta de spam)."];
@@ -225,14 +239,14 @@ class ProvidersController extends Controller
         // Consulta gratuita (no usa tokens): que la clave sirva y que el modelo elegido exista.
         $model = trim((string) ($p['settings']['model'] ?? '')) ?: 'claude-opus-5-5';
         try {
-            (new \Anthropic\Client(apiKey: (string) $key))->models->retrieve($model);
+            (new Client(apiKey: (string) $key))->models->retrieve($model);
 
             return [true, "Conexión correcta (modelo {$model})."];
-        } catch (\Anthropic\Core\Exceptions\AuthenticationException) {
+        } catch (AuthenticationException) {
             return [false, 'La clave no es válida.'];
-        } catch (\Anthropic\Core\Exceptions\NotFoundException) {
+        } catch (NotFoundException) {
             return [false, "El modelo {$model} no existe o la clave no tiene acceso."];
-        } catch (\Anthropic\Core\Exceptions\APIStatusException $e) {
+        } catch (APIStatusException $e) {
             return [false, 'El proveedor respondió con un error: '.mb_substr($e->getMessage(), 0, 200)];
         } catch (\Throwable $e) {
             return [false, 'No se pudo conectar: '.mb_substr($e->getMessage(), 0, 200)];
