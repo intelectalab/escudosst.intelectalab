@@ -299,7 +299,18 @@ try {
     check('P21 Lo quitado se puede dar en un rol propio de la empresa',
         in_array('sim.drills.create', \App\Core\Auth\Roles::optional('area_lead'), true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P22...).
+    // ------------------------------------------------ P22: el Administrador de cuenta tiene todo lo del Jefe SST (decisión del 15/12).
+    $missing = (int) DB::connection('platform')->selectOne("select count(*) n from (
+        select p.code from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id
+         where r.code = 'sst_manager' and r.account_id is null and rp.account_id is null
+        except
+        select p.code from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id
+         where r.code = 'account_admin' and r.account_id is null and rp.account_id is null) x")->n;
+    check('P22 El Administrador de cuenta tiene todos los permisos del Jefe SST', $missing === 0, "faltan {$missing}");
+    check('P22 El Administrador de cuenta gestiona documentos y firma electrónica',
+        $basePerm('account_admin', 'doc.document_versions.update') && $basePerm('account_admin', 'fir.signatures.read'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P23...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

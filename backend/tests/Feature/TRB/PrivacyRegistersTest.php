@@ -73,7 +73,9 @@ it('sigue el flujo ARCO: prórroga con motivo, atender con respuesta y cerrada n
 
     $this->patchJson("/api/v1/records/TRB/arco_requests/{$id}", ['description' => 'Otro texto'], $h)
         ->assertStatus(409)->assertJsonPath('type', 'invalid_transition');
-    $this->deleteJson("/api/v1/records/TRB/arco_requests/{$id}", [], $h)->assertForbidden();   // el administrador no borra: se conserva
+    // Resuelta, se conserva: ni el administrador (que desde el 15/12 tiene los permisos del Jefe SST) la puede borrar.
+    expect($this->deleteJson("/api/v1/records/TRB/arco_requests/{$id}", [], $h)->status())->toBeIn([403, 409]);
+    $this->getJson("/api/v1/records/TRB/arco_requests/{$id}", $h)->assertOk();
 });
 
 it('el trabajador registra su propia solicitud desde su sesión y solo puede retirarla', function () {
