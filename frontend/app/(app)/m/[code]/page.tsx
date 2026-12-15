@@ -103,11 +103,13 @@ export default function ModulePage() {
   if (!m || !m.role_can_use || m.mode === "disabled_by_company") {
     return (
       <Card>
-        <h1 className="text-xl font-semibold">Página no disponible</h1>
+        <h1 className="text-xl font-semibold">{!m ? "Esta página no existe" : m.mode === "disabled_by_company" ? "Módulo desactivado" : "No tienes permiso para este módulo"}</h1>
         <p className="text-muted">
-          {m?.mode === "disabled_by_company"
-            ? "La empresa desactivó este módulo. Quien administra la cuenta lo vuelve a activar en «Mi suscripción», sección «Módulos opcionales por empresa»."
-            : "Este módulo no existe o tu rol no tiene acceso. Si lo necesitas, pídelo al administrador de tu cuenta."}
+          {!m
+            ? "No hay ningún módulo con esta dirección. Vuelve al inicio y elige uno del menú."
+            : m.mode === "disabled_by_company"
+              ? `La empresa desactivó «${m.name}». Quien administra la cuenta lo vuelve a activar en «Mi suscripción», sección «Módulos opcionales por empresa».`
+              : `Tu rol «${company?.role?.name ?? ""}» no tiene permiso para ver «${m.name}». Si lo necesitas, pídeselo al administrador de tu cuenta: puede dártelo con un rol propio en Configuración › Usuarios, roles y permisos.`}
         </p>
         <div className="flex flex-wrap gap-2">
           <Link href="/inicio" className="inline-block rounded-lg border border-line px-4 py-2 hover:bg-bg">

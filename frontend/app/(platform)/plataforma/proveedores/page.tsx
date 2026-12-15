@@ -147,13 +147,13 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
         </FormField>
         {Object.entries(p.fields).map(([k, label]) => (
           <FormField key={k} label={required.has(k) ? `${label} *` : label} hint={p.hints?.[k]}>
-            <input className="input" disabled={!canEdit} value={settings[k] ?? ""} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} />
+            <input className="input" autoComplete="off" data-1p-ignore data-lpignore="true" name={`cfg-${p.code}-${k}`} disabled={!canEdit} value={settings[k] ?? ""} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} />
           </FormField>
         ))}
         {Object.entries(p.secret_fields).map(([k, label]) => (
           <FormField key={k} label={optionalSecrets.has(k) ? `${label} (opcional)` : label}
             hint={[p.hints?.[k], p.secrets_set?.[k] ? `${lastFour(p.secrets_set[k])}. Déjalo vacío para conservarla.` : "Se guarda cifrada y no se vuelve a mostrar."].filter(Boolean).join(" ")}>
-            <input className="input" type="password" autoComplete="off" disabled={!canEdit} value={secrets[k] ?? ""} placeholder={lastFour(p.secrets_set?.[k]) ?? ""}
+            <input className="input" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" name={`secret-${p.code}-${k}`} disabled={!canEdit} value={secrets[k] ?? ""} placeholder={lastFour(p.secrets_set?.[k]) ?? ""}
               onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
           </FormField>
         ))}
@@ -168,7 +168,7 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
       )}
       {canEdit && p.testable && p.test_input && (
         <FormField label={p.test_input.label} hint={p.test_input.hint}>
-          <input className="input" inputMode={p.code === "email" ? "email" : "tel"} value={testValue} placeholder={p.test_input.placeholder} onChange={(e) => setTestValue(e.target.value)} />
+          <input className="input" autoComplete="off" inputMode={p.code === "email" ? "email" : "tel"} value={testValue} placeholder={p.test_input.placeholder} onChange={(e) => setTestValue(e.target.value)} />
         </FormField>
       )}
       {p.last_test && (

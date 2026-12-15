@@ -63,6 +63,8 @@ const GROUP_NAMES: Record<number, string> = {
 
 export function Dashboard() {
   const { user, company, modules, companiesCount } = useApp();
+  // Solo se enlaza a los registros de un módulo que el rol puede abrir; si no, el indicador se ve sin enlace.
+  const canOpen = (l: Link_) => !l.module || modules.some((m) => m.code === l.module && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only"));
   const now = new Date().getFullYear();
   const [year, setYear] = useState(now);
   const [site, setSite] = useState("");
@@ -95,6 +97,7 @@ export function Dashboard() {
 
   const first = user.full_name.split(" ")[0];
   const active = data?.kpis.filter((k) => !k.locked) ?? [];
+  const alerts = data?.alerts.filter((a) => canOpen(a.link)) ?? [];
 
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
@@ -199,11 +202,13 @@ export function Dashboard() {
                         className="ml-auto grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line text-[11px] font-bold text-muted hover:border-brand hover:text-brand"
                         aria-label={`Cómo se calcula: ${k.name}`} title="¿Cómo se calcula?">?</button>
                     </div>
-                    <Link href={hrefOf(k.link)} className="mt-2 flex flex-1 flex-col" title="Ver los registros de este indicador">
+                    {(() => {
+                      const content = (
+                        <>
                       <p className="line-clamp-2 min-h-[2.5rem] text-[13px] font-semibold leading-snug">{k.name}</p>
                       <div className="mt-1 flex items-end justify-between gap-2">
                         <p className={`font-display font-bold leading-none ${k.value === null || k.value === undefined ? "text-lg text-muted" : `text-3xl ${c ? c.text : "text-brand"}`}`}>{k.label}</p>
-                        <span className="hidden text-[11px] font-semibold text-brand sm:inline">Ver →</span>
+                        {canOpen(k.link) && <span className="hidden text-[11px] font-semibold text-brand sm:inline">Ver →</span>}
                       </div>
                       {pct !== null && (
                         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg" aria-hidden="true">
@@ -211,7 +216,12 @@ export function Dashboard() {
                         </div>
                       )}
                       <p className="mt-2 line-clamp-2 hidden text-[11px] leading-snug text-muted sm:block">{k.basis}</p>
-                    </Link>
+                        </>
+                      );
+                      return canOpen(k.link)
+                        ? <Link href={hrefOf(k.link)} className="mt-2 flex flex-1 flex-col" title="Ver los registros de este indicador">{content}</Link>
+                        : <div className="mt-2 flex flex-1 flex-col">{content}</div>;
+                    })()}
                   </div>
                 );
               })}
@@ -228,13 +238,13 @@ export function Dashboard() {
               <section aria-label="Vencimientos próximos" className="rounded-xl border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h2 className="font-display text-base font-semibold">Vencimientos próximos</h2>
-                  {data.alerts.length > 0 && <span className="rounded-full bg-bad-soft px-2 py-0.5 text-xs font-bold text-bad">{data.alerts.length} por atender</span>}
+                  {alerts.length > 0 && <span className="rounded-full bg-bad-soft px-2 py-0.5 text-xs font-bold text-bad">{alerts.length} por atender</span>}
                 </div>
-                {data.alerts.length === 0 ? (
+                {alerts.length === 0 ? (
                   <p className="flex items-center gap-2 text-sm text-ok"><Icon name="check" size={16} /> {data.year === now ? "Nada vencido ni por vencer." : "Las alertas solo se muestran para el año actual."}</p>
                 ) : (
                   <ul className="divide-y divide-line">
-                    {data.alerts.map((a, i) => (
+                    {alerts.map((a, i) => (
                       <li key={i}>
                         <Link href={hrefOf(a.link)} className="group flex items-center gap-3 py-2.5">
                           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${a.tone === "bad" ? "bg-bad" : "bg-[#F4B90F]"}`} aria-hidden="true" />
@@ -276,9 +286,11 @@ export function Dashboard() {
         <Modal title={open.name} subtitle={`Módulo: ${open.module_name}`} icon="chart" onClose={() => setOpen(null)} size="sm"
           footer={
             <div className="flex w-full justify-end">
-              <Link href={hrefOf(open.link)} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-strong">
-                Ver registros
-              </Link>
+              {canOpen(open.link) && (
+                <Link href={hrefOf(open.link)} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-strong">
+                  Ver registros
+                </Link>
+              )}
             </div>
           }
         >

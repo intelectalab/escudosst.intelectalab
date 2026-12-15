@@ -23,7 +23,7 @@ export default function AsistentePage() {
   const [edit, setEdit] = useState<Topic | null>(null);
   const [filter, setFilter] = useState("controls");
   const [tryText, setTryText] = useState("");
-  const [tryRes, setTryRes] = useState<string | null>(null);
+  const [tryRes, setTryRes] = useState<{ topic: string | null } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const load = useCallback(() => {
     api<{ data: { topics: Topic[]; misses: Miss[] } }>("/internal/assistant").then((r) => setData(r.data));
@@ -32,7 +32,8 @@ export default function AsistentePage() {
 
   const tryIt = () =>
     api<{ data: { topic: string | null } }>("/internal/assistant/try", { method: "POST", body: { feature: filter, text: tryText } })
-      .then((r) => setTryRes(r.data.topic ? `Respondería con el tema «${r.data.topic}».` : "No encuentra tema: daría la guía general."));
+      .then((r) => setTryRes({ topic: r.data.topic }));
+  const tryTopic = tryRes?.topic ? data?.topics.find((t) => t.feature === filter && t.title === tryRes.topic) : undefined;
 
   return (
     <div className="w-full space-y-6">
@@ -49,9 +50,22 @@ export default function AsistentePage() {
           <Button variant="primary" icon="plus" onClick={() => setEdit(empty(filter))}>Nuevo tema</Button>
         </div>
         <div className="flex flex-wrap items-end gap-2 rounded-xl bg-bg p-3 text-sm">
-          <label className="min-w-[16rem] flex-1">Probar una pregunta<input className="input mt-1" value={tryText} onChange={(e) => setTryText(e.target.value)} placeholder="Ej.: soldadura en taller" /></label>
+          <p className="w-full text-xs text-muted">Escribe lo que pondría una persona de la empresa en «{FEATURES[filter]}». El asistente busca sus palabras clave en los temas de abajo y le muestra las sugerencias del tema que coincide.</p>
+          <label className="min-w-[16rem] flex-1">Probar una pregunta<input className="input mt-1" value={tryText} onChange={(e) => { setTryText(e.target.value); setTryRes(null); }} placeholder="Ej.: soldadura en taller" /></label>
           <Button variant="secondary" onClick={tryIt} disabled={tryText.trim().length < 2}>Probar</Button>
-          {tryRes && <p className="w-full text-muted">{tryRes}</p>}
+          {tryRes && (tryRes.topic ? (
+            <div className="w-full space-y-2 rounded-lg border border-line bg-surface p-3">
+              <p>La empresa vería el tema <b>«{tryRes.topic}»</b> con estas sugerencias:</p>
+              {tryTopic && (
+                <ul className="list-disc space-y-1 pl-5">
+                  {tryTopic.items.map((i, n) => <li key={n}>{i.group && <span className="text-muted">{i.group} · </span>}<b>{i.title}</b>{i.detail && <> — {i.detail}</>}</li>)}
+                </ul>
+              )}
+              {tryTopic && <button className="text-xs font-semibold text-brand hover:underline" onClick={() => setEdit(tryTopic)}>Editar este tema</button>}
+            </div>
+          ) : (
+            <p className="w-full rounded-lg border border-line bg-surface p-3">Ningún tema tiene esas palabras: la empresa vería la guía general. Si es un tema frecuente, créalo con «Nuevo tema» y agrega esas palabras.</p>
+          ))}
         </div>
         {!data ? <p className="text-sm text-muted">Cargando…</p> : (
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
