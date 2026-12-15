@@ -42,13 +42,14 @@ it('no deja entrar a la portería a quien solo consulta los ingresos', function 
     $hr = authHeaders(tokenFor(PROFESIONAL_EMAIL), HUAYLAS_ID);
 
     $perms = $this->getJson('/api/v1/me/permissions', $hr)->assertOk()->json('data');
-    expect($perms)->toContain('ing.access_events.read')->not->toContain('ing.access_events.create');
+    // La ficha M-ING no da a Recursos Humanos permisos de portería (ni siquiera de lectura).
+    expect($perms)->not->toContain('ing.access_events.create');
     $this->getJson('/api/v1/ing/gate', $hr)->assertForbidden();
     $this->postJson('/api/v1/ing/gate/scan', ['access_point_id' => $p1, 'code' => '12345678'], $hr)->assertForbidden();
     $this->postJson('/api/v1/ing/gate/visitor', ['access_point_id' => $p1, 'name' => 'Visita', 'document_number' => '12345678'], $hr)->assertForbidden();
     $this->postJson('/api/v1/ing/gate/exit', ['access_point_id' => $p1, 'event_id' => '01900000-0000-7000-8000-000000000999'], $hr)->assertForbidden();
-    // Sí consulta quiénes están dentro.
-    $this->getJson('/api/v1/ing/inside', $hr)->assertOk();
+    // Tampoco consulta quiénes están dentro (solo si la empresa se lo da en un rol propio).
+    $this->getJson('/api/v1/ing/inside', $hr)->assertForbidden();
 });
 
 it('el supervisor SST opera la portería solo en los puntos de su sede', function () {

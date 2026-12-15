@@ -42,7 +42,7 @@ class RoleTemplatesService
         return [
             'roles' => array_map(fn ($r) => [
                 'id' => $r->id, 'code' => $r->code, 'name' => $r->name, 'description' => $r->description, 'scope_level' => $r->scope_level,
-                'is_medical' => (bool) $r->is_medical, 'permissions' => $perms[$r->id] ?? [], 'optional_permissions' => Roles::OPTIONAL_PERMISSIONS[$r->code] ?? [],
+                'is_medical' => (bool) $r->is_medical, 'permissions' => $perms[$r->id] ?? [], 'optional_permissions' => Roles::optional($r->code),
                 'base_role_code' => $r->code, 'base_role_name' => $r->name, 'requires_mfa' => false, 'is_custom' => false, 'members' => 0,
             ], $roles),
             'modules' => app(CustomRolesService::class)->catalog(false),

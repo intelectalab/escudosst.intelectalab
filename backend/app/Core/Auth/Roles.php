@@ -32,6 +32,21 @@ final class Roles
         'external_auditor' => ['aui.audit_checklist_items.update', 'aui.audit_findings.create'],
     ];
 
+    /**
+     * Opcionales del rol base: los de OPTIONAL_PERMISSIONS más los que docs/05 §3 daba y la ficha del módulo no
+     * (decisión del 15/12/2026, resources/registry/ficha_role_permissions.json «quitar»). Por si una empresa los necesita,
+     * su administrador de cuenta puede devolverlos en un rol propio derivado de ese rol base.
+     *
+     * @return list<string>
+     */
+    public static function optional(string $baseCode): array
+    {
+        static $ficha = null;
+        $ficha ??= json_decode((string) @file_get_contents(resource_path('registry/ficha_role_permissions.json')), true)['quitar'] ?? [];
+
+        return array_values(array_unique([...(self::OPTIONAL_PERMISSIONS[$baseCode] ?? []), ...($ficha[$baseCode] ?? [])]));
+    }
+
     /** Módulos cuyos permisos sensibles son datos de salud (RN-USR-03): solo en roles derivados de un rol médico. */
     public const MEDICAL_MODULES = ['EMO', 'VMD', 'DES', 'PSI', 'VUL'];
 

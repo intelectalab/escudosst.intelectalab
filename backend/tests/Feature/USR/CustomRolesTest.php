@@ -100,7 +100,7 @@ it('lista los roles base en solo lectura y crea un rol a partir del Jefe SST con
 
 it('no deja que un rol personalizado exceda los permisos de su rol base', function () {
     $data = crManage(crH());
-    $extra = array_values(array_diff(crBase($data, 'sst_manager')['permissions'], crBase($data, 'sst_supervisor')['permissions']));
+    $extra = array_values(array_diff(crBase($data, 'sst_manager')['permissions'], crBase($data, 'sst_supervisor')['permissions'], crBase($data, 'sst_supervisor')['optional_permissions']));
     expect($extra)->not->toBeEmpty();
 
     $this->postJson('/api/v1/company/roles', ['base_role_code' => 'sst_supervisor', 'name' => 'Supervisor ampliado', 'permissions' => [...array_slice(crBase($data, 'sst_supervisor')['permissions'], 0, 3), $extra[0]]], crH())
@@ -232,4 +232,21 @@ it('los permisos que la ficha da «si se habilita» no vienen con el rol base, p
     // Lo que no es opcional del rol sigue sin poder sumarse.
     $this->postJson('/api/v1/company/roles', ['base_role_code' => 'external_auditor', 'name' => 'Auditor que aprueba',
         'permissions' => array_merge($auditor['permissions'], ['aui.audits.update'])], $h)->assertStatus(422)->assertJsonPath('type', 'exceeds_base_role');
+});
+
+it('lo que la ficha quitó al rol base queda opcional: el administrador de cuenta lo devuelve en un rol propio (decisión del 15/12)', function () {
+    $data = crManage(crH());
+    $lead = crBase($data, 'area_lead');
+    // M-SIM: el jefe de área solo registra la participación de su área; ya no crea simulacros ni brigadas.
+    expect($lead['permissions'])->not->toContain('sim.drills.create')->not->toContain('sim.brigades.create')
+        ->and($lead['permissions'])->toContain('sim.drill_participants.create')
+        ->and($lead['optional_permissions'])->toContain('sim.drills.create');
+    // M-ACC: RR.HH. no está en la ficha de accidentes; el auditor externo sí ve el autodiagnóstico SUNAFIL (M-SUN).
+    expect(collect(crBase($data, 'hr')['permissions'])->filter(fn ($p) => str_starts_with($p, 'acc.')))->toBeEmpty()
+        ->and(crBase($data, 'external_auditor')['permissions'])->toContain('sun.self_diagnostics.read');
+    // El Jefe SST y el consultor (docs/05 §4.7) no cambian.
+    expect(crBase($data, 'sst_manager')['permissions'])->toContain('sim.drills.create')->toContain('ins.inspection_templates.create');
+
+    $this->postJson('/api/v1/company/roles', ['base_role_code' => 'area_lead', 'name' => 'Jefe de área con simulacros '.Str::random(4),
+        'permissions' => array_merge($lead['permissions'], ['sim.drills.create', 'sim.drills.update'])], crH())->assertCreated();
 });

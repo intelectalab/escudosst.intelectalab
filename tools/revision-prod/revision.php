@@ -289,7 +289,17 @@ try {
     check('P20 Cambio de subencargados en la campana', str_contains($src(\App\Modules\WEB\Http\Controllers\TrustStatusController::class), 'web.subprocessors_changed'));
     check('P20 Certificado al participante externo', method_exists(\App\Modules\NOT\FichaEvents::class, 'externalHolder'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P21...).
+    // ------------------------------------------------ P21: permisos de los roles base según las fichas (lo quitado queda opcional en roles propios).
+    $basePerm = fn (string $role, string $perm) => (bool) DB::connection('platform')->selectOne("select 1 x from role_permissions rp join roles r on r.id = rp.role_id
+        join permissions p on p.id = rp.permission_id where r.code = ? and r.account_id is null and rp.account_id is null and p.code = ?", [$role, $perm]);
+    check('P21 El jefe de área ya no programa simulacros; el Jefe SST sí',
+        ! $basePerm('area_lead', 'sim.drills.create') && $basePerm('sst_manager', 'sim.drills.create'));
+    check('P21 Recursos Humanos sin accidentes; auditor externo ve el autodiagnóstico',
+        ! $basePerm('hr', 'acc.sst_events.read') && $basePerm('external_auditor', 'sun.self_diagnostics.read'));
+    check('P21 Lo quitado se puede dar en un rol propio de la empresa',
+        in_array('sim.drills.create', \App\Core\Auth\Roles::optional('area_lead'), true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P22...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

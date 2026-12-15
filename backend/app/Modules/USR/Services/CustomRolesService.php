@@ -78,7 +78,7 @@ class CustomRolesService
                 'base_role_code' => $r->base_role_code, 'base_role_name' => $baseName[$r->base_role_code] ?? $r->base_role_code,
                 'scope_level' => $r->scope_level, 'is_medical' => (bool) $r->is_medical, 'requires_mfa' => (bool) $r->requires_mfa,
                 'is_custom' => (bool) $r->is_custom, 'members' => $members[$r->id] ?? 0, 'permissions' => $perms[$r->id] ?? [],
-                'optional_permissions' => $r->is_custom ? [] : (Roles::OPTIONAL_PERMISSIONS[$r->code] ?? []),
+                'optional_permissions' => $r->is_custom ? [] : Roles::optional($r->code),
                 'updated_at' => $r->updated_at,
             ];
             $out[$r->is_custom ? 'custom' : 'base'][] = $row;
@@ -318,7 +318,7 @@ class CustomRolesService
                 ['errors' => ['permissions' => ['Quita los permisos médicos sensibles: '.implode(', ', array_slice($medical, 0, 5)).'.']], 'medical_permissions' => $medical]);
         }
         // Los opcionales del rol base (Roles::OPTIONAL_PERMISSIONS) también se pueden elegir.
-        $extra = array_values(array_diff($codes, array_keys($basePerms), Roles::OPTIONAL_PERMISSIONS[$base->code] ?? []));
+        $extra = array_values(array_diff($codes, array_keys($basePerms), Roles::optional($base->code)));
         if ($extra) {
             throw new ApiProblem(422, 'exceeds_base_role', 'Excede el rol base',
                 'Un rol personalizado no puede tener permisos que su rol base («'.$base->name.'») no tiene: '.implode(', ', array_slice($extra, 0, 5)).(count($extra) > 5 ? '…' : '').'.',

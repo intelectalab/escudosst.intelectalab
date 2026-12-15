@@ -94,15 +94,17 @@ it('con alcance de una sede no crea ni mueve registros a otra sede y las opcione
     $s = scpSetup();
     $h = scpScoped();
 
-    $this->postJson('/api/v1/records/EQE/first_aid_kits', ['code' => 'SCP-BOT-B', 'site_id' => $s['b']], $h)
+    // Según la ficha M-EQE el supervisor ya no registra botiquines; se prueba con inspecciones, que sí registra.
+    $base = ['title' => 'Inspección con alcance', 'inspection_type' => 'planned', 'scheduled_on' => now('America/Lima')->toDateString()];
+    $this->postJson('/api/v1/records/INS/inspections', [...$base, 'site_id' => $s['b']], $h)
         ->assertStatus(422)->assertJsonStructure(['errors' => ['site_id']]);
-    $kit = $this->postJson('/api/v1/records/EQE/first_aid_kits', ['code' => 'SCP-BOT-A', 'site_id' => $s['a'], 'area_id' => $s['aa']], $h)->assertCreated()->json('data.id');
-    $this->patchJson("/api/v1/records/EQE/first_aid_kits/{$kit}", ['site_id' => $s['b'], 'area_id' => null], $h)->assertStatus(422);
-    $this->patchJson("/api/v1/records/EQE/first_aid_kits/{$kit}", ['area_id' => $s['bb']], $h)->assertStatus(422);
+    $ins = $this->postJson('/api/v1/records/INS/inspections', [...$base, 'site_id' => $s['a'], 'area_id' => $s['aa']], $h)->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/records/INS/inspections/{$ins}", ['site_id' => $s['b'], 'area_id' => null], $h)->assertStatus(422);
+    $this->patchJson("/api/v1/records/INS/inspections/{$ins}", ['area_id' => $s['bb']], $h)->assertStatus(422);
 
     $opts = collect($this->getJson('/api/v1/records/INS/inspections/options/site_id', $h)->assertOk()->json('data'))->pluck('id');
     expect($opts->all())->toBe([$s['a']]);
-    $areaOpts = collect($this->getJson('/api/v1/records/EQE/first_aid_kits/options/area_id', $h)->assertOk()->json('data'))->pluck('id');
+    $areaOpts = collect($this->getJson('/api/v1/records/INS/inspections/options/area_id', $h)->assertOk()->json('data'))->pluck('id');
     expect($areaOpts->all())->toBe([$s['aa']]);
     // La etiqueta de un valor ya guardado se sigue resolviendo (búsqueda por id).
     $this->getJson("/api/v1/records/INS/inspections/options/site_id?id={$s['b']}", $h)->assertOk()->assertJsonCount(1, 'data');
