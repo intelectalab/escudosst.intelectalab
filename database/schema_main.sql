@@ -18082,3 +18082,229 @@ GRANT SELECT, INSERT ON first_aid_kit_movements TO escudo_definer;
 -- 2026_12_14_000100_pol_objectives_approve: M-POL §9, el objetivo SST pasa por «aprobado» (gerencia) antes de estar en curso.
 ALTER TABLE sst_objectives DROP CONSTRAINT IF EXISTS sst_objectives_status_check;
 ALTER TABLE sst_objectives ADD CONSTRAINT sst_objectives_status_check CHECK (status = ANY (ARRAY['draft', 'approved', 'active', 'achieved', 'not_achieved', 'cancelled']));
+
+-- ============================================================================================================
+-- Pendientes de las fichas (14 y 15/12): estructura de las migraciones 2026_12_15_000100 a 001500 (solo DDL; los datos
+-- de permisos y parámetros los ponen las migraciones al correr sobre la base).
+
+-- 2026_12_15_000300_grupo1_eventos: Pendientes de código, grupo 1 (eventos):
+alter table sst_events drop constraint if exists sst_events_status_check;
+alter table sst_events add constraint sst_events_status_check
+                       check (status = any (array['reported', 'registered', 'notified', 'under_investigation', 'actions_in_progress', 'closed', 'discarded']));
+alter table event_notifications add column if not exists responsible_user_id uuid references users(id);
+alter table corrective_actions add column if not exists extension_history text;
+alter table substandard_reports add column if not exists assigned_to_user_id uuid references users(id);
+alter table substandard_reports drop constraint if exists substandard_reports_status_check;
+alter table substandard_reports add constraint substandard_reports_status_check
+                       check (status = any (array['received', 'triaged', 'assigned', 'rejected', 'action_assigned', 'escalated', 'closed']));
+alter table inspections add column if not exists is_critical boolean not null default false;
+
+-- 2026_12_15_000400_grupo2_campo: Pendientes de código, grupo 2 (operación en campo):
+alter table work_permits add column if not exists blocked_reason text;
+alter table work_permits add column if not exists checks_passed_at timestamptz;
+alter table work_permits drop constraint if exists work_permits_status_check;
+alter table work_permits add constraint work_permits_status_check check (status = any (array['draft', 'checks_passed', 'blocked', 'pending_approval',
+                       'approved', 'rejected', 'active', 'suspended', 'closed', 'expired']));
+alter table permit_types add column if not exists required_training_ids uuid[] not null default '{}';
+alter table permit_types add column if not exists required_ppe_item_ids uuid[] not null default '{}';
+alter table permit_types add column if not exists requires_fitness boolean not null default true;
+alter table permit_types add column if not exists requires_sctr boolean not null default true;
+alter table permit_types add column if not exists gas_ranges jsonb;
+alter table ppe_position_requirements add column if not exists iperc_control_id uuid references iperc_controls(id);
+alter table emergency_equipment add column if not exists extinguisher_agent text;
+alter table emergency_equipment drop constraint if exists emergency_equipment_extinguisher_agent_check;
+alter table emergency_equipment add constraint emergency_equipment_extinguisher_agent_check
+                       check (extinguisher_agent is null or extinguisher_agent = any (array['pqs', 'co2', 'water', 'k', 'other']));
+
+-- 2026_12_15_000500_grupo3_planificacion: Pendientes de código, grupo 3 (planificación y riesgos): meta con unidad y evidencia (M-POL RN-POL-05, SCR-POL-04), control del
+alter table objective_targets add column if not exists unit text, add column if not exists evidence_file_id uuid references files(id);
+alter table iperc_controls drop constraint if exists iperc_controls_status_check;
+alter table iperc_controls add constraint iperc_controls_status_check check (status in ('existing', 'proposed', 'in_progress', 'implemented', 'verified', 'rejected', 'cancelled'));
+alter table program_activities add column if not exists indicator text, add column if not exists resources text;
+alter table training_program_items add column if not exists legal_basis text;
+alter table training_programs add column if not exists version_number int not null default 1, add column if not exists previous_program_id uuid references training_programs(id);
+drop index if exists uq_training_programs_1;
+create unique index if not exists uq_training_programs_version on training_programs (company_id, year, version_number) where deleted_at is null;
+alter table psychosocial_responses drop column if exists worker_id;
+alter table committees drop constraint if exists committees_status_check;
+alter table committees add constraint committees_status_check check (status in ('forming', 'installed', 'active', 'expired'));
+alter table elections drop constraint if exists elections_status_check;
+alter table elections add constraint elections_status_check check (status in ('convened', 'nominations_open', 'nominations_closed', 'voting_open', 'voting_closed',
+                       'results_published', 'certified', 'annulled', 'cancelled'));
+alter table baseline_assessments add column if not exists checklist_code text, add column if not exists checklist_version text;
+alter table legal_requirements add column if not exists last_result text check (last_result in ('compliant', 'partial', 'non_compliant', 'not_applicable')),
+                       add column if not exists last_evaluated_on date;
+
+-- 2026_12_15_000600_grupo4_personas: Pendientes de código, grupo 4 (personas, contratistas y configuración): estados que piden las fichas — contratista invitado y en
+alter table contractors drop constraint if exists contractors_status_check;
+alter table contractors add constraint contractors_status_check check (status in ('invited', 'onboarding', 'active', 'suspended', 'blocked', 'inactive'));
+alter table contractors add column if not exists invited_at timestamptz;
+alter table absences drop constraint if exists absences_status_check;
+alter table absences add constraint absences_status_check check (status in ('registered', 'validated', 'active', 'finished', 'closed', 'cancelled'));
+alter table documents drop constraint if exists documents_status_check;
+alter table documents add constraint documents_status_check check (status in ('draft', 'active', 'review_overdue', 'obsolete', 'archived'));
+alter table documents add column if not exists archived_reason text, add column if not exists archived_at timestamptz;
+alter table training_sessions drop constraint if exists training_sessions_status_check;
+alter table training_sessions add constraint training_sessions_status_check check (status in ('scheduled', 'held', 'closed', 'cancelled'));
+
+-- 2026_12_15_000700_grupo4_capacitacion: Pendientes de código, grupo 4: la asistencia acreditada desde el aula guarda su origen, la matrícula y los minutos activos
+alter table training_attendances add column if not exists source text not null default 'session',
+                       add column if not exists course_enrollment_id uuid references course_enrollments(id),
+                       add column if not exists active_minutes integer;
+alter table training_attendances drop constraint if exists training_attendances_source_check;
+alter table training_attendances add constraint training_attendances_source_check check (source in ('session', 'aula', 'import'));
+alter table position_training_requirements add column if not exists status text not null default 'active';
+alter table position_training_requirements drop constraint if exists position_training_requirements_status_check;
+alter table position_training_requirements add constraint position_training_requirements_status_check check (status in ('draft', 'active', 'retired'));
+
+-- 2026_12_15_000800_grupo4_notificaciones: Pendientes de código, grupo 4: el aviso guarda su estado (M-NOT §9): pendiente → enviado → leído; pendiente → anulado.
+alter table notifications add column if not exists status text not null default 'pending';
+alter table notifications drop constraint if exists notifications_status_check;
+alter table notifications add constraint notifications_status_check check (status in ('pending', 'sent', 'read', 'cancelled'));
+create or replace function notifications_status_sync() returns trigger language plpgsql as $$
+begin
+    if new.status = 'cancelled' then
+        return new;
+    end if;
+    if new.read_at is not null then
+        new.status := 'read';
+    elsif new.status = 'pending' and (new.dismissed_at is not null or new.deleted_at is not null) then
+        new.status := 'cancelled';
+    elsif new.status = 'pending' and coalesce(new.scheduled_for, new.created_at, now()) <= now() then
+        new.status := 'sent';
+    end if;
+    return new;
+end $$;
+ALTER FUNCTION public.notifications_status_sync() OWNER TO escudo_owner;
+drop trigger if exists trg_notifications_status on notifications;
+create trigger trg_notifications_status before insert or update on notifications for each row execute function notifications_status_sync();
+
+-- 2026_12_15_000900_grupo4_cargas: M-TRB §9: la carga masiva de trabajadores puede terminar «completada con errores». M-API ip_allowlist: las IP permitidas del
+alter table bulk_imports drop constraint if exists bulk_imports_status_check;
+alter table bulk_imports add constraint bulk_imports_status_check check (status in ('uploaded', 'validating', 'validated', 'validated_with_errors', 'importing', 'completed', 'completed_with_errors', 'failed'));
+alter table api_clients alter column allowed_ips type text[] using allowed_ips::text[];
+
+-- 2026_12_15_001000_grupo4_consultor_rol: 
+alter table consultant_assignments add column if not exists role_code text not null default 'consultant';
+
+-- 2026_12_15_001100_grupo5_web: Pendientes de código, grupo 5 (M-WEB §9 y SCR-WEB-20):
+alter table site_pages drop constraint if exists site_pages_status_check;
+alter table site_pages add constraint site_pages_status_check check (status in ('draft', 'in_review', 'scheduled', 'published', 'archived'));
+alter table site_pages add column if not exists scheduled_at timestamptz;
+alter table site_pages add column if not exists review_requested_at timestamptz;
+alter table site_pages add column if not exists review_requested_by uuid;
+alter table site_pages drop constraint if exists ck_site_pages_scheduled;
+alter table site_pages add constraint ck_site_pages_scheduled check (status <> 'scheduled' or scheduled_at is not null);
+create table if not exists site_page_versions (
+        id uuid primary key default uuidv7(),
+        site_page_id uuid not null references site_pages(id),
+        version_number integer not null,
+        snapshot jsonb not null,
+        published_at timestamptz not null default now(),
+        published_by uuid,
+        created_at timestamptz not null default now(),
+        unique (site_page_id, version_number)
+    );
+ALTER TABLE site_page_versions OWNER TO escudo_owner;
+alter table site_page_versions enable row level security;
+alter table site_page_versions force row level security;
+drop policy if exists rls_site_page_versions_platform on site_page_versions;
+create policy rls_site_page_versions_platform on site_page_versions to escudo_platform using (true) with check (true);
+grant select, insert on site_page_versions to escudo_platform;
+grant select, insert on site_page_versions to escudo_definer;
+create or replace function web_site_page_version() returns trigger language plpgsql as $$
+    begin
+      if new.published_snapshot is not null and new.published_snapshot is distinct from old.published_snapshot then
+        insert into site_page_versions (site_page_id, version_number, snapshot, published_at, published_by)
+        select new.id, coalesce(max(version_number), 0) + 1, new.published_snapshot, coalesce(new.published_at, now()), new.published_by
+          from site_page_versions where site_page_id = new.id;
+      end if;
+      return new;
+    end $$;
+ALTER FUNCTION public.web_site_page_version() OWNER TO escudo_owner;
+drop trigger if exists trg_site_pages_history on site_pages;
+create trigger trg_site_pages_history after update of published_snapshot on site_pages for each row execute function web_site_page_version();
+alter table legal_document_versions drop constraint if exists legal_document_versions_status_check;
+alter table legal_document_versions add constraint legal_document_versions_status_check check (status in ('draft', 'approved', 'scheduled', 'published', 'superseded'));
+alter table demo_requests drop constraint if exists demo_requests_status_check;
+alter table demo_requests add constraint demo_requests_status_check check (status in ('new', 'contacted', 'demo_scheduled', 'demo_done', 'converted', 'discarded', 'spam'));
+
+-- 2026_12_15_001200_grupo5_testimonios: Pendientes de código, grupo 5 · M-WEB §9 y SCR-WEB-23 (site_testimonials):
+alter table site_testimonials add column if not exists consent_file_id uuid;
+alter table site_testimonials add column if not exists consent_given_at timestamptz;
+alter table site_testimonials add column if not exists company_logo_file_id uuid;
+alter table site_testimonials add column if not exists company_consent_file_id uuid;
+alter table site_testimonials add column if not exists rejected_reason text;
+alter table site_testimonials add column if not exists published_at timestamptz;
+alter table site_testimonials drop constraint if exists site_testimonials_status_check;
+alter table site_testimonials drop constraint ck_site_testimonials_2;
+alter table site_testimonials add constraint site_testimonials_status_check
+                       check (status in ('draft', 'pending_approval', 'approved', 'published', 'withdrawn', 'rejected'));
+alter table site_testimonials add constraint ck_site_testimonials_approved
+                       check (status not in ('approved', 'published') or ((publication_consent or is_example) and approved_at is not null));
+alter table site_testimonials add constraint ck_site_testimonials_rejected check (status <> 'rejected' or rejected_reason is not null);
+
+-- 2026_12_15_001300_grupo5_reclamo_adjunto: Pendientes de código, grupo 5 · SCR-WEB-25: la respuesta al reclamo puede llevar un archivo adjunto (answer_file_id). La
+alter table consumer_complaints add column if not exists answer_file_id uuid;
+create or replace function trg_consumer_complaints_guard_v2() returns trigger language plpgsql as $$
+    DECLARE
+      free text[] := ARRAY['status', 'extended_until', 'extension_reason', 'assigned_to', 'response_text', 'response_channel',
+                           'answered_at', 'answered_by', 'closed_at', 'closed_by', 'acknowledgment_sent_at', 'related_account_id',
+                           'updated_at', 'updated_by', 'answer_file_id'];
+    BEGIN
+      IF (to_jsonb(NEW) - free) IS DISTINCT FROM (to_jsonb(OLD) - free) THEN
+        RAISE EXCEPTION 'La hoja % no se modifica: solo cambian estado, prórroga, asignación y respuesta', OLD.complaint_code
+          USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF OLD.status = 'closed' THEN
+        RAISE EXCEPTION 'La hoja % está cerrada', OLD.complaint_code USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF NEW.status <> OLD.status AND NOT (
+           (OLD.status = 'received' AND NEW.status IN ('in_progress', 'extended', 'answered')) OR
+           (OLD.status = 'in_progress' AND NEW.status IN ('extended', 'answered')) OR
+           (OLD.status = 'extended' AND NEW.status = 'answered') OR
+           (OLD.status = 'answered' AND NEW.status = 'closed')) THEN
+        RAISE EXCEPTION 'Transición no permitida en la hoja %: % → %', OLD.complaint_code, OLD.status, NEW.status
+          USING ERRCODE = 'check_violation';
+      END IF;
+      IF OLD.answered_at IS NOT NULL AND (NEW.response_text IS DISTINCT FROM OLD.response_text OR NEW.answered_at IS DISTINCT FROM OLD.answered_at) THEN
+        RAISE EXCEPTION 'La respuesta de la hoja % ya fue emitida', OLD.complaint_code USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      -- El adjunto de la respuesta se fija una sola vez (junto con la respuesta) y no cambia después.
+      IF OLD.answer_file_id IS NOT NULL AND NEW.answer_file_id IS DISTINCT FROM OLD.answer_file_id THEN
+        RAISE EXCEPTION 'El adjunto de la respuesta de la hoja % ya fue emitido', OLD.complaint_code USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF OLD.answer_file_id IS NULL AND NEW.answer_file_id IS NOT NULL AND NEW.status NOT IN ('answered') THEN
+        RAISE EXCEPTION 'El adjunto se registra al responder la hoja %', OLD.complaint_code USING ERRCODE = 'check_violation';
+      END IF;
+      IF OLD.extended_until IS NOT NULL AND NEW.extended_until IS DISTINCT FROM OLD.extended_until THEN
+        RAISE EXCEPTION 'La hoja % ya fue prorrogada una vez', OLD.complaint_code USING ERRCODE = 'check_violation';
+      END IF;
+      RETURN NEW;
+    END $$;
+ALTER FUNCTION public.trg_consumer_complaints_guard_v2() OWNER TO escudo_owner;
+drop trigger if exists trg_consumer_complaints_guard on consumer_complaints;
+create trigger trg_consumer_complaints_guard before update on consumer_complaints for each row execute function trg_consumer_complaints_guard_v2();
+
+-- 2026_12_15_001400_grupo5_ayuda: Pendientes de código, grupo 5 · SCR-WEB-45 y §11 de M-WEB: búsquedas del centro de ayuda que no encontraron artículos.
+create table if not exists help_search_misses (
+      id uuid primary key default uuidv7(),
+      query text not null,
+      misses integer not null default 1 check (misses > 0),
+      first_at timestamptz not null default now(),
+      last_at timestamptz not null default now(),
+      resolved_at timestamptz,
+      constraint ck_help_search_misses_query check (length(query) between 2 and 100),
+      constraint uq_help_search_misses_query unique (query)
+    );
+ALTER TABLE help_search_misses OWNER TO escudo_owner;
+alter table help_search_misses enable row level security;
+alter table help_search_misses force row level security;
+drop policy if exists rls_help_search_misses_platform on help_search_misses;
+create policy rls_help_search_misses_platform on help_search_misses to escudo_platform using (true) with check (true);
+grant select, insert, update on help_search_misses to escudo_platform;
+
+-- 2026_12_15_001500_grupo5_boletin_metricas: Pendientes de código, grupo 5 · SCR-WEB-47: métricas por edición del boletín (aperturas y clics). El correo sale por
+alter table newsletter_deliveries add column if not exists opened_at timestamptz;
+alter table newsletter_deliveries add column if not exists clicked_at timestamptz;
+grant update (opened_at, clicked_at) on newsletter_deliveries to escudo_platform;

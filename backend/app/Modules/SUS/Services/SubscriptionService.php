@@ -4,6 +4,7 @@ namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
 use App\Modules\SUS\Support\BillingPeriods;
+use App\Modules\WEB\Services\ReferralLifecycle;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -258,6 +259,7 @@ class SubscriptionService
             return ['current_period_end' => $period->until, 'status' => 'active', 'payment_id' => $paymentId];
         });
 
+        ReferralLifecycle::syncAccount($sub->account_id);   // RN-WEB-48: el referido pasa a cliente
         // Desde una cotización el cliente recibe un solo correo de confirmación (no uno por empresa).
         if ($notify) {
             $this->notifier->notify($sub, 'paid', ['end' => $result['current_period_end']], 'paid:'.$result['payment_id']);
@@ -290,6 +292,7 @@ class SubscriptionService
                 'modules' => $modules,
             ], $reason);
         });
+        ReferralLifecycle::syncAccount($sub->account_id);   // RN-WEB-48
     }
 
     /** Recalcula los feature flags de la empresa y devuelve el conteo por modo. */

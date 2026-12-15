@@ -26,6 +26,8 @@ class NewsletterIssueMail extends Mailable
         public readonly string $kicker = 'BOLETÍN NORMATIVO SST',
         public readonly string $reason = 'Recibes este boletín porque te suscribiste y confirmaste tu correo en el sitio de EscudoSST.',
         public readonly bool $legalNote = true,
+        /** SCR-WEB-47: imagen de seguimiento de la apertura (solo en los envíos reales). */
+        public readonly ?string $trackingPixel = null,
     ) {}
 
     public function envelope(): Envelope

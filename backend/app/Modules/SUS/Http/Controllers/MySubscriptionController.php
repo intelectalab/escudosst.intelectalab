@@ -11,6 +11,7 @@ use App\Modules\SUS\Services\PlanLimits;
 use App\Modules\SUS\Services\RenewalService;
 use App\Modules\SUS\Services\SubscriptionNotifier;
 use App\Modules\SUS\Support\BillingPeriods;
+use App\Modules\WEB\Services\ReferralLifecycle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -160,6 +161,7 @@ class MySubscriptionController extends Controller
             app(AccountsService::class)->audit((string) auth()->id(), $action, 'subscriptions', $sub->id,
                 ['company_id' => $ctx->companyId, 'before' => ['status' => $sub->status], 'after' => $after]);
         });
+        ReferralLifecycle::syncAccount($db->selectOne('select account_id from companies where id = ?', [$ctx->companyId])?->account_id);   // RN-WEB-48
         $renewal = app(RenewalService::class);
         if ($row = $renewal->row($sub->id)) {
             $renewal->notifyAction($row, $kind);

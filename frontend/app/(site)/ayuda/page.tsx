@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { FinalCta, PageHero } from "@/components/site/Sections";
 import { Icon } from "@/components/ui/Icon";
-import { getHelpArticles, getHelpCategories } from "@/lib/help";
+import { getHelpArticles, getHelpCategories, getHelpPopular } from "@/lib/help";
 import { getSite, whatsappLink } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -21,7 +21,7 @@ export default async function AyudaPage({ searchParams }: Props) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const cat = typeof sp.categoria === "string" ? sp.categoria : "";
-  const [cats, articles, site] = await Promise.all([getHelpCategories(), getHelpArticles({ q: q || undefined, categoria: cat || undefined }), getSite()]);
+  const [cats, articles, site, popular] = await Promise.all([getHelpCategories(), getHelpArticles({ q: q || undefined, categoria: cat || undefined }), getSite(), getHelpPopular()]);
   const current = cats.find((c) => c.slug === cat);
   const wa = whatsappLink(site.settings, "Hola, necesito ayuda con EscudoSST");
   const catName = (slug: string) => cats.find((c) => c.slug === slug)?.name ?? "";
@@ -51,6 +51,24 @@ export default async function AyudaPage({ searchParams }: Props) {
 
       <section className="px-4 py-12 lg:px-8">
         <div className="mx-auto max-w-[1360px] space-y-10">
+          {!filtered && popular.length > 0 && (
+            <div>
+              <h2 className="font-display text-[22px] font-bold text-[var(--site-navy-title)]">Los más vistos</h2>
+              <ol className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {popular.map((a, i) => (
+                  <li key={a.slug} className="min-w-0">
+                    <Link href={`/ayuda/${a.slug}`} className="site-card site-card-hover flex h-full items-start gap-3 p-4">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#EAF3FC] font-display font-bold text-[#1b6fb7]">{i + 1}</span>
+                      <span className="min-w-0">
+                        <b className="block font-display text-[15px] text-[var(--site-navy-title)]">{a.title}</b>
+                        <span className="mt-0.5 block text-sm text-[var(--site-text-2)]">{a.category}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {cats.length === 0 ? (
             <div className="site-card mx-auto max-w-2xl p-10 text-center">
               <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#EAF3FC] text-[#1b6fb7]">

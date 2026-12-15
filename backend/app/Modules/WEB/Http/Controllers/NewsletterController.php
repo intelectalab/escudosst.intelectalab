@@ -3,11 +3,13 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\NewsletterIssueMail;
 use App\Modules\WEB\Services\NewsletterService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -95,7 +97,7 @@ class NewsletterController extends Controller
         );
         foreach ($rows as $r) {
             $r->topics_json = json_decode($r->topics_json, true);
-            $r->excerpt = \App\Core\Support\RichText::excerpt($r->excerpt, 200);
+            $r->excerpt = RichText::excerpt($r->excerpt, 200);
         }
 
         return response()->json(['data' => $rows, 'topics' => NewsletterService::TOPICS])->header('Cache-Control', 'public, max-age=60');
@@ -107,7 +109,7 @@ class NewsletterController extends Controller
             "select slug, subject, preheader, body, topics_json, sent_at from newsletter_issues where slug = ? and status = 'sent' and deleted_at is null", [$slug]
         ) ?? throw ApiProblem::notFound('Esta edición no existe o aún no se envía.');
         $r->topics_json = json_decode($r->topics_json, true);
-        $r->body = \App\Core\Support\RichText::forDisplay($r->body);
+        $r->body = RichText::forDisplay($r->body);
 
         return response()->json(['data' => $r, 'topics' => NewsletterService::TOPICS])->header('Cache-Control', 'public, max-age=60');
     }
@@ -246,7 +248,7 @@ class NewsletterController extends Controller
 
         return [
             'subject' => trim($d['subject']), 'slug' => $slug, 'preheader' => filled($d['preheader'] ?? null) ? trim($d['preheader']) : null,
-            'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 30000, fn ($m) => $this->fail('body', $m)), 'topics_json' => json_encode(array_values(array_unique($d['topics']))),
+            'body' => RichText::forSave($d['body'], 20, 30000, fn ($m) => $this->fail('body', $m)), 'topics_json' => json_encode(array_values(array_unique($d['topics']))),
         ];
     }
 
@@ -258,5 +260,36 @@ class NewsletterController extends Controller
     private function fail(string $field, string $msg): never
     {
         throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => [$field => [$msg]]]);
+    }
+
+    /** SCR-WEB-47: primera apertura de una entrega. Siempre responde la imagen (aunque la firma no sirva). */
+    public function trackOpen(string $delivery, string $sig, NewsletterService $nl): Response
+    {
+        if (hash_equals(NewsletterService::sign($delivery), $sig)) {
+            try {
+                $nl->track($delivery, 'open');
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return response(base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), 200, [
+            'Content-Type' => 'image/gif', 'Cache-Control' => 'no-store, max-age=0', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    /** SCR-WEB-47: primer clic de una entrega y redirección al enlace original (solo si la firma cubre ese enlace). */
+    public function trackClick(Request $request, string $delivery, string $sig, NewsletterService $nl): RedirectResponse
+    {
+        $url = (string) $request->query('u', '');
+        if (! preg_match('~^https?://~i', $url) || ! hash_equals(NewsletterService::sign($delivery.'|'.$url), $sig)) {
+            throw ApiProblem::notFound('El enlace no es válido.');
+        }
+        try {
+            $nl->track($delivery, 'click');
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return redirect()->away($url, 302, ['Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer']);
     }
 }

@@ -6,6 +6,7 @@ use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Services\AssignmentNotice;
+use App\Modules\WEB\Services\LeadRetention;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -95,6 +96,19 @@ class LeadsController extends Controller
         );
 
         return response()->json(['data' => $row]);
+    }
+
+    /** SCR-WEB-40: anonimizar ante una solicitud ARCO (solo el Dueño). Pide el motivo; no se puede deshacer. */
+    public function anonymize(Request $request, string $id, LeadRetention $retention): JsonResponse
+    {
+        $d = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:300']], [
+            'reason.required' => 'Indica la solicitud ARCO (fecha y medio por el que llegó).', 'reason.min' => 'Indica la solicitud ARCO (fecha y medio por el que llegó).']);
+        $out = $retention->anonymizeOne($id, $request->user()->id, strip_tags($d['reason']));
+        if (($out['leads'] ?? 0) === 0) {
+            throw ApiProblem::notFound('El interesado no existe o ya fue anonimizado.');
+        }
+
+        return response()->json(['data' => $out]);
     }
 
     public function update(Request $request, string $id, AccountsService $accounts): Response

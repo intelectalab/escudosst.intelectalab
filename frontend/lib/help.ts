@@ -28,6 +28,8 @@ async function get<T>(path: string, fallback: T): Promise<T> {
 }
 
 export const getHelpCategories = () => get<HelpCategory[]>("help/categories", []);
+/** SCR-WEB-32: artículos más vistos (visitas de los últimos 90 días). */
+export const getHelpPopular = () => get<{ slug: string; title: string; category: string; category_slug: string; views: number }[]>("help/popular", []);
 export const getHelpArticle = (slug: string) => get<HelpArticle | null>(`help/articles/${encodeURIComponent(slug)}`, null);
 export function getHelpArticles(opts: { categoria?: string; q?: string } = {}) {
   const p = new URLSearchParams();

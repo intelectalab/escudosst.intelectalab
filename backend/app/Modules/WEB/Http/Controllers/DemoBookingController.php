@@ -542,6 +542,13 @@ class DemoBookingController extends Controller
                     }
                     $start = Carbon::parse($d['starts_at']);
                     $len = (int) round((strtotime($m->ends_at) - strtotime($m->starts_at)) / 60);
+                    // SCR-WEB-54 (arrastrar para reprogramar): no se pone encima de otra demo del mismo anfitrión.
+                    if ($m->host_id && $db->selectOne(
+                        "select 1 from demo_meetings where host_id = ? and id <> ? and deleted_at is null and status in ('proposed', 'confirmed', 'rescheduled')
+                            and tstzrange(starts_at, ends_at) && tstzrange(?::timestamptz, ?::timestamptz) limit 1",
+                        [$m->host_id, $id, $start, $start->copy()->addMinutes($len)])) {
+                        $this->fail('starts_at', 'El anfitrión ya tiene otra demo en ese horario.');
+                    }
                     $db->update(
                         "update demo_meetings set starts_at = ?, ends_at = ?, status = case when status = 'confirmed' then 'rescheduled' else status end,
                                 reminder_24h_sent_at = null, reminder_1h_sent_at = null, updated_by = ? where id = ?",

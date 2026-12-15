@@ -93,3 +93,16 @@ it('el equipo confirma con enlace, los recordatorios salen una vez y Soporte sol
     $this->postJson("/api/v1/internal/site/demos/meetings/{$id}/cancel", ['reason' => 'Prueba'], $h)->assertForbidden();
     $this->patchJson('/api/v1/internal/site/demos/settings', ['public_booking_enabled' => false], $h)->assertForbidden();
 });
+
+it('al arrastrar una demo en la agenda no se pone encima de otra del mismo anfitrión', function () {
+    demoSetup();
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $day = now('America/Lima')->addDays(3)->toDateString();
+    $slots = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots');
+    $this->postJson('/api/v1/public/demo/book', bookingForm($slots[0]['starts_at'], ['email' => 'uno@visita.test']))->assertCreated();
+    $this->postJson('/api/v1/public/demo/book', bookingForm($slots[2]['starts_at'], ['email' => 'dos@visita.test']))->assertCreated();
+    $meetings = collect($this->getJson("/api/v1/internal/site/demos?from={$day}&to={$day}", $h)->json('data.meetings'))->sortBy('starts_at')->values();
+    $this->postJson("/api/v1/internal/site/demos/meetings/{$meetings[1]['id']}/move", ['starts_at' => $meetings[0]['starts_at']], $h)
+        ->assertStatus(422)->assertJsonPath('errors.starts_at.0', 'El anfitrión ya tiene otra demo en ese horario.');
+    $this->postJson("/api/v1/internal/site/demos/meetings/{$meetings[1]['id']}/move", ['starts_at' => $slots[1]['starts_at']], $h)->assertOk();
+});

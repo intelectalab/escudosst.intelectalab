@@ -191,7 +191,9 @@ class SitePagesController extends Controller
         // web_publish_page publica desde draft/published/archived: en revisión o programada pasa antes a borrador.
         $db->update("update site_pages set status = 'draft' where id = ? and status in ('in_review', 'scheduled')", [$id]);
         $db->select('select web_publish_page(?)', [$id]);
-        $db->update('update site_pages set scheduled_at = null, review_requested_at = null, review_requested_by = null where id = ?', [$id]);
+        // Solo si hay algo que limpiar: cada update sube la versión (trigger) y el editor espera un solo salto al publicar.
+        $db->update('update site_pages set scheduled_at = null, review_requested_at = null, review_requested_by = null
+                      where id = ? and (scheduled_at is not null or review_requested_at is not null or review_requested_by is not null)', [$id]);
     }
 
     /** M-WEB §9 «draft → in_review»: se envía a revisión del dueño (lo puede hacer soporte, que prepara). */

@@ -69,13 +69,31 @@ const long = (iso: string) => {
   const t = new Date(iso).toLocaleString("es-PE", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: TZ });
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
+/** Hora de Lima (Perú no tiene horario de verano: UTC−5). */
+const limaMinutes = (iso: string) => {
+  const [h, m] = new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ }).split(":").map(Number);
+  return h * 60 + m;
+};
+const pad = (n: number) => String(n).padStart(2, "0");
+const limaIso = (day: string, minutes: number) => `${day}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00-05:00`;
+const startOfWeek = (d: Date) => {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+};
+const DAY_FROM = 7 * 60;
+const DAY_TO = 21 * 60;
+const SLOT = 30;
+const ROW = 26;
+const MOVABLE = ["proposed", "confirmed", "rescheduled"];
 const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.message) : "No se pudo.");
 
 export default function AgendaPage() {
   const me = usePlatformUser();
   const owner = canManage(me, "site");
   const [month, setMonth] = useState(() => new Date());
-  const [view, setView] = useState<"month" | "list">("month");
+  const [view, setView] = useState<"month" | "week" | "day" | "list">("month");
+  const [dragId, setDragId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
   const [tab, setTab] = useState<"calendar" | "hosts" | "settings">("calendar");
   useEffect(() => {
@@ -131,6 +149,36 @@ export default function AgendaPage() {
   }, [meetings]);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 
+  // SCR-WEB-54: arrastrar una demo a otro día u horario la reprograma (el backend avisa al visitante y revisa que el
+  // anfitrión no tenga otra demo a esa hora).
+  async function moveTo(id: string, day: string, minutes: number | null) {
+    const m = meetings.find((x) => x.id === id);
+    setDragId(null);
+    if (!m || !MOVABLE.includes(m.status)) return;
+    const start = limaIso(day, minutes ?? limaMinutes(m.starts_at));
+    if (new Date(start).getTime() === new Date(m.starts_at).getTime()) return;
+    if (new Date(start) <= new Date()) {
+      setToast({ text: "Elige un horario futuro.", tone: "bad" });
+      return;
+    }
+    if (!window.confirm(`¿Mover la demo de ${m.company_name} al ${long(start)}? Le avisamos al visitante por correo.`)) return;
+    try {
+      await api(`/internal/site/demos/meetings/${m.id}/move`, { method: "POST", body: { starts_at: start } });
+      done("Demo movida. Le avisamos al visitante.");
+    } catch (e) {
+      setToast({ text: errText(e), tone: "bad" });
+    }
+  }
+  const step = (n: number) =>
+    setMonth((d) => (view === "week" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * n) : view === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) : new Date(d.getFullYear(), d.getMonth() + n, 1)));
+  const days = view === "week" ? Array.from({ length: 7 }, (_, i) => new Date(startOfWeek(month).getFullYear(), startOfWeek(month).getMonth(), startOfWeek(month).getDate() + i)) : [month];
+  const title =
+    view === "week"
+      ? `Semana del ${days[0].toLocaleDateString("es-PE", { day: "numeric", month: "long" })}`
+      : view === "day"
+        ? ((t) => t.charAt(0).toUpperCase() + t.slice(1))(month.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }))
+        : ((t) => t.charAt(0).toUpperCase() + t.slice(1))(month.toLocaleDateString("es-PE", { month: "long", year: "numeric" }));
+
   return (
     <div className="w-full space-y-5">
       <PageHeader
@@ -179,11 +227,11 @@ export default function AgendaPage() {
         <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="min-w-0 rounded-2xl border border-line bg-surface p-3 shadow-sm sm:p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="grid h-9 w-9 place-items-center rounded-lg border border-line hover:bg-bg" aria-label="Mes anterior">
+              <button onClick={() => step(-1)} className="grid h-9 w-9 place-items-center rounded-lg border border-line hover:bg-bg" aria-label="Anterior">
                 <Icon name="back" size={16} />
               </button>
-              <b className="min-w-[150px] text-center font-display">{((t) => t.charAt(0).toUpperCase() + t.slice(1))(month.toLocaleDateString("es-PE", { month: "long", year: "numeric" }))}</b>
-              <button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="grid h-9 w-9 place-items-center rounded-lg border border-line hover:bg-bg" aria-label="Mes siguiente">
+              <b className="min-w-[150px] text-center font-display">{title}</b>
+              <button onClick={() => step(1)} className="grid h-9 w-9 place-items-center rounded-lg border border-line hover:bg-bg" aria-label="Siguiente">
                 <Icon name="chevron" size={16} />
               </button>
               <button onClick={() => setMonth(new Date())} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-soft">
@@ -201,9 +249,9 @@ export default function AgendaPage() {
                 </select>
               )}
               <div className="inline-flex rounded-lg border border-line p-0.5 text-xs font-semibold">
-                {(["month", "list"] as const).map((v) => (
+                {(["month", "week", "day", "list"] as const).map((v) => (
                   <button key={v} onClick={() => setView(v)} className={`rounded-md px-3 py-1 ${view === v ? "bg-brand text-white" : "text-muted"}`}>
-                    {v === "month" ? "Mes" : "Lista"}
+                    {{ month: "Mes", week: "Semana", day: "Día", list: "Lista" }[v]}
                   </button>
                 ))}
               </div>
@@ -222,14 +270,28 @@ export default function AgendaPage() {
                     const items = byDay.get(k) ?? [];
                     const out = d.getMonth() !== month.getMonth();
                     return (
-                      <div key={k} className={`min-h-[92px] rounded-lg border p-1 ${k === today ? "border-brand bg-brand-soft/40" : "border-line"} ${out ? "opacity-45" : ""}`}>
+                      <div
+                        key={k}
+                        onDragOver={(e) => dragId && e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          moveTo(e.dataTransfer.getData("text/plain"), k, null);
+                        }}
+                        className={`min-h-[92px] rounded-lg border p-1 ${k === today ? "border-brand bg-brand-soft/40" : "border-line"} ${out ? "opacity-45" : ""} ${dragId ? "hover:ring-2 hover:ring-brand/40" : ""}`}
+                      >
                         <span className={`text-[11px] font-semibold ${k === today ? "text-brand" : "text-muted"}`}>{d.getDate()}</span>
                         <div className="mt-0.5 space-y-0.5">
                           {items.slice(0, 3).map((m) => (
                             <button
                               key={m.id}
                               onClick={() => setOpen(m)}
-                              className={`block w-full truncate rounded px-1 py-0.5 text-left text-[11px] font-semibold text-white ${m.status === "cancelled" ? "line-through opacity-50" : ""}`}
+                              draggable={MOVABLE.includes(m.status)}
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData("text/plain", m.id);
+                                setDragId(m.id);
+                              }}
+                              onDragEnd={() => setDragId(null)}
+                              className={`block w-full truncate rounded px-1 py-0.5 text-left text-[11px] font-semibold text-white ${m.status === "cancelled" ? "line-through opacity-50" : ""} ${MOVABLE.includes(m.status) ? "cursor-grab" : ""}`}
                               style={{ background: hostOf(m.host_id)?.color ?? "#636d7a" }}
                               title={`${time(m.starts_at)} · ${m.company_name}`}
                             >
@@ -244,6 +306,8 @@ export default function AgendaPage() {
                   })}
                 </div>
               </div>
+            ) : view === "week" || view === "day" ? (
+              <TimeGrid days={days} today={today} meetings={meetings} hostColor={(id) => hostOf(id)?.color ?? "#636d7a"} dragId={dragId} setDragId={setDragId} onOpen={setOpen} onDrop={moveTo} />
             ) : meetings.length === 0 ? (
               <p className="p-6 text-center text-sm text-muted">No hay demos en este mes.</p>
             ) : (
@@ -274,6 +338,7 @@ export default function AgendaPage() {
                   </span>
                 ))}
                 <span>● = por confirmar</span>
+                <span>Arrastra una demo a otro día u hora para moverla.</span>
               </p>
             )}
           </section>
@@ -1091,3 +1156,92 @@ function SettingsTab({ s, providers, owner, onDone }: { s: Settings; providers: 
   );
 }
 
+/** SCR-WEB-54: vistas semana y día. Cada fila es media hora (hora de Lima); se suelta una demo en una fila para moverla. */
+function TimeGrid({
+  days,
+  today,
+  meetings,
+  hostColor,
+  dragId,
+  setDragId,
+  onOpen,
+  onDrop,
+}: {
+  days: Date[];
+  today: string;
+  meetings: Meeting[];
+  hostColor: (id: string | null) => string;
+  dragId: string | null;
+  setDragId: (id: string | null) => void;
+  onOpen: (m: Meeting) => void;
+  onDrop: (id: string, day: string, minutes: number) => void;
+}) {
+  const rows = Array.from({ length: (DAY_TO - DAY_FROM) / SLOT }, (_, i) => DAY_FROM + i * SLOT);
+  return (
+    <div className="-mx-1 overflow-x-auto px-1">
+      <div className={`grid gap-1 text-xs ${days.length > 1 ? "min-w-[760px]" : ""}`} style={{ gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` }}>
+        <div />
+        {days.map((d) => {
+          const k = d.toLocaleDateString("en-CA");
+          return (
+            <div key={k} className={`px-1 pb-1 text-center font-semibold ${k === today ? "text-brand" : "text-muted"}`}>
+              {d.toLocaleDateString("es-PE", { weekday: "short", day: "numeric" })}
+            </div>
+          );
+        })}
+        <div className="relative">
+          {rows.map((r) => (
+            <div key={r} className="pr-1 text-right text-[10px] text-muted" style={{ height: ROW }}>
+              {r % 60 === 0 ? `${pad(r / 60)}:00` : ""}
+            </div>
+          ))}
+        </div>
+        {days.map((d) => {
+          const k = d.toLocaleDateString("en-CA");
+          const items = meetings.filter((m) => dayKey(m.starts_at) === k);
+          return (
+            <div key={k} className={`relative rounded-lg border ${k === today ? "border-brand/60 bg-brand-soft/20" : "border-line"}`}>
+              {rows.map((r) => (
+                <div
+                  key={r}
+                  onDragOver={(e) => dragId && e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    onDrop(e.dataTransfer.getData("text/plain"), k, r);
+                  }}
+                  className={`border-b border-line/50 ${r % 60 === 0 ? "" : "border-dashed"} ${dragId ? "hover:bg-brand-soft/60" : ""}`}
+                  style={{ height: ROW }}
+                />
+              ))}
+              {items.map((m) => {
+                const start = limaMinutes(m.starts_at);
+                const len = Math.max(SLOT, Math.round((new Date(m.ends_at).getTime() - new Date(m.starts_at).getTime()) / 60000));
+                if (start + len <= DAY_FROM || start >= DAY_TO) return null;
+                const top = ((Math.max(start, DAY_FROM) - DAY_FROM) / SLOT) * ROW;
+                const movable = MOVABLE.includes(m.status);
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => onOpen(m)}
+                    draggable={movable}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/plain", m.id);
+                      setDragId(m.id);
+                    }}
+                    onDragEnd={() => setDragId(null)}
+                    className={`absolute inset-x-1 overflow-hidden rounded px-1.5 py-0.5 text-left text-[11px] font-semibold leading-tight text-white shadow-sm ${m.status === "cancelled" ? "line-through opacity-50" : ""} ${movable ? "cursor-grab" : ""} ${dragId === m.id ? "opacity-60" : ""}`}
+                    style={{ top, height: Math.max(ROW - 2, (len / SLOT) * ROW - 2), background: hostColor(m.host_id), pointerEvents: dragId && dragId !== m.id ? "none" : undefined }}
+                    title={`${time(m.starts_at)} · ${m.company_name} · ${STATUS[m.status][0]}`}
+                  >
+                    {m.status === "proposed" && "● "}
+                    {time(m.starts_at)} {m.company_name}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

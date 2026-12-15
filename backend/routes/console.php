@@ -34,6 +34,7 @@ use App\Modules\WEB\Services\DemoService;
 use App\Modules\WEB\Services\LeadRetention;
 use App\Modules\WEB\Services\LegalDocumentsService;
 use App\Modules\WEB\Services\NewsletterService;
+use App\Modules\WEB\Services\ReferralLifecycle;
 use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -484,6 +485,16 @@ Artisan::command('escudo:web-scheduled', function (LegalDocumentsService $legal)
     $this->line(json_encode(['pages' => SitePagesController::runScheduled(), 'legal' => $legal->activateScheduled()]));
 })->purpose('Publica las páginas y versiones legales programadas cuando llega su hora');
 Schedule::command('escudo:web-scheduled')->everyMinute()->withoutOverlapping()->runInBackground()->name('escudo:web-scheduled');
+
+/*
+| RN-WEB-48: los referidos siguen a la suscripción de su cuenta (cliente al pagar; cancelado si todas terminaron). Cada cambio
+| de SUS ya lo sincroniza; esta revisión cada hora recoge lo que cambió por la renovación automática.
+| Uso: php artisan escudo:web-referrals
+*/
+Artisan::command('escudo:web-referrals', function () {
+    $this->line('Referidos actualizados: '.ReferralLifecycle::syncAll());
+})->purpose('Pasa los referidos a cliente o cancelado según la suscripción de su cuenta');
+Schedule::command('escudo:web-referrals')->hourly()->withoutOverlapping()->name('escudo:web-referrals');
 
 /*
 | M-WEB §10: correos «Reclamo por vencer» (responsable y dueños, `complaint_warning_days` hábiles antes) y «Reclamo vencido

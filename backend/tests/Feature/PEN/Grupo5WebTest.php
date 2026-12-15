@@ -5,9 +5,12 @@
 // resultado y «más vistos» del centro de ayuda; logo del sitio en los correos.
 
 use App\Modules\Consultora\MailBrand;
+use App\Modules\WEB\Http\Controllers\PartnersController;
 use App\Modules\WEB\Http\Controllers\SitePagesController;
+use App\Modules\WEB\Mail\NewsletterIssueMail;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use App\Modules\WEB\Services\LegalDocumentsService;
+use App\Modules\WEB\Services\ReferralLifecycle;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -172,4 +175,78 @@ it('los correos llevan el logo del sitio en la cabecera cuando el dueño lo subi
     $html = (new SiteRequestMail('Ana', 'Título', 'Texto'))->render();
     expect($html)->toContain("/api/v1/public/site/assets/{$asset}");
     MailBrand::forgetSiteLogo();
+});
+
+it('el dueño anonimiza un interesado ante una solicitud ARCO, con motivo y sin deshacer', function () {
+    $db = DB::connection('platform');
+    $mail = 'arco.g5.'.random_int(1000, 9999).'@prueba.test';
+    $lead = $db->selectOne("insert into marketing_leads (email, full_name, company_name, phone, source, privacy_consent) values (?, 'Luis Arco', 'Empresa Arco', '987654321', 'contact', true) returning id", [$mail])->id;
+    $req = $db->selectOne("insert into demo_requests (request_type, full_name, company_name, email, phone, privacy_consent) values ('demo', 'Luis Arco', 'Empresa Arco', ?, '987654321', true) returning id", [$mail])->id;
+
+    $this->postJson("/api/v1/internal/site/leads/{$lead}/anonymize", [], $this->h)->assertStatus(422)->assertJsonValidationErrors('reason');
+    $this->postJson("/api/v1/internal/site/leads/{$lead}/anonymize", ['reason' => 'Correo del 10/12/2026 pidiendo cancelación'], $this->h)->assertOk()->assertJsonPath('data.leads', 1);
+
+    $l = $db->selectOne('select email, full_name, phone, deleted_at from marketing_leads where id = ?', [$lead]);
+    expect($l->full_name)->toBeNull()->and($l->phone)->toBeNull()->and($l->email)->toEndWith('@anonimo.invalid')->and($l->deleted_at)->not->toBeNull();
+    $r = $db->selectOne('select full_name, email, phone from demo_requests where id = ?', [$req]);
+    expect($r->full_name)->toBe('Anonimizado')->and($r->email)->toEndWith('@anonimo.invalid')->and($r->phone)->toBeNull();
+    expect($db->selectOne("select reason from audit_logs where action = 'lead_arco_anonymized' and entity_id = ?", [$lead])->reason)->toContain('cancelación');
+    $this->postJson("/api/v1/internal/site/leads/{$lead}/anonymize", ['reason' => 'Otra vez la misma solicitud'], $this->h)->assertNotFound();
+});
+
+it('el referido pasa a cliente al pagar la suscripción y a cancelado cuando la cuenta la termina (eventos de SUS)', function () {
+    $db = DB::connection('platform');
+    $this->postJson('/api/v1/public/partners', ['partner_type' => 'consultancy', 'full_name' => 'Ref G5', 'email' => 'ref.g5@consultora.test', 'company_name' => 'Ref G5 SAC',
+        'ruc' => '20100047218', 'privacy_consent' => true])->assertCreated();
+    $app = collect($this->getJson('/api/v1/internal/site/partners', $this->h)->json('data.applications'))->firstWhere('email', 'ref.g5@consultora.test');
+    $this->postJson("/api/v1/internal/site/partners/{$app['id']}/review", ['approve' => true, 'code' => 'ref-g5'], $this->h)->assertOk();
+    $acc = $db->selectOne("select c.account_id, c.ruc from companies c join subscriptions s on s.company_id = c.id and s.deleted_at is null
+                            where c.deleted_at is null and c.ruc <> '20100047218' group by c.account_id, c.ruc having bool_or(s.status = 'active') limit 1");
+    PartnersController::attribute('REF-G5', $acc->account_id, trim($acc->ruc), null);
+    $ref = $db->selectOne('select id, status from referrals where account_id = ? and deleted_at is null order by created_at desc limit 1', [$acc->account_id]);
+    expect($ref->status)->toBe('trial');
+
+    expect(ReferralLifecycle::syncAccount($acc->account_id))->toBe(1);
+    $r = $db->selectOne('select status, converted_at from referrals where id = ?', [$ref->id]);
+    expect($r->status)->toBe('customer')->and($r->converted_at)->not->toBeNull();
+
+    $db->update("update subscriptions set status = 'cancelled' where company_id in (select id from companies where account_id = ?) and deleted_at is null", [$acc->account_id]);
+    ReferralLifecycle::syncAll();
+    expect($db->selectOne('select status from referrals where id = ?', [$ref->id])->status)->toBe('cancelled');
+});
+
+it('el boletín cuenta la primera apertura y el primer clic de cada suscriptor', function () {
+    Mail::fake();
+    $this->postJson('/api/v1/public/newsletter', ['email' => 'nl.g5@boletin.test', 'topics' => ['regulations'], 'privacy_consent' => true])->assertCreated();
+    $url = null;
+    Mail::assertSent(SiteRequestMail::class, function ($m) use (&$url) {
+        $url = $m->buttonUrl;
+
+        return true;
+    });
+    $this->postJson('/api/v1/public/newsletter/confirm', ['token' => basename((string) $url)])->assertJsonPath('data.result', 'confirmed');
+    $id = $this->postJson('/api/v1/internal/site/newsletter/issues', [
+        'subject' => 'Boletín G5 con enlace', 'topics' => ['regulations'], 'body' => '<p>Revisa <a href="https://example.test/guia?x=1">la guía nueva</a> del mes.</p>',
+    ], $this->h)->assertCreated()->json('data.id');
+    $this->postJson("/api/v1/internal/site/newsletter/issues/{$id}/send", [], $this->h)->assertOk();
+
+    $mail = null;
+    Mail::assertSent(NewsletterIssueMail::class, function ($m) use (&$mail) {
+        if ($m->hasTo('nl.g5@boletin.test')) {
+            $mail = $m;
+        }
+
+        return true;
+    });
+    expect($mail->trackingPixel)->toContain('/public/newsletter/o/');
+    preg_match('/href="([^"]+\/public\/newsletter\/c\/[^"]+)"/', $mail->blocks[0]['html'], $m);
+    $click = html_entity_decode($m[1]);
+    $path = fn (string $u) => substr($u, strpos($u, '/api/v1/'));
+
+    $this->get($path($mail->trackingPixel))->assertOk()->assertHeader('Content-Type', 'image/gif');
+    $this->get($path($mail->trackingPixel))->assertOk();
+    $this->get($path($click))->assertRedirect('https://example.test/guia?x=1');
+    $this->get(str_replace('guia', 'otra', $path($click)))->assertNotFound();   // la firma cubre el enlace: no hay redirección abierta
+    $i = DB::connection('platform')->selectOne('select opens_count, clicks_count from newsletter_issues where id = ?', [$id]);
+    expect($i->opens_count)->toBe(1)->and($i->clicks_count)->toBe(1);
 });

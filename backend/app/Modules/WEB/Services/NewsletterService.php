@@ -104,15 +104,16 @@ class NewsletterService
             );
             foreach ($batch as $s) {
                 $error = null;
+                $delivery = (string) Str::uuid7();
                 try {
-                    Mail::to($s->email)->send($this->issueMail($issue, $blocks, $s->email, false));
+                    Mail::to($s->email)->send($this->issueMail($issue, $blocks, $s->email, false, $delivery));
                     $sent++;
                 } catch (\Throwable $e) {
                     $error = mb_substr($e->getMessage(), 0, 500);
                 }
                 $this->db()->insert(
-                    'insert into newsletter_deliveries (issue_id, subscriber_id, status, error) values (?, ?, ?, ?) on conflict do nothing',
-                    [$issue->id, $s->id, $error ? 'failed' : 'sent', $error]
+                    'insert into newsletter_deliveries (id, issue_id, subscriber_id, status, error) values (?, ?, ?, ?, ?) on conflict do nothing',
+                    [$delivery, $issue->id, $s->id, $error ? 'failed' : 'sent', $error]
                 );
             }
         } while (count($batch) === self::BATCH);
@@ -124,9 +125,18 @@ class NewsletterService
         return $sent;
     }
 
-    public function issueMail(object $issue, array $blocks, string $email, bool $test): NewsletterIssueMail
+    public function issueMail(object $issue, array $blocks, string $email, bool $test, ?string $delivery = null): NewsletterIssueMail
     {
         $token = $this->unsubscribeToken($email);
+        if ($delivery) {
+            // SCR-WEB-47: los enlaces del contenido pasan por la redirección firmada que cuenta el primer clic.
+            foreach ($blocks as &$b) {
+                if (($b['t'] ?? '') === 'html') {
+                    $b['html'] = preg_replace_callback('/href="(https?:\/\/[^"]+)"/i', fn ($m) => 'href="'.e($this->trackedLink($delivery, html_entity_decode($m[1]))).'"', $b['html']);
+                }
+            }
+            unset($b);
+        }
 
         return new NewsletterIssueMail(
             $issue->subject, $issue->preheader, $blocks,
@@ -134,7 +144,35 @@ class NewsletterService
             $this->site().'/boletin/baja/'.$token.'?e='.$issue->id,
             $this->api().'/public/newsletter/unsubscribe/'.$token.'?e='.$issue->id,
             $test,
+            trackingPixel: $delivery ? $this->api().'/public/newsletter/o/'.$delivery.'/'.self::sign($delivery) : null,
         );
+    }
+
+    public static function sign(string $value): string
+    {
+        return substr(hash_hmac('sha256', 'newsletter-track|'.$value, (string) config('app.key')), 0, 24);
+    }
+
+    public function trackedLink(string $delivery, string $url): string
+    {
+        return $this->api().'/public/newsletter/c/'.$delivery.'/'.self::sign($delivery.'|'.$url).'?u='.rawurlencode($url);
+    }
+
+    /**
+     * Registra la primera apertura (o el primer clic, que también cuenta como apertura) de una entrega y actualiza los
+     * totales de la edición (la firma se revisa en el controlador).
+     */
+    public function track(string $delivery, string $kind): void
+    {
+        $row = $this->db()->selectOne($kind === 'click'
+            ? "update newsletter_deliveries set clicked_at = now(), opened_at = coalesce(opened_at, now()) where id = ? and status = 'sent' and clicked_at is null returning issue_id"
+            : "update newsletter_deliveries set opened_at = now() where id = ? and status = 'sent' and opened_at is null returning issue_id", [$delivery]);
+        if ($row) {
+            $this->db()->update(
+                'update newsletter_issues set opens_count = (select count(*) from newsletter_deliveries where issue_id = ? and opened_at is not null),
+                        clicks_count = (select count(*) from newsletter_deliveries where issue_id = ? and clicked_at is not null) where id = ?',
+                [$row->issue_id, $row->issue_id, $row->issue_id]);
+        }
     }
 
     public function mail(string $to, $mailable): bool

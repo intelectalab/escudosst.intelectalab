@@ -26,6 +26,9 @@ type Issue = {
   scheduled_at: string | null;
   sent_at: string | null;
   recipients_count: number;
+  /** SCR-WEB-47: suscriptores que abrieron / hicieron clic (la primera vez de cada uno). */
+  opens_count: number;
+  clicks_count: number;
   unsubscribes_count: number;
   failed: number;
 };
@@ -179,7 +182,7 @@ export default function BoletinPanelPage() {
                   {i.status === "draft" && "Aún no se envía"}
                 </span>
                 {i.status === "sent" && (
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs sm:grid-cols-5">
                     <span className="rounded-lg bg-ok-soft p-2">
                       <b className="block text-base text-ok">{i.recipients_count}</b>recibieron
                     </span>
@@ -188,6 +191,14 @@ export default function BoletinPanelPage() {
                     </span>
                     <span className="rounded-lg bg-bg p-2">
                       <b className="block text-base">{i.failed}</b>fallidos
+                    </span>
+                    <span className="rounded-lg bg-brand-soft p-2" title="Aproximado: algunos programas de correo bloquean o cargan solas las imágenes.">
+                      <b className="block text-base text-brand-strong">{i.opens_count ?? 0}</b>abrieron
+                      {i.recipients_count > 0 && <span className="block text-[11px] text-muted">{Math.round(((i.opens_count ?? 0) / i.recipients_count) * 100)}%</span>}
+                    </span>
+                    <span className="rounded-lg bg-brand-soft p-2">
+                      <b className="block text-base text-brand-strong">{i.clicks_count ?? 0}</b>hicieron clic
+                      {i.recipients_count > 0 && <span className="block text-[11px] text-muted">{Math.round(((i.clicks_count ?? 0) / i.recipients_count) * 100)}%</span>}
                     </span>
                   </div>
                 )}

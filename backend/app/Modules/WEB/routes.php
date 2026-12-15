@@ -95,6 +95,9 @@ Route::middleware('throttle:web-read')->prefix('public')->group(function () {
     Route::get('status', [TrustStatusController::class, 'status']);
     Route::get('newsletter/issues', [NewsletterController::class, 'issues']);
     Route::get('newsletter/issues/{slug}', [NewsletterController::class, 'issue'])->where('slug', '[a-z0-9-]+');
+    // SCR-WEB-47: apertura (imagen de 1 píxel) y clic (redirección firmada) de una entrega del boletín.
+    Route::get('newsletter/o/{delivery}/{sig}', [NewsletterController::class, 'trackOpen'])->whereUuid('delivery')->where('sig', '[a-f0-9]{24}')->middleware('throttle:240,1');
+    Route::get('newsletter/c/{delivery}/{sig}', [NewsletterController::class, 'trackClick'])->whereUuid('delivery')->where('sig', '[a-f0-9]{24}')->middleware('throttle:240,1');
     Route::get('help/popular', [HelpCenterController::class, 'popular']);
     Route::get('help/categories', [HelpCenterController::class, 'categories']);
     Route::get('help/articles', [HelpCenterController::class, 'articles']);
@@ -367,6 +370,7 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::post('leads/assign', [LeadsController::class, 'assign'])->middleware('platform.owner');
     Route::get('leads/{id}', [LeadsController::class, 'show'])->whereUuid('id');
     Route::patch('leads/{id}', [LeadsController::class, 'update'])->whereUuid('id');
+    Route::post('leads/{id}/anonymize', [LeadsController::class, 'anonymize'])->whereUuid('id')->middleware('platform.owner');
     Route::get('complaints', [ComplaintsController::class, 'index']);
     Route::get('complaints/export', [ComplaintsController::class, 'export'])->middleware('platform.owner');
     Route::get('complaints/{id}', [ComplaintsController::class, 'show'])->whereUuid('id');

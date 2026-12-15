@@ -34,7 +34,10 @@ type Article = {
   seo_title: string | null;
   seo_description: string | null;
   comments: number;
+  /** Visitas de los últimos 90 días (lo que mide el sitio). */
+  views_90d: number;
 };
+type Miss = { id: string; query: string; misses: number; first_at: string; last_at: string };
 
 const STATUS = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], archived: ["Quitado del sitio", "na"] } as const;
 
@@ -43,7 +46,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 export default function AyudaPanelPage() {
   const me = usePlatformUser();
   const owner = canManage(me, "site");
-  const [data, setData] = useState<{ categories: Category[]; articles: Article[] } | null>(null);
+  const [data, setData] = useState<{ categories: Category[]; articles: Article[]; search_misses?: Miss[] } | null>(null);
   const [icons, setIcons] = useState<string[]>([]);
   const [cat, setCat] = useState<string>("all");
   const [filter, setFilter] = useState<"all" | "published" | "draft" | "low">("all");
@@ -54,7 +57,7 @@ export default function AyudaPanelPage() {
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
 
   const load = useCallback(() => {
-    api<{ data: { categories: Category[]; articles: Article[] }; icons: string[] }>("/internal/site/help").then((r) => {
+    api<{ data: { categories: Category[]; articles: Article[]; search_misses?: Miss[] }; icons: string[] }>("/internal/site/help").then((r) => {
       setData(r.data);
       setIcons(r.icons);
     });
@@ -194,6 +197,10 @@ export default function AyudaPanelPage() {
                           {total ? `${a.helpful_count} sí · ${a.not_helpful_count} no` : "Sin votos aún"}
                         </span>
                       </div>
+                      <span className="mt-1 block text-xs text-muted">
+                        <Icon name="eye" size={12} className="mr-1 inline" />
+                        {a.views_90d ?? 0} visita{a.views_90d === 1 ? "" : "s"} en 90 días
+                      </span>
                     </div>
                     <div className="mt-auto flex flex-wrap gap-1 border-t border-line bg-bg/50 px-3 py-2">
                       <Button size="sm" variant="ghost" icon="pen" onClick={() => setEditArt(a)}>
@@ -232,6 +239,8 @@ export default function AyudaPanelPage() {
           )}
         </section>
       </div>
+
+      <SearchMisses rows={data?.search_misses ?? []} onResolved={load} onError={(t) => setToast({ text: t, tone: "bad" })} />
 
       {editCat && (
         <CategoryModal
@@ -550,5 +559,55 @@ function OpinionsModal({ a, onClose }: { a: Article; onClose: () => void }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** SCR-WEB-45 y §11: lo que la gente buscó en /ayuda sin encontrar artículo (sin datos de quién). */
+function SearchMisses({ rows, onResolved, onError }: { rows: Miss[]; onResolved: () => void; onError: (t: string) => void }) {
+  async function resolve(m: Miss) {
+    try {
+      await api(`/internal/site/help/search-misses/${m.id}/resolve`, { method: "POST" });
+      onResolved();
+    } catch (e) {
+      onError(errText(e));
+    }
+  }
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold">
+        <Icon name="search" size={16} /> Búsquedas sin resultado
+      </h2>
+      <p className="mt-0.5 text-sm text-muted">Lo que buscaron en el centro de ayuda y no encontraron. Escribe el artículo y márcala como atendida; si alguien la vuelve a buscar sin éxito, regresa.</p>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-muted">No hay búsquedas pendientes.</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+                <th className="py-2 pr-3">Búsqueda</th>
+                <th className="py-2 pr-3 text-right">Veces</th>
+                <th className="py-2 pr-3">Última vez</th>
+                <th className="py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr key={m.id} className="border-b border-line/60">
+                  <td className="py-2 pr-3 font-semibold">«{m.query}»</td>
+                  <td className="py-2 pr-3 text-right">{m.misses}</td>
+                  <td className="py-2 pr-3 text-muted">{new Date(m.last_at).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" })}</td>
+                  <td className="py-2 text-right">
+                    <Button size="sm" variant="ghost" icon="check" onClick={() => resolve(m)}>
+                      Atendida
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

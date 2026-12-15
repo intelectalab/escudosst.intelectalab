@@ -24,6 +24,7 @@ return new class extends Migration
         DB::statement('alter table site_testimonials add column if not exists rejected_reason text');
         DB::statement('alter table site_testimonials add column if not exists published_at timestamptz');
         DB::statement('alter table site_testimonials drop constraint if exists site_testimonials_status_check');
+        DB::statement('alter table site_testimonials drop constraint if exists ck_site_testimonials_rejected');
         foreach (DB::select("select conname from pg_constraint where conrelid = 'site_testimonials'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%approved_at%'") as $c) {
             DB::statement("alter table site_testimonials drop constraint {$c->conname}");
         }

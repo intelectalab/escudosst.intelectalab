@@ -211,6 +211,7 @@ export default function InteresadosPage() {
       {openId && (
         <LeadModal
           id={openId}
+          owner={owner}
           onClose={() => setOpenId(null)}
           onSaved={(m) => {
             setOpenId(null);
@@ -224,7 +225,7 @@ export default function InteresadosPage() {
   );
 }
 
-function LeadModal({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: (m: string) => void }) {
+function LeadModal({ id, owner, onClose, onSaved }: { id: string; owner: boolean; onClose: () => void; onSaved: (m: string) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [status, setStatus] = useState<Status>("contacted");
   const [notes, setNotes] = useState("");
@@ -232,6 +233,23 @@ function LeadModal({ id, onClose, onSaved }: { id: string; onClose: () => void; 
   const [withdraw, setWithdraw] = useState(false);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saving, setSaving] = useState(false);
+  const [arco, setArco] = useState<string | null>(null);
+  const [arcoError, setArcoError] = useState<string | null>(null);
+
+  // SCR-WEB-40: anonimización ante solicitud ARCO (cancelación u oposición). Solo el Dueño; no se deshace.
+  async function anonymize() {
+    if (!arco || !window.confirm("Se borrarán el nombre, correo, celular, RUC y notas de este interesado y de sus solicitudes. No se puede deshacer. ¿Continuar?")) return;
+    setSaving(true);
+    setArcoError(null);
+    try {
+      await api(`/internal/site/leads/${id}/anonymize`, { method: "POST", body: { reason: arco } });
+      onSaved("Interesado anonimizado por solicitud ARCO.");
+    } catch (err) {
+      setArcoError(err instanceof ApiError ? (err.errors?.reason?.[0] ?? err.detail ?? err.message) : "No se pudo.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     api<{ data: Detail }>(`/internal/site/leads/${id}`).then((r) => {
@@ -267,6 +285,11 @@ function LeadModal({ id, onClose, onSaved }: { id: string; onClose: () => void; 
       onClose={onClose}
       footer={
         <>
+          {owner && d && arco === null && (
+            <Button variant="danger-ghost" icon="shield" onClick={() => setArco("")} className="sm:mr-auto">
+              Anonimizar (ARCO)
+            </Button>
+          )}
           <Button onClick={onClose}>Cancelar</Button>
           <Button variant="primary" type="submit" form="lead-form" icon="check" loading={saving} disabled={!d}>
             Guardar
@@ -278,6 +301,23 @@ function LeadModal({ id, onClose, onSaved }: { id: string; onClose: () => void; 
         <p className="text-sm text-muted">Cargando…</p>
       ) : (
         <form id="lead-form" onSubmit={save} className="space-y-4" noValidate>
+          {arco !== null && (
+            <section className="rounded-xl border border-bad/30 bg-bad-soft p-4">
+              <p className="text-sm font-semibold text-bad">Anonimizar por solicitud ARCO</p>
+              <p className="mt-1 text-xs text-muted">Borra sus datos personales aquí y en sus solicitudes. Quedan solo los conteos. Queda en la bitácora quién lo hizo y el motivo.</p>
+              <FormField label="Solicitud recibida" error={arcoError ?? undefined} hint="Ej.: correo del 10/12/2026 pidiendo la cancelación de sus datos.">
+                <input className="input" maxLength={300} value={arco} onChange={(e) => setArco(e.target.value)} />
+              </FormField>
+              <div className="mt-2 flex justify-end gap-2">
+                <Button size="sm" onClick={() => setArco(null)}>
+                  No anonimizar
+                </Button>
+                <Button size="sm" variant="danger" icon="shield" loading={saving} disabled={arco.trim().length < 5} onClick={anonymize}>
+                  Anonimizar
+                </Button>
+              </div>
+            </section>
+          )}
           <section className="form-section">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
               {(
