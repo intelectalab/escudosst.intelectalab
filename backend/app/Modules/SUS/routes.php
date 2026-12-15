@@ -4,6 +4,7 @@ use App\Modules\SUS\Http\Controllers\AccountsController;
 use App\Modules\SUS\Http\Controllers\BackupsController;
 use App\Modules\SUS\Http\Controllers\BillingController;
 use App\Modules\SUS\Http\Controllers\CatalogsController;
+use App\Modules\SUS\Http\Controllers\EmailWebhookController;
 use App\Modules\SUS\Http\Controllers\GlobalCatalogsController;
 use App\Modules\SUS\Http\Controllers\HealthController;
 use App\Modules\SUS\Http\Controllers\MetricsController;
@@ -33,6 +34,9 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::post('support-tickets/{id}/close', [SupportTicketsController::class, 'close'])->whereUuid('id');
     // Proveedores y claves (IA, pagos, facturación electrónica, WhatsApp, firma digital): solo el dueño cambia claves.
     Route::get('providers', [ProvidersController::class, 'index']);
+    // Correos con rebote, queja o baja avisados por el proveedor de correo (Proveedores y claves › Correo saliente).
+    Route::get('providers/email/suppressions', [EmailWebhookController::class, 'index']);
+    Route::post('providers/email/suppressions/{id}/clear', [EmailWebhookController::class, 'clear'])->whereUuid('id')->middleware('platform.owner');
     Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware('platform.owner');
     Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'])->middleware(['platform.owner', 'throttle:10,1']);
     // M-USR · Roles de las empresas: el Dueño define los permisos predeterminados de cada rol base (Soporte solo ve).
@@ -147,6 +151,9 @@ Route::middleware(['auth:sanctum', 'company'])->group(function () {
 
 // Estado de los proveedores para la app de la empresa (avisos de «modo de prueba»).
 Route::middleware(['auth:sanctum'])->get('providers/status', [ProvidersController::class, 'status']);
+
+// Webhook del proveedor de correo (rebote, queja, baja): sin sesión, con clave en la dirección.
+Route::middleware('throttle:600,1')->match(['get', 'post'], 'webhooks/email/{token}', [EmailWebhookController::class, 'receive'])->where('token', '[a-f0-9]{40}');
 
 // Consultas al equipo de EscudoSST desde la aplicación de empresa (Ayuda › Escribir al equipo).
 Route::middleware(['auth:sanctum', 'company'])->prefix('me')->group(function () {

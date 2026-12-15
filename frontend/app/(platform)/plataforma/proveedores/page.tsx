@@ -183,6 +183,59 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
           {p.testable && <Button variant="secondary" onClick={test} disabled={busy || !p.provider}>{p.test_label ?? "Probar conexión"}</Button>}
         </div>
       )}
+      {p.code === "email" && <EmailSuppressionsList canEdit={canEdit} />}
     </section>
+  );
+}
+
+type Suppression = { id: string; email: string; reason: "bounce" | "complaint" | "unsubscribe"; category: string | null; events: number; first_at: string; last_at: string; user_name: string | null };
+const REASON: Record<Suppression["reason"], string> = { bounce: "Rebote", complaint: "Queja (spam)", unsubscribe: "Baja" };
+
+/** Correos con rebote, queja o baja que avisó el proveedor: el boletín no les envía hasta quitarlos de la lista. */
+function EmailSuppressionsList({ canEdit }: { canEdit: boolean }) {
+  const [items, setItems] = useState<Suppression[] | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<{ data: { items: Suppression[] } }>("/internal/providers/email/suppressions").then((r) => setItems(r.data.items)).catch(() => setItems([]));
+  }, []);
+  useEffect(load, [load]);
+  async function clear(x: Suppression) {
+    if (!window.confirm(`¿Quitar ${x.email} de la lista? Hazlo solo si la persona corrigió su correo o pidió volver a recibir el boletín.`)) return;
+    try {
+      await api(`/internal/providers/email/suppressions/${x.id}/clear`, { method: "POST" });
+      setMsg(`${x.email} salió de la lista.`);
+      load();
+    } catch (e) {
+      setMsg(e instanceof ApiError ? (e.detail ?? e.message) : "No se pudo.");
+    }
+  }
+  return (
+    <div className="space-y-2 border-t border-line pt-3">
+      <p className="text-sm font-semibold">Correos con rebote, queja o baja ({items?.length ?? "…"})</p>
+      <p className="text-xs text-muted">Los avisa el proveedor por la dirección de arriba. El boletín no les envía mientras estén aquí; los correos del sistema los sigue filtrando el proveedor (sección «Bloqueados» de su panel).</p>
+      {msg && <p className="text-xs text-ok">{msg}</p>}
+      {items && items.length === 0 ? (
+        <p className="text-sm text-muted">Ninguno por ahora.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted"><th className="py-1 pr-2">Correo</th><th className="pr-2">Motivo</th><th className="pr-2">Veces</th><th className="pr-2">Último aviso</th><th /></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {(items ?? []).map((x) => (
+                <tr key={x.id}>
+                  <td className="py-1.5 pr-2">{x.email}{x.user_name && <span className="block text-xs text-muted">Usuario: {x.user_name}</span>}</td>
+                  <td className="pr-2">{REASON[x.reason]}{x.category && <span className="block text-xs text-muted">{x.category}</span>}</td>
+                  <td className="pr-2">{x.events}</td>
+                  <td className="pr-2 text-xs">{new Date(x.last_at).toLocaleString("es-PE", { timeZone: "America/Lima" })}</td>
+                  <td className="text-right">{canEdit && <Button variant="secondary" onClick={() => clear(x)}>Quitar</Button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

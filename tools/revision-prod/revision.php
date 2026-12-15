@@ -379,7 +379,11 @@ try {
     check('P28 Los roles médicos tienen inactividad más corta', (int) config('escudo.auth.idle_minutes_medical') > 0, (string) config('escudo.auth.idle_minutes_medical').' min');
     check('P28 El ingreso tiene límite por IP y bloqueo creciente', (int) config('escudo.auth.login_per_ip_minute') > 0 && (int) config('escudo.auth.lock_max_minutes') > (int) config('escudo.auth.lock_minutes'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P29...).
+    // ------------------------------------------------ P29: avisos de rebote, queja y baja del proveedor de correo.
+    check('P29 Existe la lista de correos con rebote, queja o baja', $hasCol('email_suppressions', 'reason') && $hasCol('email_suppressions', 'cleared_at'));
+    check('P29 El enlace del webhook de correo está publicado', $routeHas('api/v1/webhooks/email/{token}', 'throttle:600,1'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P30...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

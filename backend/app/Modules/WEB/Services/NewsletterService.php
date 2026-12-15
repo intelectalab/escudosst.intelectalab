@@ -99,6 +99,8 @@ class NewsletterService
                   where n.status = 'confirmed' and n.deleted_at is null
                     and (jsonb_array_length(?::jsonb) = 0 or exists (select 1 from jsonb_array_elements_text(?::jsonb) t where n.topics_json @> jsonb_build_array(t)))
                     and not exists (select 1 from newsletter_deliveries d where d.issue_id = ? and d.subscriber_id = n.id)
+                    -- Rebote permanente, queja o baja avisados por el proveedor de correo: no se le envía.
+                    and not exists (select 1 from email_suppressions x where x.email = n.email and x.cleared_at is null)
                   order by n.id limit ".self::BATCH,
                 [$issue->topics_json, $issue->topics_json, $issue->id]
             );

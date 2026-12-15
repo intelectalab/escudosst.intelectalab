@@ -7,6 +7,7 @@ use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\NotFoundException;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\EmailSuppressions;
 use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
 use App\Modules\NOT\WhatsAppCloud;
@@ -43,7 +44,7 @@ class ProvidersController extends Controller
                 'secrets_set' => array_map(fn ($v) => $v ? '••••'.mb_substr((string) $v, -4) : null, array_intersect_key($p['secrets'], $secretFields)),
                 'required' => $m['required'] ?? [], 'optional_secrets' => $m['optional_secrets'] ?? [], 'hints' => (object) ($m['hints'] ?? []), 'modes' => $m['modes'] ?? null,
                 'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'notice' => $m['notice'] ?? null,
-                'webhook_url' => isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null, 'webhook_note' => $m['webhook_note'] ?? null,
+                'webhook_url' => $code === 'email' ? EmailSuppressions::url() : (isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null), 'webhook_note' => $m['webhook_note'] ?? null,
                 'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
                 'last_test' => $r?->last_tested_at ? ['at' => $r->last_tested_at, 'ok' => (bool) $r->last_test_ok, 'message' => $r->last_test_message] : null,
                 'updated_at' => $r?->updated_at,

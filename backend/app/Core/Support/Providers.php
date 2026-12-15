@@ -149,6 +149,7 @@ final class Providers
                 'from_address' => 'Debe ser de un dominio verificado en el proveedor y permitido para la credencial, por ejemplo soporte@tudominio.com. Si no, el envío falla con «553 Envelope FROM … not allowed».',
                 'password' => 'La contraseña de esa misma credencial SMTP. La API key no sirve aquí (da «Failed to authenticate»).',
             ],
+            'webhook_note' => 'Para los avisos de rebote, queja y baja: en el panel del proveedor, Definições › Administrar webhooks › Crear webhook, método GET, pega esta dirección y marca solo Rebote/Error, Quejas y Subscripción cancelada. La lista de correos con aviso sale abajo.',
             'test_input' => ['key' => 'to', 'label' => 'Correo para la prueba', 'placeholder' => 'tu@correo.com',
                 'hint' => 'Vacío: solo se comprueba que el servidor responde. Con un correo: se envía un mensaje de prueba.'],
         ],

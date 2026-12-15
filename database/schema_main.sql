@@ -18308,3 +18308,26 @@ grant select, insert, update on help_search_misses to escudo_platform;
 alter table newsletter_deliveries add column if not exists opened_at timestamptz;
 alter table newsletter_deliveries add column if not exists clicked_at timestamptz;
 grant update (opened_at, clicked_at) on newsletter_deliveries to escudo_platform;
+
+-- 2026_12_15_001600_email_suppressions: rebotes, quejas y bajas avisados por el proveedor de correo (webhook).
+create table if not exists email_suppressions (
+  id uuid primary key default uuidv7(),
+  email text not null,
+  reason text not null check (reason in ('bounce', 'complaint', 'unsubscribe')),
+  category text,
+  provider_message_id text,
+  events integer not null default 1 check (events > 0),
+  first_at timestamptz not null default now(),
+  last_at timestamptz not null default now(),
+  cleared_at timestamptz,
+  cleared_by uuid references users (id),
+  constraint ck_email_suppressions_email check (email = lower(email) and length(email) between 3 and 254),
+  constraint uq_email_suppressions_email unique (email)
+);
+ALTER TABLE email_suppressions OWNER TO escudo_owner;
+alter table email_suppressions enable row level security;
+alter table email_suppressions force row level security;
+drop policy if exists rls_email_suppressions_platform on email_suppressions;
+create policy rls_email_suppressions_platform on email_suppressions to escudo_platform using (true) with check (true);
+grant select, insert, update on email_suppressions to escudo_platform;
+comment on table email_suppressions is '[SUS] Correos con rebote permanente, queja o baja avisados por el proveedor de correo';
