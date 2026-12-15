@@ -6,6 +6,7 @@ use App\Core\Http\Middleware\AuditExports;
 use App\Core\Http\Middleware\FeatureGate;
 use App\Core\Http\Middleware\Idempotency;
 use App\Core\Http\Middleware\PublicFormShield;
+use App\Core\Http\Middleware\RequireCaptcha;
 use App\Core\Http\Middleware\RequirePermission;
 use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Core\Http\Middleware\RequirePlatformStaff;
@@ -14,6 +15,7 @@ use App\Core\Http\Middleware\ScanUploads;
 use App\Core\Http\Middleware\SessionCookie;
 use App\Core\Http\Middleware\SetTenantContext;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -39,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'platform' => RequirePlatformStaff::class,
             'platform.owner' => RequirePlatformOwner::class,
             'form.shield' => PublicFormShield::class,
+            'captcha' => RequireCaptcha::class,
         ]);
 
         // La API no redirige a una pantalla de inicio de sesión (no existe): responde 401 en problem+json aunque el
@@ -101,6 +104,20 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (NotFoundHttpException|MethodNotAllowedHttpException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
                 return ApiProblem::notFound()->toResponse((string) Str::ulid());
+            }
+        });
+
+        // docs/09 §4: si la base médica no responde, los módulos médicos dicen «Temporalmente no disponible» (503) y el
+        // resto de la aplicación sigue funcionando.
+        $exceptions->render(function (QueryException $e, Request $request) use ($isApi) {
+            if ($isApi($request) && $e->getConnectionName() === 'medical'
+                && (str_starts_with((string) $e->getCode(), '08') || preg_match('~could not connect|connection refused|could not translate host|server closed the connection|timeout expired|no connection to the server~i', $e->getMessage()))) {
+                $traceId = (string) Str::ulid();
+                logger()->error('Base médica no disponible: '.$e->getMessage(), ['trace_id' => $traceId]);
+
+                return ApiProblem::make(503, 'medical_unavailable', 'Temporalmente no disponible',
+                    'La información médica no está disponible en este momento. Inténtalo de nuevo en unos minutos; el resto del sistema funciona con normalidad.', [], $traceId)
+                    ->withHeaders(['Retry-After' => '60']);
             }
         });
 

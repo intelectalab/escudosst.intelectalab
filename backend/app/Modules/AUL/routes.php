@@ -83,11 +83,11 @@ Route::prefix('public/courses/{catalog}')->where(['catalog' => '[A-Za-z0-9-]{3,6
     Route::middleware('throttle:web-read')->get('/', [VtaCatalogController::class, 'index']);
     Route::middleware('throttle:web-read')->get('{offer}', [VtaCatalogController::class, 'show']);
     Route::middleware('throttle:web-read')->get('{offer}/image', [VtaCatalogController::class, 'image']);
-    Route::middleware('throttle:web-forms')->post('cart', [VtaCatalogController::class, 'cart']);
-    Route::middleware('throttle:web-forms')->post('{offer}/order', [VtaCatalogController::class, 'order']);
+    Route::middleware(['throttle:web-forms', 'captcha'])->post('cart', [VtaCatalogController::class, 'cart']);
+    Route::middleware(['throttle:web-forms', 'captcha'])->post('{offer}/order', [VtaCatalogController::class, 'order']);
     // SCR-VTA-16/17: pagar en línea el pedido y ver su resultado (pagado, pendiente de confirmación o rechazado).
     Route::middleware('throttle:web-read')->get('orders/{number}', [VtaPaymentController::class, 'status'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
-    Route::middleware('throttle:web-forms')->post('orders/{number}/pay', [VtaPaymentController::class, 'pay'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
+    Route::middleware(['throttle:web-forms', 'captcha'])->post('orders/{number}/pay', [VtaPaymentController::class, 'pay'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
     Route::middleware('throttle:web-forms')->post('orders/{number}/simulate', [VtaPaymentController::class, 'simulate'])->where('number', 'PED-[0-9]{4}-[0-9]{5,}');
 });
 

@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Check, Done, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { type CatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
+import { shieldFields } from "@/lib/formShield";
 import { addToCart, CART_EVENT, cartItems, clearCart, removeFromCart, type CartItem } from "@/lib/courseCart";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -206,7 +207,7 @@ export function CoursePurchaseForm({ catalog, company, offer: single, cart }: { 
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({ ...body, ...(cart ? { items: cart.map((l) => ({ offer: l.slug, seats: isCompany ? qty : null })) } : {}),
-          coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, terms_accepted: terms, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined }),
+          coupon_code: f.coupon_code.trim() || undefined, privacy_consent: privacy, terms_accepted: terms, marketing_consent: marketing, idempotency_key: key, website: f.website || undefined, ...(await shieldFields()) }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {

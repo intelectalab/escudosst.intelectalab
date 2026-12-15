@@ -57,8 +57,11 @@ class AppServiceProvider extends ServiceProvider
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
 
         // Límite de intentos de ingreso por correo + IP.
-        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)
-            ->by(strtolower((string) $request->input('email')).'|'.$request->ip()));
+        // docs/10 §5: por cuenta (correo + IP) y además solo por IP, para quien prueba muchos correos desde un mismo lugar.
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(10)->by(strtolower((string) $request->input('email')).'|'.$request->ip()),
+            Limit::perMinute(max(1, (int) config('escudo.auth.login_per_ip_minute')))->by('ip|'.$request->ip()),
+        ]);
 
         // Segundo factor: por desafío (o usuario) + IP.
         RateLimiter::for('mfa', fn (Request $request) => Limit::perMinute(10)

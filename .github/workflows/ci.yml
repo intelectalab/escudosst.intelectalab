@@ -99,6 +99,15 @@ jobs:
       - name: Pruebas Pest
         run: $DC run --rm --no-deps -e HOME=/tmp api php vendor/bin/pest
 
+      - name: Sin datos de tarjeta en registros ni colas (docs/10 §6.1)
+        run: |
+          # Las pruebas de pago usan la tarjeta de prueba 4111…; nunca debe quedar en los registros ni en los trabajos fallidos.
+          if $DC run --rm --no-deps api sh -c "grep -rlE '4111111111111111|\"(card_number|cvv|cvc)\"' storage/logs"; then
+            echo "::error::Hay datos de tarjeta en storage/logs."; exit 1
+          fi
+          n=$($DC exec -T pg-main psql -At -U postgres -d escudo_main_test -c "select count(*) from failed_jobs where payload ~ '4111111111111111|\"(card_number|cvv|cvc)\"'")
+          if [ "$n" != "0" ]; then echo "::error::Hay datos de tarjeta en failed_jobs ($n)."; exit 1; fi
+
       - name: Registros de las bases si algo falló
         if: failure()
         run: $DC logs --tail=200 pg-main pg-medical
@@ -187,6 +196,31 @@ jobs:
       - name: npm audit (altas o críticas)
         working-directory: frontend
         run: npm audit --audit-level=high
+
+  images:
+    # docs/12 §1 y 15 §8: escaneo de las imágenes Docker de producción. Falla con vulnerabilidades críticas que ya
+    # tienen arreglo publicado (las que no lo tienen solo se listan).
+    name: Escaneo de imágenes (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir las imágenes de la API y la web
+        run: |
+          docker build -f docker/php/Dockerfile.prod -t escudo-api:ci .
+          docker build -t escudo-web:ci --build-arg NEXT_PUBLIC_API_URL=https://api.ci.invalid --build-arg NEXT_PUBLIC_SITE_URL=https://ci.invalid --build-arg API_INTERNAL_URL=http://proxy ./frontend
+      - name: Trivy sobre las imágenes propias y las de terceros que usa producción
+        run: |
+          for img in escudo-api:ci escudo-web:ci postgres:17 redis:7-alpine nginx:1.27-alpine clamav/clamav:1.4; do
+            echo "::group::$img"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --quiet \
+              --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --no-progress "$img"
+            echo "::endgroup::"
+          done
+          for img in escudo-api:ci escudo-web:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --quiet \
+              --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$img"
+          done
 
   secrets:
     name: Claves en el repositorio (gitleaks)

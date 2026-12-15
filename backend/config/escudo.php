@@ -16,6 +16,12 @@ return [
         'token_ttl_minutes' => (int) env('AUTH_TOKEN_TTL_MINUTES', 720),
         // Minutos sin usar la sesión antes de cerrarla sola (inactividad). 0 = sin cierre por inactividad (a confirmar).
         'idle_minutes' => (int) env('AUTH_IDLE_MINUTES', 30),
+        // docs/10 §5: inactividad más corta para el médico ocupacional y el personal de salud. 0 = igual que el resto (a confirmar).
+        'idle_minutes_medical' => (int) env('AUTH_IDLE_MINUTES_MEDICAL', 15),
+        // docs/10 §5: cada bloqueo nuevo sin un ingreso correcto entre medio dura el doble (tope en minutos).
+        'lock_max_minutes' => (int) env('AUTH_LOCK_MAX_MINUTES', 1440),
+        // docs/10 §5: intentos de ingreso por minuto desde una misma IP, sea cual sea el correo (a confirmar).
+        'login_per_ip_minute' => (int) env('AUTH_LOGIN_PER_IP_MINUTE', 30),
         // RN-USR-05 (docs/modulos/M-USR.md): roles con MFA obligatorio. Se suman a roles.requires_mfa
         // de la base, que hoy no incluye a sst_manager (docs/08-api.md lo omite). Decisión: más estricto.
         'mfa_required_roles' => [

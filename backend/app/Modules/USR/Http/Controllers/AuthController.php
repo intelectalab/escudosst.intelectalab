@@ -3,6 +3,7 @@
 namespace App\Modules\USR\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\Rules\WorkerRules;
 use App\Modules\USR\Http\Requests\LoginRequest;
@@ -12,6 +13,7 @@ use App\Modules\USR\Services\SessionIssuer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -61,7 +63,7 @@ class AuthController extends Controller
         // docs/10: las contraseñas cifradas antes con bcrypt pasan a Argon2id en el primer ingreso correcto.
         if (Hash::needsRehash($found->password_hash)) {
             try {
-                \App\Core\Tenancy\DbContext::setUser($found->id);
+                DbContext::setUser($found->id);
                 DB::update('update users set password_hash = ? where id = ?', [Hash::make($password), $found->id]);
             } catch (\Throwable $e) {
                 report($e);   // nunca impide ingresar
@@ -87,6 +89,13 @@ class AuthController extends Controller
 
     public function logout(Request $request): Response
     {
+        // docs/08-api.md §2 y 10 §4: al cerrar sesión deja de valer la clave médica que la persona tenga abierta.
+        $medical = DB::select(
+            "update sessions_mfa set revoked_at = now(), revoked_reason = 'Cierre de sesión', expires_at = least(expires_at, now())
+              where user_id = ? and reauth_purpose = 'medical' and revoked_at is null and expires_at > now() returning id", [$request->user()->id]);
+        foreach ($medical as $m) {
+            Cache::forget("vmd-reauth:{$m->id}");
+        }
         $request->user()->currentAccessToken()->delete();
 
         return response()->noContent();

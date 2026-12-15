@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { soles } from "@/lib/courseCatalog";
+import { shieldFields } from "@/lib/formShield";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -43,7 +44,7 @@ export function OrderPayment({ catalog, number, paymentKey, company }: { catalog
 
   const pay = (token: string) => {
     setBusy(true);
-    call("/pay", { key: paymentKey, token }).then((d) => { setS(d); setMsg(d.charge_message ?? null); }).catch((e: Error) => setMsg(e.message)).finally(() => setBusy(false));
+    shieldFields().then((sh) => call("/pay", { key: paymentKey, token, ...sh })).then((d) => { setS(d); setMsg(d.charge_message ?? null); }).catch((e: Error) => setMsg(e.message)).finally(() => setBusy(false));
   };
   const simulate = (status: "succeeded" | "failed") => {
     setBusy(true);

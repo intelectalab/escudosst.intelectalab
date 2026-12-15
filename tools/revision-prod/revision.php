@@ -351,7 +351,35 @@ try {
     check('P26 El aviso guarda su estado (pendiente, enviado, leído, anulado)', $hasCol('notifications', 'status'));
     check('P26 La carga masiva puede quedar «completada con errores»', str_contains($cons('bulk_imports_status_check'), 'completed_with_errors'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P27...).
+    // ------------------------------------------------ P27: pendientes de código, grupo 5 (sitio web).
+    // Las tablas del sitio son globales (solo la conexión de la plataforma las usa): se mira el catálogo de Postgres.
+    $hasCol = fn (string $t, string $c) => (bool) DB::selectOne('select 1 as ok from pg_attribute a join pg_class r on r.oid = a.attrelid
+        where r.relname = ? and a.attname = ? and a.attnum > 0 and not a.attisdropped', [$t, $c]);
+    check('P27 La página del sitio puede ir «en revisión» y «programada», y guarda su historial', str_contains($cons('site_pages_status_check'), 'in_review') && str_contains($cons('site_pages_status_check'), 'scheduled') && $hasCol('site_pages', 'scheduled_at') && $hasCol('site_page_versions', 'snapshot'));
+    check('P27 La versión legal puede quedar «programada» (vigencia futura)', str_contains($cons('legal_document_versions_status_check'), 'scheduled'));
+    check('P27 La solicitud tiene «demo realizada» y «spam»', str_contains($cons('demo_requests_status_check'), 'demo_done') && str_contains($cons('demo_requests_status_check'), 'spam'));
+    check('P27 El testimonio tiene sus estados y los archivos de consentimiento', str_contains($cons('site_testimonials_status_check'), 'pending_approval') && str_contains($cons('site_testimonials_status_check'), 'withdrawn') && $hasCol('site_testimonials', 'consent_file_id') && $hasCol('site_testimonials', 'company_consent_file_id'));
+    check('P27 La respuesta del reclamo guarda su adjunto', $hasCol('consumer_complaints', 'answer_file_id'));
+    check('P27 Se guardan las búsquedas sin resultado de la ayuda', $hasCol('help_search_misses', 'misses'));
+    check('P27 El boletín guarda la apertura y el clic de cada entrega', $hasCol('newsletter_deliveries', 'opened_at') && $hasCol('newsletter_deliveries', 'clicked_at'));
+
+    // ------------------------------------------------ P28: pendientes de código, grupo 6 (seguridad).
+    $routeHas = function (string $uri, string $mw): bool {
+        foreach (app('router')->getRoutes() as $r) {
+            if ($r->uri() === $uri && in_array('POST', $r->methods(), true)) {
+                return in_array($mw, $r->gatherMiddleware(), true);
+            }
+        }
+
+        return false;
+    };
+    check('P28 La activación del trabajador pide captcha', $routeHas('api/v1/auth/worker/activate', 'captcha'));
+    check('P28 El carrito, el pedido y el pago de cursos piden captcha', $routeHas('api/v1/public/courses/{catalog}/cart', 'captcha')
+        && $routeHas('api/v1/public/courses/{catalog}/{offer}/order', 'captcha') && $routeHas('api/v1/public/courses/{catalog}/orders/{number}/pay', 'captcha'));
+    check('P28 Los roles médicos tienen inactividad más corta', (int) config('escudo.auth.idle_minutes_medical') > 0, (string) config('escudo.auth.idle_minutes_medical').' min');
+    check('P28 El ingreso tiene límite por IP y bloqueo creciente', (int) config('escudo.auth.login_per_ip_minute') > 0 && (int) config('escudo.auth.lock_max_minutes') > (int) config('escudo.auth.lock_minutes'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P29...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

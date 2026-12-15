@@ -4,7 +4,9 @@ namespace App\Modules\USR\Services;
 
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\DbContext;
+use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Intentos fallidos y bloqueo temporal (RN-USR-06). Cuentan tanto la contraseña
@@ -24,20 +26,23 @@ class LoginAttempts
     {
         DbContext::setUser($userId);
 
-        $max = (int) config('escudo.auth.max_failed_logins');
+        $max = max(1, (int) config('escudo.auth.max_failed_logins'));
+        // docs/10 §5 (espera creciente): el contador no vuelve a cero al vencer el bloqueo, solo al ingresar bien. Cada
+        // tanda de $max fallos bloquea de nuevo y por el doble de tiempo (15, 30, 60… minutos, con tope).
         $u = DB::selectOne(
             // M-USR §9: active ↔ locked por intentos fallidos (vuelve a active al pasar el bloqueo o al ingresar bien).
             "update users
                 set failed_login_count = failed_login_count + 1,
-                    locked_until = case when failed_login_count + 1 >= ? then now() + make_interval(mins => ?) else locked_until end,
-                    status = case when failed_login_count + 1 >= ? and status = 'active' then 'locked' else status end
+                    locked_until = case when failed_login_count + 1 >= ? and (failed_login_count + 1) % ? = 0
+                        then now() + make_interval(mins => least(?, ? * power(2, (failed_login_count + 1) / ? - 1))::int) else locked_until end,
+                    status = case when failed_login_count + 1 >= ? and (failed_login_count + 1) % ? = 0 and status = 'active' then 'locked' else status end
               where id = ? returning failed_login_count, full_name, email",
-            [$max, (int) config('escudo.auth.lock_minutes'), $max, $userId]
+            [$max, $max, max(1, (int) config('escudo.auth.lock_max_minutes')), (int) config('escudo.auth.lock_minutes'), $max, $max, $max, $userId]
         );
         // M-USR §10: al quedar bloqueada, se avisa al usuario por correo (una vez por bloqueo).
         if ($u && (int) $u->failed_login_count === $max && $u->email) {
             try {
-                \Illuminate\Support\Facades\Mail::to($u->email)->send(new \App\Modules\USR\AccountNoticeMail(explode(' ', (string) $u->full_name)[0], 'Tu cuenta se bloqueó por unos minutos',
+                Mail::to($u->email)->send(new AccountNoticeMail(explode(' ', (string) $u->full_name)[0], 'Tu cuenta se bloqueó por unos minutos',
                     'Hubo '.$max.' intentos fallidos de iniciar sesión con tu cuenta. Por seguridad la bloqueamos '.(int) config('escudo.auth.lock_minutes').' minutos.'));
             } catch (\Throwable) {
             }
@@ -51,7 +56,7 @@ class LoginAttempts
             return (string) $found->status;
         }
         DbContext::setUser($found->id);
-        DB::update("update users set status = 'active', failed_login_count = 0, locked_until = null where id = ? and status = 'locked'", [$found->id]);
+        DB::update("update users set status = 'active', locked_until = null where id = ? and status = 'locked'", [$found->id]);
 
         return 'active';
     }

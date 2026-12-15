@@ -12,6 +12,7 @@ import { Alert, BigButton, PinField } from "@/components/worker/WorkerUi";
 import { api } from "@/lib/api";
 import { session } from "@/lib/session";
 import type { SessionResponse } from "@/lib/types";
+import { shieldFields } from "@/lib/formShield";
 import { errorText, workerDevice } from "@/lib/workerApp";
 
 type Activated = SessionResponse & { company_id: string; company_name: string | null; first_name: string; device: { id: string; secret: string } };
@@ -46,7 +47,7 @@ export default function ActivateWorkerAppPage() {
     setError(null);
     setFieldErr({});
     try {
-      const body = { ...(token ? { t: token } : { dni, code }), pin, pin_confirmation: pin2, device_uid: workerDevice.uid(), model: navigator.userAgent.slice(0, 120) };
+      const body = { ...(token ? { t: token } : { dni, code }), pin, pin_confirmation: pin2, device_uid: workerDevice.uid(), model: navigator.userAgent.slice(0, 120), ...(await shieldFields()) };
       const r = await api<Activated>("/auth/worker/activate", { method: "POST", body });
       session.clear();
       session.setToken(r.token);

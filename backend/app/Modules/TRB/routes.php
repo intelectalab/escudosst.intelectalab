@@ -33,7 +33,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:TRB'])->prefix('trb')->gro
 // App del trabajador (docs/07 §5.2): activación con DNI + código o enlace, luego ingreso con DNI + PIN en su equipo.
 Route::middleware('throttle:login')->prefix('auth/worker')->group(function () {
     Route::get('activation', [WorkerAppAuthController::class, 'preview']);
-    Route::post('activate', [WorkerAppAuthController::class, 'activate']);
+    Route::post('activate', [WorkerAppAuthController::class, 'activate'])->middleware('captcha');
 });
 Route::middleware('throttle:20,1')->post('auth/worker/pin', [WorkerAppAuthController::class, 'pin']);
 // Nombre de docs/08-api.md §1.
