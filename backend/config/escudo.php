@@ -54,6 +54,8 @@ return [
 
     // Dirección del frontend para armar enlaces en los correos.
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+    // RN-CAP-07: clave para calcular el código del QR de los certificados (si falta, se usa APP_KEY). No cambiarla: los QR impresos dejarían de servir.
+    'certificate_verify_key' => env('CERTIFICATE_VERIFY_KEY'),
 
     // Datos clínicos (EMO) en la base médica (docs/10 §5): llave de aplicación propia, distinta de APP_KEY y de las de respaldo
     // («base64:...» de 32 bytes). Los archivos médicos van a su propio disco (bucket médico separado en producción).

@@ -23,6 +23,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:COM'])->prefix('com')->gro
     });
     Route::post('elections', [ElectionController::class, 'store'])->middleware('permission:com.elections.create');
     Route::middleware('permission:com.elections.update')->group(function () {
+        Route::patch('elections/{id}', [ElectionController::class, 'update'])->whereUuid('id');
+        Route::post('elections/{id}/convene', [ElectionController::class, 'convene'])->whereUuid('id');
         Route::post('elections/{id}/open-nominations', [ElectionController::class, 'openNominations'])->whereUuid('id');
         Route::post('elections/{id}/open-voting', [ElectionController::class, 'openVoting'])->whereUuid('id');
         Route::post('elections/{id}/publish', [ElectionController::class, 'publish'])->whereUuid('id');

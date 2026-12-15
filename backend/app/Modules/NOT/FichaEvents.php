@@ -3,6 +3,7 @@
 namespace App\Modules\NOT;
 
 use App\Modules\AUL\LearnerMail;
+use App\Modules\CAP\CertificateCode;
 use App\Modules\FIR\SignatureService;
 use App\Modules\IPC\Services\IpercReview;
 use App\Modules\PET\PetStepsController;
@@ -251,14 +252,14 @@ final class FichaEvents
         if (! in_array($to, ['validated', 'voided'], true) || $to === $from) {
             return false;
         }
-        $c = DB::selectOne('select c.id, c.company_id, c.worker_id, c.course_title, c.certificate_code, c.void_reason, c.verification_code,
+        $c = DB::selectOne('select c.id, c.company_id, c.worker_id, c.course_title, c.certificate_code, c.void_reason,
                                    x.user_id as learner_user, case when x.anonymized_at is null then x.email end as learner_email, x.first_name as learner_name
                               from training_certificates c left join external_learners x on x.id = c.external_learner_id and x.deleted_at is null where c.id = ?', [$id]);
         if ($to === 'validated') {
             Notify::workers([$c->worker_id], 'cap.certificate_valid', 'CAP', $id, 'Certificado listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido.",
                 '/mi/capacitaciones', 'normal', 'cap.certificate_valid:'.$id);
             self::externalHolder($c, 'Tu certificado está listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido. Puedes verificarlo en "
-                .rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.$c->verification_code.'?empresa='.$c->company_id.'.', 'cap.certificate_valid');
+                .rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id.'.', 'cap.certificate_valid');
         } else {
             $body = "Se anuló el certificado {$c->certificate_code} de «{$c->course_title}».";
             Notify::workers([$c->worker_id], 'cap.certificate_voided', 'CAP', $id, 'Certificado anulado', $body, '/mi/capacitaciones', 'normal', 'cap.certificate_voided:'.$id);

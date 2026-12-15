@@ -4,11 +4,16 @@ namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
+use App\Modules\API\Webhooks;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * POST /cap/trainings/{id}/certificates — emite un certificado a cada trabajador que asistió a una sesión realizada
@@ -29,7 +34,7 @@ class CertificatesController extends Controller
         }
         // RN-CAP-01: en una capacitación presencial la asistencia cuenta con la firma del participante (firma, QR o lista firmada)
         // y con al menos min_attendance_pct de las horas de la sesión.
-        $pct = (float) \App\Core\Support\LegalParams::number('min_attendance_pct', 80);
+        $pct = (float) LegalParams::number('min_attendance_pct', 80);
         $rows = DB::select(
             "select w.id as worker_id, w.full_name, w.document_last4, a.hours, a.signature_id, a.check_in_method,
                     extract(epoch from (s.ends_at - s.starts_at)) / 3600 as session_hours
@@ -91,26 +96,26 @@ class CertificatesController extends Controller
 
                 continue;
             }
-            $n = (int) DB::selectOne("select count(*) + 1 as n from training_certificates where certificate_code like ?", ["{$prefix}-{$year}-%"])->n;
+            $n = (int) DB::selectOne('select count(*) + 1 as n from training_certificates where certificate_code like ?', ["{$prefix}-{$year}-%"])->n;
             do {
                 $code = sprintf('%s-%s-%06d', $prefix, $year, $n++);
             } while (DB::selectOne('select 1 as ok from training_certificates where certificate_code = ?', [$code]));
             $hours = (float) $p->hours > 0 ? (float) $p->hours : round(((int) $t->duration_minutes) / 60, 2);
-            DB::selectOne(
+            $cid = DB::selectOne(
                 "insert into training_certificates (company_id, training_id, worker_id, certificate_code, verification_code, holder_name, holder_document_masked,
                     course_title, issued_on, expires_on, hours, score, public_verification_enabled, status, certificate_template_id, validated_by, validated_at, created_by, updated_by)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, case when ?::int is null then null else (?::date + make_interval(months => ?::int))::date end, ?, ?, ?, ?, ?,
                          case when ? = 'validated' then ?::uuid end, case when ? = 'validated' then now() end, ?, ?) returning id",
-                [$t->company_id, $training, $p->worker_id, $code, strtoupper(substr(hash('sha256', Str::random(40)), 0, 32)), $p->full_name, $p->document_last4 ? '****'.$p->document_last4 : null,
+                [$t->company_id, $training, $p->worker_id, $code, null, $p->full_name, $p->document_last4 ? '****'.$p->document_last4 : null,
                     $t->title, $today, $t->certificate_validity_months, $today, $t->certificate_validity_months, $hours, $p->score,
                     // RN-CAP-12: verificable en la página pública solo si la empresa y el tema lo permiten.
-                    (\App\Core\Support\LegalParams::flag('certificate_public_verification', false) && ($t->public_verification_enabled ?? false)) ? 'true' : 'false', $status, $tpl?->id,
+                    (LegalParams::flag('certificate_public_verification', false) && ($t->public_verification_enabled ?? false)) ? 'true' : 'false', $status, $tpl?->id,
                     $status, (string) auth()->id(), $status, (string) auth()->id(), (string) auth()->id()]
-            );
+            )->id;
+            CertificateCode::assign($cid);
             if ($status === 'validated') {
-                $cid = DB::selectOne('select id from training_certificates where certificate_code = ?', [$code])->id;
-                \App\Modules\NOT\FichaEvents::certificate($cid, 'validated', null);
-                \App\Modules\API\Webhooks::queue('training_certificates', 'create', $cid, ['status' => 'validated']);
+                FichaEvents::certificate($cid, 'validated', null);
+                Webhooks::queue('training_certificates', 'create', $cid, ['status' => 'validated']);
             }
             $issued++;
         }
@@ -122,13 +127,13 @@ class CertificatesController extends Controller
      * POST /cap/certificates/validate {ids[]} — SCR-CAP-10 bandeja «Por validar»: valida en lote los certificados elegidos
      * (RN-CAP-08). Cada uno pasa por las reglas del certificado y queda en la bitácora con quién y cuándo.
      */
-    public function validateBatch(Request $request, \App\Modules\REC\RecordsService $records): JsonResponse
+    public function validateBatch(Request $request, RecordsService $records): JsonResponse
     {
         if (! in_array('cap.training_certificates.approve', Permissions::effective(), true)) {
             throw ApiProblem::forbidden('Tu rol no valida certificados.');
         }
         $d = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['uuid']], [], ['ids' => 'certificados']);
-        $res = \App\Modules\REC\Registry::resource('CAP', 'training_certificates');
+        $res = Registry::resource('CAP', 'training_certificates');
         $done = 0;
         $errors = [];
         foreach (DB::select("select id, certificate_code from training_certificates where id = any(?::uuid[]) and status = 'pending_validation' and deleted_at is null",
@@ -179,18 +184,19 @@ class CertificatesController extends Controller
                     public_verification_enabled, status, validated_by, validated_at, replaces_certificate_id, created_by, updated_by)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'validated', ?, now(), ?, ?, ?) returning id",
                 [$old->company_id, $old->training_id, $old->course_id, $old->course_enrollment_id, $old->worker_id, $old->contractor_worker_id, $old->external_learner_id,
-                    $old->certificate_template_id, $code, strtoupper(substr(hash('sha256', Str::random(40)), 0, 32)), $d['holder_name'] ?? $old->holder_name,
+                    $old->certificate_template_id, $code, null, $d['holder_name'] ?? $old->holder_name,
                     $old->holder_document_masked, $old->course_title, $old->issued_on, $old->expires_on, $d['hours'] ?? $old->hours, $d['score'] ?? $old->score, $old->score_label,
                     $old->grading_scale_id, $old->public_verification_enabled ? 'true' : 'false', $me, $old->id, $me, $me]
             )->id;
         });
+        CertificateCode::assign($new);
         if ($old->course_enrollment_id) {
             DB::update('update course_enrollments set certificate_id = ? where id = ?', [$new, $old->course_enrollment_id]);
         }
-        \App\Modules\NOT\FichaEvents::certificate($old->id, 'voided', 'validated');
-        \App\Modules\NOT\FichaEvents::certificate($new, 'validated', null);
-        \App\Modules\API\Webhooks::queue('training_certificates', 'create', $new, ['status' => 'validated']);
-        \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$old->worker_id], [$old->contractor_worker_id]);   // RN-CAP-10
+        FichaEvents::certificate($old->id, 'voided', 'validated');
+        FichaEvents::certificate($new, 'validated', null);
+        Webhooks::queue('training_certificates', 'create', $new, ['status' => 'validated']);
+        PeopleRules::refreshCredentialsFor([$old->worker_id], [$old->contractor_worker_id]);   // RN-CAP-10
 
         return response()->json(['data' => ['id' => $new, 'certificate_code' => $code, 'replaces_certificate_id' => $old->id]], 201);
     }

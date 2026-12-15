@@ -1,6 +1,6 @@
 "use client";
 
-// Ergonomía y psicosocial (M-PSI): formulario RULA con su cálculo y lista de verificación de la R.M. 375-2008-TR (SCR-PSI-02),
+// Ergonomía y psicosocial (M-PSI): formularios RULA y OWAS con su cálculo y lista de verificación de la R.M. 375-2008-TR (SCR-PSI-02),
 // informe ergonómico por puesto con indicadores (§11) y cuestionario psicosocial propio con versiones y baremo (RN-PSI-04).
 
 import { useCallback, useEffect, useState } from "react";
@@ -147,6 +147,59 @@ export function Rm375Form({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
           <select className="input" aria-label="Nivel de riesgo" value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Nivel de riesgo resultante…</option>{Object.entries(LEVEL).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
           <textarea className="input min-h-[56px] sm:col-span-3" placeholder="Recomendaciones (opcional)" value={rec} onChange={(e) => setRec(e.target.value)} />
           <div className="sm:col-span-3"><Button variant="primary" disabled={!position || !level || items.length === 0} onClick={save}>Guardar lista</Button></div>
+        </div>
+      )}
+      {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+    </Card>
+  );
+}
+
+type Owas = { code: string; score: number; risk_level: string; action: string };
+
+/** Método OWAS (SCR-PSI-02): código de postura de espalda, brazos, piernas y carga → categoría de acción. */
+export function OwasForm({ readOnly, onSaved }: { readOnly: boolean; onSaved: () => void }) {
+  const [f, setF] = useState({ back: 1, arms: 1, legs: 2, load: 1 });
+  const positions = usePositions();
+  const [position, setPosition] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [task, setTask] = useState("");
+  const [rec, setRec] = useState("");
+  const [res, setRes] = useState<Owas | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const key = JSON.stringify(f);
+  useEffect(() => { api<{ data: Owas }>("/psi/owas", { method: "POST", withCompany: true, body: JSON.parse(key) }).then((r) => setRes(r.data)).catch(() => setRes(null)); }, [key]);
+  const save = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ data: Owas }>("/psi/owas", { method: "POST", withCompany: true, body: { ...f, save: true, position_id: position, assessed_on: date, task: task || null, recommendations: rec || null } });
+      setMsg({ ok: true, text: `Evaluación guardada con categoría ${r.data.score} (${LEVEL[r.data.risk_level]?.[0]}).${["high", "very_high"].includes(r.data.risk_level) ? " Se creó la acción correctiva." : ""}` });
+      onSaved();
+    } catch (e) { setMsg({ ok: false, text: errText(e) }); }
+  };
+  return (
+    <Card title="Evaluación ergonómica OWAS">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Sel label="Espalda" value={f.back} onChange={(v) => set({ back: v })} options={[[1, "1 · Derecha"], [2, "2 · Doblada"], [3, "3 · Con giro"], [4, "4 · Doblada y con giro"]]} />
+        <Sel label="Brazos" value={f.arms} onChange={(v) => set({ arms: v })} options={[[1, "1 · Los dos bajo el nivel del hombro"], [2, "2 · Uno sobre el nivel del hombro"], [3, "3 · Los dos sobre el nivel del hombro"]]} />
+        <Sel label="Piernas" value={f.legs} onChange={(v) => set({ legs: v })} options={[[1, "1 · Sentado"], [2, "2 · De pie con las dos piernas rectas"], [3, "3 · De pie con una pierna recta"],
+          [4, "4 · De pie con las rodillas flexionadas"], [5, "5 · De pie con una rodilla flexionada"], [6, "6 · Arrodillado"], [7, "7 · Andando"]]} />
+        <Sel label="Carga o fuerza" value={f.load} onChange={(v) => set({ load: v })} options={[[1, "1 · Menos de 10 kg"], [2, "2 · De 10 a 20 kg"], [3, "3 · Más de 20 kg"]]} />
+      </div>
+      {res && (
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <Kpi label="Código de postura" value={res.code} />
+          <Kpi label="Categoría de acción" value={String(res.score)} />
+          <Kpi label="Nivel de riesgo" value={LEVEL[res.risk_level]?.[0] ?? res.risk_level} color={LEVEL[res.risk_level]?.[1]} sub={res.action} />
+        </div>
+      )}
+      {!readOnly && (
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <select className="input" aria-label="Puesto evaluado" value={position} onChange={(e) => setPosition(e.target.value)}><option value="">Puesto evaluado…</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <input type="date" className="input" aria-label="Fecha de la evaluación" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input className="input sm:col-span-2" placeholder="Tarea evaluada (opcional)" value={task} onChange={(e) => setTask(e.target.value)} />
+          <textarea className="input min-h-[56px] sm:col-span-2" placeholder="Recomendaciones (opcional)" value={rec} onChange={(e) => setRec(e.target.value)} />
+          <div className="sm:col-span-2"><Button variant="primary" disabled={!position || !res} onClick={save}>Guardar evaluación</Button></div>
         </div>
       )}
       {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}

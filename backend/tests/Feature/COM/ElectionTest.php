@@ -181,3 +181,18 @@ it('muestra el comité vigente, envía la convocatoria a sus integrantes y arma 
     expect(collect($min->json('data.members'))->firstWhere('id', $m1)['present'])->toBeTrue();
     $this->getJson('/api/v1/com/committee', $h)->assertJsonCount(1, 'data.agreements');
 });
+
+it('guarda la elección en borrador, la corrige y luego publica la convocatoria', function () {
+    $h = comH();
+    $e = $this->postJson('/api/v1/com/elections', ['title' => 'Elección borrador', 'seats_titular' => 2, 'draft' => true], $h)->assertCreated()->json('data');
+    expect($e['status'])->toBe('draft')->and($e['convened_at'])->toBeNull()->and($e['step'])->toBe(0);
+    // En borrador no se abre la inscripción ni se puede crear otra elección.
+    $this->postJson("/api/v1/com/elections/{$e['id']}/open-nominations", [], $h)->assertStatus(409);
+    $this->postJson('/api/v1/com/elections', ['title' => 'Otra', 'seats_titular' => 2], $h)->assertStatus(409);
+    $this->patchJson("/api/v1/com/elections/{$e['id']}", ['title' => 'Elección corregida', 'seats_titular' => 3], $h)->assertOk()
+        ->assertJsonPath('data.title', 'Elección corregida')->assertJsonPath('data.seats_titular', 3);
+    $this->postJson("/api/v1/com/elections/{$e['id']}/convene", [], $h)->assertOk()->assertJsonPath('data.status', 'convened');
+    // Publicada ya no se edita como borrador.
+    $this->patchJson("/api/v1/com/elections/{$e['id']}", ['title' => 'X', 'seats_titular' => 3], $h)->assertStatus(409);
+    $this->postJson("/api/v1/com/elections/{$e['id']}/open-nominations", [], $h)->assertOk()->assertJsonPath('data.status', 'nominations_open');
+});

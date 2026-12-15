@@ -89,6 +89,51 @@ class ErgoToolsController extends Controller
         return response()->json(['data' => $result], $save ? 201 : 200);
     }
 
+    /**
+     * Método OWAS (Karhu, 1977): categoría de acción según la combinación de espalda (1-4), brazos (1-3), piernas (1-7) y
+     * carga (1-3). Tabla de categorías del método: [espalda][brazos] → 7 grupos de piernas × 3 de carga.
+     */
+    private const OWAS = [
+        1 => [1 => [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1], 2 => [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1],
+            3 => [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 2, 2, 3, 1, 1, 1, 1, 1, 2]],
+        2 => [1 => [2, 2, 3, 2, 2, 3, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3], 2 => [2, 2, 3, 2, 2, 3, 2, 3, 3, 3, 4, 4, 3, 4, 4, 3, 3, 4, 2, 3, 4],
+            3 => [3, 3, 4, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 2, 3, 4]],
+        3 => [1 => [1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 3, 3, 4, 4, 4, 1, 1, 1, 1, 1, 1], 2 => [2, 2, 3, 1, 1, 1, 1, 1, 2, 4, 4, 4, 4, 4, 4, 3, 3, 3, 1, 1, 1],
+            3 => [2, 2, 3, 1, 1, 1, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1]],
+        4 => [1 => [2, 3, 3, 2, 2, 3, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 3, 4], 2 => [3, 3, 4, 2, 3, 4, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 3, 4],
+            3 => [4, 4, 4, 2, 3, 4, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 3, 4]],
+    ];
+
+    public function owas(Request $request, RecordsService $records): JsonResponse
+    {
+        $save = $request->boolean('save');
+        $this->can($save ? 'psi.ergonomic_assessments.create' : 'psi.ergonomic_assessments.read');
+        $d = $request->validate([
+            'back' => ['required', 'integer', 'between:1,4'], 'arms' => ['required', 'integer', 'between:1,3'], 'legs' => ['required', 'integer', 'between:1,7'],
+            'load' => ['required', 'integer', 'between:1,3'],
+            'position_id' => ['nullable', 'uuid', 'required_if:save,true,1'], 'area_id' => ['nullable', 'uuid'], 'worker_id' => ['nullable', 'uuid'],
+            'assessed_on' => ['nullable', 'date_format:Y-m-d', 'required_if:save,true,1'],
+            'task' => ['nullable', 'string', 'max:300'], 'recommendations' => ['nullable', 'string', 'max:3000'],
+        ], ['position_id.required_if' => 'Elige el puesto evaluado.', 'assessed_on.required_if' => 'Indica la fecha de la evaluación.']);
+        $cat = self::OWAS[$d['back']][$d['arms']][($d['legs'] - 1) * 3 + $d['load'] - 1];
+        $level = [1 => 'low', 2 => 'medium', 3 => 'high', 4 => 'very_high'][$cat];
+        $action = [1 => 'Categoría 1: postura normal, no requiere acción.', 2 => 'Categoría 2: postura con posible daño; se requieren acciones correctivas en un futuro cercano.',
+            3 => 'Categoría 3: postura con efectos dañinos; se requieren acciones correctivas lo antes posible.', 4 => 'Categoría 4: postura con efectos sumamente dañinos; se requieren acciones correctivas de inmediato.'][$cat];
+        $code = "{$d['back']}{$d['arms']}{$d['legs']}{$d['load']}";
+        $result = ['code' => $code, 'score' => $cat, 'risk_level' => $level, 'action' => $action];
+        if ($save) {
+            $findings = "Método OWAS. Código de postura {$code} (espalda {$d['back']}, brazos {$d['arms']}, piernas {$d['legs']}, carga {$d['load']}). {$action}"
+                .(! empty($d['task']) ? " Tarea: {$d['task']}." : '');
+            $row = $records->create(Registry::resource('PSI', 'ergonomic_assessments'), array_filter([
+                'position_id' => $d['position_id'], 'area_id' => $d['area_id'] ?? null, 'worker_id' => $d['worker_id'] ?? null, 'method' => 'OWAS', 'assessed_on' => $d['assessed_on'],
+                'assessor_user_id' => (string) auth()->id(), 'score' => $cat, 'risk_level' => $level, 'findings' => $findings, 'recommendations' => $d['recommendations'] ?? null, 'status' => 'completed',
+            ], fn ($x) => $x !== null));
+            $result['id'] = $row['id'];
+        }
+
+        return response()->json(['data' => $result], $save ? 201 : 200);
+    }
+
     public function rm375Items(): JsonResponse
     {
         $this->can('psi.ergonomic_assessments.read');

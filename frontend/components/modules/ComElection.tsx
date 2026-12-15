@@ -77,7 +77,7 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ m: string; tone?: "ok" | "bad" } | null>(null);
-  const [modal, setModal] = useState<null | "new" | "roll" | "candidate" | "voting" | "cancel" | "close" | "credentials">(null);
+  const [modal, setModal] = useState<null | "new" | "edit" | "roll" | "candidate" | "voting" | "cancel" | "close" | "credentials">(null);
 
   const load = useCallback(async () => {
     try {
@@ -168,6 +168,11 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
             </p>
           )}
 
+          {e.status === "draft" && (
+            <p role="status" className="rounded-lg bg-amber-soft px-4 py-3 text-sm text-amber-ink">
+              Borrador: los trabajadores aún no ven esta elección. Revisa los datos y pulsa «Publicar convocatoria» cuando esté lista.
+            </p>
+          )}
           {e.step === 0 && <Convocation e={e} />}
           {e.step === 1 && (
             <Candidates
@@ -207,7 +212,17 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
           )}
 
           <div className="flex flex-wrap gap-2">
-            {manage && e.step === 0 && (
+            {manage && e.status === "draft" && (
+              <>
+                <Button icon="pen" onClick={() => setModal("edit")}>
+                  Editar borrador
+                </Button>
+                <Button variant="primary" loading={busy === "convene"} onClick={() => act("convene", {}, "Convocatoria publicada")}>
+                  Publicar convocatoria
+                </Button>
+              </>
+            )}
+            {manage && e.status === "convened" && (
               <Button variant="primary" loading={busy === "open-nominations"} onClick={() => act("open-nominations", {}, "Inscripción abierta: se avisó a los trabajadores del padrón")}>
                 Abrir inscripción
               </Button>
@@ -247,6 +262,7 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
       )}
 
       {modal === "new" && <NewElection onClose={() => setModal(null)} onDone={(m) => { setModal(null); setToast({ m }); load(); }} />}
+      {modal === "edit" && e && <NewElection initial={e} onClose={() => setModal(null)} onDone={(m) => { setModal(null); setToast({ m }); load(); }} />}
       {modal === "credentials" && e && <VoteCredentialsModal electionId={e.id} onClose={() => { setModal(null); load(); }} />}
       {modal === "roll" && e && <RollModal e={e} editable={manage && e.step <= 1} onClose={() => { setModal(null); load(); }} />}
       {modal === "candidate" && e && <AddCandidate e={e} onClose={() => setModal(null)} onAdd={(wid) => act("candidates", { worker_id: wid }, "Candidato inscrito: revisa sus requisitos")} />}
@@ -506,21 +522,32 @@ function ReasonModal({ title, hint, label = "Motivo", onClose, onConfirm }: { ti
   );
 }
 
-function NewElection({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
+const toLocal = (v: string | null) => {
+  if (!v) return "";
+  const t = new Date(v);
+  return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+
+function NewElection({ initial, onClose, onDone }: { initial?: Election; onClose: () => void; onDone: (m: string) => void }) {
   const y = new Date().getFullYear() + 1;
-  const [d, setD] = useState({ title: `Elección de representantes ${y}–${y + 2}`, seats_titular: 3, seats_alternate: 3, tie_break_rule: "seniority", nominations_close_at: "", voting_opens_at: "", voting_closes_at: "", board: "" });
+  const [d, setD] = useState(initial
+    ? { title: initial.title, seats_titular: initial.seats_titular, seats_alternate: initial.seats_alternate, tie_break_rule: initial.tie_break_rule as string,
+        nominations_close_at: toLocal(initial.nominations_close_at), voting_opens_at: toLocal(initial.voting_opens_at), voting_closes_at: toLocal(initial.voting_closes_at),
+        board: initial.electoral_board.map((b) => (b.role ? `${b.name} – ${b.role}` : b.name)).join("\n") }
+    : { title: `Elección de representantes ${y}–${y + 2}`, seats_titular: 3, seats_alternate: 3, tie_break_rule: "seniority", nominations_close_at: "", voting_opens_at: "", voting_closes_at: "", board: "" });
   const [err, setErr] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"draft" | "publish" | null>(null);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
-  const save = async () => {
-    setBusy(true);
+  const save = async (draft: boolean) => {
+    setBusy(draft ? "draft" : "publish");
     setErr({});
     try {
       const iso = (v: string) => (v ? new Date(v).toISOString() : null);
-      await api("/com/elections", {
-        method: "POST",
+      await api(initial ? `/com/elections/${initial.id}` : "/com/elections", {
+        method: initial ? "PATCH" : "POST",
         withCompany: true,
         body: {
+          draft,
           title: d.title, seats_titular: d.seats_titular, seats_alternate: d.seats_alternate, tie_break_rule: d.tie_break_rule,
           nominations_close_at: iso(d.nominations_close_at), voting_opens_at: iso(d.voting_opens_at), voting_closes_at: iso(d.voting_closes_at),
           electoral_board: d.board.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -529,20 +556,22 @@ function NewElection({ onClose, onDone }: { onClose: () => void; onDone: (m: str
           }),
         },
       });
-      onDone("Convocatoria registrada");
+      if (initial && !draft) await api(`/com/elections/${initial.id}/convene`, { method: "POST", body: {}, withCompany: true });
+      onDone(draft ? "Borrador guardado" : "Convocatoria publicada");
     } catch (e) {
       const ae = e as ApiError;
       setErr(Object.fromEntries(Object.entries(ae.errors ?? {}).map(([k, v]) => [k, v[0]])));
       if (!ae.errors) setErr({ title: ae.detail ?? ae.title });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
-    <Modal title="Convocar elección" subtitle="Representantes de los trabajadores ante el Comité SST" icon="users" onClose={onClose}
+    <Modal title={initial ? "Editar borrador de la elección" : "Convocar elección"} subtitle="Representantes de los trabajadores ante el Comité SST" icon="users" onClose={onClose}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" loading={busy} onClick={save}>Publicar convocatoria</Button>
+        <Button loading={busy === "draft"} disabled={!!busy} onClick={() => save(true)}>Guardar borrador</Button>
+        <Button variant="primary" loading={busy === "publish"} disabled={!!busy} onClick={() => save(false)}>Publicar convocatoria</Button>
       </>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">

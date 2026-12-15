@@ -302,3 +302,34 @@ it('reporte de cupos por empresa compradora, datos del participante para ARCO y 
     // El aviso va a los administradores de la cuenta (en la base de pruebas, Huaylas no tiene uno).
     DB::delete("delete from personal_access_tokens where name = 'e2e-vp'");
 });
+
+it('con la segunda confirmación activada, el reembolso lo confirma otra persona (docs/05 §4.10)', function () {
+    Mail::fake();
+    $o = $this->postJson('/api/v1/vta/sell', vtaPerson(['course_offer_id' => $this->offer, 'document_number' => '73737374', 'email' => 'cata.vs@example.com']), $this->h)->json('data');
+    $this->postJson("/api/v1/vta/orders/{$o['id']}/pay", ['method' => 'transfer', 'reference' => 'VS-0009', 'evidence_file_id' => evidenceFile($this->h, 'VTA')], $this->h)->assertOk();
+    $this->putJson('/api/v1/company-settings/refund_second_approval', ['value' => true], $this->h)->assertOk();
+    // Otra persona de ventas en la misma empresa.
+    DB::transaction(function () {
+        DbContext::setCompany(HUAYLAS_ID);
+        $uid = DB::selectOne('select id from app_auth_lookup_user(?)', [PROFESIONAL_EMAIL])->id;
+        $role = DB::selectOne("select id from roles where account_id is null and code = 'sst_manager'")->id;
+        DB::insert("insert into memberships (company_id, user_id, role_id, status, accepted_at) values (?, ?, ?, 'active', now())", [HUAYLAS_ID, $uid, $role]);
+        DbContext::setCompany(null);
+    });
+
+    $r = $this->postJson("/api/v1/vta/orders/{$o['id']}/refund", ['amount' => 100, 'reason' => 'Pidió la devolución'], $this->h)->assertStatus(202)->json('data');
+    expect($r['status'])->toBe('pending_confirmation');
+    expect(vtaQuery('select status from orders where id = ?', [$o['id']])[0]->status)->not->toBe('refunded');
+    $this->postJson("/api/v1/vta/orders/{$o['id']}/refund", ['amount' => 10, 'reason' => 'Otro reembolso'], $this->h)->assertStatus(409);
+    $this->getJson("/api/v1/vta/orders/{$o['id']}/refund-request", $this->h)->assertOk()->assertJsonPath('data.mine', true)->assertJsonPath('data.amount', 100);
+    // Quien lo registró no lo confirma.
+    $this->postJson("/api/v1/vta/refund-requests/{$r['request_id']}/confirm", [], $this->h)->assertForbidden();
+
+    $GLOBALS['sus_tokens'] = [];
+    $h2 = authHeaders(tokenFor(PROFESIONAL_EMAIL), HUAYLAS_ID);
+    $this->getJson("/api/v1/vta/orders/{$o['id']}/refund-request", $h2)->assertOk()->assertJsonPath('data.mine', false);
+    $this->postJson("/api/v1/vta/refund-requests/{$r['request_id']}/confirm", [], $h2)->assertOk()->assertJsonPath('data.status', 'refunded');
+    expect(vtaQuery('select status from orders where id = ?', [$o['id']])[0]->status)->toBe('refunded');
+    expect(vtaQuery('select status, decided_by is not null as d from refund_requests where id = ?', [$r['request_id']])[0]->status)->toBe('confirmed');
+    $this->getJson("/api/v1/vta/orders/{$o['id']}/refund-request", $h2)->assertOk()->assertJsonPath('data', null);
+});

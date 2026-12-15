@@ -176,7 +176,7 @@ it('plazos de la empresa: días de la solicitud de firma y minutos de la clave m
     $this->putJson('/api/v1/company-settings/signature_request_ttl_days', ['value' => 0], $h)->assertStatus(422);
     $this->putJson('/api/v1/company-settings/signature_request_ttl_days', ['value' => 5], $h)->assertOk()->assertJsonPath('data.value', 5);
     $usr = $this->getJson('/api/v1/company-settings/USR', $h)->assertOk()->json('data');
-    expect(collect($usr)->pluck('key')->all())->toBe(['reauth_ttl_minutes']);
+    expect(collect($usr)->pluck('key')->all())->toBe(['reauth_ttl_minutes', 'idle_minutes', 'idle_minutes_medical']);
     $this->putJson('/api/v1/company-settings/reauth_ttl_minutes', ['value' => 500], $h)->assertStatus(422);
     $this->putJson('/api/v1/company-settings/reauth_ttl_minutes', ['value' => 30], $h)->assertOk()->assertJsonPath('data.value', 30);
 

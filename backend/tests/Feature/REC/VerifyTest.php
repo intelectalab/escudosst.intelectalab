@@ -31,14 +31,20 @@ it('verifica públicamente un certificado solo si la empresa lo habilitó', func
     // El del código inexistente queda sin empresa (ninguna lo ve); el del no verificable, en la bitácora de la empresa.
     $prev = (string) DB::selectOne("select current_setting('app.company_id', true) as c")->c;
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
-    expect((int) DB::selectOne("select count(*) as n from certificate_verifications where queried_code = ? and result = 'not_public'", [strtoupper($p['verification_code'])])->n)->toBe(1);
+    expect((int) DB::selectOne("select count(*) as n from certificate_verifications where queried_code = ? and result = 'not_public'", [substr(strtoupper($p['verification_code']), 0, 4).'…'])->n)->toBe(1);
+    // RN-CAP-07: en la base no queda el código del QR, solo su huella.
+    $row = DB::selectOne('select verification_code, encode(verification_hash, \'hex\') as h from training_certificates where id = ?', [$cert]);
+    expect($row->verification_code)->toBeNull()->and($row->h)->toBe(hash('sha256', strtoupper($p['verification_code'])));
     DB::select("select set_config('app.company_id', ?, false)", [$prev]);
     $this->patchJson("/api/v1/records/CAP/training_certificates/{$cert}", ['public_verification_enabled' => true], $h)->assertOk();
     $this->getJson('/api/v1/public/verify/certificate/'.$p['verification_code'])->assertOk()
         ->assertJsonPath('data.result', 'valid')->assertJsonPath('data.holder_name', 'Ana Lima')->assertJsonMissingPath('data.worker_id');
+    // Un QR impreso antes del cambio (código aleatorio viejo) sigue verificándose por su huella.
+    DB::update("update training_certificates set legacy_verification_hash = sha256(convert_to('VIEJO1234567890AB', 'UTF8')) where id = ?", [$cert]);
+    $this->getJson('/api/v1/public/verify/certificate/viejo-1234567890ab')->assertOk()->assertJsonPath('data.result', 'valid');
     $this->getJson('/api/v1/public/verify/certificate/NOEXISTE12345678')->assertOk()->assertJsonPath('data.result', 'invalid');
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
-    expect(DB::table('certificate_verifications')->where('certificate_id', $cert)->count())->toBe(2);
+    expect(DB::table('certificate_verifications')->where('certificate_id', $cert)->count())->toBe(3);
 });
 
 it('verifica el fotocheck por su QR en la garita', function () {

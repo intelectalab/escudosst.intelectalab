@@ -5,7 +5,7 @@
 // configurada en Proveedores y claves, el pago en línea se confirma solo.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError, API_URL } from "@/lib/api";
 import { session } from "@/lib/session";
@@ -141,32 +141,83 @@ export function CatalogLink({ offerSlug, isPublic, offerId }: { offerSlug: strin
   );
 }
 
-/** SCR-VTA-07: reembolso total o parcial de un pedido pagado; el total anula la matrícula y el certificado. */
+/** SCR-VTA-07: reembolso total o parcial de un pedido pagado; el total anula la matrícula y el certificado.
+ *  docs/05 §4.10: si la empresa lo configuró, el reembolso queda por confirmar y lo confirma otra persona. */
+type PendingRefund = { id: string; amount: number; seats: number | null; reason: string; requested_at: string; requested_by_name: string | null; mine: boolean };
+type RefundResult = { status: string; enrollments_cancelled?: number; certificates_voided?: number };
+
 export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () => void }) {
   const left = Number(row.total ?? 0) - Number(row.refunded_total ?? 0);
   const [f, setF] = useState({ amount: left.toFixed(2), reason: "" });
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [pending, setPending] = useState<PendingRefund | null>(null);
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const loadPending = useCallback(() => {
+    api<{ data: PendingRefund | null }>(`/vta/orders/${row.id}/refund-request`, { withCompany: true }).then((r) => setPending(r.data)).catch(() => setPending(null));
+  }, [row.id]);
+  useEffect(() => { if (left > 0) loadPending(); }, [left, loadPending]);
   if (left <= 0) return null;
+  const done = (r: RefundResult) => {
+    if (r.status === "pending_confirmation") {
+      setMsg({ ok: true, text: "Reembolso registrado: queda por confirmar. Otra persona con permiso de ventas debe confirmarlo para que se devuelva el dinero." });
+      loadPending();
+      return;
+    }
+    setMsg({ ok: true, text: r.status === "refunded"
+      ? `Reembolso total registrado: ${r.enrollments_cancelled ?? 0} matrícula(s) cancelada(s) y ${r.certificates_voided ?? 0} certificado(s) anulado(s). La nota de crédito queda pendiente del proveedor de comprobantes.`
+      : "Reembolso parcial registrado." });
+    setPending(null);
+    onChanged();
+  };
   const go = () => {
     if (!window.confirm(`¿Registrar el reembolso de S/ ${Number(f.amount).toFixed(2)}?${Number(f.amount) >= left ? " Se cancelará la matrícula y se anulará el certificado." : ""}`)) return;
-    api<{ data: { status: string; enrollments_cancelled: number; certificates_voided: number } }>(`/vta/orders/${row.id}/refund`, { method: "POST", withCompany: true, body: { amount: Number(f.amount), reason: f.reason } })
-      .then((r) => {
-        setMsg({ ok: true, text: r.data.status === "refunded"
-          ? `Reembolso total registrado: ${r.data.enrollments_cancelled} matrícula(s) cancelada(s) y ${r.data.certificates_voided} certificado(s) anulado(s). La nota de crédito queda pendiente del proveedor de comprobantes.`
-          : "Reembolso parcial registrado." });
-        onChanged();
-      })
+    api<{ data: RefundResult }>(`/vta/orders/${row.id}/refund`, { method: "POST", withCompany: true, body: { amount: Number(f.amount), reason: f.reason } })
+      .then((r) => done(r.data))
       .catch((e) => setMsg({ text: errText(e), ok: false }));
   };
+  const confirmPending = (p: PendingRefund) => {
+    if (!window.confirm(`¿Confirmar el reembolso de S/ ${p.amount.toFixed(2)}? Se devolverá el dinero${p.amount >= left - 0.004 ? ", se cancelará la matrícula y se anulará el certificado" : ""}.`)) return;
+    api<{ data: RefundResult }>(`/vta/refund-requests/${p.id}/confirm`, { method: "POST", withCompany: true })
+      .then((r) => done(r.data))
+      .catch((e) => setMsg({ text: errText(e), ok: false }));
+  };
+  const rejectPending = (p: PendingRefund) =>
+    api(`/vta/refund-requests/${p.id}/reject`, { method: "POST", withCompany: true, body: { reason: rejecting ?? "" } })
+      .then(() => { setMsg({ ok: true, text: "Reembolso no confirmado: el pedido sigue igual." }); setRejecting(null); setPending(null); })
+      .catch((e) => setMsg({ text: errText(e), ok: false }));
   return (
     <div className="space-y-2 rounded-lg bg-bg px-3 py-2 text-sm">
       <p className="font-semibold">Reembolso</p>
-      <p className="text-xs text-muted">Queda por devolver S/ {left.toFixed(2)}. Haz la devolución por el mismo medio del pago y regístrala aquí.</p>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs">Importe (S/)<input className="input mt-1 !w-28" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        <label className="text-xs">Motivo<input className="input mt-1 !w-72" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
-        <Button size="sm" onClick={go}>Registrar reembolso</Button>
-      </div>
+      {pending ? (
+        <div className="space-y-2 rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">
+          <p>
+            Reembolso por confirmar: <b>S/ {pending.amount.toFixed(2)}</b> · {pending.reason}. Lo registró {pending.requested_by_name ?? "otra persona"}.
+          </p>
+          {pending.mine ? (
+            <p className="text-xs">Lo debe confirmar otra persona con permiso de ventas.</p>
+          ) : rejecting === null ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={() => confirmPending(pending)}>Confirmar reembolso</Button>
+              <Button size="sm" onClick={() => setRejecting("")}>No confirmar</Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-xs">Motivo<input className="input mt-1 !w-72" value={rejecting} onChange={(e) => setRejecting(e.target.value)} autoFocus /></label>
+              <Button size="sm" disabled={rejecting.trim().length < 5} onClick={() => rejectPending(pending)}>No confirmar</Button>
+              <Button size="sm" variant="ghost" onClick={() => setRejecting(null)}>Volver</Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <p className="text-xs text-muted">Queda por devolver S/ {left.toFixed(2)}. Haz la devolución por el mismo medio del pago y regístrala aquí.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs">Importe (S/)<input className="input mt-1 !w-28" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+            <label className="text-xs">Motivo<input className="input mt-1 !w-72" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
+            <Button size="sm" onClick={go}>Registrar reembolso</Button>
+          </div>
+        </>
+      )}
       {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
       {row.status === "paid" && <RetryDelivery id={row.id} onChanged={onChanged} />}
     </div>

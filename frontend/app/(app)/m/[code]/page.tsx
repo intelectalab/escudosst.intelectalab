@@ -48,7 +48,7 @@ import { AtsClose, EppQuick } from "@/components/modules/FieldWork";
 import { MagFollowUp, MagTools } from "@/components/modules/MagTools";
 import { MagOverview } from "@/components/modules/MagOverview";
 import { MagLimits } from "@/components/modules/MagLimits";
-import { ErgoSummary, PsiInstruments, Rm375Form, RulaForm } from "@/components/modules/PsiTools";
+import { ErgoSummary, OwasForm, PsiInstruments, Rm375Form, RulaForm } from "@/components/modules/PsiTools";
 import { ObsModule } from "@/components/modules/ObsModule";
 import { RebaForm } from "@/components/modules/RebaForm";
 import { PolOverview } from "@/components/modules/PolOverview";
@@ -449,6 +449,10 @@ function PsiPage({ readOnly }: { readOnly: boolean }) {
       <details className="rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Nueva evaluación RULA (con cálculo)</summary>
         <div className="border-t border-line p-4"><RulaForm readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
+      </details>
+      <details className="rounded-xl border border-line bg-surface">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Nueva evaluación OWAS (con cálculo)</summary>
+        <div className="border-t border-line p-4"><OwasForm readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>
       <details className="rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Lista de verificación R.M. 375-2008-TR</summary>

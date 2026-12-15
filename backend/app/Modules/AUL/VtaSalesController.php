@@ -5,6 +5,7 @@ namespace App\Modules\AUL;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\CompanySettings;
 use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
@@ -50,6 +51,88 @@ class VtaSalesController extends Controller
         ], ['amount.required' => 'Escribe el importe a devolver.', 'reason.required' => 'Escribe el motivo del reembolso.']);
         $amount = round((float) $d['amount'], 2);
         if ($amount > $left) {
+            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan S/ '.number_format($left, 2).' por devolver.');
+        }
+        $me = (string) auth()->id();
+        // docs/05 §4.10: si la empresa lo configuró, el reembolso queda registrado y lo confirma otra persona.
+        if (CompanySettings::value('refund_second_approval') === true) {
+            if (DB::selectOne("select 1 as ok from refund_requests where order_id = ? and status = 'pending'", [$o->id])) {
+                throw new ApiProblem(409, 'conflict', 'Reembolso por confirmar', 'Este pedido ya tiene un reembolso esperando la confirmación de otra persona.');
+            }
+            $rid = DB::selectOne('insert into refund_requests (company_id, order_id, amount, seats, reason, requested_by) values (?, ?, ?, ?, ?, ?) returning id',
+                [$o->company_id, $o->id, $amount, $d['seats'] ?? null, trim($d['reason']), $me])->id;
+            $this->auditRefund($o, $me, ['refund_requested' => $amount, 'reason' => trim($d['reason']), 'request_id' => $rid]);
+
+            return response()->json(['data' => ['status' => 'pending_confirmation', 'request_id' => $rid, 'refunded' => 0]], 202);
+        }
+
+        return $this->executeRefund($o, $amount, trim($d['reason']), isset($d['seats']) ? (int) $d['seats'] : null);
+    }
+
+    /** Reembolso del pedido que espera confirmación (si hay). */
+    public function refundRequest(string $id): JsonResponse
+    {
+        $this->can('vta.orders.read');
+        $o = $this->order($id);
+        $r = DB::selectOne("select r.id, r.amount, r.seats, r.reason, r.requested_at, r.requested_by, u.full_name as requested_by_name
+                              from refund_requests r left join users u on u.id = r.requested_by where r.order_id = ? and r.status = 'pending'", [$o->id]);
+
+        return response()->json(['data' => $r ? ['id' => $r->id, 'amount' => (float) $r->amount, 'seats' => $r->seats === null ? null : (int) $r->seats, 'reason' => $r->reason,
+            'requested_at' => $r->requested_at, 'requested_by_name' => $r->requested_by_name, 'mine' => $r->requested_by === (string) auth()->id()] : null]);
+    }
+
+    /** docs/05 §4.10: otra persona (no quien lo registró) confirma el reembolso y recién ahí se ejecuta. */
+    public function confirmRefund(string $id): JsonResponse
+    {
+        $this->can('vta.orders.update');
+        $r = $this->pendingRefund($id);
+        if ($r->requested_by === (string) auth()->id()) {
+            throw ApiProblem::forbidden('El reembolso lo confirma una persona distinta de quien lo registró.');
+        }
+        $o = $this->order($r->order_id);
+        if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
+            throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
+        }
+        $res = $this->executeRefund($o, (float) $r->amount, $r->reason, $r->seats === null ? null : (int) $r->seats);
+        DB::update("update refund_requests set status = 'confirmed', decided_by = ?, decided_at = now(), updated_at = now() where id = ?", [(string) auth()->id(), $r->id]);
+
+        return $res;
+    }
+
+    public function rejectRefund(Request $request, string $id): JsonResponse
+    {
+        $this->can('vta.orders.update');
+        $r = $this->pendingRefund($id);
+        $d = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:300']], ['reason.required' => 'Escribe por qué no se confirma el reembolso.']);
+        $me = (string) auth()->id();
+        if ($r->requested_by === $me) {
+            throw ApiProblem::forbidden('El reembolso lo confirma o rechaza una persona distinta de quien lo registró.');
+        }
+        DB::update("update refund_requests set status = 'rejected', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() where id = ?", [$me, trim($d['reason']), $r->id]);
+        $this->auditRefund($this->order($r->order_id), $me, ['refund_rejected' => (float) $r->amount, 'reason' => trim($d['reason']), 'request_id' => $r->id]);
+
+        return response()->json(['data' => ['status' => 'rejected']]);
+    }
+
+    private function pendingRefund(string $id): object
+    {
+        $r = Str::isUuid($id) ? DB::selectOne("select * from refund_requests where id = ? and status = 'pending'", [$id]) : null;
+
+        return $r ?? throw ApiProblem::notFound('No hay un reembolso por confirmar con ese número.');
+    }
+
+    /** @param array<string, mixed> $changes */
+    private function auditRefund(object $o, string $me, array $changes): void
+    {
+        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
+            [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode($changes, JSON_UNESCAPED_UNICODE)]);
+    }
+
+    private function executeRefund(object $o, float $amount, string $reason, ?int $seats): JsonResponse
+    {
+        $d = ['reason' => $reason, 'seats' => $seats];
+        $left = round((float) $o->total - (float) $o->refunded_total, 2);
+        if ($amount > $left + 0.004) {
             $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan S/ '.number_format($left, 2).' por devolver.');
         }
         $full = abs($amount - $left) < 0.005;
@@ -105,8 +188,7 @@ class VtaSalesController extends Controller
 
             return $out;
         });
-        DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'VTA', 'orders', ?, ?::jsonb)",
-            [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode(['refund' => $amount, 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out)]);
+        $this->auditRefund($o, $me, ['refund' => $amount, 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out);
         // RN-VTA-17: al confirmarse el reembolso se pide la nota de crédito ligada al comprobante original.
         try {
             $cn = DB::transaction(fn () => Invoicing::creditNote($o->id, $amount, trim($d['reason'])));

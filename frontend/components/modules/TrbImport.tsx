@@ -206,7 +206,20 @@ export function TrbImport({ onClose, onDone }: { onClose: () => void; onDone: ()
       )}
       onConfirm={async (d) => {
         if (!file.current) throw new Error("Vuelve a elegir el archivo para importarlo.");
-        const r = await postFile<{ created: number; updated: number; terminated: number; failed: number; rows: Row[] }>("/trb/imports", file.current, { mode: d.mode });
+        type Result = { import_id: string; status: string; total: number; created: number; updated: number; terminated: number; failed: number; rows: Row[] };
+        let r = await postFile<Result>("/trb/imports", file.current, { mode: d.mode });
+        // M-TRB §7: la carga se aplica en cola; si aún está importando, se consulta su avance hasta que termine.
+        for (let i = 0; r.status === "importing" && i < 900; i++) {
+          await new Promise((ok) => setTimeout(ok, 2000));
+          const b = (await api<{ data: { status: string; total_rows: number; error_rows: number | null; options: { created?: number; updated?: number; terminated?: number }; rows: Row[] } }>(
+            `/trb/imports/${r.import_id}`, { withCompany: true })).data;
+          if (b.status === "importing") continue;
+          const o = b.options ?? {};
+          r = { ...r, status: b.status, created: o.created ?? 0, updated: o.updated ?? 0, terminated: o.terminated ?? 0,
+            failed: b.total_rows - (o.created ?? 0) - (o.updated ?? 0) - (o.terminated ?? 0), rows: b.rows };
+        }
+        if (r.status === "importing") throw new Error("La carga sigue procesándose. Revisa su resultado más tarde en «Cargas anteriores».");
+        if (r.status === "failed" && r.rows.length === 0) throw new Error("No se pudo aplicar la carga. Vuelve a intentarlo; si se repite, avisa a soporte.");
         onDone();
         return (
           <div className="space-y-3">

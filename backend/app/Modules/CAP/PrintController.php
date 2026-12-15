@@ -46,7 +46,7 @@ class PrintController extends Controller
         $t = $c->training_id ? DB::selectOne('select title, instructor_name, provider_name from trainings where id = ?', [$c->training_id]) : null;
 
         return response()->json(['data' => [
-            'certificate_code' => $c->certificate_code, 'verification_code' => $c->verification_code, 'holder_name' => $c->holder_name,
+            'certificate_code' => $c->certificate_code, 'verification_code' => CertificateCode::for($c->id), 'holder_name' => $c->holder_name,
             'holder_document_masked' => $c->holder_document_masked, 'course_title' => $c->course_title, 'hours' => $c->hours === null ? null : (float) $c->hours,
             'score' => $c->score === null ? null : (float) $c->score, 'issued_on' => $c->issued_on, 'expires_on' => $c->expires_on, 'status' => $c->status,
             'public_verification_enabled' => (bool) $c->public_verification_enabled, 'instructor' => $t?->instructor_name ?: $t?->provider_name,
@@ -55,7 +55,7 @@ class PrintController extends Controller
             'signature' => SignatureImages::userDataUrl($c->validated_by),
             'signer_name' => $c->validated_by ? DB::selectOne('select full_name from users where id = ?', [$c->validated_by])?->full_name : null,
             // SCR-CAP-12: el QR lleva a la verificación desde la página de la empresa (su texto y su límite de consultas).
-            'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.$c->verification_code.'?empresa='.$c->company_id,
+            'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id,
             // SCR-CAP-11: diseño de la plantilla del certificado (textos, firmantes, logo, QR, horas y nota).
             'template' => self::template($c->certificate_template_id),
         ]]);

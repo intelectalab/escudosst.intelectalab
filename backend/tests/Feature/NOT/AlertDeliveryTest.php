@@ -208,3 +208,22 @@ it('al cerrarse un reporte por QR, quien dejó su celular recibe por WhatsApp el
     Http::assertSentCount(1);
     expect(app(AccountsService::class)->withCompany(ANDINAS_ID, fn ($db) => $db->selectOne('select feedback_sent_at from substandard_reports where id = ?', [$rep])->feedback_sent_at))->not->toBeNull();
 });
+
+it('M-EPP §10: el trabajador sin usuario recibe el resumen diario por WhatsApp (EPP por reponer)', function () {
+    deliveryWaLive(['template_digest' => 'resumen_sst']);
+    Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.EPPW']]], 200)]);
+    $n = app(AccountsService::class)->withCompany(ANDINAS_ID, function ($db) {
+        $doc = (string) random_int(40000000, 79999999);
+        $w = $db->selectOne("insert into workers (company_id, document_type, document_number, document_number_hash, first_name, paternal_last_name, whatsapp_opt_in, phone_e164)
+                             values (?, 'DNI', ?, decode(?, 'hex'), 'Lucho', 'Sinusuario', true, ?) returning id",
+            [ANDINAS_ID, Crypt::encryptString($doc), hash('sha256', $doc.Str::random(6)), Crypt::encryptString('+51 987 333 444')])->id;
+
+        return $db->selectOne("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_worker_id, title, body, link, priority, dedupe_key)
+                               values (?, 'epp.expiring', 'ppe_deliveries', ?, ?, 'EPP por reponer', 'Tu casco debe reponerse.', '/mi', 'low', ?) returning id",
+            [ANDINAS_ID, (string) Str::uuid(), $w, 'epp.expiring:'.Str::random(8)])->id;
+    });
+
+    expect(deliveryRun()['whatsapp'])->toBe(1);
+    Http::assertSent(fn (Request $r) => $r['to'] === '51987333444' && $r['template']['name'] === 'resumen_sst' && $r['template']['components'][0]['parameters'][0]['text'] === 'Lucho');
+    expect(deliveryRows($n)[0]->provider_message_id)->toBe('wamid.EPPW');
+});

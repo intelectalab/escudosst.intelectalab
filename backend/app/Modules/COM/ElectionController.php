@@ -39,7 +39,7 @@ use Illuminate\Support\Str;
  */
 class ElectionController extends Controller
 {
-    private const STEP = ['convened' => 0, 'nominations_open' => 1, 'nominations_closed' => 1, 'voting_open' => 2, 'voting_closed' => 3, 'results_published' => 4, 'certified' => 4];
+    private const STEP = ['draft' => 0, 'convened' => 0, 'nominations_open' => 1, 'nominations_closed' => 1, 'voting_open' => 2, 'voting_closed' => 3, 'results_published' => 4, 'certified' => 4];
 
     public function __construct(private AccountsService $accounts) {}
 
@@ -47,11 +47,62 @@ class ElectionController extends Controller
     {
         return response()->json(['data' => DB::select(
             'select id, title, period_label, status, seats_titular, seats_alternate, eligible_voters, votes_cast, voting_opens_at, voting_closes_at, results_published_at, created_at
-               from elections where deleted_at is null order by created_at desc limit 20'
+               from elections where deleted_at is null and (status <> \'draft\' or ?) order by created_at desc limit 20', [$this->can('com.elections.update') ? 'true' : 'false']
         )]);
     }
 
     public function store(Request $request): JsonResponse
+    {
+        $d = $this->validated($request);
+        $draft = $request->boolean('draft');
+        if (DB::selectOne("select 1 as ok from elections where deleted_at is null and status in ('draft','convened','nominations_open','nominations_closed','voting_open','voting_closed')")) {
+            throw new ApiProblem(409, 'conflict', 'Hay una elección en curso', 'Ya hay una elección en curso o en borrador: termínala o cancélala antes de convocar otra.');
+        }
+        $uid = (string) auth()->id();
+        $id = DB::selectOne(
+            'insert into elections (company_id, committee_id, title, period_label, status, convened_at, nominations_open_at, nominations_close_at, voting_opens_at, voting_closes_at,
+                seats_titular, seats_alternate, electoral_board, tie_break_rule, created_by, updated_by)
+             values (?, ?, ?, ?, ?, case when ? then null else now() end, null, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?) returning id',
+            [$this->company(), $d['committee_id'] ?? null, $d['title'], $d['period_label'] ?? null, $draft ? 'draft' : 'convened', $draft ? 'true' : 'false',
+                $d['nominations_close_at'] ?? null, $d['voting_opens_at'] ?? null,
+                $d['voting_closes_at'] ?? null, $d['seats_titular'], $d['seats_alternate'] ?? 0, json_encode(array_values($d['electoral_board'] ?? []), JSON_UNESCAPED_UNICODE),
+                $d['tie_break_rule'] ?? 'seniority', $uid, $uid]
+        )->id;
+        $this->accounts->audit($uid, $draft ? 'election_draft' : 'election_convened', 'elections', $id, ['title' => $d['title']]);
+
+        return response()->json(['data' => $this->detail($id)], 201);
+    }
+
+    /** M-COM estados: la elección en borrador se corrige antes de publicar la convocatoria. */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $e = $this->election($id);
+        $this->expect($e, ['draft'], 'Solo se edita una elección en borrador.');
+        $d = $this->validated($request);
+        DB::update(
+            'update elections set committee_id = ?, title = ?, period_label = ?, nominations_close_at = ?, voting_opens_at = ?, voting_closes_at = ?, seats_titular = ?, seats_alternate = ?,
+                electoral_board = ?::jsonb, tie_break_rule = ?, updated_by = ? where id = ?',
+            [$d['committee_id'] ?? null, $d['title'], $d['period_label'] ?? null, $d['nominations_close_at'] ?? null, $d['voting_opens_at'] ?? null, $d['voting_closes_at'] ?? null,
+                $d['seats_titular'], $d['seats_alternate'] ?? 0, json_encode(array_values($d['electoral_board'] ?? []), JSON_UNESCAPED_UNICODE), $d['tie_break_rule'] ?? 'seniority',
+                (string) auth()->id(), $id]
+        );
+
+        return response()->json(['data' => $this->detail($id)]);
+    }
+
+    /** Publica la convocatoria de una elección en borrador (draft → convocada). */
+    public function convene(string $id): JsonResponse
+    {
+        $e = $this->election($id);
+        $this->expect($e, ['draft'], 'Solo se publica la convocatoria de una elección en borrador.');
+        DB::update("update elections set status = 'convened', convened_at = now(), updated_by = ? where id = ?", [(string) auth()->id(), $id]);
+        $this->accounts->audit((string) auth()->id(), 'election_convened', 'elections', $id, ['title' => $e->title]);
+
+        return response()->json(['data' => $this->detail($id)]);
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request): array
     {
         $d = $request->validate([
             'title' => ['required', 'string', 'max:200'],
@@ -71,24 +122,11 @@ class ElectionController extends Controller
             'seats_titular.required' => 'Indica cuántos representantes titulares se eligen.',
             'voting_closes_at.after' => 'El cierre de la votación debe ser posterior a su apertura.',
         ]);
-        if (DB::selectOne("select 1 as ok from elections where deleted_at is null and status in ('convened','nominations_open','nominations_closed','voting_open','voting_closed')")) {
-            throw new ApiProblem(409, 'conflict', 'Hay una elección en curso', 'Ya hay una elección en curso: termínala o cancélala antes de convocar otra.');
-        }
         if (! empty($d['committee_id']) && ! DB::selectOne('select 1 as ok from committees where id = ? and deleted_at is null', [$d['committee_id']])) {
             $this->fail('committee_id', 'El comité no existe en esta empresa.');
         }
-        $uid = (string) auth()->id();
-        $id = DB::selectOne(
-            "insert into elections (company_id, committee_id, title, period_label, status, convened_at, nominations_open_at, nominations_close_at, voting_opens_at, voting_closes_at,
-                seats_titular, seats_alternate, electoral_board, tie_break_rule, created_by, updated_by)
-             values (?, ?, ?, ?, 'convened', now(), null, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?) returning id",
-            [$this->company(), $d['committee_id'] ?? null, $d['title'], $d['period_label'] ?? null, $d['nominations_close_at'] ?? null, $d['voting_opens_at'] ?? null,
-                $d['voting_closes_at'] ?? null, $d['seats_titular'], $d['seats_alternate'] ?? 0, json_encode(array_values($d['electoral_board'] ?? []), JSON_UNESCAPED_UNICODE),
-                $d['tie_break_rule'] ?? 'seniority', $uid, $uid]
-        )->id;
-        $this->accounts->audit($uid, 'election_convened', 'elections', $id, ['title' => $d['title']]);
 
-        return response()->json(['data' => $this->detail($id)], 201);
+        return $d;
     }
 
     public function show(string $id): JsonResponse
@@ -190,7 +228,7 @@ class ElectionController extends Controller
         if ($reason === '') {
             $this->fail('reason', 'Indica el motivo.');
         }
-        $this->expect($e, ['convened', 'nominations_open', 'nominations_closed', 'voting_open'], 'Esta elección ya no se puede cancelar.');
+        $this->expect($e, ['draft', 'convened', 'nominations_open', 'nominations_closed', 'voting_open'], 'Esta elección ya no se puede cancelar.');
         // Durante la votación se anula: los votos se conservan, sin efecto (docs/06 §5).
         $to = $e->status === 'voting_open' ? 'annulled' : 'cancelled';
         DB::update('update elections set status = ?, annulled_reason = ?, updated_by = ? where id = ?', [$to, $reason, (string) auth()->id(), $id]);
@@ -648,7 +686,8 @@ class ElectionController extends Controller
     private function election(string $id): object
     {
         $e = Str::isUuid($id) ? DB::selectOne('select * from elections where id = ? and deleted_at is null', [$id]) : null;
-        if (! $e) {
+        // El borrador solo lo ve quien gestiona la elección.
+        if (! $e || ($e->status === 'draft' && ! $this->can('com.elections.update'))) {
             throw ApiProblem::notFound('La elección no existe o es de otra empresa.');
         }
 

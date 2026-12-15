@@ -18336,3 +18336,102 @@ comment on table email_suppressions is '[SUS] Correos con rebote permanente, que
 alter table companies add column if not exists retention_notice_at timestamptz;
 alter table companies add column if not exists anonymized_at timestamptz;
 comment on column companies.anonymized_at is 'Al vencer data_retention_until: datos personales borrados; registros legales conservados';
+
+-- 2026_12_15_001800_certificate_verification_hash: RN-CAP-07, el código del QR del certificado se guarda solo como huella.
+alter table training_certificates add column if not exists verification_hash bytea;
+alter table training_certificates add column if not exists legacy_verification_hash bytea;
+alter table training_certificates alter column verification_code drop not null;
+CREATE OR REPLACE FUNCTION trg_certificate_verification_hash() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.verification_code IS NOT NULL THEN
+    NEW.verification_hash := sha256(convert_to(upper(NEW.verification_code), 'UTF8'));
+    NEW.verification_code := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+ALTER FUNCTION trg_certificate_verification_hash() OWNER TO escudo_owner;
+drop trigger if exists trg_training_certificates_verification_hash on training_certificates;
+CREATE TRIGGER trg_training_certificates_verification_hash BEFORE INSERT OR UPDATE OF verification_code ON training_certificates FOR EACH ROW EXECUTE FUNCTION trg_certificate_verification_hash();
+drop index if exists uq_training_certificates_2;
+create unique index if not exists uq_training_certificates_verification_hash on training_certificates (verification_hash);
+create index if not exists ix_training_certificates_legacy_verification_hash on training_certificates (legacy_verification_hash) where legacy_verification_hash is not null;
+comment on column training_certificates.verification_code IS 'siempre vacío: el código del QR no se guarda (RN-CAP-07); el trigger lo pasa a verification_hash';
+comment on column training_certificates.verification_hash IS 'huella SHA-256 del código del QR (se calcula con la clave del servidor a partir del id)';
+comment on column training_certificates.legacy_verification_hash IS 'huella del código aleatorio impreso antes del 15/12/2026 (los QR viejos siguen sirviendo)';
+comment on column certificate_verifications.queried_code IS 'solo los 4 primeros caracteres del código consultado (el código completo no se guarda)';
+CREATE OR REPLACE FUNCTION public.public_verify_certificate(p_code text, p_channel text DEFAULT 'public_web',
+                                                            p_ip_hash bytea DEFAULT NULL, p_user_agent text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  c training_certificates;
+  v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  v_result text;
+  v_company text;
+  out jsonb;
+BEGIN
+  IF length(v_code) < 12 OR length(v_code) > 32 THEN
+    RETURN jsonb_build_object('result', 'invalid');
+  END IF;
+  -- RN-CAP-07: el código no se guarda; se busca por su huella (o por la del código impreso antes del cambio).
+  SELECT * INTO c FROM training_certificates
+   WHERE (verification_hash = sha256(convert_to(v_code, 'UTF8')) OR legacy_verification_hash = sha256(convert_to(v_code, 'UTF8')))
+     AND deleted_at IS NULL LIMIT 1;
+  IF c.id IS NULL THEN
+    RETURN jsonb_build_object('result', 'invalid');
+  END IF;
+  v_result := CASE
+    WHEN NOT c.public_verification_enabled THEN 'not_public'
+    WHEN c.status = 'voided' THEN 'voided'
+    WHEN c.status = 'pending_validation' THEN 'pending_validation'
+    WHEN c.status = 'expired' OR (c.expires_on IS NOT NULL AND c.expires_on < (now() AT TIME ZONE 'America/Lima')::date) THEN 'expired'
+    ELSE 'valid' END;
+  SELECT coalesce(trade_name, legal_name) INTO v_company FROM companies WHERE id = c.company_id;
+  IF v_result = 'not_public' THEN
+    out := jsonb_build_object('result', 'not_public', 'company', v_company);
+  ELSE
+    out := jsonb_build_object('result', v_result, 'certificate_code', c.certificate_code, 'holder_name', c.holder_name,
+                              'holder_document_masked', c.holder_document_masked, 'course_title', c.course_title,
+                              'hours', c.hours, 'issued_on', c.issued_on, 'expires_on', c.expires_on, 'company', v_company);
+  END IF;
+  INSERT INTO certificate_verifications (company_id, certificate_id, queried_code, channel, result, response_snapshot, ip_hash, user_agent)
+  VALUES (c.company_id, c.id, left(v_code, 4) || '…', p_channel, v_result, out, p_ip_hash, left(p_user_agent, 300));
+  RETURN out;
+END $$;
+ALTER FUNCTION public.public_verify_certificate(text, text, bytea, text) OWNER TO escudo_definer;
+
+-- 2026_12_15_001900_elections_draft: M-COM, la elección puede quedar en borrador antes de la convocatoria.
+alter table elections drop constraint if exists elections_status_check;
+alter table elections add constraint elections_status_check check (status in ('draft', 'convened', 'nominations_open', 'nominations_closed', 'voting_open', 'voting_closed', 'results_published', 'certified', 'annulled', 'cancelled'));
+
+-- 2026_12_15_002000_refund_requests: docs/05 §4.10, reembolso confirmado por otra persona si la empresa lo configura.
+create table if not exists refund_requests (
+  id uuid primary key default uuidv7(),
+  company_id uuid not null references companies (id),
+  order_id uuid not null references orders (id),
+  amount numeric(12,2) not null check (amount > 0),
+  seats integer check (seats is null or seats > 0),
+  reason text not null check (length(reason) between 5 and 300),
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
+  requested_by uuid not null references users (id),
+  requested_at timestamptz not null default now(),
+  decided_by uuid references users (id),
+  decided_at timestamptz,
+  decision_note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint ck_refund_requests_decision check (status = 'pending' or (decided_by is not null and decided_at is not null)),
+  constraint ck_refund_requests_other_person check (decided_by is null or decided_by <> requested_by)
+);
+create unique index if not exists uq_refund_requests_pending on refund_requests (order_id) where status = 'pending';
+create index if not exists ix_refund_requests_company on refund_requests (company_id, status);
+alter table refund_requests owner to escudo_owner;
+alter table refund_requests enable row level security;
+alter table refund_requests force row level security;
+drop policy if exists rls_refund_requests_company on refund_requests;
+create policy rls_refund_requests_company on refund_requests to escudo_app
+  using (company_id = nullif(current_setting('app.company_id', true), '')::uuid)
+  with check (company_id = nullif(current_setting('app.company_id', true), '')::uuid);
+grant select, insert, update on refund_requests to escudo_app;
+comment on table refund_requests is '[VTA] Reembolso registrado que espera la confirmación de otra persona (docs/05 §4.10)';

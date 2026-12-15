@@ -77,3 +77,27 @@ it('rechaza un modo de carga desconocido', function () {
     $this->post('/api/v1/trb/imports', ['file' => biSheet([['DNI', '72225555', '', '', '', '', '', '', '', '', '', '', '', '', '', '15/10/2026', 'Motivo']], true), 'mode' => 'otro'], $h)
         ->assertStatus(422)->assertJsonValidationErrors('mode');
 });
+
+it('M-TRB §7: con la cola real, la carga responde «importando» y el trabajo en cola la completa con los permisos de quien la pidió', function () {
+    $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
+    $this->postJson('/api/v1/records/TEN/sites', ['code' => 'BQ-S', 'name' => 'Planta cola'], $h)->assertCreated();
+    $this->postJson('/api/v1/records/TEN/positions', ['code' => 'BQ-P', 'name' => 'Operario cola'], $h)->assertCreated();
+    \Illuminate\Support\Facades\Queue::fake();
+    $rows = [['DNI', '72225555', 'Rita', 'Cola', '', '', 'F', '', '', '01/02/2024', 'Propio', 'BQ-S', '', 'BQ-P', '']];
+    $r = $this->post('/api/v1/trb/imports', ['file' => biSheet($rows), 'mode' => 'create'], $h)->assertStatus(202)->json('data');
+    expect($r['status'])->toBe('importing');
+    $job = null;
+    \Illuminate\Support\Facades\Queue::assertPushed(\App\Modules\TRB\ImportWorkersJob::class, function ($j) use (&$job, $r) {
+        $job = $j;
+
+        return $j->importId === $r['import_id'] && $j instanceof \Illuminate\Contracts\Queue\ShouldBeEncrypted;
+    });
+    $this->getJson("/api/v1/trb/imports/{$r['import_id']}", $h)->assertOk()->assertJsonPath('data.status', 'importing');
+
+    // El trabajador de la cola corre sin la petición: arma la empresa y el usuario de quien la pidió.
+    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    $job->handle();
+    $this->getJson("/api/v1/trb/imports/{$r['import_id']}", $h)->assertOk()->assertJsonPath('data.status', 'completed')->assertJsonPath('data.options.created', 1);
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    expect(DB::selectOne("select created_by is not null as ok from workers where first_name = 'Rita' and paternal_last_name = 'Cola'")->ok)->toBeTrue();
+});

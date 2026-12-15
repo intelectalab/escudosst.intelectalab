@@ -3,10 +3,13 @@
 namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\CAP\CertificateCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Portal del participante externo (M-VTA SCR-VTA-18/19), con su propia cuenta en la empresa vendedora:
@@ -23,7 +26,7 @@ class VtaPortalController extends Controller
         $l = $this->learner();
         $email = DB::connection('platform')->selectOne('select email from users where id = ?', [$me])?->email;
         $certs = $l ? DB::select(
-            "select id, certificate_code, verification_code, course_title, issued_on, expires_on, hours, status from training_certificates
+            "select id, certificate_code, course_title, issued_on, expires_on, hours, status from training_certificates
               where external_learner_id = ? and deleted_at is null and status in ('validated', 'expired') order by issued_on desc", [$l->id]) : [];
         $orders = DB::select(
             "select o.id, o.order_number, o.created_at, o.paid_at, o.status, o.total, o.refunded_total, o.discount_total, o.buyer_type,
@@ -32,8 +35,8 @@ class VtaPortalController extends Controller
               where o.deleted_at is null and (o.external_learner_id = ? or lower(o.buyer_email) = lower(?))
               group by o.id order by o.created_at desc limit 50", [$l?->id, (string) $email]);
         $licenses = DB::select(
-            "select l.id, l.license_code, c.title, l.seats_purchased, l.seats_used, l.expires_at, l.status
-               from course_licenses l join courses c on c.id = l.course_id where l.manager_user_id = ? and l.deleted_at is null order by l.created_at desc", [$me]);
+            'select l.id, l.license_code, c.title, l.seats_purchased, l.seats_used, l.expires_at, l.status
+               from course_licenses l join courses c on c.id = l.course_id where l.manager_user_id = ? and l.deleted_at is null order by l.created_at desc', [$me]);
 
         // SCR-VTA-13 / SCR-AUL-21: «Recomendados para ti» del participante, con la oferta para comprar (al verlos quedan vistos).
         $recs = $l ? DB::select(
@@ -47,13 +50,13 @@ class VtaPortalController extends Controller
             DB::update("update course_recommendations set status = 'viewed', viewed_at = coalesce(viewed_at, now()) where id = any(?::uuid[]) and status = 'sent'",
                 ['{'.implode(',', array_column($recs, 'id')).'}']);
         }
-        $company = DB::selectOne('select coalesce(c.catalog_slug, c.id::text) as slug from companies c where c.id = ?', [app(\App\Core\Tenancy\CompanyContext::class)->companyId]);
+        $company = DB::selectOne('select coalesce(c.catalog_slug, c.id::text) as slug from companies c where c.id = ?', [app(CompanyContext::class)->companyId]);
 
         return response()->json(['data' => [
             'recommendations' => $recs, 'company_slug' => $company?->slug,
             'learner' => $l ? ['first_name' => $l->first_name, 'last_name' => $l->last_name, 'email' => $l->email, 'document' => '***'.$l->document_last4,
                 'marketing_consent' => (bool) $l->marketing_consent, 'data_consent_at' => $l->data_consent_at] : null,
-            'certificates' => $certs, 'orders' => $orders, 'licenses' => $licenses,
+            'certificates' => array_map(fn ($c) => (array) $c + ['verification_code' => CertificateCode::for($c->id)], $certs), 'orders' => $orders, 'licenses' => $licenses,
         ]]);
     }
 
@@ -72,7 +75,7 @@ class VtaPortalController extends Controller
     {
         $d = $request->validate(['action' => ['required', 'in:click,dismiss'], 'reason' => ['nullable', 'string', 'max:300']]);
         $l = $this->learner() ?? throw ApiProblem::notFound('Tu cuenta no tiene datos de participante.');
-        $r = \Illuminate\Support\Str::isUuid($id) ? DB::selectOne("select id from course_recommendations r where r.id = ? and {$this->mine()} and r.deleted_at is null and r.status in ('sent', 'viewed', 'clicked')",
+        $r = Str::isUuid($id) ? DB::selectOne("select id from course_recommendations r where r.id = ? and {$this->mine()} and r.deleted_at is null and r.status in ('sent', 'viewed', 'clicked')",
             [$id, $l->id, (string) auth()->id()]) : null;
         if (! $r) {
             throw ApiProblem::notFound('La recomendación no existe.');

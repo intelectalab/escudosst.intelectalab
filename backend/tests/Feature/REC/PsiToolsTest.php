@@ -84,3 +84,22 @@ it('el cuestionario propio tiene versiones y baremo; la encuesta lo copia y se r
     // RN-PSI-01: la tabla ya no tiene columna del trabajador.
     expect(psiAs(fn () => DB::selectOne("select 1 as ok from information_schema.columns where table_name = 'psychosocial_responses' and column_name = 'worker_id'")))->toBeNull();
 });
+
+it('calcula OWAS con la tabla de categorías del método y guarda la evaluación del puesto', function () {
+    // Espalda recta, brazos abajo, de pie con las dos piernas rectas, carga baja → código 1121, categoría 1.
+    $this->postJson('/api/v1/psi/owas', ['back' => 1, 'arms' => 1, 'legs' => 2, 'load' => 1], $this->h)->assertOk()
+        ->assertJsonPath('data.code', '1121')->assertJsonPath('data.score', 1)->assertJsonPath('data.risk_level', 'low');
+    // Espalda doblada con giro, brazos sobre el hombro, rodillas flexionadas, más de 20 kg → categoría 4.
+    $this->postJson('/api/v1/psi/owas', ['back' => 4, 'arms' => 3, 'legs' => 4, 'load' => 3], $this->h)->assertOk()
+        ->assertJsonPath('data.score', 4)->assertJsonPath('data.risk_level', 'very_high');
+    // Espalda doblada, brazos abajo, de pie con las dos piernas rectas, de 10 a 20 kg → categoría 2.
+    $this->postJson('/api/v1/psi/owas', ['back' => 2, 'arms' => 1, 'legs' => 2, 'load' => 2], $this->h)->assertOk()->assertJsonPath('data.score', 2);
+    $this->postJson('/api/v1/psi/owas', ['back' => 5, 'arms' => 1, 'legs' => 2, 'load' => 1], $this->h)->assertStatus(422);
+
+    $pos = $this->postJson('/api/v1/records/TEN/positions', ['code' => 'OWA-T', 'name' => 'Estibador OWAS'], $this->h)->json('data.id');
+    $r = $this->postJson('/api/v1/psi/owas', ['back' => 2, 'arms' => 2, 'legs' => 4, 'load' => 3, 'save' => true, 'position_id' => $pos, 'assessed_on' => '2026-12-15'], $this->h)
+        ->assertCreated()->json('data');
+    expect($r['score'])->toBe(4);
+    $row = $this->getJson("/api/v1/records/PSI/ergonomic_assessments/{$r['id']}", $this->h)->assertOk()->json('data');
+    expect($row['method'])->toBe('OWAS')->and($row['risk_level'])->toBe('very_high')->and($row['findings'])->toContain('2243');
+});

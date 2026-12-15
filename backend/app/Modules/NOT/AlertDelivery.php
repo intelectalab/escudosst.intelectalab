@@ -288,19 +288,20 @@ final class AlertDelivery
             $sent += $this->sendAndRecord($db, $company, [$n->id], $phone, $template, $params);
         }
 
-        // Resumen diario: un mensaje por persona con la cantidad de avisos nuevos (el detalle, en la app).
+        // Resumen diario: un mensaje por persona con la cantidad de avisos nuevos (el detalle, en la app). También al trabajador
+        // sin usuario (p. ej. M-EPP §10 «EPP por reponer» → trabajador por WhatsApp), con su celular y su aceptación.
         $digest = $db->select(
-            "select n.recipient_user_id as user_id, array_agg(n.id::text) as ids, count(*) as total
+            "select n.recipient_user_id as user_id, case when n.recipient_user_id is null then n.recipient_worker_id end as worker_id, array_agg(n.id::text) as ids, count(*) as total
                from notifications n
-              where n.company_id = ? and n.deleted_at is null and n.recipient_user_id is not null and n.priority <> 'critical'
+              where n.company_id = ? and n.deleted_at is null and (n.recipient_user_id is not null or n.recipient_worker_id is not null) and n.priority <> 'critical'
                 and coalesce(n.scheduled_for, n.created_at) > now() - interval '".self::WINDOW."' and coalesce(n.scheduled_for, n.created_at) <= now() and n.event_code = any(?::text[])
                 and not exists (select 1 from notification_deliveries d where d.notification_id = n.id and d.channel = 'whatsapp')
-              group by n.recipient_user_id",
+              group by 1, 2",
             [$company, '{'.implode(',', self::DIGEST_EVENTS).'}']
         );
         foreach ($digest as $g) {
             $ids = str_getcsv(trim((string) $g->ids, '{}'));
-            $phone = $this->phoneFor($db, $company, $g->user_id, null, 'sst.digest');
+            $phone = $this->phoneFor($db, $company, $g->user_id, $g->worker_id, 'sst.digest');
             if (! $phone) {
                 foreach ($ids as $id) {
                     $this->record($db, $company, $id, 'whatsapp', 'suppressed', null, 'no_opt_in', 'Sin aceptación de WhatsApp o sin celular.');
@@ -308,8 +309,10 @@ final class AlertDelivery
 
                 continue;
             }
-            $first = explode(' ', (string) ($db->selectOne('select full_name from users where id = ?', [$g->user_id])?->full_name ?? ''))[0] ?: 'Hola';
-            $url = $front.'/inicio';
+            $name = $g->user_id ? $db->selectOne('select full_name from users where id = ?', [$g->user_id])?->full_name
+                : $db->selectOne('select first_name as full_name from workers where id = ?', [$g->worker_id])?->full_name;
+            $first = explode(' ', trim((string) $name))[0] ?: 'Hola';
+            $url = $front.($g->user_id ? '/inicio' : '/mi');
             [$template, $params] = $this->wa->template('digest')
                 ? [$this->wa->template('digest'), [$first, (string) $g->total, $url]]
                 : [$this->wa->template('alert'), ["{$g->total} alerta(s) SST para hoy", 'Revisa los vencimientos y pendientes en EscudoSST.', $url]];

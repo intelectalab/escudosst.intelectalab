@@ -389,7 +389,22 @@ try {
     check('P30 La empresa guarda el aviso y la anonimización', $hasCol('companies', 'retention_notice_at') && $hasCol('companies', 'anonymized_at'));
     check('P30 Está publicada la conservación de empresas en el panel', $routeHas('api/v1/internal/companies/{company}/retention/postpone', 'platform.owner'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P31...).
+    // ------------------------------------------------ P31: código del QR solo como huella, elección en borrador y reembolso con segunda confirmación.
+    check('P31 El certificado guarda solo la huella del código del QR', $hasCol('training_certificates', 'verification_hash')
+        && (int) DB::connection('platform')->selectOne("select count(*) n from pg_proc where proname = 'public_verify_certificate' and prosrc like '%verification_hash%'")->n === 1);
+    check('P31 Un código nuevo se guarda solo como huella (el trigger vacía el texto)',
+        (int) DB::connection('platform')->selectOne("select count(*) n from pg_trigger where tgname = 'trg_training_certificates_verification_hash'")->n === 1);
+    check('P31 La elección del comité puede quedar en borrador', $routeHas('api/v1/com/elections/{id}/convene', 'permission:com.elections.update'));
+    check('P31 El reembolso puede pedir la confirmación de otra persona', $hasCol('refund_requests', 'decided_by') && isset(\App\Core\Support\CompanySettings::DEFS['refund_second_approval'])
+        && $routeHas('api/v1/vta/refund-requests/{id}/confirm', 'module:VTA'));
+
+    check('P31 Ergonomía calcula el método OWAS', $routeHas('api/v1/psi/owas', 'module:PSI'));
+    check('P31 La carga masiva de trabajadores se aplica en cola (cifrada)', class_exists(\App\Modules\TRB\ImportWorkersJob::class)
+        && is_subclass_of(\App\Modules\TRB\ImportWorkersJob::class, \Illuminate\Contracts\Queue\ShouldBeEncrypted::class));
+    check('P31 El resumen diario por WhatsApp incluye al trabajador sin usuario (EPP por reponer)', in_array('epp.expiring', \App\Modules\NOT\AlertDelivery::DIGEST_EVENTS, true)
+        && str_contains((string) file_get_contents((new ReflectionClass(\App\Modules\NOT\AlertDelivery::class))->getFileName()), 'recipient_worker_id is not null'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P32...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

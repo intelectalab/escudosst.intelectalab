@@ -110,10 +110,43 @@ class WorkerImport extends Controller
             throw ApiProblem::forbidden($mode === 'terminate' ? 'Tu rol no da de baja (cesa) trabajadores.'
                 : 'Tu rol puede dar de alta trabajadores, pero no actualizar los existentes. Usa el modo «Solo altas».');
         }
-        $res = Registry::resource('TRB', 'workers');
         // M-TRB §9: subida → validada (o validada con errores) → importando → completada / completada con errores / fallida.
         $import = $this->startImport($request->file('file'), $mode, count($rows), count(array_filter($rows, fn ($r) => $r['errors'] !== [])));
         DB::update("update bulk_imports set status = 'importing', updated_at = now() where id = ?", [$import]);
+        // M-TRB §7: se aplica en cola. Si la cola lo procesa al instante (modo síncrono), se responde con el resultado; si no,
+        // la pantalla consulta GET /trb/imports/{id} hasta que termine.
+        $ctx = app(CompanyContext::class);
+        ImportWorkersJob::dispatch($import, (string) auth()->id(), ['companyId' => $ctx->companyId, 'membershipId' => $ctx->membershipId, 'roleCode' => $ctx->roleCode,
+            'companyName' => $ctx->companyName, 'ruc' => $ctx->ruc, 'customRoleCode' => $ctx->customRoleCode], $mode, $rows);
+        $b = DB::selectOne('select status, options from bulk_imports where id = ?', [$import]);
+        if ($b->status === 'importing') {
+            return response()->json(['data' => ['import_id' => $import, 'mode' => $mode, 'status' => 'importing', 'total' => count($rows)]], 202);
+        }
+        $o = json_decode((string) $b->options, true) ?: [];
+        $out = array_map(fn ($r) => [...(json_decode((string) $r->payload, true) ?: []), 'row' => $r->row_number, 'errors' => json_decode((string) $r->errors, true) ?: [], 'worker_id' => $r->worker_id],
+            DB::select('select row_number, payload, errors, worker_id from bulk_import_rows where bulk_import_id = ? order by row_number', [$import]));
+
+        return response()->json(['data' => [
+            'import_id' => $import,
+            'mode' => $mode,
+            'status' => $b->status,
+            'total' => count($rows),
+            'created' => (int) ($o['created'] ?? 0),
+            'updated' => (int) ($o['updated'] ?? 0),
+            'terminated' => (int) ($o['terminated'] ?? 0),
+            'failed' => count($rows) - (int) ($o['created'] ?? 0) - (int) ($o['updated'] ?? 0) - (int) ($o['terminated'] ?? 0),
+            'rows' => $out,
+        ]]);
+    }
+
+    /**
+     * Aplica las filas válidas de una carga (lo corre ImportWorkersJob con la empresa y el usuario de quien la pidió).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public function apply(string $import, string $mode, array $rows): void
+    {
+        $res = Registry::resource('TRB', 'workers');
         $created = $updated = $terminated = 0;
         $out = [];
         foreach ($rows as $r) {
@@ -146,17 +179,6 @@ class WorkerImport extends Controller
 
         $failed = count($rows) - $created - $updated - $terminated;
         $this->finishImport($import, $out, $created, $updated, $terminated, $failed);
-
-        return response()->json(['data' => [
-            'import_id' => $import,
-            'mode' => $mode,
-            'total' => count($rows),
-            'created' => $created,
-            'updated' => $updated,
-            'terminated' => $terminated,
-            'failed' => $failed,
-            'rows' => $out,
-        ]]);
     }
 
     /** GET /trb/imports  cargas anteriores con sus contadores, quién la hizo y el archivo original. */

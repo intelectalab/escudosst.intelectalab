@@ -27,6 +27,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->gro
     Route::post('sell', [VtaController::class, 'sell']);
     Route::post('orders/{id}/pay', [VtaController::class, 'pay'])->whereUuid('id');
     Route::post('orders/{id}/refund', [VtaSalesController::class, 'refund'])->whereUuid('id');
+    Route::get('orders/{id}/refund-request', [VtaSalesController::class, 'refundRequest'])->whereUuid('id');
+    Route::post('refund-requests/{id}/confirm', [VtaSalesController::class, 'confirmRefund'])->whereUuid('id');
+    Route::post('refund-requests/{id}/reject', [VtaSalesController::class, 'rejectRefund'])->whereUuid('id');
     Route::get('licenses/{id}/assignments', [VtaSalesController::class, 'assignments'])->whereUuid('id');
     Route::post('licenses/{id}/assignments', [VtaSalesController::class, 'assign'])->whereUuid('id')->middleware('throttle:60,1');
     // SCR-VTA-19: asignar cupos importando un Excel (plantilla, revisión y guardado).
