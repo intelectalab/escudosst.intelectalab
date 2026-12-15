@@ -147,7 +147,7 @@ final class Providers
                 'port' => '2525 (o 587). Si el servidor lo ofrece, la conexión se cifra con TLS sola; con 465 se usa TLS directo.',
                 'username' => 'El usuario de la credencial SMTP creada en el panel del proveedor (Settings › Manage SMTP, o Definições › Administrar SMTP).',
                 'from_address' => 'Debe ser de un dominio verificado en el proveedor y permitido para la credencial, por ejemplo soporte@tudominio.com. Si no, el envío falla con «553 Envelope FROM … not allowed».',
-                'password' => 'La contraseña de esa misma credencial SMTP. La API key no sirve aquí (da «Failed to authenticate»). Se guarda cifrada.',
+                'password' => 'La contraseña de esa misma credencial SMTP. La API key no sirve aquí (da «Failed to authenticate»).',
             ],
             'test_input' => ['key' => 'to', 'label' => 'Correo para la prueba', 'placeholder' => 'tu@correo.com',
                 'hint' => 'Vacío: solo se comprueba que el servidor responde. Con un correo: se envía un mensaje de prueba.'],
