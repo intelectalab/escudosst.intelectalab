@@ -119,8 +119,8 @@ it('Soporte prepara en el sitio web, pero no publica, no responde reclamos ni ca
 
     $t = ['author_name' => 'Ana Soporte', 'quote' => 'Muy útil para el comité.', 'sort_order' => 1, 'publication_consent' => true, 'consent_evidence' => 'Correo del autor'];
     $this->postJson('/api/v1/internal/site/testimonials', $t + ['status' => 'approved'], $h)->assertForbidden();
-    $id = $this->postJson('/api/v1/internal/site/testimonials', $t + ['status' => 'pending'], $h)->assertCreated()->json('data.id');
-    DB::connection('platform')->update("update site_testimonials set deleted_at = now(), status = 'hidden' where id = ?", [$id]);
+    $id = $this->postJson('/api/v1/internal/site/testimonials', $t + ['status' => 'draft'], $h)->assertCreated()->json('data.id');
+    DB::connection('platform')->update("update site_testimonials set deleted_at = now(), status = 'withdrawn' where id = ?", [$id]);
 });
 
 it('la línea base y el mapa de riesgos se aprueban con su permiso; sin él, el Jefe SST no los aprueba', function () {

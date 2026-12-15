@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\TRB\WorkerRequirements;
 use Illuminate\Support\Facades\DB;
 
 // Los asistentes de la app (docs/07 §3.3) usan los endpoints existentes con estas secuencias y datos.
@@ -51,8 +52,8 @@ it('asistente de PETAR: permiso con cuadrilla y verificaciones enviado a aprobac
     $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => '70003333', 'first_name' => 'Eli', 'paternal_last_name' => 'Altura'], $h)->json('data.id');
     // Los tipos con su lista y cadena se configuran fuera del motor común (checklist y approval_chain son de solo lectura allí).
     $type = DB::selectOne(
-        "insert into permit_types (company_id, code, name, category, validity_hours, requires_ats, checklist, approval_chain)
-         values (?, 'WZ-ALT', 'Altura asistente', 'work_at_height', 8, false, ?::jsonb, ?::jsonb) returning id",
+        "insert into permit_types (company_id, code, name, category, validity_hours, requires_fitness, requires_sctr, requires_ats, checklist, approval_chain)
+         values (?, 'WZ-ALT', 'Altura asistente', 'work_at_height', 8, false, false, false, ?::jsonb, ?::jsonb) returning id",
         [HUAYLAS_ID, json_encode([['code' => 'C1', 'question' => '¿Arnés inspeccionado?', 'phase' => 'pre_start']]), json_encode([['step' => 1, 'role' => 'sst_supervisor']])]
     )->id;
     $p = $this->postJson('/api/v1/records/PTR/work_permits', ['permit_type_id' => $type, 'site_id' => $site, 'location_text' => 'Techo', 'work_description' => 'Cambio de luminarias',
@@ -61,6 +62,16 @@ it('asistente de PETAR: permiso con cuadrilla y verificaciones enviado a aprobac
     $id = $p->json('data.id');
     $this->postJson('/api/v1/records/PTR/permit_checks', ['work_permit_id' => $id, 'check_phase' => 'pre_start', 'item_code' => 'C1', 'question' => '¿Arnés inspeccionado?', 'answer' => 'yes', 'comment' => null], $h)
         ->assertCreated();
+    // RN-PTR-01 se prueba en PEN/Grupo2CampoTest: aquí el ejecutante cumple sus requisitos al enviar.
+    app()->instance(WorkerRequirements::class, new class extends WorkerRequirements
+    {
+        public function __construct() {}
+
+        public function evaluate(array $ids): array
+        {
+            return [];
+        }
+    });
     $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['status' => 'pending_approval'], $h)->assertOk()->assertJsonPath('data.status', 'pending_approval');
     expect($this->getJson("/api/v1/records/PTR/permit_approvals?f[work_permit_id]={$id}", $h)->json('meta.total'))->toBe(1);
 });

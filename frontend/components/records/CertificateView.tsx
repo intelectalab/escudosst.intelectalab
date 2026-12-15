@@ -68,9 +68,13 @@ function Signer({ img, name, title }: { img: string | null; name: string; title?
   );
 }
 
-export function CertificateView({ c }: { c: CertData }) {
+/** Marca blanca de la consultora (RN-CON-04): logo si la plantilla no trae el suyo y texto del pie. */
+export type CertBrand = { brand_name: string | null; logo: string | null; pdf_footer_text: string | null; show_powered_by: boolean } | null;
+
+export function CertificateView({ c, brand = null }: { c: CertData; brand?: CertBrand }) {
   const t = c.template ?? null;
-  const logo = useFileUrl(t?.logo_file_id);
+  const ownLogo = useFileUrl(t?.logo_file_id);
+  const logo = ownLogo ?? brand?.logo ?? null;
   const bg = useFileUrl(t?.background_file_id);
   const sig1 = useFileUrl(t?.signature_file_id);
   const sig2 = useFileUrl(t?.second_signature_file_id);
@@ -122,6 +126,7 @@ export function CertificateView({ c }: { c: CertData }) {
             <p>Vigente hasta: <b>{c.expires_on ? d(c.expires_on) : "sin vencimiento"}</b></p>
             <p>Código: <b>{c.certificate_code}</b></p>
             <p className="text-xs text-gray-500">{c.company.legal_name} · RUC {c.company.ruc}</p>
+            {brand?.brand_name && <p className="text-[10px] text-gray-500">{brand.pdf_footer_text || brand.brand_name}{brand.show_powered_by ? " · Con EscudoSST" : ""}</p>}
           </div>
           {t?.signatory_name ? (
             <Signer img={sig1 ?? c.signature} name={t.signatory_name} title={t.signatory_title} />

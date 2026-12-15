@@ -4,8 +4,10 @@ use App\Modules\SUS\Http\Controllers\AccountsController;
 use App\Modules\SUS\Http\Controllers\BackupsController;
 use App\Modules\SUS\Http\Controllers\BillingController;
 use App\Modules\SUS\Http\Controllers\CatalogsController;
+use App\Modules\SUS\Http\Controllers\GlobalCatalogsController;
 use App\Modules\SUS\Http\Controllers\HealthController;
 use App\Modules\SUS\Http\Controllers\MetricsController;
+use App\Modules\SUS\Http\Controllers\ModuleOverridesController;
 use App\Modules\SUS\Http\Controllers\MySubscriptionController;
 use App\Modules\SUS\Http\Controllers\PlanCatalogController;
 use App\Modules\SUS\Http\Controllers\PlanModulesController;
@@ -44,6 +46,11 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
         Route::put('plans/{plan}/modules/{module}', [PlanModulesController::class, 'update'])
             ->where(['plan' => '[A-Za-z]', 'module' => '[A-Za-z]{3}']);
         Route::patch('addons/{addon}', [PlanCatalogController::class, 'updateAddon'])->where('addon', '[A-Za-z]{3}');
+        // RN-SUS-02: excepción de un módulo para una empresa (sus.feature_flags.update).
+        Route::put('companies/{company}/modules/{module}/override', [ModuleOverridesController::class, 'update'])
+            ->whereUuid('company')->where('module', '[A-Za-z]{3}');
+        Route::delete('companies/{company}/modules/{module}/override', [ModuleOverridesController::class, 'destroy'])
+            ->whereUuid('company')->where('module', '[A-Za-z]{3}');
     });
 
     // SCR-SUS-02 / SCR-SUS-03 · Cuentas y suscripciones
@@ -82,6 +89,17 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
             Route::post('scat/reorder', [SpecialistCatalogsController::class, 'reorderScat']);
             Route::patch('scat/{id}', [SpecialistCatalogsController::class, 'updateScat'])->whereUuid('id');
             Route::post('scat/{id}/confirm', [SpecialistCatalogsController::class, 'confirmScat'])->whereUuid('id');
+        });
+        // M-ISO y M-DSH (platform_owner): normas ISO con sus cláusulas y KPI globales.
+        Route::get('iso', [GlobalCatalogsController::class, 'iso']);
+        Route::get('kpis', [GlobalCatalogsController::class, 'kpis']);
+        Route::middleware('platform.owner')->controller(GlobalCatalogsController::class)->group(function () {
+            Route::post('iso-standards', 'saveStandard');
+            Route::patch('iso-standards/{id}', 'saveStandard')->whereUuid('id');
+            Route::post('iso-clauses', 'saveClause');
+            Route::patch('iso-clauses/{id}', 'saveClause')->whereUuid('id');
+            Route::post('kpis', 'saveKpi');
+            Route::patch('kpis/{id}', 'saveKpi')->whereUuid('id');
         });
         Route::get('hazards', [CatalogsController::class, 'hazards']);
         Route::get('sector-packs', [CatalogsController::class, 'sectorPacks']);

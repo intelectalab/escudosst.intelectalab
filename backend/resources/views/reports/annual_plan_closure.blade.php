@@ -53,5 +53,6 @@
     <tr><td class="k">Plan aprobado el</td><td>{{ $date($plan->approved_at) }}</td></tr>
     <tr><td class="k">Cerrado el</td><td>{{ $date($plan->closed_at) }}</td></tr>
   </table>
+@include('reports._brand')
 </body>
 </html>

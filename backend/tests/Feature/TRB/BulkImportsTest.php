@@ -38,7 +38,8 @@ it('registra la carga con su archivo y filas, la lista y cesa trabajadores con f
 
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     $b = DB::selectOne('select b.*, f.original_name, f.module_code, f.entity_id from bulk_imports b join files f on f.id = b.file_id where b.id = ?', [$import]);
-    expect($b)->toMatchArray(['status' => 'completed', 'mode' => 'create', 'total_rows' => 3, 'ok_rows' => 2, 'error_rows' => 1, 'template_version' => 'TRB-W1',
+    // Una fila con error: la carga queda «completada con errores» (estado del §8 de M-TRB).
+    expect($b)->toMatchArray(['status' => 'completed_with_errors', 'mode' => 'create', 'total_rows' => 3, 'ok_rows' => 2, 'error_rows' => 1, 'template_version' => 'TRB-W1',
         'original_name' => 'trabajadores.xlsx', 'module_code' => 'TRB', 'entity_id' => $import]);
 
     $list = collect($this->getJson('/api/v1/trb/imports', $h)->assertOk()->json('data'));

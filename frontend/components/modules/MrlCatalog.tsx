@@ -430,7 +430,7 @@ function NormForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
 // ─────────────── Catálogo (SCR-MRL-01) ───────────────
 
 export function MrlCatalog({ readOnly, onAdded }: { readOnly: boolean; onAdded?: () => void }) {
-  const [f, setF] = useState({ q: "", type: "", sector: "", topic: "", origin: "" });
+  const [f, setF] = useState({ q: "", type: "", sector: "", topic: "", origin: "", status: "" });
   const params = useMemo(() => qs(f), [f]);
   const { norms, meta, error, load } = useCatalog(params);
   const [wizard, setWizard] = useState(false);
@@ -451,11 +451,12 @@ export function MrlCatalog({ readOnly, onAdded }: { readOnly: boolean; onAdded?:
       }
     >
       <div className="space-y-3">
-        <FilterBar count={norms ? `${norms.length} norma(s)` : undefined} onClear={filtered ? () => setF({ q: "", type: "", sector: "", topic: "", origin: "" }) : undefined}>
+        <FilterBar count={norms ? `${norms.length} norma(s)` : undefined} onClear={filtered ? () => setF({ q: "", type: "", sector: "", topic: "", origin: "", status: "" }) : undefined}>
           <SearchInput label="Buscar norma" placeholder="Número o título" value={f.q} onChange={(q) => setF({ ...f, q })} />
           <FilterSelect label="Tipo" value={f.type} onChange={(type) => setF({ ...f, type })} options={[["", "Todos"], ...Object.entries(NORM_TYPES)]} />
           <FilterSelect label="Sector" value={f.sector} onChange={(sector) => setF({ ...f, sector })} options={[["", "Todos"], ...(meta?.sectors ?? []).map((s) => [s, label(SECTORS, s)] as [string, string])]} />
           <FilterSelect label="Tema" value={f.topic} onChange={(topic) => setF({ ...f, topic })} options={[["", "Todos"], ...(meta?.topics ?? []).map((t) => [t, label(TOPICS, t)] as [string, string])]} />
+          <FilterSelect label="Estado" value={f.status} onChange={(status) => setF({ ...f, status })} options={[["", "Todos"], ["current", "Vigente"], ["amended", "Modificada"], ["repealed", "Derogada"]]} />
           <FilterSelect label="Origen" value={f.origin} onChange={(origin) => setF({ ...f, origin })} options={[["", "Todas"], ["global", "Catálogo EscudoSST"], ["company", "Propias de la empresa"]]} />
         </FilterBar>
         {error ? (

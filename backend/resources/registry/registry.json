@@ -1909,6 +1909,10 @@
        "label": "Activo"
       },
       {
+       "value": "review_overdue",
+       "label": "Revisión vencida"
+      },
+      {
        "value": "obsolete",
        "label": "Obsoleto"
       },
@@ -1919,6 +1923,17 @@
      ],
      "default": "draft",
      "list": true
+    },
+    {
+     "name": "archived_reason",
+     "label": "Motivo de archivo",
+     "type": "longtext"
+    },
+    {
+     "name": "archived_at",
+     "label": "Archivado el",
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "next_review_on",
@@ -3257,6 +3272,18 @@
      "list": true
     },
     {
+     "name": "checklist_code",
+     "label": "Lista de verificación",
+     "type": "text",
+     "readonly": true
+    },
+    {
+     "name": "checklist_version",
+     "label": "Versión de la lista",
+     "type": "text",
+     "readonly": true
+    },
+    {
      "name": "site_id",
      "label": "Sede",
      "type": "ref",
@@ -3894,6 +3921,8 @@
   "objective_targets": {
    "columns": [
     "period_label",
+    "target_value",
+    "unit",
     "objective_id",
     "target_on",
     "status"
@@ -3938,6 +3967,11 @@
      "type": "number"
     },
     {
+     "name": "unit",
+     "label": "Unidad (%, número, días…)",
+     "type": "text"
+    },
+    {
      "name": "actual_value",
      "label": "Valor real",
      "type": "number"
@@ -3946,6 +3980,11 @@
      "name": "measured_at",
      "label": "Medido el",
      "type": "datetime"
+    },
+    {
+     "name": "evidence_file_id",
+     "label": "Evidencia del avance",
+     "type": "file"
     },
     {
      "name": "achievement_pct",
@@ -4145,6 +4184,7 @@
     "requirement",
     "responsible_user_id",
     "next_evaluation_on",
+    "last_result",
     "status"
    ],
    "module": "MRL",
@@ -4226,6 +4266,36 @@
      "label": "Próxima evaluación",
      "type": "date",
      "list": true
+    },
+    {
+     "name": "last_result",
+     "label": "Último resultado",
+     "type": "enum",
+     "readonly": true,
+     "options": [
+      {
+       "value": "compliant",
+       "label": "Cumple"
+      },
+      {
+       "value": "partial",
+       "label": "Parcial"
+      },
+      {
+       "value": "non_compliant",
+       "label": "No cumple"
+      },
+      {
+       "value": "not_applicable",
+       "label": "No aplica"
+      }
+     ]
+    },
+    {
+     "name": "last_evaluated_on",
+     "label": "Última evaluación",
+     "type": "date",
+     "readonly": true
     },
     {
      "name": "status",
@@ -4935,6 +5005,11 @@
      "list": true
     },
     {
+     "name": "indicator",
+     "label": "Indicador",
+     "type": "text"
+    },
+    {
      "name": "executed_quantity",
      "label": "Cantidad ejecutada",
      "readonly": true,
@@ -4947,6 +5022,11 @@
      "label": "Partida presupuestal",
      "type": "ref",
      "ref": "budget_lines"
+    },
+    {
+     "name": "resources",
+     "label": "Recursos",
+     "type": "longtext"
     },
     {
      "name": "status",
@@ -5132,6 +5212,7 @@
    "columns": [
     "year",
     "title",
+    "version_number",
     "approved_at",
     "status"
    ],
@@ -5165,6 +5246,19 @@
      "type": "text",
      "required": true,
      "list": true
+    },
+    {
+     "name": "version_number",
+     "label": "Versión",
+     "type": "int",
+     "readonly": true
+    },
+    {
+     "name": "previous_program_id",
+     "label": "Versión anterior",
+     "type": "ref",
+     "ref": "training_programs",
+     "readonly": true
     },
     {
      "name": "annual_program_id",
@@ -5302,6 +5396,11 @@
      "label": "Obligatorio por ley",
      "type": "bool",
      "default": false
+    },
+    {
+     "name": "legal_basis",
+     "label": "Base legal",
+     "type": "text"
     },
     {
      "name": "target_audience",
@@ -5748,12 +5847,16 @@
        "label": "En conformación"
       },
       {
+       "value": "installed",
+       "label": "Instalado"
+      },
+      {
        "value": "active",
        "label": "Activo"
       },
       {
-       "value": "ended",
-       "label": "Finalizado"
+       "value": "expired",
+       "label": "Vencido"
       }
      ],
      "default": "forming",
@@ -5990,6 +6093,10 @@
       {
        "value": "results_published",
        "label": "Resultados publicados"
+      },
+      {
+       "value": "certified",
+       "label": "Acta certificada"
       },
       {
        "value": "annulled",
@@ -7592,12 +7699,20 @@
        "label": "Propuesto"
       },
       {
+       "value": "in_progress",
+       "label": "En implementación"
+      },
+      {
        "value": "implemented",
        "label": "Implementado"
       },
       {
        "value": "verified",
        "label": "Verificado"
+      },
+      {
+       "value": "rejected",
+       "label": "Rechazado"
       },
       {
        "value": "cancelled",
@@ -8709,8 +8824,7 @@
   "psychosocial_responses": {
    "columns": [
     "survey_id",
-    "submitted_at",
-    "worker_id"
+    "submitted_at"
    ],
    "module": "PSI",
    "tab": "Respuestas",
@@ -8736,14 +8850,6 @@
      "type": "ref",
      "ref": "psychosocial_surveys",
      "required": true,
-     "list": true
-    },
-    {
-     "name": "worker_id",
-     "label": "Trabajador",
-     "readonly": true,
-     "type": "ref",
-     "ref": "workers",
      "list": true
     },
     {
@@ -8783,6 +8889,7 @@
    "columns": [
     "code",
     "title",
+    "current_version_id",
     "area_id",
     "is_critical_task",
     "next_review_on",
@@ -8968,8 +9075,7 @@
     {
      "name": "required_ppe",
      "label": "EPP requerido",
-     "type": "json",
-     "readonly": true
+     "type": "json"
     },
     {
      "name": "participants",
@@ -9741,7 +9847,8 @@
     "inspector_user_id",
     "scheduled_on",
     "score_pct",
-    "status"
+    "status",
+    "is_critical"
    ],
    "module": "INS",
    "tab": "Inspecciones",
@@ -9949,6 +10056,12 @@
      ],
      "default": "scheduled",
      "list": true
+    },
+    {
+     "name": "is_critical",
+     "label": "Crítica (ítem crítico que no cumple)",
+     "type": "bool",
+     "readonly": true
     },
     {
      "name": "signed_at",
@@ -10346,9 +10459,11 @@
     "code",
     "origin",
     "report_type",
-    "site_id",
-    "occurred_at",
+    "area_id",
+    "photo_file_id",
+    "reported_at",
     "risk_level",
+    "assigned_to_user_id",
     "status"
    ],
    "module": "ACT",
@@ -10541,6 +10656,12 @@
      "list": true
     },
     {
+     "name": "assigned_to_user_id",
+     "label": "Responsable asignado",
+     "type": "ref",
+     "ref": "users"
+    },
+    {
      "name": "status",
      "label": "Estado",
      "type": "enum",
@@ -10554,12 +10675,16 @@
        "label": "Clasificado"
       },
       {
+       "value": "assigned",
+       "label": "Asignado"
+      },
+      {
        "value": "rejected",
        "label": "Rechazado"
       },
       {
        "value": "action_assigned",
-       "label": "Acción asignada"
+       "label": "En acción"
       },
       {
        "value": "escalated",
@@ -10918,8 +11043,7 @@
     {
      "name": "required_ppe",
      "label": "EPP requerido",
-     "type": "json",
-     "readonly": true
+     "type": "json"
     },
     {
      "name": "tools_equipment",
@@ -11256,6 +11380,35 @@
      "default": false
     },
     {
+     "name": "required_training_ids",
+     "label": "Capacitaciones requeridas por el tipo",
+     "type": "refs",
+     "ref": "trainings"
+    },
+    {
+     "name": "required_ppe_item_ids",
+     "label": "EPP requerido por el tipo",
+     "type": "refs",
+     "ref": "ppe_items"
+    },
+    {
+     "name": "requires_fitness",
+     "label": "Exige aptitud médica vigente",
+     "type": "bool",
+     "default": true
+    },
+    {
+     "name": "requires_sctr",
+     "label": "Exige SCTR vigente",
+     "type": "bool",
+     "default": true
+    },
+    {
+     "name": "gas_ranges",
+     "label": "Rangos de gases del tipo (o2_min_pct, o2_max_pct, lel_max_pct, co_max_ppm, h2s_max_ppm)",
+     "type": "json"
+    },
+    {
      "name": "checklist",
      "label": "Lista de verificación",
      "type": "json",
@@ -11438,6 +11591,14 @@
        "label": "Borrador"
       },
       {
+       "value": "checks_passed",
+       "label": "Requisitos verificados"
+      },
+      {
+       "value": "blocked",
+       "label": "Bloqueado"
+      },
+      {
        "value": "pending_approval",
        "label": "Pendiente de aprobación"
       },
@@ -11468,6 +11629,12 @@
      ],
      "default": "draft",
      "list": true
+    },
+    {
+     "name": "blocked_reason",
+     "label": "Motivo del bloqueo",
+     "type": "longtext",
+     "readonly": true
     },
     {
      "name": "activated_at",
@@ -12507,6 +12674,33 @@
      ],
      "required": true,
      "list": true
+    },
+    {
+     "name": "extinguisher_agent",
+     "label": "Agente extintor (solo extintores)",
+     "type": "enum",
+     "options": [
+      {
+       "value": "pqs",
+       "label": "Polvo químico seco (PQS)"
+      },
+      {
+       "value": "co2",
+       "label": "Dióxido de carbono (CO2)"
+      },
+      {
+       "value": "water",
+       "label": "Agua presurizada"
+      },
+      {
+       "value": "k",
+       "label": "Acetato de potasio (clase K)"
+      },
+      {
+       "value": "other",
+       "label": "Otro"
+      }
+     ]
     },
     {
      "name": "site_id",
@@ -13791,6 +13985,10 @@
        "label": "Realizada"
       },
       {
+       "value": "closed",
+       "label": "Cerrada"
+      },
+      {
        "value": "cancelled",
        "label": "Cancelado"
       }
@@ -13900,6 +14098,32 @@
      "name": "hours",
      "label": "Horas",
      "type": "number"
+    },
+    {
+     "name": "source",
+     "label": "Origen",
+     "type": "enum",
+     "readonly": true,
+     "options": [
+      {
+       "value": "session",
+       "label": "Sesión"
+      },
+      {
+       "value": "aula",
+       "label": "Aula virtual"
+      },
+      {
+       "value": "import",
+       "label": "Importación"
+      }
+     ]
+    },
+    {
+     "name": "active_minutes",
+     "label": "Minutos activos en el aula",
+     "type": "number",
+     "readonly": true
     }
    ]
   },
@@ -14597,6 +14821,25 @@
      "list": true
     },
     {
+     "name": "status",
+     "label": "Estado",
+     "type": "enum",
+     "options": [
+      {
+       "value": "draft",
+       "label": "Borrador"
+      },
+      {
+       "value": "active",
+       "label": "Vigente"
+      },
+      {
+       "value": "retired",
+       "label": "Retirado"
+      }
+     ]
+    },
+    {
      "name": "renewal_months",
      "label": "Meses de renovación",
      "type": "int",
@@ -14631,9 +14874,10 @@
     },
     {
      "name": "is_active",
-     "label": "Activo",
+     "label": "Cuenta en la matriz",
      "type": "bool",
-     "default": true
+     "default": true,
+     "readonly": true
     },
     {
      "name": "effective_from",
@@ -17973,6 +18217,14 @@
        "label": "Validado"
       },
       {
+       "value": "active",
+       "label": "En curso"
+      },
+      {
+       "value": "finished",
+       "label": "Finalizado"
+      },
+      {
        "value": "closed",
        "label": "Cerrado"
       },
@@ -19705,6 +19957,7 @@
    "columns": [
     "code",
     "event_type",
+    "severity",
     "occurred_at",
     "site_id",
     "notification_deadline_at",
@@ -19993,6 +20246,10 @@
        "label": "En investigación"
       },
       {
+       "value": "actions_in_progress",
+       "label": "Acciones en curso"
+      },
+      {
        "value": "closed",
        "label": "Cerrado"
       },
@@ -20216,6 +20473,7 @@
     "authority",
     "event_id",
     "deadline_at",
+    "responsible_user_id",
     "status"
    ],
    "module": "ACC",
@@ -20316,6 +20574,12 @@
      "readonly": true,
      "type": "datetime",
      "list": true
+    },
+    {
+     "name": "responsible_user_id",
+     "label": "Responsable de notificar",
+     "type": "ref",
+     "ref": "users"
     },
     {
      "name": "notified_at",
@@ -21164,6 +21428,12 @@
      "name": "extension_reason",
      "label": "Motivo de prórroga",
      "type": "longtext"
+    },
+    {
+     "name": "extension_history",
+     "label": "Historial de ampliaciones",
+     "type": "longtext",
+     "readonly": true
     },
     {
      "name": "extension_approved_by",
@@ -22499,6 +22769,14 @@
      "type": "enum",
      "options": [
       {
+       "value": "invited",
+       "label": "Invitado"
+      },
+      {
+       "value": "onboarding",
+       "label": "En incorporación"
+      },
+      {
        "value": "active",
        "label": "Activo"
       },
@@ -22517,6 +22795,12 @@
      ],
      "default": "active",
      "list": true
+    },
+    {
+     "name": "invited_at",
+     "label": "Invitado el",
+     "type": "datetime",
+     "readonly": true
     }
    ]
   },
@@ -25685,6 +25969,12 @@
      "type": "tags",
      "item": "text",
      "list": true
+    },
+    {
+     "name": "allowed_ips",
+     "label": "IP permitidas (IP o rango /24; vacío = cualquiera)",
+     "type": "tags",
+     "item": "text"
     },
     {
      "name": "rate_limit_per_minute",

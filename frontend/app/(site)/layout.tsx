@@ -14,6 +14,7 @@ import { SiteTracker } from "@/components/site/SiteTracker";
 import { WebVitals } from "@/components/site/WebVitals";
 import { WhatsAppFloat } from "@/components/site/WhatsAppFloat";
 import { hiddenHomeAnchors } from "@/lib/home";
+import { ldJson, organizationLd } from "@/lib/seo";
 import { assetUrl, contactHref, getBlogPosts, getFaqs, getHome, getPricing, getSite, getTestimonials } from "@/lib/site";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
@@ -25,6 +26,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
 
   return (
     <div className="site flex min-h-screen flex-col overflow-x-clip">
+      <script type="application/ld+json" dangerouslySetInnerHTML={ldJson(organizationLd(s, assetUrl(s.logo_file_id)))} />
       <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold">
         Saltar al contenido
       </a>

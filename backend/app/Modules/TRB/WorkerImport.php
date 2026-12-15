@@ -4,10 +4,12 @@ namespace App\Modules\TRB;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\DOC\FilesController;
+use App\Modules\NOT\Notify;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\WorkerRules;
@@ -109,7 +111,9 @@ class WorkerImport extends Controller
                 : 'Tu rol puede dar de alta trabajadores, pero no actualizar los existentes. Usa el modo «Solo altas».');
         }
         $res = Registry::resource('TRB', 'workers');
-        $import = $this->startImport($request->file('file'), $mode, count($rows));
+        // M-TRB §9: subida → validada (o validada con errores) → importando → completada / completada con errores / fallida.
+        $import = $this->startImport($request->file('file'), $mode, count($rows), count(array_filter($rows, fn ($r) => $r['errors'] !== [])));
+        DB::update("update bulk_imports set status = 'importing', updated_at = now() where id = ?", [$import]);
         $created = $updated = $terminated = 0;
         $out = [];
         foreach ($rows as $r) {
@@ -184,15 +188,15 @@ class WorkerImport extends Controller
     }
 
     /** Registra la carga (bulk_imports) con el archivo original guardado por el servicio de archivos. */
-    private function startImport(UploadedFile $file, string $mode, int $total): string
+    private function startImport(UploadedFile $file, string $mode, int $total, int $invalid = 0): string
     {
         $ext = strtolower($file->getClientOriginalExtension()) === 'csv' ? 'csv' : 'xlsx';
         $fileId = FilesController::put($file, $ext === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $ext, 'TRB', 'bulk_imports');
         $uid = (string) auth()->id();
         $id = DB::selectOne(
             "insert into bulk_imports (company_id, file_id, import_type, template_version, mode, status, total_rows, started_by, started_at, created_by, updated_by)
-             values (?, ?, 'workers', ?, ?, 'importing', ?, ?, now(), ?, ?) returning id",
-            [app(CompanyContext::class)->companyId, $fileId, self::VERSION, $mode, $total, $uid, $uid, $uid]
+             values (?, ?, 'workers', ?, ?, ?, ?, ?, now(), ?, ?) returning id",
+            [app(CompanyContext::class)->companyId, $fileId, self::VERSION, $mode, $invalid > 0 ? 'validated_with_errors' : 'validated', $total, $uid, $uid, $uid]
         )->id;
         DB::update('update files set entity_id = ? where id = ?', [$id, $fileId]);
 
@@ -214,12 +218,12 @@ class WorkerImport extends Controller
             DB::insert('insert into bulk_import_rows (company_id, bulk_import_id, row_number, payload, status, errors, worker_id, created_by, updated_by) values '.implode(', ', $sql), $bind);
         }
         DB::update(
-            "update bulk_imports set status = ?, ok_rows = ?, error_rows = ?, options = ?::jsonb, finished_at = now(), updated_by = ? where id = ?",
-            [$created + $updated + $terminated === 0 && $failed > 0 ? 'failed' : 'completed', $created + $updated + $terminated, $failed,
+            'update bulk_imports set status = ?, ok_rows = ?, error_rows = ?, options = ?::jsonb, finished_at = now(), updated_by = ? where id = ?',
+            [$created + $updated + $terminated === 0 && $failed > 0 ? 'failed' : ($failed > 0 ? 'completed_with_errors' : 'completed'), $created + $updated + $terminated, $failed,
                 json_encode(['created' => $created, 'updated' => $updated, 'terminated' => $terminated]), $uid, $id]
         );
         try {
-            \App\Modules\NOT\Notify::users([$uid], 'trb.import_finished', 'TRB', $id, 'Importación terminada',
+            Notify::users([$uid], 'trb.import_finished', 'TRB', $id, 'Importación terminada',
                 "Se procesó tu carga de trabajadores: {$created} nuevos, {$updated} actualizados, {$terminated} cesados y {$failed} con error.", '/m/trb?t=workers', 'normal',
                 'trb.import_finished:'.$id, null, true);
         } catch (\Throwable) {
@@ -249,7 +253,7 @@ class WorkerImport extends Controller
         ], ['file.required' => 'Elige el archivo de Excel.', 'file.max' => 'El archivo pesa más de 5 MB.']);
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-        \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube la plantilla en Excel (.xlsx) o CSV.');
+        UploadGuard::spreadsheet($file, 'file', 'Sube la plantilla en Excel (.xlsx) o CSV.');
         $ext = strtolower($file->getClientOriginalExtension());
         try {
             $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());

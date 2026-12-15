@@ -101,5 +101,6 @@
     <td><span>Responsable del SG-SST</span></td>
     <td><span>{{ $company->sst_model === 'committee' ? 'Presidente del Comité SST' : 'Supervisor SST' }}</span></td>
   </tr></table>
+@include('reports._brand')
 </body>
 </html>

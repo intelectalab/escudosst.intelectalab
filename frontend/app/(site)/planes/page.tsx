@@ -8,6 +8,7 @@ import { PlanPricing } from "@/components/site/PlanPricing";
 import { FinalCta, PageHero, SectionTitle } from "@/components/site/Sections";
 import { Icon } from "@/components/ui/Icon";
 import { CATALOG_GROUPS } from "@/lib/plans";
+import { ldJson, plansLd, siteUrl } from "@/lib/seo";
 import { getPricing, getSite } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default async function PlanesPage() {
 
   return (
     <>
+      {pricing.plans.length > 0 && <script type="application/ld+json" dangerouslySetInnerHTML={ldJson(plansLd(pricing.plans, siteUrl(s.primary_domain), s.trade_name || "EscudoSST"))} />}
       <PageHero eyebrow="Planes" title="Elige el plan según el tamaño de tu empresa" text="Cada plan incluye todo lo del anterior. Si tu empresa crece, subes de plan sin perder nada de lo registrado.">
         <p className="mt-6 inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm text-white/85">
           <Icon name="shield" size={16} /> Los rangos de trabajadores son referenciales.

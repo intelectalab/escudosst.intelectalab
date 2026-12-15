@@ -16,7 +16,7 @@ type Rec = { events: { id: string; code: string | null; event_type: string; stat
   man_hours: { id: string; site: string; hours_worked: number; contractor_hours: number | null; source: string | null; validated_at: string | null; validated_by: string | null }[] };
 type Param = { key: string; description: string | null; reference: string | null; default: string | null; value: string | null; own: boolean; own_since: string | null; to_confirm: boolean };
 const EVENT: Record<string, string> = { fatal_accident: "Accidente mortal", disabling_accident: "Accidente incapacitante", minor_accident: "Accidente leve", dangerous_incident: "Incidente peligroso", incident: "Incidente", occupational_disease: "Enfermedad ocupacional" };
-const STATUS: Record<string, string> = { reported: "Reportado", registered: "Registrado", notified: "Notificado", under_investigation: "En investigación", closed: "Cerrado" };
+const STATUS: Record<string, string> = { reported: "Reportado", registered: "Registrado", notified: "Notificado", under_investigation: "En investigación", actions_in_progress: "Acciones en curso", closed: "Cerrado" };
 const n = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("es-PE", { maximumFractionDigits: 2 }));
 
 export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: () => void }) {

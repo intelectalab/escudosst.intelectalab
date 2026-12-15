@@ -95,6 +95,7 @@ Route::middleware('throttle:web-read')->prefix('public')->group(function () {
     Route::get('status', [TrustStatusController::class, 'status']);
     Route::get('newsletter/issues', [NewsletterController::class, 'issues']);
     Route::get('newsletter/issues/{slug}', [NewsletterController::class, 'issue'])->where('slug', '[a-z0-9-]+');
+    Route::get('help/popular', [HelpCenterController::class, 'popular']);
     Route::get('help/categories', [HelpCenterController::class, 'categories']);
     Route::get('help/articles', [HelpCenterController::class, 'articles']);
     Route::get('help/articles/{slug}', [HelpCenterController::class, 'article'])->where('slug', '[a-z0-9-]+');
@@ -227,6 +228,9 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::delete('assets/{kind}', [SiteAssetsController::class, 'destroy'])->whereIn('kind', ['logo', 'logo_dark', 'favicon']);
     Route::get('menu', [SiteMenuController::class, 'show']);
     Route::put('menu', [SiteMenuController::class, 'update']);
+    Route::post('testimonials/{id}/{kind}', [SiteContentController::class, 'testimonialUpload'])->whereUuid('id')->whereIn('kind', ['consent', 'logo', 'company_consent']);
+    Route::get('testimonials/{id}/{kind}', [SiteContentController::class, 'testimonialConsent'])->whereUuid('id')->whereIn('kind', ['consent', 'company_consent']);
+    Route::delete('testimonials/{id}/logo', [SiteContentController::class, 'testimonialRemoveLogo'])->whereUuid('id');
     Route::get('{kind}', [SiteContentController::class, 'index'])->whereIn('kind', ['faqs', 'testimonials', 'products']);
     Route::post('{kind}', [SiteContentController::class, 'store'])->whereIn('kind', ['faqs', 'testimonials', 'products']);
     Route::patch('{kind}/{id}', [SiteContentController::class, 'update'])->whereIn('kind', ['faqs', 'testimonials', 'products'])->whereUuid('id');
@@ -318,6 +322,7 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::patch('partners/referrals/{id}', [PartnersController::class, 'updateReferral'])->whereUuid('id')->middleware('platform.owner');
     Route::get('help', [HelpCenterController::class, 'index']);
     Route::post('help/categories', [HelpCenterController::class, 'storeCategory']);
+    Route::post('help/search-misses/{id}/resolve', [HelpCenterController::class, 'resolveMiss'])->whereUuid('id');
     Route::patch('help/categories/{id}', [HelpCenterController::class, 'updateCategory'])->whereUuid('id');
     Route::delete('help/categories/{id}', [HelpCenterController::class, 'destroyCategory'])->whereUuid('id')->middleware('platform.owner');
     Route::post('help/articles', [HelpCenterController::class, 'storeArticle']);
@@ -352,6 +357,11 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::patch('pages/{id}', [SitePagesController::class, 'update'])->whereUuid('id');
     Route::post('pages/{id}/publish', [SitePagesController::class, 'publish'])->whereUuid('id')->middleware('platform.owner');
     Route::post('pages/{id}/archive', [SitePagesController::class, 'archive'])->whereUuid('id')->middleware('platform.owner');
+    Route::post('pages/{id}/review', [SitePagesController::class, 'review'])->whereUuid('id');
+    Route::post('pages/{id}/schedule', [SitePagesController::class, 'schedule'])->whereUuid('id')->middleware('platform.owner');
+    Route::post('pages/{id}/unschedule', [SitePagesController::class, 'unschedule'])->whereUuid('id')->middleware('platform.owner');
+    Route::get('pages/{id}/versions', [SitePagesController::class, 'versions'])->whereUuid('id');
+    Route::post('pages/{id}/versions/{number}/restore', [SitePagesController::class, 'restore'])->whereUuid('id')->whereNumber('number');
     Route::get('leads', [LeadsController::class, 'index']);
     Route::get('leads/export', [LeadsController::class, 'export'])->middleware('platform.owner');
     Route::post('leads/assign', [LeadsController::class, 'assign'])->middleware('platform.owner');
@@ -360,6 +370,9 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::get('complaints', [ComplaintsController::class, 'index']);
     Route::get('complaints/export', [ComplaintsController::class, 'export'])->middleware('platform.owner');
     Route::get('complaints/{id}', [ComplaintsController::class, 'show'])->whereUuid('id');
+    Route::get('complaints/{id}/answer-file', [ComplaintsController::class, 'answerFile'])->whereUuid('id');
+    Route::delete('complaints/{id}', [ComplaintsController::class, 'destroy'])->whereUuid('id');
+    Route::delete('complaints/{id}/events/{eventId}', [ComplaintsController::class, 'destroy'])->whereUuid('id')->whereUuid('eventId');
     Route::post('complaints/{id}/actions', [ComplaintsController::class, 'act'])->whereUuid('id');
 });
 

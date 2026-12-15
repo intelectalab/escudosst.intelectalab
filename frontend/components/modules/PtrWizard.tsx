@@ -30,6 +30,8 @@ type Data = {
   valid_until: string;
   executors: { id: string; label: string }[];
   watcher: { id: string; label: string } | null;
+  ats_form_id: string;
+  ats_label: string;
   answers: Record<string, Answer>;
   /** Resultado de la revisión de requisitos por trabajador (habilitado o no). */
   enabled: Record<string, boolean>;
@@ -93,7 +95,7 @@ export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
   now.setHours(now.getHours() + 1);
   const initial: Data = {
     permit_type_id: "", type_label: "", validity_hours: null, requires_ats: false, requires_gas: false, checklist: [], site_id: "", site_label: "",
-    location_text: "", work_description: "", valid_from: toLocalInput(now.toISOString()), valid_until: "", executors: [], watcher: null, answers: {}, enabled: {},
+    location_text: "", work_description: "", valid_from: toLocalInput(now.toISOString()), valid_until: "", executors: [], watcher: null, ats_form_id: "", ats_label: "", answers: {}, enabled: {},
   };
 
   const steps: WizardStep<Data>[] = [
@@ -119,7 +121,7 @@ export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
             <ul className="space-y-1 rounded-xl border border-line p-3 text-sm">
               <li>Vigencia máxima: <b>{d.validity_hours ?? 12} horas</b></li>
               <li>Verificaciones previas: <b>{d.checklist.length}</b></li>
-              {d.requires_ats && <li>Exige ATS firmado antes de iniciar</li>}
+              <li>Exige el ATS firmado de la tarea antes de iniciar</li>
               {d.requires_gas && <li>Exige medición de gases antes de iniciar</li>}
             </ul>
           )}
@@ -151,6 +153,12 @@ export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           <FormField label="Fin (opcional)" hint={`Si lo dejas vacío, vence a las ${d.validity_hours ?? 12} horas del inicio.`}>
             <input className="input" type="datetime-local" value={d.valid_until} min={d.valid_from} onChange={(e) => set({ valid_until: e.target.value })} />
           </FormField>
+          {/* SCR-PTR-02: el ATS de la tarea se vincula desde la solicitud (debe estar firmado para iniciar el trabajo). */}
+          <div className="sm:col-span-2">
+            <FormField label="ATS de la tarea" hint="Si aún no está firmado, puedes vincularlo después en el permiso; sin ATS firmado el trabajo no se inicia.">
+              <RefSelect module="PTR" table="work_permits" field="ats_form_id" label="ATS" placeholder="Sin ATS por ahora" value={d.ats_form_id} onChange={(id, label) => set({ ats_form_id: id, ats_label: label })} />
+            </FormField>
+          </div>
         </div>
       ),
     },
@@ -239,14 +247,24 @@ export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           crew,
           valid_from: new Date(d.valid_from).toISOString(),
           ...(d.valid_until ? { valid_until: new Date(d.valid_until).toISOString() } : {}),
+          ...(d.ats_form_id ? { ats_form_id: d.ats_form_id } : {}),
         });
         const id = p.data.id;
         for (const q of d.checklist) {
           const a = d.answers[q.code];
           if (a?.answer) await records.create("PTR", "permit_checks", { work_permit_id: id, check_phase: "pre_start", item_code: q.code, question: q.question, answer: a.answer, comment: a.comment?.trim() || null });
         }
-        await records.update("PTR", "work_permits", id, { status: "pending_approval" });
+        const sent = await records.update("PTR", "work_permits", id, { status: "pending_approval" });
         onDone();
+        // M-PTR §9: si un ejecutante no cumple sus requisitos, el permiso queda «Bloqueado» con el motivo.
+        if ((sent as { data?: { status?: string } })?.data?.status === "blocked") {
+          return (
+            <div className="space-y-3">
+              <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">PETAR {String(p.data.code ?? "")} bloqueado: {String((sent as { data?: { blocked_reason?: string } }).data?.blocked_reason ?? "")}. Regulariza los requisitos y vuelve a solicitar la aprobación desde el permiso.</p>
+              <Link className={BTN_PRIMARY} href={recordsHref("PTR", "work_permits", { open: id })}>Abrir el permiso</Link>
+            </div>
+          );
+        }
         return (
           <div className="space-y-3">
             <p className="rounded-lg bg-ok-soft px-3 py-2 text-sm text-ok">PETAR {String(p.data.code ?? "")} enviado a aprobación. Lo aprueban los responsables de la cadena del tipo de permiso.</p>

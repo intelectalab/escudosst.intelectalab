@@ -89,6 +89,30 @@ export function SimCalendar() {
   );
 }
 
+type Coverage = { types: string[]; min_members: number; sites: { site: string; items: { type: string; state: "ok" | "incomplete" | "missing" }[] }[] };
+
+/** M-SIM RN-SIM-04: brigadas obligatorias por sede (activas, con líder y el mínimo de integrantes). */
+function SimRequired() {
+  const [d, setD] = useState<Coverage | null>(null);
+  useEffect(() => { api<{ data: Coverage }>("/sim/brigade-coverage", { withCompany: true }).then((r) => setD(r.data)).catch(() => setD(null)); }, []);
+  if (!d) return null;
+  if (d.types.length === 0) {
+    return <p className="mb-3 rounded-lg bg-amber-soft p-3 text-xs text-amber-ink">Aún no se configuró qué brigadas son obligatorias en cada sede: lo define el Dueño de la plataforma en Catálogos globales › Parámetros legales («sim_required_brigade_types»).</p>;
+  }
+  const label = { ok: "Completa", incomplete: `Sin líder o con menos de ${d.min_members} integrantes`, missing: "Falta" };
+  return (
+    <div className="mb-3 overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead className="border-b border-line text-muted"><tr><th className="py-1">Sede</th>{d.types.map((t) => <th key={t}>{BRIGADE[t] ?? t}</th>)}</tr></thead>
+        <tbody>{d.sites.map((s) => (
+          <tr key={s.site} className="border-b border-line last:border-0"><td className="py-1 font-semibold">{s.site}</td>
+            {s.items.map((i) => <td key={i.type} className={i.state === "ok" ? "text-ok" : "font-semibold text-bad"}>{label[i.state]}</td>)}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 export function SimBrigades() {
   const [rows, setRows] = useState<Brigade[] | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -98,6 +122,7 @@ export function SimBrigades() {
   if (hidden) return null;
   return (
     <Card title="Brigadas por sede">
+      <SimRequired />
       {!rows ? <p className="text-sm text-muted">Cargando…</p> : rows.length === 0 ? <p className="text-sm text-muted">Aún no hay brigadas registradas.</p> : (
         <div className="grid gap-3 lg:grid-cols-2">
           {rows.map((b) => {

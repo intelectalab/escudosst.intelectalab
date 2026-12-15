@@ -77,6 +77,37 @@ it('el administrador de la consultora asigna y quita consultores en la matriz', 
     expect(DB::selectOne('select status from consultant_assignments where company_id = ? and consultant_user_id = ? order by created_at desc limit 1', [ANDINAS_ID, $esencial])->status)->toBe('ended');
 });
 
+it('el consultor tiene un rol por empresa en la matriz y al quitarlo pierde ese acceso', function () {
+    conxMember(CONX_COMPANY_ID, CORPORATIVO_EMAIL, 'account_admin');
+    conxMember(CONX_COMPANY_ID, ESENCIAL_EMAIL, 'consultant');
+    $admin = authHeaders(tokenFor(CORPORATIVO_EMAIL), CONX_COMPANY_ID);
+    $esencial = conxUser(ESENCIAL_EMAIL);
+    $role = function () use ($esencial) {
+        DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+        $r = DB::selectOne('select r.code, m.status from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.user_id = ?', [ANDINAS_ID, $esencial]);
+        DB::select("select set_config('app.company_id', '', false)");
+
+        return $r;
+    };
+
+    expect(collect($this->getJson('/api/v1/con/assignments', $admin)->assertOk()->json('data.roles'))->pluck('code')->all())->toContain('consultant')->toContain('sst_supervisor')->not->toContain('account_admin');
+    $this->postJson('/api/v1/con/assignments', ['company_id' => ANDINAS_ID, 'user_id' => $esencial, 'assigned' => true, 'role_code' => 'account_admin'], $admin)
+        ->assertStatus(422)->assertJsonValidationErrors('role_code');
+
+    // Asignado como supervisor SST: su membresía en la empresa cliente tiene ese rol.
+    $r = $this->postJson('/api/v1/con/assignments', ['company_id' => ANDINAS_ID, 'user_id' => $esencial, 'assigned' => true, 'role_code' => 'sst_supervisor'], $admin)->assertOk();
+    expect(collect($r->json('data.assignments'))->firstWhere('user_id', $esencial)['role_code'])->toBe('sst_supervisor')
+        ->and($role()->code)->toBe('sst_supervisor');
+    // Cambia a jefe SST.
+    $this->postJson('/api/v1/con/assignments', ['company_id' => ANDINAS_ID, 'user_id' => $esencial, 'assigned' => true, 'role_code' => 'sst_manager'], $admin)->assertOk();
+    expect($role()->code)->toBe('sst_manager');
+    // Quitar la asignación revoca ese acceso; reasignarlo como consultor lo reactiva con ese rol.
+    $this->postJson('/api/v1/con/assignments', ['company_id' => ANDINAS_ID, 'user_id' => $esencial, 'assigned' => false], $admin)->assertOk();
+    expect($role()->status)->toBe('revoked');
+    $this->postJson('/api/v1/con/assignments', ['company_id' => ANDINAS_ID, 'user_id' => $esencial, 'assigned' => true], $admin)->assertOk();
+    expect($role()->code)->toBe('consultant')->and($role()->status)->toBe('active');
+});
+
 it('la empresa cliente ve a su consultora y le quita el acceso', function () {
     conxMember(CONX_COMPANY_ID, CORPORATIVO_EMAIL, 'account_admin');
     conxMember(ANDINAS_ID, ESENCIAL_EMAIL, 'consultant');

@@ -14,7 +14,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class Sensitive
 {
-    public const PATTERN = '/\b(diagn[oó]stico|hipertensi[oó]n|diabetes|embarazo|gestante|VIH|c[aá]ncer|depresi[oó]n)\b/iu';
+    /** RN-IAA-03: diagnósticos, enfermedades, embarazo y resultados de EMO (aptitud con restricciones, pruebas de laboratorio y funcionales). */
+    public const PATTERN = '/\b(diagn[oó]stico|hipertensi[oó]n|diabetes|embarazo|gestante|VIH|c[aá]ncer|depresi[oó]n|ansiedad|tuberculosis|epilepsia|hepatitis|asma'
+        .'|esquizofrenia|bipolar|apto con restricci[oó]n(es)?|no apto|audiometr[ií]a|espirometr[ií]a|colesterol|triglic[eé]ridos|glucosa|presi[oó]n arterial'
+        .'|enfermedad cr[oó]nica|resultados? (del?|de la) (EMO|examen m[eé]dico))\b/iu';
 
     public static function has(string $text, ?string $pattern = null): bool
     {

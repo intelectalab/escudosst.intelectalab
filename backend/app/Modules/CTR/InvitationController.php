@@ -98,6 +98,8 @@ class InvitationController extends Controller
             ], fn ($v) => $v !== null));
             $contractor = (object) ['id' => $row['id'], 'legal_name' => $legal];
             $created = true;
+            // M-CTR §9: el contratista nace «invitado» hasta que empieza a cargar sus documentos.
+            DB::update("update contractors set status = 'invited', invited_at = now() where id = ?", [$row['id']]);
         } else {
             DB::update('update contractors set contact_email = coalesce(contact_email, ?), updated_by = ? where id = ?', [$email, (string) auth()->id(), $contractor->id]);
         }

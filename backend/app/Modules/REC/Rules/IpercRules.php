@@ -4,6 +4,7 @@ namespace App\Modules\REC\Rules;
 
 use App\Modules\IPC\Services\RiskEvaluator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * IPC · Matriz IPERC (docs/modulos/M-IPC.md §8).
@@ -62,7 +63,7 @@ class IpercRules extends RecordRules
                 if ($prev !== null && (float) $b['min'] <= (float) $prev['max']) {
                     $this->fail('level_bands', "Las bandas «{$prev['label']}» y «{$b['label']}» se cruzan.");
                 }
-                $bands[$i]['code'] = trim((string) ($b['code'] ?? '')) ?: \Illuminate\Support\Str::slug($b['label'], '_');
+                $bands[$i]['code'] = trim((string) ($b['code'] ?? '')) ?: Str::slug($b['label'], '_');
                 $prev = $b;
             }
             if (count(array_unique(array_column($bands, 'code'))) !== count($bands)) {
@@ -230,6 +231,19 @@ class IpercRules extends RecordRules
         }
         if (($values['is_existing'] ?? false) === true && ! array_key_exists('status', $values) && $current === null) {
             $values['status'] = 'existing';
+        }
+        // M-IPC §9: propuesto → en implementación → implementado → verificado; un control propuesto se puede rechazar.
+        $to = $values['status'] ?? null;
+        if ($to !== null && $to !== $current?->status) {
+            if ($to === 'rejected' && $current?->status !== 'proposed') {
+                $this->fail('status', 'Solo se rechaza un control propuesto.');
+            }
+            if ($to === 'in_progress' && ! in_array($current?->status, ['proposed', 'implemented'], true)) {
+                $this->fail('status', 'Un control pasa a «En implementación» desde «Propuesto».');
+            }
+            if (in_array($current?->status, ['rejected', 'cancelled'], true)) {
+                $this->fail('status', 'El control está rechazado o cancelado: registra uno nuevo.');
+            }
         }
     }
 

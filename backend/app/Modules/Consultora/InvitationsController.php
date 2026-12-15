@@ -5,6 +5,7 @@ namespace App\Modules\Consultora;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Ruc;
+use App\Core\Support\Sectors;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -41,10 +42,10 @@ class InvitationsController extends Controller
         $con = Consultancy::resolve();
         $this->p()->update("update client_invitations set status = 'expired', updated_at = now() where consultancy_account_id = ? and status = 'sent' and expires_at < now()", [$con->account_id]);
         $rows = $this->p()->select(
-            "select i.id, trim(i.target_ruc) as ruc, i.target_legal_name as legal_name, i.invited_email, i.suggested_plan_code, i.status, i.sent_at, i.expires_at,
+            'select i.id, trim(i.target_ruc) as ruc, i.target_legal_name as legal_name, i.invited_email, i.suggested_plan_code, i.status, i.sent_at, i.expires_at,
                     i.responded_at, i.company_id, coalesce(c.trade_name, c.legal_name) as company_name
                from client_invitations i left join companies c on c.id = i.company_id
-              where i.consultancy_account_id = ? and i.deleted_at is null order by i.sent_at desc limit 100", [$con->account_id]);
+              where i.consultancy_account_id = ? and i.deleted_at is null order by i.sent_at desc limit 100', [$con->account_id]);
 
         return response()->json(['data' => array_map(fn ($r) => (array) $r + ['suggested_plan' => self::PLANS[$r->suggested_plan_code] ?? null], $rows)]);
     }
@@ -164,7 +165,7 @@ class InvitationsController extends Controller
         $d = $request->validate([
             'full_name' => ['required', 'string', 'min:3', 'max:120'],
             'trade_name' => ['nullable', 'string', 'max:160'],
-            'economic_sector' => ['nullable', 'in:'.\App\Core\Support\Sectors::csv()],
+            'economic_sector' => ['nullable', 'in:'.Sectors::csv()],
             'headcount' => ['required', 'integer', 'min:1', 'max:1000000'],
             'phone' => ['nullable', 'string', 'max:30'],
             'accept_legal' => ['accepted'],
@@ -247,31 +248,65 @@ class InvitationsController extends Controller
         if (! $account) {
             throw self::conflict('Tu empresa no trabaja con una consultora.');
         }
-        $this->p()->update('update companies set managed_by_account_id = null, updated_at = now() where id = ?', [$ctx->companyId]);
-        $accounts->withCompany($ctx->companyId, function (ConnectionInterface $db) use ($account, $ctx) {
-            $users = array_column($db->select("select consultant_user_id from consultant_assignments where consultancy_account_id = ? and status = 'active' and deleted_at is null", [$account]), 'consultant_user_id');
-            $db->update("update consultant_assignments set status = 'ended', ends_on = current_date, updated_at = now() where consultancy_account_id = ? and status = 'active'", [$account]);
-            if ($users) {
-                $db->update("update memberships m set status = 'revoked', updated_at = now() from roles r
-                              where r.id = m.role_id and r.code = 'consultant' and m.company_id = ? and m.user_id = any(?::uuid[]) and m.status = 'active'", [$ctx->companyId, '{'.implode(',', $users).'}']);
-            }
-        });
+        $this->endLink($accounts, $ctx->companyId, $account);
         $accounts->audit((string) auth()->id(), 'consultancy_unlinked', 'companies', $ctx->companyId, ['consultancy_account_id' => $account]);
         // M-CON §10 «Vinculación revocada por el cliente»: aviso inmediato al administrador de la consultora.
         $client = $this->p()->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$ctx->companyId])?->n ?? 'Una empresa cliente';
         foreach ($this->p()->select('select id from companies where account_id = ? and deleted_at is null', [$account]) as $own) {
-            $accounts->withCompany($own->id, function (ConnectionInterface $db) use ($own, $client, $ctx) {
-                foreach ($db->select("select m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'account_admin'", [$own->id]) as $a) {
-                    $db->insert(
-                        "insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
-                         values (?, 'con.link_revoked', 'CON', ?, ?, 'Una empresa quitó el acceso', ?, '/m/con', 'high', ?)",
-                        [$own->id, $ctx->companyId, $a->user_id, "{$client} quitó el acceso a tu consultora. Sus datos quedan en la empresa.", 'con.link_revoked:'.$ctx->companyId.':'.$a->user_id.':'.time()]
-                    );
-                }
-            });
+            $this->notifyAdmins($accounts, $own->id, 'con.link_revoked', $ctx->companyId, 'Una empresa quitó el acceso',
+                "{$client} quitó el acceso a tu consultora. Sus datos quedan en la empresa.", '/m/con');
         }
 
         return response()->json(['data' => ['status' => 'unlinked']]);
+    }
+
+    /**
+     * SCR-CON-03: la consultora desvincula a un cliente (solo su administrador de cuenta). La empresa cliente conserva sus datos
+     * y deja de verse en el panel; los consultores pierden el acceso y el administrador del cliente recibe el aviso.
+     */
+    public function unlinkClient(string $company, AccountsService $accounts): JsonResponse
+    {
+        $con = Consultancy::resolve();
+        if (! $con->is_admin) {
+            throw ApiProblem::forbidden('Desvincular un cliente lo hace el administrador de la cuenta de la consultora.');
+        }
+        $c = $this->p()->selectOne('select id, coalesce(trade_name, legal_name) as n from companies where id = ? and managed_by_account_id = ? and deleted_at is null', [$company, $con->account_id])
+            ?? throw ApiProblem::notFound('Esa empresa no es cliente de tu consultora.');
+        $this->endLink($accounts, $c->id, $con->account_id);
+        $accounts->audit((string) auth()->id(), 'consultancy_client_unlinked', 'companies', $c->id, ['consultancy_account_id' => $con->account_id]);
+        $this->notifyAdmins($accounts, $c->id, 'con.link_revoked', $c->id, 'La consultora terminó la vinculación',
+            "{$con->name} dejó de gestionar tu empresa. Tus datos quedan en la empresa.", '/m/dsh');
+
+        return response()->json(['data' => ['status' => 'unlinked']]);
+    }
+
+    /** Termina la vinculación: la empresa deja de estar gestionada, se cierran las asignaciones y se revocan los accesos de consultor. */
+    private function endLink(AccountsService $accounts, string $companyId, string $account): void
+    {
+        $this->p()->update('update companies set managed_by_account_id = null, updated_at = now() where id = ?', [$companyId]);
+        $accounts->withCompany($companyId, function (ConnectionInterface $db) use ($account, $companyId) {
+            $rows = $db->select("select consultant_user_id, role_code from consultant_assignments where consultancy_account_id = ? and status = 'active' and deleted_at is null", [$account]);
+            $db->update("update consultant_assignments set status = 'ended', ends_on = current_date, updated_at = now() where consultancy_account_id = ? and status = 'active'", [$account]);
+            // Se revoca el acceso que dio la consultora: el rol consultor o el rol que tenía en su asignación (SCR-CON-04).
+            foreach ($rows as $r) {
+                $db->update("update memberships m set status = 'revoked', updated_at = now() from roles r
+                              where r.id = m.role_id and r.code in ('consultant', ?) and m.company_id = ? and m.user_id = ? and m.status = 'active'", [$r->role_code, $companyId, $r->consultant_user_id]);
+            }
+        });
+    }
+
+    /** Aviso inmediato (prioridad alta) a los administradores de cuenta activos de una empresa. */
+    private function notifyAdmins(AccountsService $accounts, string $companyId, string $event, string $subject, string $title, string $body, string $link): void
+    {
+        $accounts->withCompany($companyId, function (ConnectionInterface $db) use ($companyId, $event, $subject, $title, $body, $link) {
+            foreach ($db->select("select m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'account_admin'", [$companyId]) as $a) {
+                $db->insert(
+                    "insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
+                     values (?, ?, 'CON', ?, ?, ?, ?, ?, 'high', ?)",
+                    [$companyId, $event, $subject, $a->user_id, $title, $body, $link, $event.':'.$subject.':'.$a->user_id.':'.time()]
+                );
+            }
+        });
     }
 
     private function byToken(string $token): object

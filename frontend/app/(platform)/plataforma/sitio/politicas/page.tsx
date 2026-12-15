@@ -22,7 +22,7 @@ type Version = {
   id: string;
   version_number: number;
   version_label: string;
-  status: "draft" | "approved" | "published" | "superseded";
+  status: "draft" | "approved" | "scheduled" | "published" | "superseded";
   content: string;
   summary_of_changes: string | null;
   effective_from: string | null;
@@ -38,7 +38,8 @@ const APPLIES: Record<string, string> = { all: "Todos", customers: "Clientes", v
 const STATUS: Record<string, { label: string; tone: "ok" | "amber" | "na" | "brand" }> = {
   draft: { label: "Borrador", tone: "amber" },
   approved: { label: "Aprobado", tone: "brand" },
-  published: { label: "Publicado", tone: "ok" },
+  scheduled: { label: "Programado", tone: "brand" },
+  published: { label: "Vigente", tone: "ok" },
   superseded: { label: "Reemplazado", tone: "na" },
 };
 
@@ -129,6 +130,9 @@ export default function PoliticasPage() {
                       </span>
                       <span className="flex flex-wrap justify-end gap-1.5">
                         {current && <Chip tone="ok" dot>{`Vigente ${current.version_label}`}</Chip>}
+                        {d.versions.filter((v) => v.status === "scheduled").map((v) => (
+                          <Chip key={v.id} tone="brand" dot>{`${v.version_label} rige el ${v.effective_from ? new Date(v.effective_from).toLocaleDateString("es-PE", { timeZone: "America/Lima" }) : "—"}`}</Chip>
+                        ))}
                         {draft && <Chip tone="amber" dot>{`Borrador ${draft.version_label}`}</Chip>}
                       </span>
                     </div>
@@ -478,7 +482,7 @@ function PublishModal({
           </p>
         )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="Rige desde (opcional)" hint="Vacío: desde ahora." error={errors.effective_from?.[0]}>
+          <FormField label="Rige desde (opcional)" hint="Vacío: desde ahora. Con una fecha futura queda «Programado» y la versión vigente sigue hasta ese día." error={errors.effective_from?.[0]}>
             <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           </FormField>
           <SwitchRow label="Pedir aceptarla otra vez" hint="Los usuarios la aceptan de nuevo al entrar." checked={reaccept} onChange={setReaccept} />

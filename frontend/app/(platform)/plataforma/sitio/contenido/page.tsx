@@ -1,16 +1,21 @@
 "use client";
 
 // Sitio web › Contenido (SCR-WEB-23): preguntas frecuentes, testimonios y otros productos del grupo.
-// Lo publicado/aprobado/visible se ve en el sitio en menos de un minuto.
+// Lo publicado/visible se ve en el sitio en menos de un minuto. Testimonios (M-WEB §9): borrador → por aprobar → aprobado →
+// publicado → retirado; por aprobar → rechazado. Por aprobar exige el consentimiento adjunto (salvo «ejemplo») y, si lleva el
+// logo de la empresa, también el consentimiento de la empresa (RN-WEB-12).
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader } from "@/components/ui/Display";
 import { ChoiceCards, FormField, FormSection, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
-import { api, ApiError } from "@/lib/api";
+import { api, API_URL, ApiError } from "@/lib/api";
+import { downloadFile } from "@/lib/records";
+import { session } from "@/lib/session";
+import { assetUrl } from "@/lib/site";
 import { FAQ_TOPICS, topicName } from "@/lib/faq";
 
 type Kind = "faqs" | "testimonials" | "products";
@@ -27,9 +32,27 @@ const STATUS: Record<string, [string, ChipTone]> = {
   draft: ["Borrador", "amber"],
   published: ["Publicada", "ok"],
   archived: ["Archivada", "na"],
-  pending: ["Por aprobar", "amber"],
-  approved: ["Publicado", "ok"],
-  hidden: ["Oculto", "na"],
+  pending_approval: ["Por aprobar", "amber"],
+  approved: ["Aprobado", "brand"],
+  withdrawn: ["Retirado", "na"],
+  rejected: ["Rechazado", "bad"],
+};
+// Transiciones del testimonio (M-WEB §9): a qué estados se puede pasar desde cada uno.
+const T_NEXT: Record<string, string[]> = {
+  draft: ["draft", "pending_approval"],
+  pending_approval: ["pending_approval", "draft", "approved", "rejected"],
+  approved: ["approved", "published", "withdrawn"],
+  published: ["published", "withdrawn"],
+  withdrawn: ["withdrawn", "draft"],
+  rejected: ["rejected", "draft"],
+};
+const T_LABEL: Record<string, [string, string]> = {
+  draft: ["Borrador", "Solo en el panel."],
+  pending_approval: ["Enviar a aprobación", "Lo aprueba el dueño."],
+  approved: ["Aprobar", "Listo para publicar."],
+  published: ["Publicar", "Se ve en el sitio."],
+  withdrawn: ["Retirar", "Deja de verse."],
+  rejected: ["Rechazar", "Con motivo."],
 };
 
 export default function ContenidoPage() {
@@ -133,7 +156,7 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
     kind === "faqs"
       ? { topic: "general", question: "", answer: "", status: "published", sort_order: 0 }
       : kind === "testimonials"
-        ? { author_name: "", author_role: "", company_name: "", quote: "", rating: null, publication_consent: false, consent_evidence: "", is_example: false, status: "pending", sort_order: 0 }
+        ? { author_name: "", author_role: "", company_name: "", quote: "", rating: null, publication_consent: false, consent_evidence: "", is_example: false, status: "draft", rejected_reason: "", sort_order: 0 }
         : { name: "", description: "", url: "", is_visible: true, sort_order: 0 };
   const [f, setF] = useState<Record<string, unknown>>(() => (row ? Object.fromEntries(Object.keys(init).map((k) => [k, row[k] ?? init[k]])) : init));
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -258,17 +281,25 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
                 </FormField>
               )}
               <SwitchRow label="Es un ejemplo" hint="Testimonio de muestra: el sitio lo rotula «Ejemplo»." checked={!!f.is_example} onChange={(v) => set("is_example", v)} />
+              {row ? (
+                <TestimonialFiles row={row} onError={setError} />
+              ) : (
+                <p className="rounded-lg bg-bg px-3 py-2 text-xs text-muted">Guarda el testimonio como borrador para adjuntar el consentimiento del autor (y el de la empresa si usas su logo).</p>
+              )}
               <ChoiceCards
                 label="Estado"
                 value={str("status")}
                 onChange={(v) => set("status", v)}
                 columns={3}
-                options={[
-                  { value: "approved", title: "Publicar", detail: "Se ve en el sitio.", disabled: !f.publication_consent && !f.is_example },
-                  { value: "pending", title: "Por aprobar", detail: "Solo en el panel." },
-                  { value: "hidden", title: "Oculto", detail: "No se muestra." },
-                ]}
+                options={(T_NEXT[String(row?.status ?? "draft")] ?? ["draft", "pending_approval"])
+                  .filter((k) => row || ["draft", "pending_approval"].includes(k))
+                  .map((k) => ({ value: k, title: k === String(row?.status ?? "draft") ? STATUS[k][0] : T_LABEL[k][0], detail: T_LABEL[k][1] }))}
               />
+              {str("status") === "rejected" && (
+                <FormField label="Motivo del rechazo" error={err("rejected_reason")}>
+                  <input className="input" maxLength={300} value={str("rejected_reason")} onChange={(e) => set("rejected_reason", e.target.value)} />
+                </FormField>
+              )}
               {err("status") && <p className="text-xs font-medium text-bad">● {err("status")}</p>}
             </FormSection>
           </>
@@ -290,5 +321,111 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
         )}
       </form>
     </Modal>
+  );
+}
+
+/** SCR-WEB-23: consentimiento del autor (archivo), logo de la empresa y consentimiento de la empresa. */
+function TestimonialFiles({ row, onError }: { row: Row; onError: (m: string | null) => void }) {
+  const [r, setR] = useState(row);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function upload(kind: "consent" | "logo" | "company_consent", file: File) {
+    setBusy(kind);
+    onError(null);
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await fetch(`${API_URL}/api/v1/internal/site/testimonials/${row.id}/${kind}`, {
+        method: "POST",
+        headers: { Accept: "application/json", Authorization: `Bearer ${session.getToken()}` },
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.errors?.file?.[0] ?? json.detail ?? "No se pudo subir el archivo.");
+      const col = { consent: "consent_file_id", logo: "company_logo_file_id", company_consent: "company_consent_file_id" }[kind];
+      setR((x) => ({ ...x, [col]: json.data.id, ...(kind === "consent" ? { publication_consent: true } : {}) }));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "No se pudo subir el archivo.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeLogo() {
+    setBusy("logo");
+    try {
+      await api(`/internal/site/testimonials/${row.id}/logo`, { method: "DELETE" });
+      setR((x) => ({ ...x, company_logo_file_id: null }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const fromApp = !r.consent_file_id && !!r.consent_given_at;
+  return (
+    <div className="space-y-3 rounded-xl border border-line p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm">
+          <b>Consentimiento del autor</b>
+          <span className="block text-xs text-muted">
+            {r.consent_file_id ? "Adjunto." : fromApp ? "Dado en la aplicación por el administrador de la cuenta." : "Falta: adjunta el PDF o la foto del permiso firmado."}
+          </span>
+        </span>
+        <span className="flex gap-2">
+          {!!r.consent_file_id && <Button size="sm" variant="ghost" icon="download" onClick={() => downloadFile(`/internal/site/testimonials/${row.id}/consent`, "consentimiento-autor")}>Descargar</Button>}
+          <FilePick label={r.consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "consent"} onPick={(f) => upload("consent", f)} />
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-3 text-sm">
+          {r.company_logo_file_id ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={assetUrl(String(r.company_logo_file_id)) ?? ""} alt="Logo de la empresa" className="h-8 w-auto max-w-[6rem] object-contain" />
+          ) : null}
+          <span>
+            <b>Logo de la empresa (opcional)</b>
+            <span className="block text-xs text-muted">Con logo se pide también el consentimiento de la empresa.</span>
+          </span>
+        </span>
+        <span className="flex gap-2">
+          {!!r.company_logo_file_id && <Button size="sm" variant="ghost" loading={busy === "logo"} onClick={removeLogo}>Quitar</Button>}
+          <FilePick label={r.company_logo_file_id ? "Cambiar" : "Subir logo"} accept="image/png,image/jpeg,image/webp" busy={busy === "logo"} onPick={(f) => upload("logo", f)} />
+        </span>
+      </div>
+      {!!r.company_logo_file_id && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm">
+            <b>Consentimiento de la empresa</b>
+            <span className="block text-xs text-muted">{r.company_consent_file_id ? "Adjunto." : "Falta: sin él no se puede aprobar con el logo."}</span>
+          </span>
+          <span className="flex gap-2">
+            {!!r.company_consent_file_id && <Button size="sm" variant="ghost" icon="download" onClick={() => downloadFile(`/internal/site/testimonials/${row.id}/company_consent`, "consentimiento-empresa")}>Descargar</Button>}
+            <FilePick label={r.company_consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "company_consent"} onPick={(f) => upload("company_consent", f)} />
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilePick({ label, accept, busy, onPick }: { label: string; accept: string; busy: boolean; onPick: (f: File) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={ref}
+        type="file"
+        accept={accept}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+          e.target.value = "";
+        }}
+      />
+      <Button size="sm" variant="soft" icon="plus" loading={busy} onClick={() => ref.current?.click()}>
+        {label}
+      </Button>
+    </>
   );
 }

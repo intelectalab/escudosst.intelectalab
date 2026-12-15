@@ -15,7 +15,7 @@ export type Block =
 
 export type BlockType = Block["type"];
 
-export type PublicPage = { slug: string; page_type: string; title: string; summary: string | null; blocks: Block[]; whatsapp_message?: string | null; seo?: { meta_title?: string; meta_description?: string; noindex?: boolean } };
+export type PublicPage = { slug: string; page_type: string; title: string; summary: string | null; blocks: Block[]; whatsapp_message?: string | null; seo?: { meta_title?: string; meta_description?: string; noindex?: boolean; canonical_url?: string | null; og_image_file_id?: string | null } };
 
 export type PageType = "sector" | "product" | "landing" | "comparison" | "campaign";
 

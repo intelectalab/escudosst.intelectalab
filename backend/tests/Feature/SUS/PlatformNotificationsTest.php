@@ -16,7 +16,7 @@ afterEach(function () {
 
 it('cuenta los testimonios por aprobar y lleva a su pantalla', function () {
     $before = collect($this->getJson('/api/v1/internal/notifications', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk()->json('data'))->firstWhere('key', 'testimonials_pending')['count'] ?? 0;
-    DB::connection('platform')->table('site_testimonials')->insert(['author_name' => 'Prueba', 'quote' => 'Un testimonio de prueba para avisos.', 'status' => 'pending']);
+    DB::connection('platform')->table('site_testimonials')->insert(['author_name' => 'Prueba', 'quote' => 'Un testimonio de prueba para avisos.', 'status' => 'pending_approval']);
 
     $item = collect($this->getJson('/api/v1/internal/notifications', authHeaders(tokenFor(ADMIN_EMAIL)))->json('data'))->firstWhere('key', 'testimonials_pending');
     expect($item['count'])->toBe($before + 1)->and($item['href'])->toBe('/plataforma/sitio/contenido');

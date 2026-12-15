@@ -46,11 +46,12 @@ it('protege los descansos médicos del Jefe SST', function () {
 
 it('acredita al contratista solo con sus requisitos obligatorios aprobados y vigentes', function () {
     $h = pp();
-    $c = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => '20123456789', 'legal_name' => 'Montajes del Sur SAC', 'risk_level' => 'high'], $h)->assertCreated()->json('data.id');
+    $c = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests('2012345678'), 'legal_name' => 'Montajes del Sur SAC', 'risk_level' => 'high'], $h)->assertCreated()->json('data.id');
     $req = $this->postJson('/api/v1/records/CTR/contractor_requirements', ['applies_to' => 'company', 'requirement_code' => 'SCTR', 'name' => 'Póliza SCTR', 'is_mandatory' => true], $h)
         ->assertCreated()->json('data.id');
-    $this->postJson('/api/v1/records/CTR/contractor_workers', ['contractor_id' => $c, 'document_number' => '93939393', 'first_name' => 'Raúl', 'paternal_last_name' => 'Gómez'], $h)
-        ->assertCreated()->assertJsonPath('data.document_last4', '9393');
+    $raul = $this->postJson('/api/v1/records/CTR/contractor_workers', ['contractor_id' => $c, 'document_number' => '93939393', 'first_name' => 'Raúl', 'paternal_last_name' => 'Gómez'], $h)
+        ->assertCreated()->assertJsonPath('data.document_last4', '9393')->json('data.id');
+    sctrForContractorWorkerTests(HUAYLAS_ID, $raul);   // RN-CTR-08: su SCTR registrado en SCT
     $this->postJson('/api/v1/records/CTR/contractor_workers', ['contractor_id' => $c, 'document_number' => '93939393', 'first_name' => 'Otro', 'paternal_last_name' => 'X'], $h)
         ->assertStatus(422);
 

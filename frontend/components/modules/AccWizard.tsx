@@ -216,7 +216,7 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           {d.person === "worker" && (
             <>
               <FormField label="Trabajador afectado">
-                <RefSelect module="ACC" table="event_people" field="worker_id" label="Trabajador afectado" value={d.worker_id} onChange={(id, label) => set({ worker_id: id, worker_label: label })} />
+                <RefSelect module="ACC" table="event_people" field="worker_id" label="Trabajador afectado" searchPlaceholder="Nombre, DNI, N.º o QR del fotocheck" value={d.worker_id} onChange={(id, label) => set({ worker_id: id, worker_label: label })} />
               </FormField>
               {d.worker_id && <WorkerCard id={d.worker_id} />}
             </>

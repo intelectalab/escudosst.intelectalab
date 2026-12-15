@@ -45,9 +45,10 @@ class WhiteLabelController extends Controller
             'logo' => ['nullable', 'string', 'max:450000'],
             'remove_logo' => ['boolean'],
             'pdf_footer_text' => ['nullable', 'string', 'max:200'],
+            'email_sender_name' => ['nullable', 'string', 'max:60', 'not_regex:/[<>"@\r\n]/'],
             'show_powered_by' => ['boolean'],
             'active' => ['boolean'],
-        ], ['brand_name.required' => 'Escribe el nombre de tu consultora.', '*.regex' => 'El color debe ser como #1F7FD1.']);
+        ], ['brand_name.required' => 'Escribe el nombre de tu consultora.', 'email_sender_name.not_regex' => 'El nombre del remitente no lleva correos ni símbolos < > " @.', '*.regex' => 'El color debe ser como #1F7FD1.']);
         $account = $this->account();
         $current = $this->db()->selectOne('select * from white_label_settings where account_id = ? and deleted_at is null', [$account]);
         $key = $current?->logo_file_key;
@@ -59,16 +60,16 @@ class WhiteLabelController extends Controller
         } elseif (! empty($d['remove_logo'])) {
             $key = null;
         }
-        $values = [$d['brand_name'], $key, $d['primary_color'] ?? null, $d['secondary_color'] ?? null, $d['pdf_footer_text'] ?? null,
+        $values = [$d['brand_name'], $key, $d['primary_color'] ?? null, $d['secondary_color'] ?? null, $d['pdf_footer_text'] ?? null, $d['email_sender_name'] ?? null,
             ($d['show_powered_by'] ?? true) ? 'true' : 'false', ($d['active'] ?? false) ? 'active' : 'draft', (string) auth()->id()];
         if ($current) {
-            $this->db()->update('update white_label_settings set brand_name = ?, logo_file_key = ?, primary_color = ?, secondary_color = ?, pdf_footer_text = ?, show_powered_by = ?, status = ?, updated_by = ?, updated_at = now() where id = ?',
+            $this->db()->update('update white_label_settings set brand_name = ?, logo_file_key = ?, primary_color = ?, secondary_color = ?, pdf_footer_text = ?, email_sender_name = ?, show_powered_by = ?, status = ?, updated_by = ?, updated_at = now() where id = ?',
                 [...$values, $current->id]);
         } else {
-            $this->db()->insert('insert into white_label_settings (account_id, brand_name, logo_file_key, primary_color, secondary_color, pdf_footer_text, show_powered_by, status, updated_by, created_by)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$account, ...$values, (string) auth()->id()]);
+            $this->db()->insert('insert into white_label_settings (account_id, brand_name, logo_file_key, primary_color, secondary_color, pdf_footer_text, email_sender_name, show_powered_by, status, updated_by, created_by)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$account, ...$values, (string) auth()->id()]);
         }
-        $accounts->audit((string) auth()->id(), 'white_label_updated', 'white_label_settings', null, ['status' => $values[6]]);
+        $accounts->audit((string) auth()->id(), 'white_label_updated', 'white_label_settings', null, ['status' => $values[7]]);
 
         return $this->show();
     }
@@ -172,7 +173,7 @@ class WhiteLabelController extends Controller
         }
 
         return ['custom_domain' => $w->custom_domain ?? null, 'domain_verified_at' => $w->domain_verified_at ?? null, 'brand_name' => $w->brand_name, 'logo' => $logo, 'primary_color' => $w->primary_color ? trim($w->primary_color) : null, 'secondary_color' => $w->secondary_color ? trim($w->secondary_color) : null,
-            'pdf_footer_text' => $w->pdf_footer_text, 'show_powered_by' => (bool) $w->show_powered_by, 'active' => $w->status === 'active'];
+            'pdf_footer_text' => $w->pdf_footer_text, 'email_sender_name' => $w->email_sender_name, 'show_powered_by' => (bool) $w->show_powered_by, 'active' => $w->status === 'active'];
     }
 
     /** La marca se lee y guarda con la conexión de la plataforma, siempre limitada a la cuenta de la empresa activa. */

@@ -99,7 +99,7 @@ export const soles = (n: number) => `S/ ${n.toLocaleString("es-PE", { maximumFra
 export const getModules = () => get<PublicModule[]>("modules", []);
 
 export type Faq = { topic: string; question: string; answer: string };
-export type Testimonial = { author_name: string; author_role: string | null; company_name: string | null; quote: string; rating: number | null; is_example: boolean };
+export type Testimonial = { author_name: string; author_role: string | null; company_name: string | null; quote: string; rating: number | null; is_example: boolean; company_logo_file_id?: string | null };
 export const getFaqs = () => get<Faq[]>("faqs", []);
 export const getTestimonials = () => get<Testimonial[]>("testimonials", []);
 

@@ -145,7 +145,7 @@ it('solicita la acreditación desde el portal sin ver datos de la empresa princi
 
 it('el contratista solo ve y registra lo de su propia empresa en el motor de registros', function () {
     // Otro contratista de la misma empresa principal.
-    $other = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => '20555666771', 'legal_name' => 'Otra Contratista SAC'], ctrH())->assertCreated()->json('data.id');
+    $other = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests('2055566677'), 'legal_name' => 'Otra Contratista SAC'], ctrH())->assertCreated()->json('data.id');
     [$cid, $ch] = ctrInviteAndLogin();
     app('auth')->forgetGuards();
 
@@ -153,5 +153,5 @@ it('el contratista solo ve y registra lo de su propia empresa en el motor de reg
     expect($ids)->toBe([$cid]);
     $this->getJson("/api/v1/records/CTR/contractors/{$other}", $ch())->assertNotFound();
     // No crea contratistas ni registra trabajadores para otro contratista.
-    $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => '20555666772', 'legal_name' => 'Nueva SAC'], $ch())->assertStatus(403);
+    $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests('2055566678'), 'legal_name' => 'Nueva SAC'], $ch())->assertStatus(403);
 });

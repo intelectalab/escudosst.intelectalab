@@ -274,6 +274,8 @@ final class InspectionService
     /** RN-INS-03: un ítem crítico que no cumple avisa de inmediato al jefe SST (y al supervisor SST). */
     private function notifyCritical(object $i): void
     {
+        // RN-INS-03: la inspección queda marcada como crítica (se ve en la lista y en el tablero).
+        DB::update('update inspections set is_critical = true where id = ? and not is_critical', [$i->id]);
         $users = DB::select(
             "select distinct m.user_id from memberships m join roles r on r.id = m.role_id
               where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) in ('sst_manager', 'sst_supervisor')

@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { records, recordsHref, type RecordRow } from "@/lib/records";
+import { records, recordsHref, uploadFile, type RecordRow } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { RefSelect } from "./RefSelect";
@@ -17,7 +17,7 @@ import { errorText, SummaryRow, Wizard, type WizardStep } from "./Wizard";
 
 type Result = "compliant" | "partial" | "non_compliant" | "not_applicable";
 type Item = { id: string; code: string; line: string; lineName: string; question: string; legal: string };
-type Answer = { result?: Result; notes?: string };
+type Answer = { result?: Result; notes?: string; file?: string };
 type Data = {
   assessment_id: string;
   title: string;
@@ -85,6 +85,42 @@ async function saveAnswers(d: Data, ids: string[]): Promise<Record<string, strin
   return saved;
 }
 
+/** SCR-LBA-02: archivo de evidencia del ítem (se sube y se guarda en el ítem al elegirlo). */
+function EvidenceFile({ itemId, name, onDone }: { itemId: string; name?: string; onDone: (name: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+      <label className="cursor-pointer rounded-lg border border-line px-2 py-1 font-semibold text-brand hover:border-brand">
+        {busy ? "Subiendo…" : name ? "Cambiar archivo de evidencia" : "Adjuntar archivo de evidencia"}
+        <input
+          type="file"
+          className="sr-only"
+          disabled={busy}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            setBusy(true);
+            setError("");
+            try {
+              const u = await uploadFile(f, "LBA");
+              await records.update("LBA", "baseline_items", itemId, { evidence_file_id: u.id });
+              onDone(u.original_name);
+            } catch (x) {
+              setError(errorText(x));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </label>
+      {name && <span className="text-ok">✓ {name}</span>}
+      {error && <span role="alert" className="text-bad">{error}</span>}
+    </div>
+  );
+}
+
 export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const initial: Data = { assessment_id: "", title: `Línea base ${new Date().getFullYear()}`, assessment_on: today(), site_id: "", site_label: "", items: [], answers: {}, saved: {} };
 
@@ -126,7 +162,7 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           const saved = { ...x.saved };
           for (const r of rows) {
             if (r.result && r.result !== "pending" && !answers[r.id]?.result) {
-              answers[r.id] = { result: r.result as Result, notes: String(r.evidence_notes ?? "") };
+              answers[r.id] = { result: r.result as Result, notes: String(r.evidence_notes ?? ""), file: r.evidence_file_id ? "Archivo adjunto" : undefined };
               saved[r.id] = `${r.result}|${r.evidence_notes ?? ""}`;
             }
           }
@@ -174,6 +210,7 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
                       onChange={(e) => put({ notes: e.target.value })}
                       aria-label="Nota de evidencia"
                     />
+                    <EvidenceFile itemId={i.id} name={a.file} onDone={(file) => put({ file })} />
                   </li>
                 );
               })}

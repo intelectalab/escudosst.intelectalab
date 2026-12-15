@@ -109,6 +109,26 @@ export function TemplateVersion({ row, onChanged }: { row: RecordRow; onChanged:
   );
 }
 
+/** M-PCA RN-PCA-06: el programa de capacitación aprobado se cambia con una nueva versión en borrador. */
+export function TrainingProgramVersion({ row, onChanged }: { row: RecordRow; onChanged: () => void }) {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const go = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ data: { version_number: number } }>(`/pca/programs/${row.id}/new-version`, { method: "POST", withCompany: true });
+      setMsg({ ok: true, text: `Se creó la versión ${r.data.version_number} en borrador con los mismos temas. Cámbiala y apruébala; al aprobarse, esta versión se cierra.` });
+      onChanged();
+    } catch (e) { setMsg({ ok: false, text: err(e) }); }
+  };
+  return (
+    <div className="space-y-1 text-sm">
+      <button type="button" onClick={go} className="rounded-lg border border-line px-3 py-1.5 font-semibold text-brand hover:border-brand">Crear nueva versión del programa</button>
+      <p className="text-xs text-muted">El programa aprobado no se modifica: los cambios van en la nueva versión.</p>
+      {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
+    </div>
+  );
+}
+
 export function PermitQr({ row }: { row: RecordRow }) {
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/m/ptr/ver/${row.id}`;
   if (!link) return null;

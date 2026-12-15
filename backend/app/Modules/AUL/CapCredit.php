@@ -16,7 +16,7 @@ final class CapCredit
     /** @return string|null id de la asistencia (nueva o la que ya existía), o null si no corresponde */
     public static function attendance(string $enrollmentId): ?string
     {
-        $e = DB::selectOne("select id, company_id, course_id, worker_id, contractor_worker_id, completed_at, status from course_enrollments where id = ? and deleted_at is null", [$enrollmentId]);
+        $e = DB::selectOne('select id, company_id, course_id, worker_id, contractor_worker_id, completed_at, status, active_seconds_total from course_enrollments where id = ? and deleted_at is null', [$enrollmentId]);
         if (! $e || $e->status !== 'completed' || (! $e->worker_id && ! $e->contractor_worker_id)) {
             return null;
         }
@@ -47,8 +47,10 @@ final class CapCredit
         }
 
         return DB::selectOne(
-            "insert into training_attendances (company_id, session_id, {$col}, attended, check_in_at, check_in_method, hours, idempotency_key, created_by)
-             values (?, ?, ?, true, coalesce(?::timestamptz, now()), 'virtual', ?, ?, ?) returning id",
-            [$e->company_id, $session, $person, $e->completed_at, $training->hours, $key, auth()->id() ? (string) auth()->id() : null])->id;
+            "insert into training_attendances (company_id, session_id, {$col}, attended, check_in_at, check_in_method, hours, idempotency_key, created_by,
+                                               source, course_enrollment_id, active_minutes)
+             values (?, ?, ?, true, coalesce(?::timestamptz, now()), 'virtual', ?, ?, ?, 'aula', ?, ?) returning id",
+            [$e->company_id, $session, $person, $e->completed_at, $training->hours, $key, auth()->id() ? (string) auth()->id() : null,
+                $e->id, (int) round(((int) $e->active_seconds_total) / 60)])->id;   // RN-AUL-18 / RN-CAP-04: minutos activos y origen «aula»
     }
 }

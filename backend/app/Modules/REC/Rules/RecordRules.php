@@ -96,6 +96,7 @@ abstract class RecordRules
         'fitness_status' => PeopleRules::class,
         'medical_exam_orders' => PeopleRules::class,
         'absences' => PeopleRules::class,
+        'contractors' => PeopleRules::class,
         'contractor_workers' => PeopleRules::class,
         'contractor_documents' => PeopleRules::class,
         'contractor_accreditations' => PeopleRules::class,

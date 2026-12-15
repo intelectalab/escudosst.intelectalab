@@ -492,7 +492,7 @@ components:
       type: object
       required: [event, id, table, occurred_at]
       properties:
-        event: { type: string, enum: [event.created, action.created, action.verified, inspection.completed, report.received, worker.created, training.certificate_issued, credential.status_changed, webhook.test] }
+        event: { type: string, enum: [event.created, action.created, action.verified, inspection.completed, report.received, worker.created, worker.terminated, worker.position_changed, training.certificate_issued, credential.status_changed, webhook.test] }
         id: { type: string, format: uuid, description: ID del registro }
         table: { type: string, example: sst_events }
         occurred_at: { type: string, format: date-time }
@@ -525,6 +525,12 @@ x-webhooks:
       payload: { $ref: '#/components/schemas/WebhookEvent' }
     worker.created:
       summary: 'Se dio de alta un trabajador'
+      payload: { $ref: '#/components/schemas/WebhookEvent' }
+    worker.terminated:
+      summary: 'Se registró el cese de un trabajador'
+      payload: { $ref: '#/components/schemas/WebhookEvent' }
+    worker.position_changed:
+      summary: 'Cambió el puesto de un trabajador'
       payload: { $ref: '#/components/schemas/WebhookEvent' }
     training.certificate_issued:
       summary: 'Se emitió (validó) un certificado de capacitación'

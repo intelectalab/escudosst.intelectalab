@@ -17,6 +17,7 @@ export function RefSelect({
   placeholder = "Elige una opción",
   label,
   exclude = [],
+  searchPlaceholder = "Buscar…",
 }: {
   module: string;
   table: string;
@@ -26,6 +27,7 @@ export function RefSelect({
   placeholder?: string;
   label: string;
   exclude?: string[];
+  searchPlaceholder?: string;
 }) {
   const [q, setQ] = useState("");
   const [opts, setOpts] = useState<RefOption[] | null>(null);
@@ -49,7 +51,7 @@ export function RefSelect({
   return (
     <div className="space-y-1.5">
       {many && (
-        <input className="input" type="search" placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Buscar ${label.toLowerCase()}`} />
+        <input className="input" type="search" placeholder={searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Buscar ${label.toLowerCase()}`} />
       )}
       <select
         className="input"

@@ -85,7 +85,9 @@ class CapToolsController extends Controller
 
         return response()->json(['data' => ['days' => $days, 'rows' => DB::select(
             "select distinct on (c.worker_id, c.training_id) c.id, c.worker_id, w.full_name, ps.name as position, ar.name as area, s.name as site, c.training_id, t.title as training,
-                    c.expires_on, (c.expires_on < current_date) as expired
+                    c.expires_on, (c.expires_on < current_date) as expired, t.course_id,
+                    (select r.status from course_recommendations r where r.worker_id = c.worker_id and r.course_id = t.course_id and r.deleted_at is null
+                      order by r.created_at desc limit 1) as recommendation_status
                from training_certificates c join workers w on w.id = c.worker_id and w.status = 'active' and w.deleted_at is null
                join trainings t on t.id = c.training_id and t.deleted_at is null
                left join positions ps on ps.id = w.current_position_id left join areas ar on ar.id = w.current_area_id left join sites s on s.id = w.current_site_id
@@ -94,6 +96,41 @@ class CapToolsController extends Controller
                                   and n.status = 'validated' and (n.expires_on is null or n.expires_on > c.expires_on))
                 and c.expires_on <= current_date + ?::int
               order by c.worker_id, c.training_id, c.expires_on desc", [$days])]]);
+    }
+
+    /**
+     * SCR-CAP-09: «Recomendar recapacitación» — recomienda en el aula el curso vinculado al tema a quienes vencen o vencieron
+     * (aparece en «Recomendados para ti» del trabajador); el estado de la recomendación se ve en el control de vencimientos.
+     */
+    public function recommend(Request $request): JsonResponse
+    {
+        if (! array_intersect(['aul.course_recommendations.create', 'cap.training_sessions.create'], Permissions::effective())) {
+            throw ApiProblem::forbidden('Tu rol no recomienda cursos.');
+        }
+        $d = $request->validate(['training_id' => ['required', 'uuid'], 'worker_ids' => ['required', 'array', 'min:1', 'max:300'], 'worker_ids.*' => ['uuid']],
+            ['worker_ids.required' => 'Elige a quiénes recomendar el curso.']);
+        $t = DB::selectOne('select t.title, t.course_id, c.title as course from trainings t left join courses c on c.id = t.course_id and c.deleted_at is null where t.id = ? and t.deleted_at is null', [$d['training_id']]);
+        if (! $t?->course_id || ! $t->course) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Hay campos por corregir.', ['errors' => ['training_id' => ['Este tema no tiene un curso del aula vinculado: vincúlalo en la capacitación para recomendarlo.']]]);
+        }
+        $me = (string) auth()->id();
+        $created = 0;
+        foreach (array_unique($d['worker_ids']) as $w) {
+            $key = 'cap-recert:'.$t->course_id.':'.$w.':'.date('Y-m');
+            $rec = DB::selectOne("insert into course_recommendations (company_id, course_id, worker_id, source, recommended_by, target_scope, reason_code, message, channel, status, sent_at, expires_at, dedupe_key)
+                                  select company_id, ?, id, 'manual', ?, 'person', 'certificate_expiring', ?, 'in_app', 'sent', now(), now() + interval '60 days', ? from workers
+                                   where id = ? and deleted_at is null and status = 'active'
+                                     and not exists (select 1 from course_recommendations r where r.dedupe_key = ? and r.deleted_at is null) returning id, company_id",
+                [$t->course_id, $me, mb_substr("Tu certificado de «{$t->title}» vence o venció: recapacítate con el curso «{$t->course}».", 0, 500), $key, $w, $key]);
+            if ($rec) {
+                DB::insert('insert into notifications (company_id, event_code, subject_type, subject_id, recipient_worker_id, title, body, link, priority, dedupe_key)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$rec->company_id, 'aul.course_recommended', 'AUL', $rec->id, $w, 'Curso recomendado: '.$t->course, "Recapacitación de «{$t->title}».", '/m/aul', 'normal', 'aul-rec:'.$rec->id]);
+                $created++;
+            }
+        }
+
+        return response()->json(['data' => ['recommended' => $created]], 201);
     }
 
     public function retrain(Request $request, RecordsService $records): JsonResponse

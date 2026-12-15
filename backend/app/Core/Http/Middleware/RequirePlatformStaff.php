@@ -24,12 +24,14 @@ class RequirePlatformStaff
         // Roles propios (Panel › Equipo › Roles): cada sección pide «ver» para consultar y «ver y cambiar» para lo demás.
         $role = (string) $request->user()->platform_role;
         if ($role === 'support' && ! PlatformAccess::supportSiteAllows($request->method(), $request->path(), $request->input('action'))) {
+            RequirePlatformOwner::logDenied($request, $role);   // M-WEB criterios 39 y 49: el intento queda en auditoría
             throw ApiProblem::forbidden('Soporte prepara: este cambio del sitio web lo hace el Dueño de la plataforma.');
         }
         if (! PlatformAccess::isBase($role) && ! PlatformAccess::alwaysAllowed($request->path())) {
             $section = PlatformAccess::sectionOf($request->path());
             $level = in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) ? 'view' : 'edit';
             if (! PlatformAccess::customAllows($role, $section, $level)) {
+                RequirePlatformOwner::logDenied($request, $role);
                 throw ApiProblem::forbidden($level === 'view' || $section === null
                     ? 'Tu rol no tiene acceso a esta sección del panel. Pídeselo a un Dueño.'
                     : 'Tu rol solo puede ver esta sección: no puede hacer cambios. Pídeselo a un Dueño.');

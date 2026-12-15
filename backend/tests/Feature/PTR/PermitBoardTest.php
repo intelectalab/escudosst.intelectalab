@@ -32,14 +32,17 @@ function pbAs(callable $fn): mixed
 function pbPermit(string $site, string $status, ?string $leader = null, string $from = 'now()'): string
 {
     return pbAs(function () use ($site, $status, $leader, $from) {
-        $type = DB::selectOne("insert into permit_types (company_id, code, name, category, validity_hours, requires_ats, requires_gas_test, checklist, approval_chain)
-                               values (?, ?, 'Trabajo en altura PB', 'work_at_height', 8, false, false, '[]'::jsonb, '[]'::jsonb) returning id", [HUAYLAS_ID, 'PB-'.substr(uniqid(), -6)])->id;
+        $type = DB::selectOne("insert into permit_types (company_id, code, name, category, validity_hours, requires_fitness, requires_sctr, requires_ats, requires_gas_test, checklist, approval_chain)
+                               values (?, ?, 'Trabajo en altura PB', 'work_at_height', 8, false, false, false, false, '[]'::jsonb, '[]'::jsonb) returning id", [HUAYLAS_ID, 'PB-'.substr(uniqid(), -6)])->id;
+
+        // RN-PTR-07: todo permiso que se inicia lleva su ATS firmado.
+        $ats = DB::selectOne("insert into ats_forms (company_id, task, site_id, performed_on, status) values (?, 'Cambio de techo', ?, current_date, 'signed_by_team') returning id", [HUAYLAS_ID, $site])->id;
 
         return DB::selectOne("insert into work_permits (company_id, code, permit_type_id, site_id, work_description, valid_from, valid_until, status, executor_leader_worker_id, crew, activated_at,
-                                    suspended_reason, closed_at, area_left_safe)
+                                    suspended_reason, closed_at, area_left_safe, ats_form_id)
                               values (?, ?, ?, ?, 'Cambio de techo', {$from} - interval '1 minute', {$from} + interval '6 hours', ?, ?, '[]'::jsonb, now(),
-                                      case when ?::text = 'suspended' then 'Prueba' end, case when ?::text = 'closed' then now() end, case when ?::text = 'closed' then true end) returning id",
-            [HUAYLAS_ID, 'PTR-PB-'.substr(uniqid(), -6), $type, $site, $status, $leader, $status, $status, $status])->id;
+                                      case when ?::text = 'suspended' then 'Prueba' end, case when ?::text = 'closed' then now() end, case when ?::text = 'closed' then true end, ?) returning id",
+            [HUAYLAS_ID, 'PTR-PB-'.substr(uniqid(), -6), $type, $site, $status, $leader, $status, $status, $status, $ats])->id;
     });
 }
 

@@ -20,7 +20,8 @@ type Matrix = {
   can_edit: boolean;
   consultants: Consultant[];
   companies: { id: string; name: string; ruc: string; assigned: number }[];
-  assignments: { company_id: string; user_id: string; is_lead: boolean; since: string }[];
+  assignments: { company_id: string; user_id: string; is_lead: boolean; since: string; role_code: string }[];
+  roles: { code: string; name: string }[];
 };
 
 const msgOf = (e: unknown) => (e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : "No pudimos guardar el cambio.");
@@ -41,11 +42,11 @@ export function ConsultantMatrix({ readOnly = false }: { readOnly?: boolean }) {
   const editable = data.can_edit && !readOnly;
   const cell = (company: string, user: string) => data.assignments.find((a) => a.company_id === company && a.user_id === user);
 
-  const save = async (company: string, user: string, assigned: boolean, isLead = false) => {
+  const save = async (company: string, user: string, assigned: boolean, isLead = false, role?: string) => {
     setBusy(`${company}|${user}`);
     setNotice(null);
     try {
-      const r = await api<{ data: Matrix }>("/con/assignments", { method: "POST", withCompany: true, body: { company_id: company, user_id: user, assigned, is_lead: isLead } });
+      const r = await api<{ data: Matrix }>("/con/assignments", { method: "POST", withCompany: true, body: { company_id: company, user_id: user, assigned, is_lead: isLead, role_code: role } });
       setData(r.data);
     } catch (e) {
       setNotice(msgOf(e));
@@ -58,7 +59,7 @@ export function ConsultantMatrix({ readOnly = false }: { readOnly?: boolean }) {
     <Card title="Consultores por empresa">
       <p className="mb-3 text-sm text-muted">
         {editable
-          ? "Marca la casilla para asignar al consultor a la empresa; la estrella lo deja como responsable principal. Si quitas la asignación, pierde el acceso a esa empresa."
+          ? "Marca la casilla para asignar al consultor a la empresa y elige el rol que tendrá en ella; la estrella lo deja como responsable principal. Si quitas la asignación, pierde el acceso a esa empresa."
           : "Asignaciones vigentes de los consultores. Solo el administrador de la cuenta las cambia."}
       </p>
       {data.consultants.length === 0 || data.companies.length === 0 ? (
@@ -104,7 +105,7 @@ export function ConsultantMatrix({ readOnly = false }: { readOnly?: boolean }) {
                             <button
                               type="button"
                               disabled={!editable || busy === key || a.is_lead}
-                              onClick={() => save(c.id, u.id, true, true)}
+                              onClick={() => save(c.id, u.id, true, true, a.role_code)}
                               title={a.is_lead ? "Responsable principal" : "Marcar como responsable principal"}
                               aria-label={a.is_lead ? `${u.name} es el responsable principal de ${c.name}` : `Marcar a ${u.name} como responsable principal de ${c.name}`}
                               className={`grid h-7 w-7 place-items-center rounded-lg ${a.is_lead ? "text-amber-ink" : "text-muted hover:bg-bg"} disabled:cursor-default`}
@@ -113,6 +114,17 @@ export function ConsultantMatrix({ readOnly = false }: { readOnly?: boolean }) {
                             </button>
                           )}
                         </div>
+                        {a && (
+                          <select
+                            className="mt-1 block w-full max-w-[150px] rounded-lg border border-line bg-surface px-1.5 py-1 text-xs"
+                            value={a.role_code}
+                            disabled={!editable || busy === key}
+                            aria-label={`Rol de ${u.name} en ${c.name}`}
+                            onChange={(e) => save(c.id, u.id, true, a.is_lead, e.target.value)}
+                          >
+                            {data.roles.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
+                          </select>
+                        )}
                       </td>
                     );
                   })}

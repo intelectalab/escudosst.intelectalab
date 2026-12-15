@@ -31,6 +31,12 @@ class LoadBaseQuestions extends Controller
                 and n.id = (select id from assessment_questionnaires where deleted_at is null order by (status = 'published') desc, version desc limit 1)
               order by q.sort_order"
         );
+        // RN-LBA-08: el diagnóstico conserva la lista de verificación (y su versión) con la que se ejecutó.
+        $list = DB::connection('platform')->selectOne("select title, version from assessment_questionnaires where deleted_at is null order by (status = 'published') desc, version desc limit 1");
+        if ($list) {
+            DB::update('update baseline_assessments set checklist_code = coalesce(checklist_code, ?), checklist_version = coalesce(checklist_version, ?) where id = ?',
+                [$list->title, (string) $list->version, $assessment]);
+        }
         $added = 0;
         $sections = array_values(array_unique(array_column($questions, 'section')));
         foreach ($questions as $k => $q) {

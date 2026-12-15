@@ -644,15 +644,26 @@ class RegistersController extends Controller
                         $r->frequency_index === null ? null : (float) $r->frequency_index, $r->severity_index === null ? null : (float) $r->severity_index,
                         $r->accident_rate_index === null ? null : (float) $r->accident_rate_index, $r->is_closed ? 'Sí' : 'No'], $rows)];
             case 'emergency_equipment':
+                // M-EPP «aporte al REG»: además de las revisiones de equipos de emergencia, las entregas de EPP firmadas del periodo.
                 $rows = DB::select(
-                    "select e.code, e.equipment_type, s.name as site, e.location_text, c.checked_at, c.check_type, c.result, c.next_due_on, c.provider_name, c.comments
+                    "select * from (
+                     select e.code, e.equipment_type, null::text as item, s.name as site, e.location_text, c.checked_at, c.check_type, c.result, c.next_due_on, c.provider_name, c.comments
                        from equipment_checks c join emergency_equipment e on e.id = c.equipment_id left join sites s on s.id = e.site_id
-                      where c.deleted_at is null and (c.checked_at at time zone 'America/Lima')::date between ? and ?".$sf('e.site_id').' order by c.checked_at', $range);
+                      where c.deleted_at is null and (c.checked_at at time zone 'America/Lima')::date between ? and ?".$sf('e.site_id')."
+                     union all
+                     select null, null, i.name, s.name, concat(w.full_name, coalesce(' · DNI ***' || w.document_last4, '')), p.delivered_at, 'ppe_delivery', p.status, p.expires_on, null,
+                            concat_ws(' · ', 'Cantidad ' || p.quantity, nullif(p.size, ''), p.delivery_reason)
+                       from ppe_deliveries p join ppe_items i on i.id = p.ppe_item_id join workers w on w.id = p.worker_id left join sites s on s.id = p.site_id
+                      where p.deleted_at is null and p.status <> 'pending_signature' and p.signature_id is not null
+                        and (p.delivered_at at time zone 'America/Lima')::date between ? and ?".$sf('p.site_id').') x order by checked_at', [...$range, ...$range]);
 
-                return [['Equipo', 'Tipo', 'Sede', 'Ubicación', 'Fecha de revisión', 'Revisión', 'Resultado', 'Próxima', 'Proveedor', 'Comentarios'],
-                    array_map(fn ($r) => [$r->code, $this->label('emergency_equipment', 'equipment_type', $r->equipment_type), $r->site, $r->location_text, $dt($r->checked_at),
-                        $this->label('equipment_checks', 'check_type', $r->check_type), $this->label('equipment_checks', 'result', $r->result), $d($r->next_due_on),
-                        $r->provider_name, $r->comments], $rows)];
+                return [['Equipo', 'Tipo', 'Sede', 'Ubicación o trabajador', 'Fecha', 'Revisión', 'Resultado', 'Próxima', 'Proveedor', 'Comentarios'],
+                    array_map(fn ($r) => $r->check_type === 'ppe_delivery'
+                        ? [$r->item, 'EPP entregado', $r->site, $r->location_text, $dt($r->checked_at), 'Entrega de EPP', $this->label('ppe_deliveries', 'status', $r->result), $d($r->next_due_on),
+                            null, $r->comments]
+                        : [$r->code, $this->label('emergency_equipment', 'equipment_type', $r->equipment_type), $r->site, $r->location_text, $dt($r->checked_at),
+                            $this->label('equipment_checks', 'check_type', $r->check_type), $this->label('equipment_checks', 'result', $r->result), $d($r->next_due_on),
+                            $r->provider_name, $r->comments], $rows)];
             case 'training':
                 $rows = DB::select(
                     "select t.code, t.title, t.training_type, s.starts_at, coalesce(t.instructor_name, s.instructor_name) as instructor, w.full_name, w.document_last4, a.hours, a.attended

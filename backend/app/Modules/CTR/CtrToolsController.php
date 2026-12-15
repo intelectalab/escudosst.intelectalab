@@ -25,15 +25,29 @@ class CtrToolsController extends Controller
     /** Requisitos de un trabajador del contratista que no tiene aprobados y vigentes (y su aptitud). @return list<string> */
     public static function workerMissing(string $workerId): array
     {
+        // RN-CTR-02: los requisitos que aplican al nivel de riesgo de su contratista (sin niveles marcados, a todos).
         $missing = array_column(DB::select(
             "select r.name from contractor_requirements r
               where r.deleted_at is null and r.is_active and r.is_mandatory and r.applies_to = 'worker'
+                and (coalesce(cardinality(r.risk_levels), 0) = 0
+                     or (select c.risk_level from contractor_workers w join contractors c on c.id = w.contractor_id where w.id = ?) = any(r.risk_levels))
                 and not exists (select 1 from contractor_documents d where d.contractor_worker_id = ? and d.requirement_id = r.id and d.deleted_at is null
                                  and d.status = 'approved' and (d.expires_on is null or d.expires_on >= current_date))
-              order by r.name", [$workerId]), 'name');
+              order by r.name", [$workerId, $workerId]), 'name');
         $w = DB::selectOne('select status, access_enabled from contractor_workers where id = ?', [$workerId]);
         if ($w && $w->status !== 'active') {
             $missing[] = 'Trabajador inactivo';
+        }
+        // RN-CTR-08 / criterio 1: el SCTR del trabajador contratista se valida con su cobertura registrada en SCT (salud y pensión vigentes hoy).
+        $kinds = array_column(DB::select(
+            "select distinct p.coverage_kind from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
+              where c.contractor_worker_id = ? and c.status = 'covered' and c.deleted_at is null and (c.covered_from is null or c.covered_from <= current_date)
+                and (c.covered_until is null or c.covered_until >= current_date) and p.deleted_at is null and p.status in ('active', 'expiring')
+                and (p.ends_on is null or p.ends_on >= current_date)", [$workerId]), 'coverage_kind');
+        foreach (['health' => 'SCTR salud vigente (registrado en SCTR)', 'pension' => 'SCTR pensión vigente (registrado en SCTR)'] as $k => $label) {
+            if (! in_array($k, $kinds, true)) {
+                $missing[] = $label;
+            }
         }
 
         return $missing;
@@ -146,31 +160,54 @@ class CtrToolsController extends Controller
     public function sctrCoverage(): Response
     {
         $this->can('sct.sctr_policies.read');
-        $cov = "select p.coverage_kind, max(coalesce(c.covered_until, p.ends_on)) as until from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
-                 where %s and c.status = 'covered' and c.deleted_at is null and (c.covered_from is null or c.covered_from <= current_date)
-                   and (c.covered_until is null or c.covered_until >= current_date) and p.deleted_at is null and p.status in ('active', 'expiring')
-                   and (p.ends_on is null or p.ends_on >= current_date) group by p.coverage_kind";
         $out = [['Cobertura del SCTR (salud y pensión)'], ['Al '.date('d/m/Y').'. Trabajadores activos propios y de contratistas.'], [],
             ['Empresa', 'Trabajador', 'Documento', 'SCTR salud hasta', 'SCTR pensión hasta', 'Cobertura completa']];
-        $row = function (string $company, string $name, ?string $last4, array $kinds) use (&$out) {
-            $k = collect($kinds)->keyBy('coverage_kind');
-            $h = $k['health']->until ?? null;
-            $p = $k['pension']->until ?? null;
-            $out[] = [$company, $name, $last4 ? '***'.$last4 : '', $h ?? 'Sin cobertura', $p ?? 'Sin cobertura', $h && $p ? 'Sí' : 'No'];
-        };
-        $own = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies limit 1')?->n ?? 'Empresa';
-        foreach (DB::select("select id, full_name, document_last4 from workers where deleted_at is null and status = 'active' order by full_name") as $w) {
-            $row($own, (string) $w->full_name, $w->document_last4, DB::select(sprintf($cov, 'c.worker_id = ?'), [$w->id]));
-        }
-        foreach (DB::select("select w.id, w.first_name, w.paternal_last_name, w.document_last4, c.legal_name from contractor_workers w join contractors c on c.id = w.contractor_id
-                              where w.deleted_at is null and w.status = 'active' order by c.legal_name, w.paternal_last_name") as $w) {
-            $row($w->legal_name, trim($w->first_name.' '.$w->paternal_last_name), $w->document_last4, DB::select(sprintf($cov, 'c.contractor_worker_id = ?'), [$w->id]));
+        foreach (self::coverageRows() as $r) {
+            $out[] = [$r['company'], $r['name'], $r['document'], $r['health_until'] ?? 'Sin cobertura', $r['pension_until'] ?? 'Sin cobertura', $r['complete'] ? 'Sí' : 'No'];
         }
 
         return response(Xlsx::build('Cobertura SCTR', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="cobertura-sctr-'.date('Y-m-d').'.xlsx"',
         ]);
+    }
+
+    /** GET /sct/coverage — M-SCT SCR-SCT-03: por trabajador activo (propio o de contratista), si tiene salud y pensión vigentes o qué le falta. */
+    public function sctrCoverageList(): JsonResponse
+    {
+        $this->can('sct.sctr_policies.read');
+        $rows = self::coverageRows();
+
+        return response()->json(['data' => ['rows' => $rows, 'missing' => count(array_filter($rows, fn ($r) => ! $r['complete']))]]);
+    }
+
+    /** @return list<array{company: string, contractor: bool, name: string, document: string, health_until: ?string, pension_until: ?string, complete: bool}> */
+    private static function coverageRows(): array
+    {
+        $cov = "select %s as who, p.coverage_kind, max(coalesce(c.covered_until, p.ends_on)) as until from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
+                 where %s is not null and c.status = 'covered' and c.deleted_at is null and (c.covered_from is null or c.covered_from <= current_date)
+                   and (c.covered_until is null or c.covered_until >= current_date) and p.deleted_at is null and p.status in ('active', 'expiring')
+                   and (p.ends_on is null or p.ends_on >= current_date) group by 1, p.coverage_kind";
+        $map = [];
+        foreach ([...DB::select(sprintf($cov, 'c.worker_id', 'c.worker_id')), ...DB::select(sprintf($cov, 'c.contractor_worker_id', 'c.contractor_worker_id'))] as $c) {
+            $map[$c->who][$c->coverage_kind] = $c->until;
+        }
+        $out = [];
+        $add = function (string $company, bool $ctr, string $id, string $name, ?string $last4) use (&$out, $map) {
+            $h = $map[$id]['health'] ?? null;
+            $p = $map[$id]['pension'] ?? null;
+            $out[] = ['company' => $company, 'contractor' => $ctr, 'name' => $name, 'document' => $last4 ? '***'.$last4 : '', 'health_until' => $h, 'pension_until' => $p, 'complete' => $h && $p];
+        };
+        $own = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies limit 1')?->n ?? 'Empresa';
+        foreach (DB::select("select id, full_name, document_last4 from workers where deleted_at is null and status = 'active' order by full_name") as $w) {
+            $add($own, false, $w->id, (string) $w->full_name, $w->document_last4);
+        }
+        foreach (DB::select("select w.id, w.first_name, w.paternal_last_name, w.document_last4, c.legal_name from contractor_workers w join contractors c on c.id = w.contractor_id
+                              where w.deleted_at is null and w.status = 'active' order by c.legal_name, w.paternal_last_name") as $w) {
+            $add($w->legal_name, true, $w->id, trim($w->first_name.' '.$w->paternal_last_name), $w->document_last4);
+        }
+
+        return $out;
     }
 
     /** Tiene una acreditación vigente de su contratista que lo incluye (todos los trabajadores o él en la lista). */

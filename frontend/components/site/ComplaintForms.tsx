@@ -12,7 +12,7 @@ import { shieldFields } from "@/lib/formShield";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 type Errors = Record<string, string[]>;
-export type Provider = { legal_name: string | null; trade_name: string | null; ruc: string | null; legal_address: string | null };
+export type Provider = { legal_name: string | null; trade_name: string | null; ruc: string | null; legal_address: string | null; /** RN-WEB-05: logo del sitio (la constancia lo lleva). */ logo_url?: string | null };
 
 async function post(path: string, body: unknown) {
   try {
@@ -370,6 +370,11 @@ function ReceiptView({ r, provider }: { r: Receipt & { type: string; detail: str
   ];
   return (
     <div className="site-card space-y-6 p-6 sm:p-8 print:shadow-none" role="status">
+      {provider.logo_url && (
+        // RN-WEB-05: la constancia lleva el logo del sitio (también al imprimirla o guardarla en PDF).
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={provider.logo_url} alt={provider.trade_name ?? provider.legal_name ?? "Logo"} className="h-10 w-auto max-w-[220px] object-contain" />
+      )}
       <div className="flex items-start gap-4">
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#22A35A]/12 text-[#167A42]">
           <Icon name="check" size={28} />

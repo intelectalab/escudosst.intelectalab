@@ -453,7 +453,7 @@ class AccountsService
     private function moduleSummary(string $companyId): array
     {
         $rows = $this->db()->select(
-            'select f.module_code as code, m.name, f.mode, f.source
+            'select f.module_code as code, m.name, f.mode, f.source, f.reason, f.valid_until
                from feature_flags f join modules m on m.code = f.module_code
               where f.company_id = ? and f.deleted_at is null and m.deleted_at is null
               order by m.name',
@@ -467,6 +467,8 @@ class AccountsService
         return [
             'counts' => $counts,
             'items' => array_values(array_map(fn ($r) => (array) $r, array_filter($rows, fn ($r) => $r->mode !== 'locked'))),
+            // RN-SUS-02: todos los módulos (también los bloqueados) para dar o quitar una excepción.
+            'all' => array_map(fn ($r) => (array) $r, $rows),
         ];
     }
 

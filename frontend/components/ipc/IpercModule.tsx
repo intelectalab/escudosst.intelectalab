@@ -367,7 +367,13 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
           </p>
           {editable && <p className="rounded-lg bg-bg px-4 py-2 text-sm text-muted">Borrador: edita en la misma tabla (se guarda al salir de cada celda). Toca el N.° de una fila para ver todo su detalle y sus controles.</p>}
           {v.status === "in_review" && <p className="rounded-lg bg-amber-soft px-4 py-2 text-sm text-amber-ink">Versión {v.version_number} en revisión: las filas no se pueden editar. La aprueba otra persona (comité o supervisor SST), no quien la elaboró.</p>}
-          {v.status === "current" && <p className="rounded-lg bg-ok-soft px-4 py-2 text-sm text-ok">Versión {v.version_number} vigente y congelada. Para cambiarla crea una nueva versión; esta sigue válida hasta aprobar la nueva.</p>}
+          {v.status === "current" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ok-soft px-4 py-2 text-sm text-ok">
+              <p>Versión {v.version_number} vigente y congelada. Para cambiarla se edita una nueva versión; esta sigue válida hasta aprobar la nueva.</p>
+              {/* M-IPC criterio 4: editar la vigente abre directamente su nueva versión en borrador (solo se pide el motivo). */}
+              {!working && ws.can.new_version && !readOnly && <Button icon="pen" onClick={() => setDialog("new")}>Editar (crea la versión {Math.max(...ws.versions.map((x) => x.version_number)) + 1} en borrador)</Button>}
+            </div>
+          )}
 
           {draft && ws.issues.length > 0 && (
             <div className="rounded-xl border border-amber-ink/30 bg-amber-soft px-4 py-3 text-sm text-amber-ink">

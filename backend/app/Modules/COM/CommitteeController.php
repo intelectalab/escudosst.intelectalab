@@ -37,7 +37,7 @@ class CommitteeController extends Controller
     {
         $c = DB::selectOne(
             "select id, committee_type, name, period_start_on, period_end_on, installation_on, status, members_required
-               from committees where deleted_at is null and status in ('active', 'forming')".Scope::andTable('committees', 'committees')."
+               from committees where deleted_at is null and status in ('active', 'installed', 'forming')".Scope::andTable('committees', 'committees')."
               order by (status = 'active') desc, ".(Scope::restricted() ? '(site_id is null), ' : '').'period_start_on desc limit 1');
         if (! $c) {
             return response()->json(['data' => null]);

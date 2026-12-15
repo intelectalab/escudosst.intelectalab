@@ -2,7 +2,12 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\API\Webhooks;
+use App\Modules\EMO\ExitExam;
 use App\Modules\VUL\MinorGuard;
+use App\Modules\VUL\VulController;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -36,6 +41,7 @@ class WorkerRules extends RecordRules
             $this->syncAssignment($id, $values, $current);
             if ($current && ($values['current_position_id'] ?? null) && $values['current_position_id'] !== $current->current_position_id) {
                 self::recheckAdjustments($id, $values['current_position_id']);
+                Webhooks::emit('worker.position_changed', 'workers', $id, ['position_id' => $values['current_position_id']]);
             }
             // Cese (M-TRB §7 paso 3, RN-EMO-08): orden de EMO de retiro, desde la ficha o desde la carga masiva «Cesar».
             if ($current && $current->status !== 'terminated' && ($values['status'] ?? null) === 'terminated') {
@@ -46,12 +52,12 @@ class WorkerRules extends RecordRules
                 DB::update("update memberships set status = 'suspended' where worker_id = ? and status = 'active' and deleted_at is null", [$id]);
                 foreach (DB::select("update credentials set status = 'revoked', revoked_at = now(), revoked_reason = ? where worker_id = ? and status in ('issued', 'enabled', 'expiring', 'not_enabled') and deleted_at is null returning id",
                     ['Cese del trabajador', $id]) as $rv) {
-                    \App\Modules\API\Webhooks::queue('credentials', 'update', $rv->id, ['status' => 'revoked']);
+                    Webhooks::queue('credentials', 'update', $rv->id, ['status' => 'revoked']);
                 }
                 // M-SIM RN-SIM-04: al cese sale de las brigadas (si era líder, la brigada queda sin líder hasta designar otro).
                 DB::update("update brigade_members set status = 'inactive', ends_on = greatest(starts_on, ?::date) where worker_id = ? and status = 'active' and deleted_at is null", [$on, $id]);
                 DB::update('update brigades set leader_worker_id = null where leader_worker_id = ?', [$id]);
-                \App\Modules\EMO\ExitExam::onTermination($id);
+                ExitExam::onTermination($id);
             }
 
             return;
@@ -62,8 +68,8 @@ class WorkerRules extends RecordRules
         }
         // Cierra la asignación principal anterior que seguía abierta.
         DB::update(
-            "update worker_assignments set ends_on = greatest(starts_on, ?::date - 1)
-              where worker_id = ? and id <> ? and is_primary and ends_on is null and deleted_at is null and starts_on <= ?::date",
+            'update worker_assignments set ends_on = greatest(starts_on, ?::date - 1)
+              where worker_id = ? and id <> ? and is_primary and ends_on is null and deleted_at is null and starts_on <= ?::date',
             [$a->starts_on, $a->worker_id, $id, $a->starts_on]
         );
         $before = DB::selectOne('select current_position_id from workers where id = ?', [$a->worker_id])?->current_position_id;
@@ -71,6 +77,7 @@ class WorkerRules extends RecordRules
             [$a->site_id, $a->area_id, $a->position_id, $a->worker_id]);
         if ($a->position_id && $a->position_id !== $before) {
             self::recheckAdjustments($a->worker_id, $a->position_id);
+            Webhooks::emit('worker.position_changed', 'workers', $a->worker_id, ['position_id' => $a->position_id]);
         }
     }
 
@@ -85,7 +92,7 @@ class WorkerRules extends RecordRules
         if ($adj === []) {
             return;
         }
-        $vul = app(\App\Modules\VUL\VulController::class);
+        $vul = app(VulController::class);
         $name = DB::selectOne('select full_name from workers where id = ?', [$worker])?->full_name;
         $team = array_column(DB::select("select m.user_id from memberships m join roles r on r.id = m.role_id
                                           where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'"), 'user_id');
@@ -99,7 +106,7 @@ class WorkerRules extends RecordRules
             foreach (array_unique($team) as $u) {
                 DB::insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
                             values (?, 'vul.incompatible', 'VUL', ?, ?, 'Nuevo puesto incompatible con una adecuación', ?, ?, 'high', ?) on conflict do nothing",
-                    [app(\App\Core\Tenancy\CompanyContext::class)->companyId, $a->id, $u,
+                    [app(CompanyContext::class)->companyId, $a->id, $u,
                         mb_substr("El nuevo puesto de {$name} tiene ".count($conflicts).' peligro(s) que su adecuación restringe: reubícalo o justifica por qué se mantiene.', 0, 500),
                         '/m/vul?t=work_adjustments&open='.$a->id, 'vul.incompatible:'.$a->id.':'.$u.':'.date('Y-m-d')]);
             }
@@ -194,8 +201,8 @@ class WorkerRules extends RecordRules
         }
         $today = now('America/Lima')->toDateString();
         $starts = $current === null && $w->hire_on ? $w->hire_on : $today;
-        DB::update("update worker_assignments set ends_on = greatest(starts_on, ?::date - 1)
-                     where worker_id = ? and is_primary and ends_on is null and deleted_at is null", [$starts, $id]);
+        DB::update('update worker_assignments set ends_on = greatest(starts_on, ?::date - 1)
+                     where worker_id = ? and is_primary and ends_on is null and deleted_at is null', [$starts, $id]);
         DB::insert(
             'insert into worker_assignments (company_id, worker_id, site_id, area_id, position_id, starts_on, is_primary, change_reason, created_by, updated_by)
              values (?, ?, ?, ?, ?, ?, true, ?, ?, ?)',
@@ -207,7 +214,7 @@ class WorkerRules extends RecordRules
     private function currentDocument(object $current): ?string
     {
         try {
-            return $current->document_number ? \Illuminate\Support\Facades\Crypt::decryptString($current->document_number) : null;
+            return $current->document_number ? Crypt::decryptString($current->document_number) : null;
         } catch (\Throwable) {
             return null;
         }

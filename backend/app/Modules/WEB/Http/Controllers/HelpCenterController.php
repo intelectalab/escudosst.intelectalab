@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
@@ -14,7 +15,8 @@ use Illuminate\Support\Str;
 
 /**
  * Centro de ayuda (SCR-WEB-32/33 públicas, SCR-WEB-34 ayuda contextual, SCR-WEB-45 panel; RN-WEB-43 a 45).
- *  Público: GET  /public/help/categories
+ *  Público: GET  /public/help/popular                      «más vistos» (visitas de los últimos 90 días)
+ *           GET  /public/help/categories
  *           GET  /public/help/articles?categoria=&q=          solo publicados de categorías activas
  *           GET  /public/help/articles/{slug}                  con relacionados publicados
  *           POST /public/help/articles/{slug}/feedback         «¿Te sirvió?» (inalterable, IP en hash)
@@ -69,8 +71,53 @@ class HelpCenterController extends Controller
             is_string($q) ? mb_substr(trim($q), 0, 100) : null,
             50,
         ]);
+        // SCR-WEB-45 / §11: la búsqueda que no encontró nada queda registrada (sin IP ni usuario) para escribir ese artículo.
+        if (is_string($q) && ($r['articles'] ?? []) === []) {
+            self::logMiss($q);
+        }
 
         return response()->json(['data' => $this->excerpts($r['articles'] ?? [])])->header('Cache-Control', 'public, max-age=60');
+    }
+
+    public static function normalizeQuery(string $q): string
+    {
+        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', mb_strtolower(strip_tags($q)))), 0, 100);
+    }
+
+    public static function logMiss(string $q): void
+    {
+        $n = self::normalizeQuery($q);
+        if (mb_strlen($n) < 2) {
+            return;
+        }
+        try {
+            DB::connection('platform')->statement(
+                'insert into help_search_misses (query) values (?)
+                 on conflict (query) do update set misses = help_search_misses.misses + 1, last_at = now(), resolved_at = null',
+                [$n]
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * SCR-WEB-32: artículos más vistos. Las visitas salen de lo que el sitio ya mide (site_events, «page_view» en
+     * /ayuda/{slug}) de los últimos 90 días; solo artículos publicados de categorías activas.
+     */
+    public function popular(): JsonResponse
+    {
+        $rows = $this->db()->select(
+            "select a.title, a.slug, c.name as category, c.slug as category_slug, v.views
+               from (select substr(path, 8) as slug, count(*) as views from site_events
+                      where event_type = 'page_view' and path like '/ayuda/%' and occurred_at >= now() - interval '90 days'
+                      group by 1) v
+               join help_articles a on a.slug = v.slug and a.status = 'published' and a.deleted_at is null
+               join help_categories c on c.id = a.category_id and c.status = 'active' and c.deleted_at is null
+              order by v.views desc, a.title limit 6"
+        );
+
+        return response()->json(['data' => $rows])->header('Cache-Control', 'public, max-age=300');
     }
 
     public function article(string $slug): JsonResponse
@@ -80,7 +127,7 @@ class HelpCenterController extends Controller
             throw ApiProblem::notFound('El artículo no existe o ya no está publicado.');
         }
         unset($r['result']);
-        $r['body'] = \App\Core\Support\RichText::forDisplay($r['body'] ?? null);
+        $r['body'] = RichText::forDisplay($r['body'] ?? null);
 
         return response()->json(['data' => $r])->header('Cache-Control', 'public, max-age=60');
     }
@@ -121,7 +168,7 @@ class HelpCenterController extends Controller
     private function excerpts(array $rows): array
     {
         return array_map(function ($a) {
-            $a['excerpt'] = \App\Core\Support\RichText::excerpt((string) $a['excerpt'], 180);
+            $a['excerpt'] = RichText::excerpt((string) $a['excerpt'], 180);
 
             return $a;
         }, $rows);
@@ -140,14 +187,32 @@ class HelpCenterController extends Controller
         $arts = $this->db()->select(
             "select a.id, a.category_id, a.title, a.slug, a.body, a.video_url, a.screen_code, a.related_article_ids, a.status,
                     a.published_at, a.helpful_count, a.not_helpful_count, a.sort_order, a.seo_title, a.seo_description, a.updated_at,
-                    (select count(*) from help_article_feedback f where f.article_id = a.id and f.comment is not null) as comments
-               from help_articles a where a.deleted_at is null order by (a.status = 'draft') desc, a.sort_order, a.title"
+                    (select count(*) from help_article_feedback f where f.article_id = a.id and f.comment is not null) as comments,
+                    coalesce(v.views, 0) as views_90d
+               from help_articles a
+               left join (select substr(path, 8) as slug, count(*) as views from site_events
+                           where event_type = 'page_view' and path like '/ayuda/%' and occurred_at >= now() - interval '90 days' group by 1) v on v.slug = a.slug
+              where a.deleted_at is null order by (a.status = 'draft') desc, a.sort_order, a.title"
         );
+        // §11: búsquedas sin resultado (las más repetidas primero; las marcadas como resueltas no se muestran).
+        $misses = $this->db()->select('select id, query, misses, first_at, last_at from help_search_misses where resolved_at is null order by misses desc, last_at desc limit 50');
         foreach ($arts as $a) {
             $a->related_article_ids = $a->related_article_ids === '{}' ? [] : explode(',', trim($a->related_article_ids, '{}'));
         }
 
-        return response()->json(['data' => ['categories' => $cats, 'articles' => $arts], 'icons' => self::ICONS]);
+        return response()->json(['data' => ['categories' => $cats, 'articles' => $arts, 'search_misses' => $misses], 'icons' => self::ICONS]);
+    }
+
+    /** Marca una búsqueda sin resultado como atendida (p. ej. ya se escribió el artículo). Vuelve si alguien la repite. */
+    public function resolveMiss(Request $request, string $id, AccountsService $accounts): Response
+    {
+        $n = $this->db()->update('update help_search_misses set resolved_at = now() where id = ? and resolved_at is null', [$id]);
+        if (! $n) {
+            throw ApiProblem::notFound('Esa búsqueda ya no está en la lista.');
+        }
+        $accounts->audit($request->user()->id, 'help_search_miss_resolved', 'help_search_misses', $id, []);
+
+        return response()->noContent();
     }
 
     public function storeCategory(Request $request, AccountsService $accounts): JsonResponse
@@ -305,7 +370,7 @@ class HelpCenterController extends Controller
 
         return [
             'category_id' => $d['category_id'], 'title' => trim($d['title']), 'slug' => $slug,
-            'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 20000, fn ($m) => $this->fail('body', $m)), 'video_url' => $clean($d['video_url'] ?? null),
+            'body' => RichText::forSave($d['body'], 20, 20000, fn ($m) => $this->fail('body', $m)), 'video_url' => $clean($d['video_url'] ?? null),
             'screen_code' => $clean($d['screen_code'] ?? null), 'related_article_ids' => '{'.implode(',', $related).'}',
             'seo_title' => $clean($d['seo_title'] ?? null), 'seo_description' => $clean($d['seo_description'] ?? null),
             'sort_order' => $d['sort_order'] ?? 0,

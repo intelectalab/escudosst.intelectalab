@@ -3,6 +3,7 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
@@ -34,9 +35,11 @@ class PermitFieldController extends Controller
         $this->canRead();
         $p = $this->permit($id);
 
+        $type = DB::selectOne('select requires_gas_test, gas_ranges from permit_types where id = ?', [$p->permit_type_id]);
+
         return response()->json(['data' => [
-            'requires_gas_test' => (bool) DB::selectOne('select requires_gas_test from permit_types where id = ?', [$p->permit_type_id])?->requires_gas_test,
-            'gas_limits' => self::gasLimits(),
+            'requires_gas_test' => (bool) $type?->requires_gas_test,
+            'gas_limits' => self::gasLimits(json_decode((string) $type?->gas_ranges, true) ?: []),
             'can_suspend' => $p->status === 'active' && self::maySuspend($p),
         ]]);
     }
@@ -72,7 +75,7 @@ class PermitFieldController extends Controller
                     t.name as type, t.category, w.site_id, s.name as site, s.latitude as site_lat, s.longitude as site_lng, a.name as area,
                     (w.status = 'active' and w.valid_until < now()) as overdue
                from work_permits w left join permit_types t on t.id = w.permit_type_id left join sites s on s.id = w.site_id left join areas a on a.id = w.area_id
-              where w.deleted_at is null and w.status in ('pending_approval', 'approved', 'active', 'suspended')".\App\Core\Auth\Scope::andSql('w.site_id', 'w.area_id').'
+              where w.deleted_at is null and w.status in ('pending_approval', 'approved', 'active', 'suspended')".Scope::andSql('w.site_id', 'w.area_id').'
               order by s.name nulls last, w.valid_until nulls last');
         $sites = [];
         $num = fn ($v) => $v === null ? null : (float) $v;
@@ -105,14 +108,16 @@ class PermitFieldController extends Controller
         return response()->json(['data' => ['totals' => $totals, 'sites' => array_values($sites)]]);
     }
 
-    /** Rangos de gases que aplica la regla del permiso (mismos parámetros y valores de respaldo). */
-    public static function gasLimits(): array
+    /** Rangos de gases que aplica la regla del permiso: los propios del tipo (RN-PTR-03) o los parámetros generales. */
+    public static function gasLimits(array $own = []): array
     {
+        $v = fn (string $k, float $def) => (float) ($own[$k] ?? LegalParams::number("gas_{$k}", $def));
+
         return [
-            ['code' => 'o2', 'label' => 'O₂', 'unit' => '%', 'min' => LegalParams::number('gas_o2_min_pct', 19.5), 'max' => LegalParams::number('gas_o2_max_pct', 22.5), 'max_exclusive' => false],
-            ['code' => 'lel', 'label' => 'LEL', 'unit' => '%', 'min' => null, 'max' => LegalParams::number('gas_lel_max_pct', 10), 'max_exclusive' => true],
-            ['code' => 'co', 'label' => 'CO', 'unit' => 'ppm', 'min' => null, 'max' => LegalParams::number('gas_co_max_ppm', 25), 'max_exclusive' => true],
-            ['code' => 'h2s', 'label' => 'H₂S', 'unit' => 'ppm', 'min' => null, 'max' => LegalParams::number('gas_h2s_max_ppm', 10), 'max_exclusive' => true],
+            ['code' => 'o2', 'label' => 'O₂', 'unit' => '%', 'min' => $v('o2_min_pct', 19.5), 'max' => $v('o2_max_pct', 22.5), 'max_exclusive' => false],
+            ['code' => 'lel', 'label' => 'LEL', 'unit' => '%', 'min' => null, 'max' => $v('lel_max_pct', 10), 'max_exclusive' => true],
+            ['code' => 'co', 'label' => 'CO', 'unit' => 'ppm', 'min' => null, 'max' => $v('co_max_ppm', 25), 'max_exclusive' => true],
+            ['code' => 'h2s', 'label' => 'H₂S', 'unit' => 'ppm', 'min' => null, 'max' => $v('h2s_max_ppm', 10), 'max_exclusive' => true],
         ];
     }
 

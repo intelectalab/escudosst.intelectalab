@@ -42,7 +42,7 @@ function Sheet({ children }: { children: React.ReactNode }) {
 const RESULT: Record<string, string> = { elected_titular: "Titular", elected_alternate: "Suplente", not_elected: "No elegido" };
 
 export function ElectionMinutesSheet({ id }: { id: string }) {
-  const { data, error } = useSheet<{ company: { name: string; legal_name: string; ruc: string }; election: Election }>(`/com/elections/${id}/minutes`);
+  const { data, error } = useSheet<{ company: { name: string; legal_name: string; ruc: string }; election: Election; signatures?: { signer_name: string; signed_at: string; method: string }[] }>(`/com/elections/${id}/minutes`);
   if (error) return <p className="p-8">{error}</p>;
   if (!data) return <p className="p-8">Preparando el acta…</p>;
   const e = data.election;
@@ -50,7 +50,7 @@ export function ElectionMinutesSheet({ id }: { id: string }) {
   return (
     <Sheet>
       <p className="text-center text-lg font-bold uppercase">Acta de elección de representantes de los trabajadores ante el {e.seats_titular === 1 && e.seats_alternate === 0 ? "Supervisor" : "Comité"} de Seguridad y Salud en el Trabajo</p>
-      {e.status !== "results_published" && <p className="text-center text-sm font-bold text-red-700">BORRADOR · resultados aún no publicados</p>}
+      {!["results_published", "certified"].includes(e.status) && <p className="text-center text-sm font-bold text-red-700">BORRADOR · resultados aún no publicados</p>}
       <p className="text-sm leading-relaxed">
         {data.company.legal_name} · RUC {data.company.ruc}. Elección electrónica «{e.title}», con votación secreta y directa desde el {fmtDateTime(e.voting_opens_at)} hasta el{" "}
         {fmtDateTime(e.voting_closes_at)}, para elegir {e.seats_titular} representante{e.seats_titular === 1 ? "" : "s"} titular{e.seats_titular === 1 ? "" : "es"} y {e.seats_alternate} suplente
@@ -92,6 +92,13 @@ export function ElectionMinutesSheet({ id }: { id: string }) {
               <p>{b.role ?? "Junta electoral"}</p>
             </div>
           ))}
+        </div>
+      )}
+      {(data.signatures ?? []).length > 0 && (
+        <div className="text-sm">
+          <p className="mb-1 font-bold">Firmas electrónicas del acta</p>
+          {(data.signatures ?? []).map((sg, i) => <p key={i}>{sg.signer_name} · {fmtDateTime(sg.signed_at)}</p>)}
+          {e.status === "certified" && <p className="font-semibold">Acta certificada.</p>}
         </div>
       )}
       <p className="pt-4 text-xs text-gray-500">Generada el {fmtDateTime(new Date().toISOString())} · {data.company.name}</p>

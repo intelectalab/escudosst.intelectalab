@@ -2,9 +2,17 @@
 
 namespace App\Modules\CAP;
 
+use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
+use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * GET /cap/matrix — matriz de capacitación por cargo (M-CAP, SCR-CAP-07/08): por cada cargo y capacitación exigida,
@@ -24,14 +32,14 @@ class MatrixController extends Controller
             : 'q.deleted_at is null';
     }
 
-    private static function asOf(\Illuminate\Http\Request $request): ?string
+    private static function asOf(Request $request): ?string
     {
         $d = $request->validate(['as_of' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today']], ['as_of.before_or_equal' => 'La fecha no puede ser futura.'])['as_of'] ?? null;
 
         return $d ?: null;
     }
 
-    public function __invoke(\Illuminate\Http\Request $request): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
         $asOf = self::asOf($request);
         $today = $asOf ?? DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
@@ -47,21 +55,21 @@ class MatrixController extends Controller
                          where a.worker_id = w.id and s.training_id = q.training_id and a.deleted_at is null and s.deleted_at is null and a.attended
                            and (q.renewal_months is null or (s.starts_at at time zone 'America/Lima')::date >= ?::date - make_interval(months => q.renewal_months)))) as done
                from position_training_requirements q
-               left join workers w on w.current_position_id = q.position_id and w.deleted_at is null and w.status = 'active'".\App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id')."
-              where ".self::rows($asOf)." and coalesce(q.is_active, true) and q.training_id is not null
-              group by q.position_id, q.training_id, q.requirement_level", [$today, $today]);
+               left join workers w on w.current_position_id = q.position_id and w.deleted_at is null and w.status = 'active'".Scope::andSql('w.current_site_id', 'w.current_area_id').'
+              where '.self::rows($asOf).' and coalesce(q.is_active, true) and q.training_id is not null
+              group by q.position_id, q.training_id, q.requirement_level', [$today, $today]);
 
         $posIds = array_values(array_unique(array_column($cells, 'position_id')));
         $trIds = array_values(array_unique(array_column($cells, 'training_id')));
         $positions = $posIds ? DB::select(
-            "select p.id, p.name, (select count(*) from workers w where w.current_position_id = p.id and w.deleted_at is null and w.status = 'active'".\App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id').") as workers
-               from positions p where p.id = any(?::uuid[]) order by p.name", ['{'.implode(',', $posIds).'}']) : [];
+            "select p.id, p.name, (select count(*) from workers w where w.current_position_id = p.id and w.deleted_at is null and w.status = 'active'".Scope::andSql('w.current_site_id', 'w.current_area_id').') as workers
+               from positions p where p.id = any(?::uuid[]) order by p.name', ['{'.implode(',', $posIds).'}']) : [];
         $trainings = $trIds ? DB::select('select id, code, title from trainings where id = any(?::uuid[]) order by title', ['{'.implode(',', $trIds).'}']) : [];
 
         $mandatory = array_filter($cells, fn ($c) => $c->level !== 'suggested');
         $den = array_sum(array_map(fn ($c) => (int) $c->total, $mandatory));
         $num = array_sum(array_map(fn ($c) => (int) $c->done, $mandatory));
-        $workers = (int) DB::selectOne("select count(*) as n from workers w where deleted_at is null and status = 'active'".\App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id'))->n;
+        $workers = (int) DB::selectOne("select count(*) as n from workers w where deleted_at is null and status = 'active'".Scope::andSql('w.current_site_id', 'w.current_area_id'))->n;
         $hours = (float) DB::selectOne(
             "select coalesce(sum(coalesce(a.hours, extract(epoch from (s.ends_at - s.starts_at)) / 3600)), 0) as h
                from training_attendances a join training_sessions s on s.id = a.session_id
@@ -93,13 +101,13 @@ class MatrixController extends Controller
      * GET /cap/compliance?site_id=&area_id=&position_id= — SCR-CAP-08: trabajadores × temas que exige su cargo con el semáforo
      * de RN-CAP-05: vigente, por vencer (training_expiry_notice_days), vencido, faltante, o en plazo si aún corre su plazo de ingreso.
      */
-    public function compliance(\Illuminate\Http\Request $request): JsonResponse
+    public function compliance(Request $request): JsonResponse
     {
         $f = $request->validate(['site_id' => ['nullable', 'uuid'], 'area_id' => ['nullable', 'uuid'], 'position_id' => ['nullable', 'uuid']]);
         $asOf = self::asOf($request);
         $today = $asOf ?? DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
-        $soon = (int) \App\Core\Support\LegalParams::number('training_expiry_notice_days', 30);
-        $where = ["w.deleted_at is null", "w.status = 'active'".\App\Core\Auth\Scope::andSql('w.current_site_id', 'w.current_area_id')];
+        $soon = (int) LegalParams::number('training_expiry_notice_days', 30);
+        $where = ['w.deleted_at is null', "w.status = 'active'".Scope::andSql('w.current_site_id', 'w.current_area_id')];
         $bind = [$today, $soon, $today, $today];
         foreach (['site_id' => 'current_site_id', 'area_id' => 'current_area_id', 'position_id' => 'current_position_id'] as $k => $col) {
             if (! empty($f[$k])) {
@@ -135,6 +143,22 @@ class MatrixController extends Controller
             $workers[$r->worker_id] ??= ['id' => $r->worker_id, 'name' => $r->full_name, 'position' => $r->position, 'area' => $r->area, 'site' => $r->site, 'items' => []];
             $workers[$r->worker_id]['items'][] = ['training_id' => $r->training_id, 'title' => $r->title, 'course_id' => $r->course_id, 'state' => $r->state, 'expires_on' => $r->expires_on];
         }
+        // RN-CAP-21: cumplimiento anual por trabajador contra min_trainings_per_year (temas distintos con asistencia en el año).
+        $min = (int) LegalParams::number('min_trainings_per_year', 4);
+        if ($workers) {
+            $year = substr((string) $today, 0, 4);
+            $done = [];
+            foreach (DB::select("select a.worker_id, count(distinct s.training_id) as n from training_attendances a join training_sessions s on s.id = a.session_id
+                                  where a.worker_id = any(?::uuid[]) and a.attended and a.deleted_at is null and s.deleted_at is null and s.status <> 'cancelled'
+                                    and extract(year from (s.starts_at at time zone 'America/Lima')) = ?::int group by a.worker_id",
+                ['{'.implode(',', array_keys($workers)).'}', $year]) as $r) {
+                $done[$r->worker_id] = (int) $r->n;
+            }
+            foreach ($workers as $id => $w) {
+                $workers[$id]['year_trainings'] = $done[$id] ?? 0;
+                $workers[$id]['year_minimum'] = $min;
+            }
+        }
         $count = array_count_values(array_column($rows, 'state'));
         $sessions = DB::select("select s.id, s.training_id, s.starts_at, s.capacity, (select count(*) from training_attendances x where x.session_id = s.id and x.deleted_at is null) as invited
                                   from training_sessions s where s.deleted_at is null and s.status = 'scheduled' and s.starts_at > now() order by s.starts_at limit 300");
@@ -143,17 +167,17 @@ class MatrixController extends Controller
     }
 
     /** POST /cap/sessions/{id}/invite {worker_ids[]} — «Convocar» desde el cumplimiento: los agrega a la sesión programada (con sus reglas). */
-    public function invite(\Illuminate\Http\Request $request, string $id, \App\Modules\REC\RecordsService $records): JsonResponse
+    public function invite(Request $request, string $id, RecordsService $records): JsonResponse
     {
-        if (! in_array('cap.training_attendances.create', \App\Core\Auth\Permissions::effective(), true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no convoca a capacitaciones.');
+        if (! in_array('cap.training_attendances.create', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no convoca a capacitaciones.');
         }
         $d = $request->validate(['worker_ids' => ['required', 'array', 'min:1', 'max:300'], 'worker_ids.*' => ['uuid']], [], ['worker_ids' => 'trabajadores']);
-        $s = DB::selectOne("select id, capacity, status from training_sessions where id = ? and deleted_at is null", [$id]);
+        $s = DB::selectOne('select id, capacity, status from training_sessions where id = ? and deleted_at is null', [$id]);
         if (! $s || $s->status !== 'scheduled') {
-            throw new \App\Core\Http\ApiProblem(409, 'conflict', 'Sesión no disponible', 'Solo se convoca a una sesión programada.');
+            throw new ApiProblem(409, 'conflict', 'Sesión no disponible', 'Solo se convoca a una sesión programada.');
         }
-        $res = \App\Modules\REC\Registry::resource('CAP', 'training_attendances');
+        $res = Registry::resource('CAP', 'training_attendances');
         $added = 0;
         $errors = [];
         foreach ($d['worker_ids'] as $w) {
@@ -170,8 +194,8 @@ class MatrixController extends Controller
             } catch (\Throwable $e) {
                 $name = DB::selectOne('select full_name from workers where id = ?', [$w])?->full_name ?? 'Trabajador';
                 $errors[] = $name.': '.match (true) {
-                    $e instanceof \App\Core\Http\ApiProblem => collect($e->extra['errors'] ?? [])->flatten()->first() ?? ($e->detail ?? $e->title),
-                    $e instanceof \Illuminate\Validation\ValidationException => collect($e->errors())->flatten()->first(),
+                    $e instanceof ApiProblem => collect($e->extra['errors'] ?? [])->flatten()->first() ?? ($e->detail ?? $e->title),
+                    $e instanceof ValidationException => collect($e->errors())->flatten()->first(),
                     default => 'no se pudo convocar ('.class_basename($e).': '.mb_substr($e->getMessage(), 0, 120).')',
                 };
             }

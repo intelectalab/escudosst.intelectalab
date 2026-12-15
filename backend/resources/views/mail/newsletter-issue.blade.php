@@ -13,7 +13,7 @@
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;">
                 <tr>
                     <td style="background:#0d3b6e;padding:18px 24px;color:#ffffff;">
-                        <span style="font-size:20px;font-weight:bold;">EscudoSST</span>
+                        <span style="font-size:20px;font-weight:bold;">@include('mail._brand-head')</span>
                         <span style="display:block;font-size:12px;color:#9cc8f2;letter-spacing:.5px;">{{ $kicker }}</span>
                     </td>
                 </tr>

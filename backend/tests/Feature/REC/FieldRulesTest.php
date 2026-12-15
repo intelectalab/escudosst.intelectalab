@@ -4,6 +4,7 @@
 // gases, vencimiento), charlas (firma y cierre), ATS (firmado no se edita) e inspecciones (foto del «no cumple» crítico).
 
 use App\Modules\NOT\SstAlerts;
+use App\Modules\TRB\WorkerRequirements;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -25,8 +26,8 @@ function frPermitType(bool $gas = false, int $steps = 1): string
     $chain = array_map(fn ($i) => ['step' => $i, 'role' => 'sst_supervisor'], range(1, $steps));
 
     return DB::selectOne(
-        "insert into permit_types (company_id, code, name, category, validity_hours, requires_ats, requires_gas_test, checklist, approval_chain)
-         values (?, ?, 'Espacio confinado prueba', 'confined_space', 8, false, ?, '[]'::jsonb, ?::jsonb) returning id",
+        "insert into permit_types (company_id, code, name, category, validity_hours, requires_fitness, requires_sctr, requires_ats, requires_gas_test, checklist, approval_chain)
+         values (?, ?, 'Espacio confinado prueba', 'confined_space', 8, false, false, false, ?, '[]'::jsonb, ?::jsonb) returning id",
         [HUAYLAS_ID, 'FR-'.substr(uniqid(), -6), $gas ? 'true' : 'false', json_encode($chain)]
     )->id;
 }
@@ -41,7 +42,18 @@ it('el permiso: pasos en orden, sin cruce de horarios, requisitos del ejecutante
     $type = frPermitType(true, 2);
     $leader = frWorker('62626201', 'Lider');
     $id = frPermit($type, $this->site, $leader, now()->addHour()->toIso8601String())->assertCreated()->json('data.id');
-    $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['status' => 'pending_approval'], $this->h)->assertOk();
+    // RN-PTR-01 se prueba en PEN/Grupo2CampoTest: aquí el ejecutante cumple sus requisitos al enviar.
+    app()->instance(WorkerRequirements::class, new class extends WorkerRequirements
+    {
+        public function __construct() {}
+
+        public function evaluate(array $ids): array
+        {
+            return [];
+        }
+    });
+    $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['status' => 'pending_approval'], $this->h)->assertOk()->assertJsonPath('data.status', 'pending_approval');
+    app()->forgetInstance(WorkerRequirements::class);
 
     // RN-PTR-09: el mismo líder no entra a otro permiso en el mismo horario.
     frPermit($type, $this->site, $leader, now()->addHours(2)->toIso8601String())->assertStatus(422)->assertJsonValidationErrors('crew');
@@ -71,7 +83,9 @@ it('el permiso: pasos en orden, sin cruce de horarios, requisitos del ejecutante
     $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['valid_until' => now()->addDays(5)->toIso8601String()], $this->h)->assertStatus(422)->assertJsonValidationErrors('valid_until');
 
     // RN-PTR-03: aprobado, no se inicia con oxígeno bajo.
-    DB::update("update work_permits set status = 'approved', valid_from = now() - interval '1 minute' where id = ?", [$id]);
+    // RN-PTR-07: con su ATS firmado.
+    $ats = DB::selectOne("insert into ats_forms (company_id, task, site_id, performed_on, status) values (?, 'Limpieza de tanque', ?, current_date, 'signed_by_team') returning id", [HUAYLAS_ID, $this->site])->id;
+    DB::update("update work_permits set status = 'approved', valid_from = now() - interval '1 minute', ats_form_id = ? where id = ?", [$ats, $id]);
     $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['status' => 'active', 'gas_measurements' => ['o2' => 18.2, 'lel' => 0, 'co' => 3, 'h2s' => 0]], $this->h)
         ->assertStatus(422)->assertJsonPath('errors.gas_measurements.0', fn ($m) => str_contains($m, 'oxígeno'));
     $this->patchJson("/api/v1/records/PTR/work_permits/{$id}", ['status' => 'active', 'gas_measurements' => ['o2' => 20.9, 'lel' => 0, 'co' => 3, 'h2s' => 0]], $this->h)->assertOk();

@@ -180,6 +180,31 @@ class DrillRunController extends Controller
         ])->values()->all()], $brigades)]);
     }
 
+    /**
+     * GET /sim/brigade-coverage — M-SIM RN-SIM-04: por sede activa, si tiene cada brigada obligatoria (parámetro
+     * «sim_required_brigade_types», por configurar) activa, con líder y al menos «min_brigade_members» integrantes.
+     */
+    public function brigadeCoverage(): JsonResponse
+    {
+        if (! in_array('sim.brigades.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve las brigadas.');
+        }
+        $types = array_values(array_filter(LegalParams::list('sim_required_brigade_types'), 'is_string'));
+        $min = max(1, (int) LegalParams::number('min_brigade_members', 2));
+        $sites = [];
+        if ($types) {
+            foreach (DB::select("select id, name from sites where deleted_at is null and status = 'active' order by name") as $s) {
+                $have = DB::select("select b.brigade_type, bool_or(b.leader_worker_id is not null and (select count(*) from brigade_members m where m.brigade_id = b.id
+                                        and m.status = 'active' and m.deleted_at is null) >= ?) as ok
+                                      from brigades b where b.site_id = ? and b.deleted_at is null and b.status = 'active' group by b.brigade_type", [$min, $s->id]);
+                $by = array_column($have, 'ok', 'brigade_type');
+                $sites[] = ['site' => $s->name, 'items' => array_map(fn ($t) => ['type' => $t, 'state' => ! array_key_exists($t, $by) ? 'missing' : ($by[$t] ? 'ok' : 'incomplete')], $types)];
+            }
+        }
+
+        return response()->json(['data' => ['types' => $types, 'min_members' => $min, 'sites' => $sites]]);
+    }
+
     private function payload(object $d): array
     {
         $target = $d->site_id ? DB::selectOne('select evacuation_target_seconds from sites where id = ?', [$d->site_id])?->evacuation_target_seconds : null;

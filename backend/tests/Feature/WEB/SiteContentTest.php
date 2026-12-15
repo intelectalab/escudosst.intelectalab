@@ -2,6 +2,7 @@
 
 // Preguntas frecuentes, testimonios, otros productos (SCR-WEB-11 y 23) e interesados (SCR-WEB-39 y 40).
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -32,17 +33,47 @@ it('las preguntas frecuentes se ven en el sitio solo cuando están publicadas', 
 });
 
 it('un testimonio solo se publica con consentimiento o como ejemplo', function () {
+    // M-WEB §9: borrador → por aprobar (con el consentimiento adjunto) → aprobado → publicado → retirado.
     $base = ['author_name' => 'Rosa P.', 'author_role' => 'Jefa SST', 'company_name' => 'Agro Sur', 'quote' => 'Ahora tenemos todo ordenado para SUNAFIL.', 'rating' => 5];
-    $id = site('POST', 'testimonials', $base + ['status' => 'pending'])->assertCreated()->json('data.id');
+    site('POST', 'testimonials', $base + ['status' => 'approved'])->assertStatus(422)->assertJsonValidationErrors('status');
+    $id = site('POST', 'testimonials', $base + ['status' => 'draft'])->assertCreated()->json('data.id');
 
-    site('PATCH', "testimonials/{$id}", $base + ['status' => 'approved'])->assertStatus(422)->assertJsonValidationErrors('status');
-    site('PATCH', "testimonials/{$id}", $base + ['status' => 'approved', 'publication_consent' => true])->assertStatus(422)->assertJsonValidationErrors('consent_evidence');
-    site('PATCH', "testimonials/{$id}", $base + ['status' => 'approved', 'publication_consent' => true, 'consent_evidence' => 'Correo del 05/11/2026'])->assertNoContent();
-    expect(collect($this->getJson('/api/v1/public/testimonials')->json('data'))->pluck('author_name'))->toContain('Rosa P.');
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'pending_approval'])->assertStatus(422)->assertJsonValidationErrors('status');
+    $pdf = UploadedFile::fake()->createWithContent('permiso.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    $this->post("/api/v1/internal/site/testimonials/{$id}/consent", ['file' => $pdf], authHeaders(tokenFor(ADMIN_EMAIL)))->assertCreated();
+    $t = DB::connection('platform')->selectOne('select publication_consent, consent_file_id, consent_given_at from site_testimonials where id = ?', [$id]);
+    expect($t->publication_consent)->toBeTrue()->and($t->consent_file_id)->not->toBeNull()->and($t->consent_given_at)->not->toBeNull();
+    $this->get("/api/v1/internal/site/testimonials/{$id}/consent", authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk();
+
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'pending_approval', 'publication_consent' => true])->assertNoContent();
+    // Con logo de la empresa hace falta también su consentimiento (RN-WEB-12).
+    $png = UploadedFile::fake()->image('logo.png', 120, 60);
+    $this->post("/api/v1/internal/site/testimonials/{$id}/logo", ['file' => $png], authHeaders(tokenFor(ADMIN_EMAIL)))->assertCreated();
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'approved', 'publication_consent' => true])->assertStatus(422)->assertJsonValidationErrors('status');
+    $this->delete("/api/v1/internal/site/testimonials/{$id}/logo", [], authHeaders(tokenFor(ADMIN_EMAIL)))->assertNoContent();
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'approved', 'publication_consent' => true])->assertNoContent();
+    expect(collect($this->getJson('/api/v1/public/testimonials')->json('data'))->pluck('author_name'))->not->toContain('Rosa P.');   // aprobado aún no se ve
+
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'published', 'publication_consent' => true])->assertNoContent();
+    expect(collect($this->getJson('/api/v1/public/testimonials')->json('data'))->pluck('author_name'))->toContain('Rosa P.')
+        ->and(DB::connection('platform')->selectOne('select published_at from site_testimonials where id = ?', [$id])->published_at)->not->toBeNull();
 
     // Retira el consentimiento: deja de publicarse al momento.
-    site('PATCH', "testimonials/{$id}", $base + ['status' => 'pending', 'publication_consent' => false])->assertNoContent();
-    expect(collect($this->getJson('/api/v1/public/testimonials')->json('data'))->pluck('author_name'))->not->toContain('Rosa P.');
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'published', 'publication_consent' => false])->assertNoContent();
+    expect(DB::connection('platform')->selectOne('select status from site_testimonials where id = ?', [$id])->status)->toBe('withdrawn')
+        ->and(collect($this->getJson('/api/v1/public/testimonials')->json('data'))->pluck('author_name'))->not->toContain('Rosa P.');
+});
+
+it('un testimonio rechazado lleva motivo y uno de ejemplo no pide consentimiento', function () {
+    $base = ['author_name' => 'Luis Q.', 'quote' => 'Muy práctico en campo.', 'is_example' => true];
+    $id = site('POST', 'testimonials', $base + ['status' => 'pending_approval'])->assertCreated()->json('data.id');
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'rejected'])->assertStatus(422);
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'rejected', 'rejected_reason' => 'Texto poco claro'])->assertNoContent();
+    expect(DB::connection('platform')->selectOne('select status, rejected_reason from site_testimonials where id = ?', [$id]))
+        ->status->toBe('rejected')->rejected_reason->toBe('Texto poco claro');
+    // Desde rechazado no se publica directo: vuelve a borrador.
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'published'])->assertStatus(422)->assertJsonValidationErrors('status');
+    site('PATCH', "testimonials/{$id}", $base + ['status' => 'draft'])->assertNoContent();
 });
 
 it('otros productos: enlace https y visibles en el sitio', function () {

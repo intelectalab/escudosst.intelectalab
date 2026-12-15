@@ -536,8 +536,15 @@ final class RecordsService
             $sql .= " and {$alias}.id = ?";
             $bind[] = $id;
         } elseif ($q !== null && trim($q) !== '') {
-            $sql .= " and {$labelExpr} ilike ?";
-            $bind[] = '%'.addcslashes(trim($q), '%_\\').'%';
+            // SCR-ACC-01 y demás: a un trabajador también se le encuentra por DNI, número de fotocheck o el QR del fotocheck.
+            $person = $target === 'workers' ? GateController::resolveCode(trim($q)) : null;
+            if ($person && $person['type'] === 'worker') {
+                $sql .= " and ({$labelExpr} ilike ? or {$alias}.id = ?)";
+                array_push($bind, '%'.addcslashes(trim($q), '%_\\').'%', $person['id']);
+            } else {
+                $sql .= " and {$labelExpr} ilike ?";
+                $bind[] = '%'.addcslashes(trim($q), '%_\\').'%';
+            }
         }
 
         return array_map(fn ($r) => ['id' => $r->id, 'label' => (string) $r->label],

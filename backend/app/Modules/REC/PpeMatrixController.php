@@ -29,13 +29,17 @@ class PpeMatrixController extends Controller
     {
         $this->can('epp.ppe_deliveries.read');
         $req = DB::select(
-            'select r.position_id, p.name as position, r.ppe_item_id, i.name as item, r.quantity, r.is_mandatory
+            "select r.position_id, p.name as position, r.ppe_item_id, i.name as item, r.quantity, r.is_mandatory, r.conditions,
+                    case when ic.id is not null then concat('IPERC ', coalesce(m.code, ''), ' v', v.version_number, ' · fila ', ir.row_number, coalesce(' · ' || nullif(ir.hazard, ''), '')) end as origin
                from ppe_position_requirements r join positions p on p.id = r.position_id and p.deleted_at is null join ppe_items i on i.id = r.ppe_item_id and i.deleted_at is null
-              where r.deleted_at is null order by p.name, i.name');
+               left join iperc_controls ic on ic.id = r.iperc_control_id left join iperc_rows ir on ir.id = ic.iperc_row_id
+               left join iperc_versions v on v.id = ir.iperc_version_id left join iperc_matrices m on m.id = v.iperc_matrix_id
+              where r.deleted_at is null order by p.name, i.name");
         $byPos = [];
         foreach ($req as $r) {
             $byPos[$r->position_id] ??= ['position_id' => $r->position_id, 'position' => $r->position, 'items' => []];
-            $byPos[$r->position_id]['items'][] = ['ppe_item_id' => $r->ppe_item_id, 'item' => $r->item, 'quantity' => (int) $r->quantity, 'mandatory' => (bool) $r->is_mandatory];
+            $byPos[$r->position_id]['items'][] = ['ppe_item_id' => $r->ppe_item_id, 'item' => $r->item, 'quantity' => (int) $r->quantity, 'mandatory' => (bool) $r->is_mandatory,
+                'origin' => $r->origin ?? ($r->conditions === 'Del IPERC aprobado' ? 'IPERC aprobado' : 'Registro manual')];
         }
         $today = now('America/Lima')->toDateString();
         $workers = [];

@@ -2,6 +2,18 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
+use App\Core\Support\Approvers;
+use App\Core\Support\LegalParams;
+use App\Core\Support\Ruc;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\API\Webhooks;
+use App\Modules\CTR\CtrToolsController;
+use App\Modules\FIR\SignatureService;
+use App\Modules\NOT\Notify;
+use App\Modules\TRB\WorkerRequirements;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -19,7 +31,9 @@ use Illuminate\Support\Str;
  */
 class PeopleRules extends RecordRules
 {
-    private const PTR_FLOW = ['draft' => ['pending_approval'], 'pending_approval' => ['approved', 'rejected', 'draft'], 'approved' => ['active', 'rejected'],
+    // M-PTR §9: solicitado (borrador) → requisitos verificados → por aprobar → aprobado → activo; si un ejecutante no cumple, «bloqueado».
+    private const PTR_FLOW = ['draft' => ['checks_passed', 'pending_approval'], 'checks_passed' => ['pending_approval', 'draft'], 'blocked' => ['checks_passed', 'pending_approval', 'draft'],
+        'pending_approval' => ['approved', 'rejected', 'draft'], 'approved' => ['active', 'rejected'],
         'active' => ['suspended', 'closed'], 'suspended' => ['active', 'closed'], 'rejected' => [], 'closed' => [], 'expired' => ['closed']];
 
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
@@ -31,6 +45,7 @@ class PeopleRules extends RecordRules
             'fitness_status' => $this->fitness($op, $values, $current, $extra),
             'medical_exam_orders' => $this->examOrder($op, $values, $current, $extra),
             'absences' => $this->absence($values, $current, $extra),
+            'contractors' => $this->contractorRuc($values),
             'contractor_workers' => $this->contractorWorker($values, $current, $extra),
             'contractor_documents' => $this->contractorDocument($op, $values, $current, $extra),
             'contractor_accreditations' => $this->accreditation($values, $current, $extra),
@@ -84,7 +99,7 @@ class PeopleRules extends RecordRules
             }
             if ($to === 'approved') {
                 // M-PRE §4 y flujo 2: solo gerencia aprueba.
-                if (! in_array('pre.budgets.approve', \App\Core\Auth\Permissions::effective(), true)) {
+                if (! in_array('pre.budgets.approve', Permissions::effective(), true)) {
                     $this->fail('status', 'El presupuesto lo aprueba la gerencia.');
                 }
                 $extra['approved_by'] = ['?', [(string) auth()->id()]];
@@ -134,7 +149,7 @@ class PeopleRules extends RecordRules
                       and person_role in ('injured', 'affected', 'ill')) where id = ?", [$event, $event]);
         $after = (int) (DB::selectOne('select lost_days from sst_events where id = ?', [$event])?->lost_days ?? 0);
         if ($after !== $before) {
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['sst_manager'], 'sst_events', $event), 'des.event_days', 'DES', $event, 'Días perdidos actualizados',
+            Notify::users(Notify::roles(['sst_manager'], 'sst_events', $event), 'des.event_days', 'DES', $event, 'Días perdidos actualizados',
                 "Los días perdidos del evento pasaron de {$before} a {$after} según los descansos médicos ligados.", '/m/acc?t=sst_events&open='.$event, 'low',
                 'des.event_days:'.$event.':'.$absenceId.':'.$after);
         }
@@ -145,6 +160,13 @@ class PeopleRules extends RecordRules
         if ($res['table'] === 'credentials' && $this->blockedNow) {
             $this->blockedNow = false;
             self::notifyBlocked($id);
+        }
+        // M-CTR §9: invitado → en incorporación (sube su primer documento) → activo (primera acreditación aprobada).
+        if ($res['table'] === 'contractor_documents' && $op === 'create') {
+            DB::update("update contractors set status = 'onboarding' where id = (select contractor_id from contractor_documents where id = ?) and status = 'invited'", [$id]);
+        }
+        if ($res['table'] === 'contractor_accreditations' && ($values['status'] ?? null) === 'accredited') {
+            DB::update("update contractors set status = 'active' where id = (select contractor_id from contractor_accreditations where id = ?) and status in ('invited', 'onboarding')", [$id]);
         }
         // RN-CTR-05: la constancia de aptitud aprobada actualiza la aptitud y su vigencia en la ficha del trabajador contratista.
         if ($res['table'] === 'contractor_documents' && ($values['status'] ?? null) === 'approved') {
@@ -182,12 +204,12 @@ class PeopleRules extends RecordRules
             if ($values['status'] === 'pending_approval') {
                 $role = DB::selectOne("select approver_role from permit_approvals where work_permit_id = ? and decision = 'pending' and deleted_at is null order by step_order limit 1", [$id])?->approver_role;
                 if ($role) {
-                    \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles([$role], 'work_permits', $id), 'ptr.approval_pending', 'PTR', $id, 'Permiso de trabajo por aprobar',
+                    Notify::users(Notify::roles([$role], 'work_permits', $id), 'ptr.approval_pending', 'PTR', $id, 'Permiso de trabajo por aprobar',
                         "El permiso {$p->code} · ".mb_substr((string) $p->work_description, 0, 120).' espera tu aprobación.', $link, 'high', 'ptr.approval_pending:'.$id);
                 }
             }
             if ($values['status'] === 'suspended') {
-                \App\Modules\NOT\Notify::users([$p->requested_by, ...\App\Modules\NOT\Notify::roles(['sst_manager', 'sst_supervisor'], 'work_permits', $id)], 'ptr.suspended', 'PTR', $id, 'Permiso de trabajo suspendido',
+                Notify::users([$p->requested_by, ...Notify::roles(['sst_manager', 'sst_supervisor'], 'work_permits', $id)], 'ptr.suspended', 'PTR', $id, 'Permiso de trabajo suspendido',
                     "Se suspendió el permiso {$p->code}: ".mb_substr((string) $p->suspended_reason, 0, 200), $link, 'high');
                 // M-PTR §12: la suspensión queda como reporte de condición subestándar en ACT (ya revisado, riesgo alto).
                 if (DB::selectOne("select 1 as ok from feature_flags where module_code = 'ACT' and mode = 'enabled' and deleted_at is null")) {
@@ -205,6 +227,12 @@ class PeopleRules extends RecordRules
                 }
             }
         }
+        // M-PTR SCR-PTR-04: cada paso aprobado o rechazado queda con la firma electrónica de quien decidió (evidencia en FIR).
+        if ($res['table'] === 'permit_approvals' && in_array($values['decision'] ?? null, ['approved', 'rejected'], true) && $current?->decision !== ($values['decision'] ?? null)
+            && ! DB::selectOne('select signature_id from permit_approvals where id = ?', [$id])?->signature_id) {
+            [, $sig] = SignatureService::signNow('permit_approvals', $id, 'PTR', 'approver', (string) auth()->id());
+            DB::update('update permit_approvals set signature_id = ? where id = ?', [$sig, $id]);
+        }
         // M-PTR §10: al aprobar un paso, se avisa a quien tiene el rol del siguiente paso pendiente.
         if ($res['table'] === 'permit_approvals' && ($values['decision'] ?? null) === 'approved' && $current?->decision !== 'approved') {
             $a = DB::selectOne('select work_permit_id, step_order from permit_approvals where id = ?', [$id]);
@@ -212,7 +240,7 @@ class PeopleRules extends RecordRules
                 [$a->work_permit_id, $a->step_order]) : null;
             if ($next) {
                 $p = DB::selectOne('select code, work_description from work_permits where id = ?', [$a->work_permit_id]);
-                \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles([$next->approver_role], 'work_permits', $a->work_permit_id), 'ptr.approval_pending', 'PTR', $a->work_permit_id, 'Permiso de trabajo por aprobar',
+                Notify::users(Notify::roles([$next->approver_role], 'work_permits', $a->work_permit_id), 'ptr.approval_pending', 'PTR', $a->work_permit_id, 'Permiso de trabajo por aprobar',
                     "El permiso {$p->code} · ".mb_substr((string) $p->work_description, 0, 120).' espera tu aprobación (siguiente paso).', '/m/ptr?t=work_permits&open='.$a->work_permit_id,
                     'high', 'ptr.approval_pending:'.$a->work_permit_id.':'.$next->approver_role);
             }
@@ -226,7 +254,7 @@ class PeopleRules extends RecordRules
             $what = ['accredited' => 'quedó acreditada', 'suspended' => 'quedó suspendida', 'observed' => 'tiene observaciones', 'rejected' => 'fue rechazada'][$values['status']];
             $why = $a->suspended_reason ?? $a->observations ?? $a->rejection_reason;
             // También a quien la solicitó (el jefe de área que la registró).
-            \App\Modules\NOT\Notify::users([...$portal, $a->created_by, ...\App\Modules\NOT\Notify::roles(['sst_supervisor'], 'contractor_accreditations', $id)], 'ctr.accreditation_'.$values['status'], 'CTR', $id,
+            Notify::users([...$portal, $a->created_by, ...Notify::roles(['sst_supervisor'], 'contractor_accreditations', $id)], 'ctr.accreditation_'.$values['status'], 'CTR', $id,
                 'Acreditación de contratista: '.$what, "La acreditación de {$a->legal_name} para «".mb_substr((string) $a->service_description, 0, 80)."» {$what}".($why && $values['status'] !== 'accredited' ? ": {$why}" : '').'.',
                 '/m/ctr?t=contractor_accreditations&open='.$id, $values['status'] === 'accredited' ? 'normal' : 'high', 'ctr.accreditation:'.$id.':'.$values['status']);
         }
@@ -259,7 +287,7 @@ class PeopleRules extends RecordRules
         // RN-EMO-02 y RN-EMO-04: la aptitud la publica solo el servicio de aptitud a partir del resultado de un examen que
         // registra el médico ocupacional (EMO › orden › resultado clínico, EmoClinicalController). Por la ficha genérica no
         // se crea ni se cambia, tenga el rol que tenga (la vigilancia médica la ajusta por su propio flujo).
-        throw \App\Core\Http\ApiProblem::forbidden('La aptitud la registra el médico ocupacional desde el resultado del examen (orden de EMO › Resultado). Aquí solo se consulta.');
+        throw ApiProblem::forbidden('La aptitud la registra el médico ocupacional desde el resultado del examen (orden de EMO › Resultado). Aquí solo se consulta.');
     }
 
     private function examOrder(string $op, array &$values, ?object $current, array &$extra): void
@@ -349,19 +377,34 @@ class PeopleRules extends RecordRules
      * RN-DES-05: con un descanso vigente el trabajador queda «en licencia»; al terminar su último descanso vuelve a «activo».
      * Sin $worker revisa a todos (lo usa la revisión diaria). No toca a cesados ni inactivos.
      */
-    public static function syncLeave(\Illuminate\Database\ConnectionInterface $db, ?string $worker = null): void
+    public static function syncLeave(ConnectionInterface $db, ?string $worker = null): void
     {
         $today = "(now() at time zone 'America/Lima')::date";
-        $current = "select 1 from absences a where a.worker_id = w.id and a.deleted_at is null and a.status in ('registered', 'validated')
-                      and a.starts_on <= {$today} and a.ends_on >= {$today}";
         $filter = $worker ? ' and w.id = ?' : '';
         $args = $worker ? [$worker] : [];
+        // M-DES §9: en la revisión diaria, el descanso pasa solo a «en curso» al empezar y a «finalizado» al terminar.
+        if ($worker === null) {
+            $db->update("update absences set status = 'active', updated_at = now() where deleted_at is null and status in ('registered', 'validated')
+                           and starts_on <= {$today} and ends_on >= {$today}");
+            $db->update("update absences set status = 'finished', updated_at = now() where deleted_at is null and status in ('registered', 'validated', 'active')
+                           and ends_on < {$today}");
+        }
+        $current = "select 1 from absences a where a.worker_id = w.id and a.deleted_at is null and a.status in ('registered', 'validated', 'active')
+                      and a.starts_on <= {$today} and a.ends_on >= {$today}";
         $db->update("update workers w set status = 'on_leave', updated_at = now() where w.status = 'active' and w.deleted_at is null and exists ({$current}){$filter}", $args);
         $db->update("update workers w set status = 'active', updated_at = now() where w.status = 'on_leave' and w.deleted_at is null and not exists ({$current})
                        and exists (select 1 from absences a where a.worker_id = w.id and a.deleted_at is null){$filter}", $args);
     }
 
     // ── Contratistas y fotocheck ──
+
+    /** RN-CTR-01: el RUC del contratista es válido (11 dígitos y dígito verificador), también al crearlo o editarlo en el formulario. */
+    private function contractorRuc(array $values): void
+    {
+        if (array_key_exists('ruc', $values) && $values['ruc'] !== null && ! Ruc::isValid(trim((string) $values['ruc']))) {
+            $this->fail('ruc', 'El RUC no es válido: revisa sus 11 dígitos (el último es el dígito verificador).');
+        }
+    }
 
     private function contractorWorker(array &$values, ?object $current, array &$extra): void
     {
@@ -431,24 +474,28 @@ class PeopleRules extends RecordRules
             $this->fail('observations', 'Para levantar la suspensión indica qué se corrigió.');
         }
         if ($to === 'accredited' && $current && (string) $current->reviewed_by === (string) auth()->id() && $current->status === 'observed') {
-            $this->fail('status', 'Tú registraste las observaciones: otra persona del área SST debe aprobar la acreditación (separación de funciones).'.\App\Core\Support\Approvers::hint('ctr.contractor_accreditations.update'));
+            $this->fail('status', 'Tú registraste las observaciones: otra persona del área SST debe aprobar la acreditación (separación de funciones).'.Approvers::hint('ctr.contractor_accreditations.update'));
         }
         if ($to === 'accredited' && $current) {
             $missing = DB::select(
                 "select r.name from contractor_requirements r
                   where r.deleted_at is null and r.is_active and r.is_mandatory and r.applies_to = 'company'
+                    and (coalesce(cardinality(r.risk_levels), 0) = 0 or (select risk_level from contractors where id = ?) = any(r.risk_levels))
                     and not exists (select 1 from contractor_documents d where d.contractor_id = ? and d.requirement_id = r.id and d.deleted_at is null
                                      and d.status = 'approved' and (d.expires_on is null or d.expires_on >= current_date))",
-                [$current->contractor_id]
+                [$current->contractor_id, $current->contractor_id]
             );
             if ($missing) {
                 $this->fail('status', 'Faltan requisitos aprobados y vigentes: '.implode(', ', array_column($missing, 'name')).'.');
             }
-            // RN-CTR-02: si la acreditación lista trabajadores, cada uno debe tener sus requisitos aprobados y vigentes.
+            // RN-CTR-02: cada trabajador acreditado (los listados o, sin lista, todos los activos del contratista) tiene sus requisitos aprobados y vigentes.
             $listed = trim((string) $this->value($values, $current, 'contractor_worker_ids'), '{}');
             $faltan = [];
-            foreach ($listed !== '' ? DB::select('select id, first_name, paternal_last_name from contractor_workers where id = any(?::uuid[])', ['{'.$listed.'}']) : [] as $w) {
-                if ($m = \App\Modules\CTR\CtrToolsController::workerMissing($w->id)) {
+            $workers = $listed !== ''
+                ? DB::select('select id, first_name, paternal_last_name from contractor_workers where id = any(?::uuid[])', ['{'.$listed.'}'])
+                : DB::select("select id, first_name, paternal_last_name from contractor_workers where contractor_id = ? and status = 'active' and deleted_at is null", [$current->contractor_id]);
+            foreach ($workers as $w) {
+                if ($m = CtrToolsController::workerMissing($w->id)) {
                     $faltan[] = trim($w->first_name.' '.$w->paternal_last_name).' ('.implode(', ', $m).')';
                 }
             }
@@ -494,7 +541,7 @@ class PeopleRules extends RecordRules
             } while (DB::selectOne('select 1 as ok from credentials where credential_number = ?', [$num]));
             $extra['credential_number'] = ['?', [$num]];
             // Token del QR derivado del número (se puede volver a imprimir); en la base solo queda su hash.
-            $token = self::credentialToken(app(\App\Core\Tenancy\CompanyContext::class)->companyId, $num);
+            $token = self::credentialToken(app(CompanyContext::class)->companyId, $num);
             $extra['token_hash'] = ["decode(?, 'hex')", [hash('sha256', $token)]];
             $extra['token_last4'] = ['?', [substr($token, -4)]];
             $extra['qr_payload_version'] = ['?', [1]];
@@ -546,7 +593,7 @@ class PeopleRules extends RecordRules
         if ($reasons || ($expiresOn && substr($expiresOn, 0, 10) < $today)) {
             return 'not_enabled';
         }
-        $soon = now('America/Lima')->addDays((int) \App\Core\Support\LegalParams::number('credential_expiry_notice_days', 15))->toDateString();
+        $soon = now('America/Lima')->addDays((int) LegalParams::number('credential_expiry_notice_days', 15))->toDateString();
 
         return $expiresOn && substr($expiresOn, 0, 10) <= $soon ? 'expiring' : 'enabled';
     }
@@ -568,7 +615,7 @@ class PeopleRules extends RecordRules
      * Vuelve a evaluar un fotocheck con sus requisitos de hoy (revisión diaria y RN-FOT-03 «reevaluación por eventos»).
      * Si cambia el estado, se marca la hora (el aviso «fotocheck no habilitado» la usa) y se avisa por webhook.
      */
-    public static function refreshCredential(\Illuminate\Database\ConnectionInterface $db, object $c): void
+    public static function refreshCredential(ConnectionInterface $db, object $c): void
     {
         $expires = self::credentialExpiry($c->credential_type_id, $c->valid_from, $c->worker_id, $c->contractor_worker_id);
         $ev = self::credentialEvaluation($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $expires);
@@ -578,7 +625,7 @@ class PeopleRules extends RecordRules
             .($status !== $c->status ? 'now()' : 'last_evaluated_at').' where id = ?',
             [$status, $expires, json_encode($reasons, JSON_UNESCAPED_UNICODE), $ev['first'], $ev['observations'] ? json_encode($ev['observations'], JSON_UNESCAPED_UNICODE) : null, $c->id]);
         if ($status !== $c->status) {
-            \App\Modules\API\Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
+            Webhooks::queue('credentials', 'update', $c->id, ['status' => $status], $db);
         }
         // M-FOT §10: «pasa a no habilitado» se avisa en el momento (no solo en la revisión diaria).
         if (in_array($c->status, self::CREDENTIAL_ENABLED, true) && $status === 'not_enabled') {
@@ -634,10 +681,10 @@ class PeopleRules extends RecordRules
             }
             $dedupe = 'fot.blocked:'.$c->id.':'.$c->dk;
             $link = '/m/fot?t=credentials&open='.$c->id;
-            \App\Modules\NOT\Notify::users([$c->lead, ...\App\Modules\NOT\Notify::roles(['sst_manager'], 'credentials', $c->id)], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
+            Notify::users([$c->lead, ...Notify::roles(['sst_manager'], 'credentials', $c->id)], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
                 "El fotocheck {$c->credential_number} quedó no habilitado: revisa sus requisitos.", $link, 'normal', $dedupe, null, true);
             if ($c->worker_id) {
-                \App\Modules\NOT\Notify::workers([$c->worker_id], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
+                Notify::workers([$c->worker_id], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
                     'Tu fotocheck quedó no habilitado: acércate a SST para ver qué requisito falta.', '/mi/fotocheck', 'normal', $dedupe.':w');
             }
         } catch (\Throwable) {
@@ -647,6 +694,7 @@ class PeopleRules extends RecordRules
 
     /**
      * Motivos por los que un fotocheck no habilita (vacío = habilitado). La usan el registro y la revisión diaria.
+     *
      * @return list<string>
      */
     public static function credentialReasons(?string $type, ?string $worker, ?string $cworker, ?string $expires): array
@@ -657,6 +705,7 @@ class PeopleRules extends RecordRules
     /**
      * Igual que credentialReasons, con el tipo de cada requisito que falta (emo_fitness, training, induction, sctr,
      * accreditation, expired): portería lo usa para guardar un motivo neutro, sin términos médicos (RN-ING-02).
+     *
      * @return list<array{type: string, text: string}>
      */
     public static function credentialReasonItems(?string $type, ?string $worker, ?string $cworker, ?string $expires): array
@@ -673,16 +722,18 @@ class PeopleRules extends RecordRules
      *  - RN-FOT-13: «observations» = requisitos que faltan pero siguen dentro de su gracia (habilitado con observación).
      *  - RN-FOT-04: el requisito médico que falta siempre es «Examen médico ocupacional pendiente».
      *  - Criterio 6: una capacitación vencida dice la fecha en que venció («Trabajo en altura (vencida el 01/10/2026)»).
+     *
      * @return array{reasons: list<array{type: string, text: string}>, until: ?string, first: ?string, observations: list<string>}
      */
-    public static function credentialEvaluation(?string $type, ?string $worker, ?string $cworker, ?string $expires): array
+    public static function credentialEvaluation(?string $type, ?string $worker, ?string $cworker, ?string $expires, ?string $at = null): array
     {
+        $cd = self::asOfSql($at);
         $reasons = [];
         $dates = [];
         $firstName = null;
         $observations = [];
         $w = $worker ? DB::selectOne('select current_position_id, hire_on from workers where id = ?', [$worker]) : null;
-        $today = date('Y-m-d');
+        $today = $at ?? date('Y-m-d');
         $reqs = DB::select('select * from credential_requirements where credential_type_id = ? and deleted_at is null and is_blocking
                               and (position_id is null or position_id = ?)', [$type, $w?->current_position_id]);
         // RN-FOT-10: con «use_position_matrix», cada tema obligatorio y vigente de la matriz de capacitación del cargo del
@@ -691,7 +742,7 @@ class PeopleRules extends RecordRules
             $listed = array_filter(array_column($reqs, 'training_id'));
             foreach (DB::select("select q.training_id, t.title as name from position_training_requirements q join trainings t on t.id = q.training_id
                                   where q.position_id = ? and q.requirement_level = 'mandatory' and q.is_active and q.deleted_at is null and q.training_id is not null
-                                    and (q.effective_from is null or q.effective_from <= current_date) and (q.effective_to is null or q.effective_to >= current_date)", [$w->current_position_id]) as $q) {
+                                    and (q.effective_from is null or q.effective_from <= {$cd}) and (q.effective_to is null or q.effective_to >= {$cd})", [$w->current_position_id]) as $q) {
                 if (! in_array($q->training_id, $listed, true)) {
                     $reqs[] = (object) ['requirement_type' => 'training', 'training_id' => $q->training_id, 'grace_days' => 0, 'description' => 'Capacitación del cargo: '.$q->name,
                         'worker_document_kind' => null];
@@ -701,61 +752,61 @@ class PeopleRules extends RecordRules
         foreach ($reqs as $r) {
             $until = null;
             $ok = match ($r->requirement_type) {
-                'emo_fitness' => (function () use ($worker, $cworker, &$until) {
+                'emo_fitness' => (function () use ($worker, $cworker, &$until, $cd) {
                     $f = $worker
-                        ? DB::selectOne("select valid_until from fitness_status where worker_id = ? and is_current and status in ('fit','fit_with_restrictions') and (valid_until is null or valid_until >= current_date) and deleted_at is null", [$worker])
-                        : DB::selectOne("select emo_valid_until as valid_until from contractor_workers where id = ? and emo_fitness in ('fit','fit_with_restrictions') and (emo_valid_until is null or emo_valid_until >= current_date)", [$cworker]);
+                        ? DB::selectOne("select valid_until from fitness_status where worker_id = ? and is_current and status in ('fit','fit_with_restrictions') and (valid_until is null or valid_until >= {$cd}) and (valid_from is null or valid_from <= {$cd}) and deleted_at is null", [$worker])
+                        : DB::selectOne("select emo_valid_until as valid_until from contractor_workers where id = ? and emo_fitness in ('fit','fit_with_restrictions') and (emo_valid_until is null or emo_valid_until >= {$cd})", [$cworker]);
                     $until = $f?->valid_until;
 
                     return (bool) $f;
                 })(),
-                'training', 'induction' => (function () use ($r, $worker, $cworker, &$until) {
+                'training', 'induction' => (function () use ($r, $worker, $cworker, &$until, $cd) {
                     if (! $r->training_id) {
                         return false;
                     }
                     $c = DB::selectOne("select count(*) as n, bool_or(expires_on is null) as forever, max(expires_on) as until from training_certificates
                                          where (worker_id = ? or contractor_worker_id = ?) and training_id = ? and status = 'validated'
-                                           and (expires_on is null or expires_on >= current_date) and deleted_at is null", [$worker, $cworker, $r->training_id]);
+                                           and (expires_on is null or expires_on >= {$cd}) and (issued_on is null or issued_on <= {$cd}) and deleted_at is null", [$worker, $cworker, $r->training_id]);
                     $until = $c->forever ? null : $c->until;
 
                     return (int) $c->n > 0;
                 })(),
-                'sctr' => (function () use ($worker, $cworker, &$until) {
+                'sctr' => (function () use ($worker, $cworker, &$until, $cd) {
                     $kinds = DB::select("select p.coverage_kind, max(least(coalesce(c.covered_until, 'infinity'::date), coalesce(p.ends_on, 'infinity'::date))) as until
                                            from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
                                           where (c.worker_id = ? or c.contractor_worker_id = ?) and c.status = 'covered' and c.deleted_at is null
-                                            and (c.covered_from is null or c.covered_from <= current_date) and (c.covered_until is null or c.covered_until >= current_date)
-                                            and p.deleted_at is null and p.status in ('active', 'expiring') and (p.ends_on is null or p.ends_on >= current_date)
+                                            and (c.covered_from is null or c.covered_from <= {$cd}) and (c.covered_until is null or c.covered_until >= {$cd})
+                                            and p.deleted_at is null and p.status in ('active', 'expiring') and (p.ends_on is null or p.ends_on >= {$cd})
                                             and p.coverage_kind in ('health', 'pension') group by p.coverage_kind", [$worker, $cworker]);
                     $ends = array_filter(array_column($kinds, 'until'), fn ($d) => $d && $d !== 'infinity');
                     $until = $ends ? min($ends) : null;
 
                     return count($kinds) === 2;
                 })(),
-                'accreditation' => (function () use ($cworker, &$until) {
+                'accreditation' => (function () use ($cworker, &$until, $cd) {
                     if (! $cworker) {
                         return true;
                     }
                     $a = DB::selectOne("select bool_or(a.expires_on is null) as forever, max(a.expires_on) as until, count(*) as n from contractor_accreditations a join contractor_workers w on w.contractor_id = a.contractor_id
-                                         where w.id = ? and a.status = 'accredited' and (a.expires_on is null or a.expires_on >= current_date) and a.deleted_at is null", [$cworker]);
+                                         where w.id = ? and a.status = 'accredited' and (a.expires_on is null or a.expires_on >= {$cd}) and a.deleted_at is null", [$cworker]);
                     $until = $a->forever ? null : $a->until;
 
                     return (int) $a->n > 0;
                 })(),
                 // M-FOT SCR-FOT-01: EPP obligatorio del puesto entregado (firmado) y vigente; documento del trabajador vigente.
-                'ppe_delivery' => (function () use ($worker, &$until) {
+                'ppe_delivery' => (function () use ($worker, &$until, $at) {
                     if (! $worker) {
                         return true;
                     }
-                    [$ok, $until] = self::ppeRequirement($worker);
+                    [$ok, $until] = self::ppeRequirement($worker, $at);
 
                     return $ok;
                 })(),
-                'document' => (function () use ($r, $worker, &$until) {
+                'document' => (function () use ($r, $worker, &$until, $at) {
                     if (! $worker) {
                         return true;
                     }
-                    [$ok, $until] = self::documentRequirement($worker, $r->worker_document_kind);
+                    [$ok, $until] = self::documentRequirement($worker, $r->worker_document_kind, $at);
 
                     return $ok;
                 })(),
@@ -779,7 +830,7 @@ class PeopleRules extends RecordRules
             // Criterio 6 (M-FOT §13): la capacitación que venció dice desde cuándo («Trabajo en altura (vencida el 01/10/2026)»).
             if (in_array($r->requirement_type, ['training', 'induction'], true) && ! empty($r->training_id)) {
                 $gone = DB::selectOne("select max(expires_on) as d from training_certificates where (worker_id = ? or contractor_worker_id = ?) and training_id = ?
-                                         and status in ('validated', 'expired') and expires_on < current_date and deleted_at is null", [$worker, $cworker, $r->training_id])?->d;
+                                         and status in ('validated', 'expired') and expires_on < {$cd} and deleted_at is null", [$worker, $cworker, $r->training_id])?->d;
                 if ($gone) {
                     $text .= ' (vencida el '.date('d/m/Y', strtotime($gone)).')';
                 }
@@ -800,16 +851,27 @@ class PeopleRules extends RecordRules
     }
 
     /**
+     * M-FOT §11: la evaluación de requisitos puede hacerse «a una fecha» (la de corte del expediente SUNAFIL): se cuenta lo
+     * emitido hasta ese día y vigente ese día. Sin fecha, hoy. La fecha se valida (AAAA-MM-DD) antes de ir en la consulta.
+     */
+    public static function asOfSql(?string $at): string
+    {
+        return $at && preg_match('/^\d{4}-\d{2}-\d{2}$/', $at) ? "'{$at}'::date" : 'current_date';
+    }
+
+    /**
      * EPP obligatorio del puesto del trabajador: cada ítem con una entrega firmada (estado «entregada») y no vencida.
+     *
      * @return array{0: bool, 1: ?string, 2: list<string>} [cumple, vence el más próximo, ítems que faltan]
      */
-    public static function ppeRequirement(string $worker): array
+    public static function ppeRequirement(string $worker, ?string $at = null): array
     {
+        $cd = self::asOfSql($at);
         $rows = DB::select(
             "select i.name, (select min(d.expires_on) from ppe_deliveries d where d.worker_id = w.id and d.ppe_item_id = r.ppe_item_id and d.deleted_at is null and d.status = 'delivered'
-                                and (d.expires_on is null or d.expires_on >= current_date)) as until,
+                                and (d.expires_on is null or d.expires_on >= {$cd}) and (d.delivered_at at time zone 'America/Lima')::date <= {$cd}) as until,
                     exists (select 1 from ppe_deliveries d where d.worker_id = w.id and d.ppe_item_id = r.ppe_item_id and d.deleted_at is null and d.status = 'delivered'
-                              and (d.expires_on is null or d.expires_on >= current_date)) as ok
+                              and (d.expires_on is null or d.expires_on >= {$cd}) and (d.delivered_at at time zone 'America/Lima')::date <= {$cd}) as ok
                from workers w join ppe_position_requirements r on r.position_id = w.current_position_id and r.deleted_at is null and r.is_mandatory
                join ppe_items i on i.id = r.ppe_item_id where w.id = ?", [$worker]);
         $missing = array_column(array_filter($rows, fn ($x) => ! $x->ok), 'name');
@@ -819,13 +881,14 @@ class PeopleRules extends RecordRules
     }
 
     /** Documento del trabajador de ese tipo, vigente. @return array{0: bool, 1: ?string} */
-    public static function documentRequirement(string $worker, ?string $kind): array
+    public static function documentRequirement(string $worker, ?string $kind, ?string $at = null): array
     {
+        $cd = self::asOfSql($at);
         if (! $kind) {
             return [true, null];
         }
         $d = DB::selectOne("select count(*) as n, bool_or(expires_on is null) as forever, max(expires_on) as until from worker_documents
-                             where worker_id = ? and document_kind = ? and deleted_at is null and status in ('valid', 'expiring') and (expires_on is null or expires_on >= current_date)", [$worker, $kind]);
+                             where worker_id = ? and document_kind = ? and deleted_at is null and status in ('valid', 'expiring') and (expires_on is null or expires_on >= {$cd}) and (issued_on is null or issued_on <= {$cd})", [$worker, $kind]);
 
         return [(int) $d->n > 0, $d->forever ? null : $d->until];
     }
@@ -869,6 +932,19 @@ class PeopleRules extends RecordRules
         if (! in_array($to, self::PTR_FLOW[$current->status] ?? [], true)) {
             $this->fail('status', 'Ese cambio de estado no está permitido.');
         }
+        // M-PTR §9 y RN-PTR-01: al verificar o enviar a aprobación se revisan los requisitos de cada ejecutante; si alguno no
+        // cumple, el permiso queda «bloqueado» con el motivo (no se rechaza el cambio: queda registrado por qué).
+        if (in_array($to, ['checks_passed', 'pending_approval'], true) && in_array($current->status, ['draft', 'blocked'], true)) {
+            $blockers = $this->permitBlockers($values, $current);
+            if ($blockers) {
+                $values['status'] = 'blocked';
+                $values['blocked_reason'] = mb_substr(implode('; ', $blockers), 0, 2000);
+
+                return;
+            }
+            $values['blocked_reason'] = null;
+            $extra['checks_passed_at'] = ['now()', []];
+        }
         // RN-PTR-03 / criterio 3: los gases se registran y deben estar en rango antes de pasar a aprobación y de aprobar.
         if (in_array($to, ['pending_approval', 'approved'], true)) {
             $gasType = DB::selectOne('select requires_gas_test from permit_types where id = ?', [$current->permit_type_id]);
@@ -876,7 +952,7 @@ class PeopleRules extends RecordRules
             if ($gasType?->requires_gas_test && $to === 'approved' && (empty($gasNow) || $gasNow === '[]' || $gasNow === '{}')) {
                 $this->fail('gas_measurements', 'Este trabajo exige medición de gases (O₂, LEL, CO, H₂S) registrada antes de aprobar.');
             }
-            foreach ($this->gasOutOfRange($gasNow) as $msg) {
+            foreach ($this->gasOutOfRange($gasNow, $current->permit_type_id) as $msg) {
                 $this->fail('gas_measurements', $msg.' No se puede pasar a aprobación.');
             }
         }
@@ -889,7 +965,7 @@ class PeopleRules extends RecordRules
                 $this->fail('status', 'Faltan verificaciones previas: '.implode('; ', array_slice($missing, 0, 4)).(count($missing) > 4 ? '…' : '').'.');
             }
             if ((string) $current->requested_by === (string) auth()->id()) {
-                $this->fail('status', 'Quien solicita el permiso no lo aprueba: lo aprueban los responsables de «Aprobaciones».'.\App\Core\Support\Approvers::hint('ptr.work_permits.update'));
+                $this->fail('status', 'Quien solicita el permiso no lo aprueba: lo aprueban los responsables de «Aprobaciones».'.Approvers::hint('ptr.work_permits.update'));
             }
             if (! DB::selectOne("select 1 as ok from permit_approvals where work_permit_id = ? and decision = 'approved' and deleted_at is null", [$current->id])) {
                 $this->fail('status', 'El permiso no tiene ninguna aprobación registrada.');
@@ -897,18 +973,11 @@ class PeopleRules extends RecordRules
             if (DB::selectOne("select 1 as ok from permit_approvals where work_permit_id = ? and decision <> 'approved' and deleted_at is null", [$current->id])) {
                 $this->fail('status', 'Hay aprobaciones pendientes o rechazadas en «Aprobaciones».');
             }
-            // RN-PTR-01: cada ejecutante (líder y cuadrilla) cumple sus requisitos SST: inducción, aptitud, SCTR, capacitaciones y EPP.
-            $people = $this->permitWorkers($values, $current);
-            if ($people === []) {
+            // RN-PTR-01: cada ejecutante (líder y cuadrilla) cumple sus requisitos SST (los del puesto y los del tipo de permiso).
+            if ($this->permitWorkers($values, $current) === [] && ! $this->value($values, $current, 'executor_leader_contractor_worker_id')) {
                 $this->fail('executor_leader_worker_id', 'Indica al líder ejecutante del trabajo antes de aprobar el permiso.');
             }
-            $blocked = [];
-            foreach (app(\App\Modules\TRB\WorkerRequirements::class)->evaluate($people) as $w) {
-                if (! $w['enabled']) {
-                    $bad = array_column(array_filter($w['checks'], fn ($c) => $c['status'] === 'bad'), 'label');
-                    $blocked[] = $w['name'].($bad ? ' ('.implode(', ', $bad).')' : ($w['worker_status'] === 'terminated' ? ' (cesado)' : ''));
-                }
-            }
+            $blocked = $this->permitBlockers($values, $current);
             if ($blocked) {
                 $this->fail('status', 'Hay ejecutantes que no cumplen sus requisitos SST: '.implode('; ', array_slice($blocked, 0, 4)).(count($blocked) > 4 ? '…' : '').'.');
             }
@@ -924,8 +993,9 @@ class PeopleRules extends RecordRules
             }
             $type = DB::selectOne('select requires_ats, requires_gas_test from permit_types where id = ?', [$current->permit_type_id]);
             $ats = $this->value($values, $current, 'ats_form_id');
-            if ($type?->requires_ats && ! $ats) {
-                $this->fail('ats_form_id', 'Este tipo de permiso exige vincular el ATS de la tarea.');
+            // RN-PTR-07: todo permiso activo tiene su ATS firmado (no solo los tipos marcados «requiere ATS»).
+            if (! $ats) {
+                $this->fail('ats_form_id', 'Para iniciar el trabajo vincula el ATS firmado de la tarea.');
             }
             if ($ats && ! DB::selectOne("select 1 as ok from ats_forms where id = ? and status in ('signed_by_team', 'active') and deleted_at is null", [$ats])) {
                 $this->fail('ats_form_id', 'El ATS vinculado debe estar firmado (o en ejecución), no cerrado ni en borrador.');
@@ -936,7 +1006,7 @@ class PeopleRules extends RecordRules
             }
             // RN-PTR-06: reanudar un trabajo suspendido exige una nueva verificación y lo autoriza la supervisión SST.
             if ($current->status === 'suspended') {
-                $mine = app(\App\Core\Tenancy\CompanyContext::class)->roleCode;
+                $mine = app(CompanyContext::class)->roleCode;
                 if (! in_array($mine, ['sst_supervisor', 'sst_manager', 'account_admin'], true)) {
                     $this->fail('status', 'Un trabajo suspendido lo reanuda el supervisor o el jefe SST.');
                 }
@@ -945,7 +1015,7 @@ class PeopleRules extends RecordRules
                 }
             }
             // RN-PTR-03: los gases medidos deben estar dentro de los rangos permitidos.
-            foreach ($this->gasOutOfRange($gas) as $msg) {
+            foreach ($this->gasOutOfRange($gas, $current->permit_type_id) as $msg) {
                 $this->fail('gas_measurements', $msg);
             }
             $values['activated_at'] = now()->toIso8601String();
@@ -965,7 +1035,7 @@ class PeopleRules extends RecordRules
             $signers = array_column(DB::select(
                 "select s.signer_user_id, coalesce(r.base_role_code, r.code) as role from signatures s
                    left join memberships m on m.user_id = s.signer_user_id and m.company_id = s.company_id and m.status = 'active' and m.deleted_at is null
-                   left join roles r on r.id = m.role_id where s.subject_type = 'work_permits' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')."", [$current->id]), 'role', 'signer_user_id');
+                   left join roles r on r.id = m.role_id where s.subject_type = 'work_permits' and s.subject_id = ? and ".SignatureService::valid('s').'', [$current->id]), 'role', 'signer_user_id');
             if ($current->requested_by && ! array_key_exists((string) $current->requested_by, $signers)) {
                 $this->fail('status', 'Para cerrar el permiso falta la firma de quien lo solicitó (pestaña «Firmas»).');
             }
@@ -978,6 +1048,56 @@ class PeopleRules extends RecordRules
         }
     }
 
+    /**
+     * RN-PTR-01 y criterio 1: lo que impide aprobar el permiso, por ejecutante. Usa los requisitos del puesto (inducción, aptitud,
+     * SCTR, capacitaciones y EPP) y además los del tipo de permiso: sus capacitaciones y EPP requeridos, y si exige aptitud médica
+     * y SCTR. El líder que es trabajador de contratista se revisa con su SCTR (pólizas del contratista).
+     *
+     * @return list<string>
+     */
+    private function permitBlockers(array $values, object $current): array
+    {
+        $type = DB::selectOne('select requires_fitness, requires_sctr, required_training_ids, required_ppe_item_ids from permit_types where id = ?',
+            [$this->value($values, $current, 'permit_type_id')]);
+        $needFit = $type?->requires_fitness ?? true;
+        $needSctr = $type?->requires_sctr ?? true;
+        $trainings = $type ? array_values(array_filter(str_getcsv(trim((string) $type->required_training_ids, '{}')))) : [];
+        $ppe = $type ? array_values(array_filter(str_getcsv(trim((string) $type->required_ppe_item_ids, '{}')))) : [];
+        $out = [];
+        foreach (app(WorkerRequirements::class)->evaluate($this->permitWorkers($values, $current)) as $w) {
+            $bad = array_column(array_filter($w['checks'], fn ($c) => $c['status'] === 'bad' && ($needFit || $c['code'] !== 'emo') && ($needSctr || $c['code'] !== 'sctr')), 'label');
+            foreach ($trainings as $t) {
+                if (! DB::selectOne("select 1 as ok from training_certificates where worker_id = ? and training_id = ? and status = 'validated'
+                                       and (expires_on is null or expires_on >= current_date) and deleted_at is null", [$w['worker_id'], $t])) {
+                    $bad[] = 'Capacitación del tipo de permiso vencida o faltante: '.(DB::selectOne('select title from trainings where id = ?', [$t])?->title ?? 'capacitación');
+                }
+            }
+            foreach ($ppe as $i) {
+                if (! DB::selectOne("select 1 as ok from ppe_deliveries where worker_id = ? and ppe_item_id = ? and status in ('delivered', 'due_for_replacement')
+                                       and (expires_on is null or expires_on >= current_date) and deleted_at is null", [$w['worker_id'], $i])) {
+                    $bad[] = 'EPP del tipo de permiso sin entregar o vencido: '.(DB::selectOne('select name from ppe_items where id = ?', [$i])?->name ?? 'EPP');
+                }
+            }
+            if ($bad || $w['worker_status'] === 'terminated') {
+                $out[] = $w['name'].' ('.($bad ? implode(', ', array_unique($bad)) : 'cesado').')';
+            }
+        }
+        $cw = $this->value($values, $current, 'executor_leader_contractor_worker_id');
+        if ($cw && $needSctr) {
+            $kinds = (int) DB::selectOne("select count(distinct p.coverage_kind) as n from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
+                                           where c.contractor_worker_id = ? and c.status = 'covered' and c.deleted_at is null
+                                             and (c.covered_from is null or c.covered_from <= current_date) and (c.covered_until is null or c.covered_until >= current_date)
+                                             and p.deleted_at is null and p.status in ('active', 'expiring') and (p.ends_on is null or p.ends_on >= current_date)
+                                             and p.coverage_kind in ('health', 'pension')", [$cw])->n;
+            if ($kinds < 2) {
+                $name = DB::selectOne("select concat_ws(' ', first_name, paternal_last_name) as n from contractor_workers where id = ?", [$cw])?->n ?? 'Trabajador de contratista';
+                $out[] = "{$name} (SCTR salud y pensión vigentes del contratista)";
+            }
+        }
+
+        return $out;
+    }
+
     /** Trabajadores del permiso: el líder ejecutante y la cuadrilla (incluye vigía). */
     private function permitWorkers(array $values, ?object $current): array
     {
@@ -985,7 +1105,7 @@ class PeopleRules extends RecordRules
         $crew = is_string($crew) ? (json_decode($crew, true) ?: []) : ($crew ?: []);
         $ids = array_merge([$this->value($values, $current, 'executor_leader_worker_id')], array_column(is_array($crew) ? $crew : [], 'worker_id'));
 
-        return array_values(array_unique(array_filter($ids, fn ($i) => is_string($i) && \Illuminate\Support\Str::isUuid($i))));
+        return array_values(array_unique(array_filter($ids, fn ($i) => is_string($i) && Str::isUuid($i))));
     }
 
     /** RN-PTR-09: un trabajador no está en dos permisos vigentes con horarios que se cruzan. */
@@ -1022,7 +1142,7 @@ class PeopleRules extends RecordRules
         foreach ($people as $w) {
             $other = DB::selectOne(
                 "select code from work_permits where deleted_at is null and id <> coalesce(?::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
-                    and status in ('pending_approval', 'approved', 'active', 'suspended')
+                    and status in ('checks_passed', 'pending_approval', 'approved', 'active', 'suspended')
                     and tstzrange(valid_from, valid_until) && tstzrange(?::timestamptz, ?::timestamptz)
                     and (executor_leader_worker_id = ?::uuid or coalesce(crew, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('worker_id', ?::text)))
                   limit 1", [$current?->id, $from, $until, $w, $w]);
@@ -1034,8 +1154,10 @@ class PeopleRules extends RecordRules
     }
 
     /** Gases fuera de rango (parámetros legales a confirmar: O₂ 19.5–22.5 %, LEL < 10 %, CO < 25 ppm, H₂S < 10 ppm). */
-    private function gasOutOfRange(mixed $gas): array
+    private function gasOutOfRange(mixed $gas, ?string $typeId = null): array
     {
+        // RN-PTR-03: rangos propios del tipo de permiso (gas_ranges) si los tiene; si no, los parámetros generales de la empresa.
+        $own = $typeId ? (json_decode((string) DB::selectOne('select gas_ranges from permit_types where id = ?', [$typeId])?->gas_ranges, true) ?: []) : [];
         $gas = is_string($gas) ? (json_decode($gas, true) ?: []) : ($gas ?: []);
         if (! is_array($gas) || $gas === []) {
             return [];
@@ -1055,16 +1177,16 @@ class PeopleRules extends RecordRules
                 $put($k, $v);
             }
         }
-        $P = \App\Core\Support\LegalParams::class;
+        $P = LegalParams::class;
         $out = [];
         if (isset($read['o2'])) {
-            [$min, $max] = [$P::number('gas_o2_min_pct', 19.5), $P::number('gas_o2_max_pct', 22.5)];
+            [$min, $max] = [(float) ($own['o2_min_pct'] ?? $P::number('gas_o2_min_pct', 19.5)), (float) ($own['o2_max_pct'] ?? $P::number('gas_o2_max_pct', 22.5))];
             if ($read['o2'] < $min || $read['o2'] > $max) {
                 $out[] = "El oxígeno medido ({$read['o2']} %) está fuera del rango permitido ({$min}–{$max} %): no se inicia el trabajo.";
             }
         }
         foreach (['lel' => ['gas_lel_max_pct', 10, '%', 'LEL'], 'co' => ['gas_co_max_ppm', 25, 'ppm', 'CO'], 'h2s' => ['gas_h2s_max_ppm', 10, 'ppm', 'H₂S']] as $g => [$key, $def, $unit, $label]) {
-            $max = $P::number($key, $def);
+            $max = (float) ($own[substr($key, 4)] ?? $P::number($key, $def));
             if (isset($read[$g]) && $read[$g] >= $max) {
                 $out[] = "{$label} medido ({$read[$g]} {$unit}) alcanza o supera el límite ({$max} {$unit}): no se inicia el trabajo.";
             }
@@ -1095,7 +1217,7 @@ class PeopleRules extends RecordRules
     private function permitApproval(array &$values, ?object $current, array &$extra): void
     {
         $permit = DB::selectOne('select status, requested_by from work_permits where id = ?', [$this->value($values, $current, 'work_permit_id')]);
-        if (! in_array($permit?->status, ['draft', 'pending_approval'], true)) {
+        if (! in_array($permit?->status, ['draft', 'checks_passed', 'pending_approval'], true)) {
             $this->invalidTransition('Las aprobaciones se registran mientras el permiso espera aprobación.');
         }
         if (in_array($values['decision'] ?? null, ['approved', 'rejected'], true)) {
@@ -1104,7 +1226,7 @@ class PeopleRules extends RecordRules
                 $this->fail('decision', 'Quien solicita el permiso no puede aprobarlo.');
             }
             $role = $this->value($values, $current, 'approver_role');
-            $mine = app(\App\Core\Tenancy\CompanyContext::class)->roleCode;
+            $mine = app(CompanyContext::class)->roleCode;
             if ($role && $role !== $mine && ! in_array($mine, ['sst_manager', 'account_admin'], true)) {
                 $this->fail('decision', 'Este paso lo aprueba el rol «'.$role.'».');
             }

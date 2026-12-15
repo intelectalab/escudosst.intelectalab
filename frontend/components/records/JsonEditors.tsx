@@ -26,7 +26,32 @@ export const JSON_EDITORS: Record<string, (p: { value: unknown; onChange: (v: un
   "risk_criteria.level_bands": BandsEditor,
   "risk_criteria.severity_scale": ScaleEditor,
   "work_permits.gas_measurements": GasMeasurementsEditor,
+  "permit_types.gas_ranges": GasRangesEditor,
 };
+
+const GAS_RANGES: [string, string][] = [["o2_min_pct", "O₂ mínimo (%)"], ["o2_max_pct", "O₂ máximo (%)"], ["lel_max_pct", "LEL máximo (%)"], ["co_max_ppm", "CO máximo (ppm)"], ["h2s_max_ppm", "H₂S máximo (ppm)"]];
+
+/** M-PTR RN-PTR-03: rangos de gases propios del tipo de permiso; vacío = se usan los parámetros generales de la empresa. */
+function GasRangesEditor({ value, onChange, disabled }: { value: unknown; onChange: (v: unknown) => void; disabled: boolean }) {
+  const obj = (value && typeof value === "object" && !Array.isArray(value) ? value : typeof value === "string" && value.trim().startsWith("{") ? JSON.parse(value) : {}) as Record<string, number | string>;
+  const set = (k: string, v: string) => {
+    const next = { ...obj };
+    if (v.trim() === "") delete next[k]; else next[k] = Number(v);
+    onChange(next);
+  };
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-muted">Déjalos vacíos para usar los rangos generales de la empresa (valores a confirmar).</p>
+      <div className="grid gap-2 sm:grid-cols-5">
+        {GAS_RANGES.map(([k, l]) => (
+          <label key={k} className="text-xs">{l}
+            <input type="number" step="0.1" className="input mt-1" disabled={disabled} value={obj[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function GasMeasurementsEditor({ value, onChange, disabled }: { value: unknown; onChange: (v: unknown) => void; disabled: boolean }) {
   return <GasEditor value={value} onChange={onChange} disabled={disabled} />;

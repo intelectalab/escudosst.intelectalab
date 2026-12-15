@@ -2,6 +2,8 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\LegalParams;
+use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -106,10 +108,10 @@ class PpeCommitteeRules extends RecordRules
         // RN-EPP-03: no hay stock negativo salvo que allow_negative_stock esté activo (entonces se alerta).
         $stock = self::stock($values['ppe_item_id'], $values['site_id']);
         if ($stock < (float) $values['quantity']) {
-            if (! \App\Core\Support\LegalParams::flag('allow_negative_stock', false)) {
+            if (! LegalParams::flag('allow_negative_stock', false)) {
                 $this->fail('quantity', "No hay stock suficiente de «{$item->name}» en la sede (quedan {$stock}). Registra primero el ingreso en «Movimientos de stock».");
             }
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['sst_manager', 'sst_supervisor'], 'sites', $values['site_id'] ?? null), 'epp.negative_stock', 'EPP', $values['ppe_item_id'], 'Stock de EPP en negativo',
+            Notify::users(Notify::roles(['sst_manager', 'sst_supervisor'], 'sites', $values['site_id'] ?? null), 'epp.negative_stock', 'EPP', $values['ppe_item_id'], 'Stock de EPP en negativo',
                 "Se entregó «{$item->name}» sin stock suficiente en la sede (quedaban {$stock}).", '/m/epp?t=ppe_stock_movements', 'high', 'epp.negative:'.$values['ppe_item_id'].':'.date('Y-m-d'));
         }
     }
@@ -132,7 +134,18 @@ class PpeCommitteeRules extends RecordRules
 
     private function committee(array &$values, ?object $current): void
     {
-        if (($values['status'] ?? null) !== 'active' || ! $current || $current->status === 'active') {
+        // M-COM §9: en conformación → instalado (con la composición completa) → activo → vencido (automático al terminar el mandato).
+        $to = $values['status'] ?? null;
+        if (! $current || ! $to || $to === $current->status) {
+            return;
+        }
+        if ($to === 'active' && $current->status !== 'installed') {
+            $this->fail('status', 'El comité se activa después de instalarse (con su acta de instalación).');
+        }
+        if ($to === 'installed' && $current->status !== 'forming') {
+            $this->fail('status', 'Solo se instala un comité en conformación.');
+        }
+        if ($to !== 'installed') {
             return;
         }
         $rows = DB::select("select representation, count(*) as n from committee_members where committee_id = ? and member_type = 'titular' and status = 'active' and deleted_at is null group by representation", [$current->id]);
@@ -140,7 +153,7 @@ class PpeCommitteeRules extends RecordRules
         $type = $this->value($values, $current, 'committee_type');
         if ($type === 'supervisor') {
             if (($by['supervisor'] ?? 0) + ($by['workers'] ?? 0) < 1) {
-                $this->fail('status', 'Registra al Supervisor SST elegido antes de activarlo.');
+                $this->fail('status', 'Registra al Supervisor SST elegido antes de instalarlo.');
             }
 
             return;
@@ -148,10 +161,10 @@ class PpeCommitteeRules extends RecordRules
         $emp = (int) ($by['employer'] ?? 0);
         $wrk = (int) ($by['workers'] ?? 0);
         if ($emp + $wrk === 0 || ($emp + $wrk) % 2 !== 0 || $emp !== $wrk) {
-            $this->fail('status', "Para activar el comité, los titulares deben ser pares y mitad por cada lado (hoy: {$emp} del empleador y {$wrk} de los trabajadores).");
+            $this->fail('status', "Para instalar el comité, los titulares deben ser pares y mitad por cada lado (hoy: {$emp} del empleador y {$wrk} de los trabajadores).");
         }
         // RN-COM-01: entre el mínimo y el máximo de titulares (D.S. 005-2012-TR art. 43; parámetros a confirmar).
-        [$min, $max] = [(int) \App\Core\Support\LegalParams::number('committee_min_members', 4), (int) \App\Core\Support\LegalParams::number('committee_max_members', 12)];
+        [$min, $max] = [(int) LegalParams::number('committee_min_members', 4), (int) LegalParams::number('committee_max_members', 12)];
         if ($emp + $wrk < $min || $emp + $wrk > $max) {
             $this->fail('status', "El comité tiene entre {$min} y {$max} miembros titulares (hoy: ".($emp + $wrk).').');
         }
@@ -169,7 +182,7 @@ class PpeCommitteeRules extends RecordRules
      */
     public static function scaleMembers(): ?array
     {
-        $scale = json_decode(\App\Core\Support\LegalParams::text('committee_members_scale', ''), true);
+        $scale = json_decode(LegalParams::text('committee_members_scale', ''), true);
         if (! is_array($scale) || ! array_is_list($scale)) {
             return null;
         }

@@ -17,5 +17,6 @@ Route::middleware(['auth:sanctum', 'company', 'module:INS'])->prefix('ins')->gro
 Route::middleware(['auth:sanctum', 'company', 'module:INS'])->prefix('ins')->group(function () {
     Route::post('templates/{id}/new-version', [InsToolsController::class, 'newVersion'])->whereUuid('id');
     Route::get('dashboard', [InsToolsController::class, 'dashboard']);
+    Route::get('calendar', [InsToolsController::class, 'calendar']);
     Route::post('inspections/series', [InsToolsController::class, 'series'])->middleware('throttle:20,1');
 });

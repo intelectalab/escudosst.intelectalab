@@ -51,7 +51,7 @@ it('recibe respuestas anónimas por el enlace y calcula resultados al cerrar', f
     // Ninguna respuesta guarda quién respondió, y no se crean respuestas desde el panel.
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::table('psychosocial_responses')->where('survey_id', $id)->count())->toBe(5)
-        ->and(DB::table('psychosocial_responses')->where('survey_id', $id)->whereNotNull('worker_id')->count())->toBe(0);
+        ->and(DB::getSchemaBuilder()->hasColumn('psychosocial_responses', 'worker_id'))->toBeFalse();
     $this->postJson('/api/v1/records/PSI/psychosocial_responses', ['survey_id' => $id, 'answers' => []], $h)->assertStatus(409);
 
     // Resultados solo al cerrar: área con 5 respuestas visible y en riesgo alto.

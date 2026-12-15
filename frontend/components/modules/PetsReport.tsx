@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { QrCode } from "@/components/mfa/QrCode";
+import { Icon } from "@/components/ui/Icon";
 import { safeHtml } from "@/lib/workerApp";
 import { Facts, Section, Sheet, ReportLoading, cell, fmtD, useReport, type Company } from "./FieldReports";
 
@@ -73,13 +74,14 @@ export function PetsField({ procedureId }: { procedureId: string }) {
         <h1 className="text-lg font-bold">{d.procedure.title}</h1>
         {d.procedure.critical && <p className="text-xs font-semibold text-bad">Tarea crítica</p>}
       </div>
-      {d.version.required_ppe.length > 0 && <div className="rounded-xl bg-brand-soft p-3 text-sm"><b>EPP obligatorio:</b> {d.version.required_ppe.join(", ")}</div>}
+      {d.version.required_ppe.length > 0 && <div className="flex items-start gap-2 rounded-xl bg-brand-soft p-3 text-sm"><Icon name="hardhat" className="mt-0.5 shrink-0" /><span><b>EPP obligatorio:</b> {d.version.required_ppe.join(", ")}</span></div>}
       <ol className="space-y-2">
         {d.steps.map((s, k) => (
           <li key={k} className={`rounded-xl border p-3 text-sm ${s.significant ? "border-bad" : "border-line"}`}>
-            <p className="font-semibold">{k + 1}. {s.step}</p>
-            {s.risk && <p className={s.significant ? "text-bad" : "text-muted"}>Riesgo: {s.risk}</p>}
-            {s.control && <p>Control: {s.control}</p>}
+            {/* SCR-PET-03: pasos con íconos (paso, riesgo y control) para leerlos rápido en campo. */}
+            <p className="flex items-start gap-2 font-semibold"><Icon name="checklist" className="mt-0.5 shrink-0 text-brand" />{k + 1}. {s.step}</p>
+            {s.risk && <p className={`flex items-start gap-2 ${s.significant ? "text-bad" : "text-muted"}`}><Icon name="alert" className="mt-0.5 shrink-0" />Riesgo: {s.risk}</p>}
+            {s.control && <p className="flex items-start gap-2"><Icon name="shield" className="mt-0.5 shrink-0 text-ok" />Control: {s.control}</p>}
           </li>
         ))}
       </ol>

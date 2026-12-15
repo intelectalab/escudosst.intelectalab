@@ -15,7 +15,7 @@ import { SECTORS } from "@/lib/accounts";
 import { api, ApiError } from "@/lib/api";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 
-type Status = "new" | "contacted" | "demo_scheduled" | "converted" | "discarded";
+type Status = "new" | "contacted" | "demo_scheduled" | "demo_done" | "converted" | "discarded" | "spam";
 type Req = {
   id: string;
   request_type: "demo" | "quote" | "contact";
@@ -47,8 +47,10 @@ const STATUS: Record<Status, { label: string; tone: ChipTone; icon: string }> = 
   new: { label: "Nueva", tone: "brand", icon: "bell" },
   contacted: { label: "Contactada", tone: "amber", icon: "mail" },
   demo_scheduled: { label: "Demo agendada", tone: "amber", icon: "clock" },
+  demo_done: { label: "Demo realizada", tone: "brand", icon: "video" },
   converted: { label: "Convertida", tone: "ok", icon: "check" },
   discarded: { label: "Descartada", tone: "na", icon: "close" },
+  spam: { label: "Spam", tone: "bad", icon: "alert" },
 };
 const TYPE: Record<Req["request_type"], [string, string]> = { demo: ["Demo", "clock"], quote: ["Cotización", "tag"], contact: ["Consulta", "mail"] };
 const PLAN: Record<string, string> = { E: "Esencial", P: "Profesional", C: "Corporativo", K: "Consultora" };
@@ -70,11 +72,11 @@ export default function SolicitudesPage() {
   useEffect(load, [load]);
 
   const counts = useMemo(() => {
-    const c = { new: 0, contacted: 0, demo_scheduled: 0, converted: 0, discarded: 0 } as Record<Status, number>;
+    const c = { new: 0, contacted: 0, demo_scheduled: 0, demo_done: 0, converted: 0, discarded: 0, spam: 0 } as Record<Status, number>;
     rows?.forEach((r) => c[r.status]++);
     return c;
   }, [rows]);
-  const list = (rows ?? []).filter((r) => (filter === "open" ? ["new", "contacted", "demo_scheduled"].includes(r.status) : r.status === filter));
+  const list = (rows ?? []).filter((r) => (filter === "open" ? ["new", "contacted", "demo_scheduled", "demo_done"].includes(r.status) : r.status === filter));
 
   return (
     <div className="w-full space-y-6">
@@ -106,10 +108,10 @@ export default function SolicitudesPage() {
       </ol>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Por atender" value={counts.new + counts.contacted + counts.demo_scheduled} icon="bell" tone="brand" active={filter === "open"} onClick={() => setFilter("open")} hint={`${counts.new} nuevas`} />
+        <StatCard label="Por atender" value={counts.new + counts.contacted + counts.demo_scheduled + counts.demo_done} icon="bell" tone="brand" active={filter === "open"} onClick={() => setFilter("open")} hint={`${counts.new} nuevas`} />
         <StatCard label="Demos agendadas" value={counts.demo_scheduled} icon="clock" tone="amber" active={filter === "demo_scheduled"} onClick={() => setFilter("demo_scheduled")} />
         <StatCard label="Convertidas" value={counts.converted} icon="check" tone="ok" active={filter === "converted"} onClick={() => setFilter("converted")} />
-        <StatCard label="Descartadas" value={counts.discarded} icon="close" tone="na" active={filter === "discarded"} onClick={() => setFilter("discarded")} />
+        <StatCard label="Descartadas" value={counts.discarded} icon="close" tone="na" active={filter === "discarded"} onClick={() => setFilter("discarded")} hint={counts.spam ? `${counts.spam} spam (no cuentan)` : undefined} />
       </div>
 
       {rows === null ? (
@@ -273,7 +275,7 @@ function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[
               ))}
           </dl>
           {req.message && <p className="mt-4 whitespace-pre-line rounded-xl bg-bg px-4 py-3 text-sm">«{req.message}»</p>}
-          {req.status !== "converted" && req.status !== "discarded" && (
+          {req.status !== "converted" && req.status !== "discarded" && req.status !== "spam" && (
             <Link
               href={`/plataforma/sitio/cotizaciones/nueva?solicitud=${req.id}`}
               className="mt-4 flex items-center gap-3 rounded-xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm transition hover:border-brand"
@@ -328,7 +330,7 @@ function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[
             columns={2}
             value={status}
             onChange={setStatus}
-            options={(["contacted", "demo_scheduled", "converted", "discarded"] as Status[]).map((s) => ({ value: s, title: STATUS[s].label }))}
+            options={((req.status === "new" ? ["contacted", "demo_scheduled", "spam"] : ["contacted", "demo_scheduled", "demo_done", "converted", "discarded"]) as Status[]).map((s) => ({ value: s, title: STATUS[s].label }))}
           />
           {status === "demo_scheduled" && (
             <FormField label="Fecha y hora de la demo (hora de Lima)" error={errors.demo_scheduled_at?.[0]}>

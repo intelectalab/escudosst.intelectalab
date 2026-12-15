@@ -81,6 +81,6 @@ it('el cuestionario propio tiene versiones y baremo; la encuesta lo copia y se r
     $this->postJson("/api/v1/me/worker/surveys/{$s}", ['answers' => ['d1_1' => 4, 'd1_2' => 3]], $wh)->assertCreated();
     $this->postJson("/api/v1/me/worker/surveys/{$s}", ['answers' => ['d1_1' => 4, 'd1_2' => 3]], $wh)->assertStatus(409);
     expect($this->getJson("/api/v1/me/worker/surveys/{$s}", $wh)->json('data.answered'))->toBeTrue();
-    $resp = psiAs(fn () => DB::selectOne('select worker_id, answers from psychosocial_responses where survey_id = ?', [$s]));
-    expect($resp->worker_id)->toBeNull();
+    // RN-PSI-01: la tabla ya no tiene columna del trabajador.
+    expect(psiAs(fn () => DB::selectOne("select 1 as ok from information_schema.columns where table_name = 'psychosocial_responses' and column_name = 'worker_id'")))->toBeNull();
 });

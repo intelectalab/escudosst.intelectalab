@@ -3,6 +3,7 @@
 // Pantalla común de los módulos SST: una pestaña por cada registro del módulo, con lista, búsqueda,
 // filtros y un formulario que se arma con la descripción que envía el backend (/records/{módulo}).
 
+import { AcrBulk } from "@/components/records/AcrBulk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NO_CREATE, OneTimeSecret, PanelActions, RecordActions, TraceStrip, describeFilter, lockedReason } from "./Process";
@@ -348,6 +349,9 @@ export function ResourcePanel({
                 }}>Archivar seleccionados</Button>
               )}
               <button type="button" className="ml-auto text-xs font-semibold hover:underline" onClick={() => setSelected(new Set())}>Quitar selección</button>
+              {res.table === "corrective_actions" && !readOnly && (
+                <AcrBulk code={code} res={res} ids={[...selected]} onDone={(m) => { setSelected(new Set()); setToast(m); load(); }} />
+              )}
             </div>
           )}
         <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-sm">
@@ -443,7 +447,27 @@ function Cell({ f, row, table }: { f: RecordField; row: RecordRow; table?: strin
   // M-FOT RN-FOT-13: fotocheck habilitado con requisitos dentro de su periodo de gracia.
   if (table === "credentials" && f.name === "status" && v === "enabled" && Array.isArray(row.observations) && row.observations.length > 0)
     return <Chip tone="amber">Habilitado con observación</Chip>;
+  // M-MRL SCR-MRL-02: semáforo del último resultado de la evaluación del requisito.
+  if (table === "legal_requirements" && f.name === "last_result" && v)
+    return <Chip tone={({ compliant: "ok", partial: "amber", non_compliant: "bad" } as const)[String(v) as "compliant"] ?? "na"}>{displayValue(f, row)}</Chip>;
   if (f.type === "enum" && v) return <Chip tone={f.name === "status" ? statusTone(String(v)) : "na"}>{displayValue(f, row)}</Chip>;
+  // M-ACT SCR-ACT-04: antigüedad del reporte en la bandeja.
+  if (table === "substandard_reports" && f.name === "reported_at" && v) {
+    const days = Math.max(0, Math.floor((Date.now() - new Date(String(v)).getTime()) / 86400000));
+    return <span title={displayValue(f, row)}>{days === 0 ? "Hoy" : days === 1 ? "Hace 1 día" : `Hace ${days} días`}</span>;
+  }
+  // M-ACR SCR-ACR-01: semáforo de la fecha meta mientras la acción está abierta (en plazo, por vencer, vencida).
+  if (table === "corrective_actions" && f.name === "due_on" && v && ["open", "in_progress", "overdue"].includes(String(row.status))) {
+    const days = Math.floor((new Date(String(v) + "T23:59:59").getTime() - Date.now()) / 86400000);
+    const [tone, label] = days < 0 ? (["bad", "Vencida"] as const) : days <= 3 ? (["amber", "Por vencer"] as const) : (["ok", "En plazo"] as const);
+    return <Chip tone={tone}><span title={label}>{displayValue(f, row)}</span><span className="ml-1 font-semibold">· {label}</span></Chip>;
+  }
+  // M-ACC SCR-ACC-02: semáforo de la notificación obligatoria (en plazo, por vencer en 24 h, vencida) mientras no se notifica.
+  if (table === "sst_events" && f.name === "notification_deadline_at" && v && ["reported", "registered"].includes(String(row.status))) {
+    const left = new Date(String(v)).getTime() - Date.now();
+    const [tone, label] = left < 0 ? (["bad", "Vencida"] as const) : left < 24 * 3600 * 1000 ? (["amber", "Por vencer"] as const) : (["ok", "En plazo"] as const);
+    return <Chip tone={tone}><span title={label}>{displayValue(f, row)}</span><span className="ml-1 font-semibold">· {label}</span></Chip>;
+  }
   // M-EQE SCR-EQE-01: semáforo de vigencia en las fechas de recarga, prueba, inspección y mantenimiento.
   const validity = table && f.type === "date" ? validityTone(table, f.name, v) : null;
   if (validity) return <Chip tone={validity.tone}><span title={validity.label}>{displayValue(f, row)}</span><span className="sr-only"> ({validity.label})</span></Chip>;
@@ -773,7 +797,8 @@ function initial(res: RecordResource, row: RecordRow | null): Values {
 }
 
 /** Campos JSON que se editan como lista (uno por línea); los demás JSON los calcula el sistema. */
-const LIST_JSON = new Set(["management_reviews.participants"]);
+// M-ATS SCR-ATS-02 y M-PET SCR-PET-02: el EPP requerido se escribe uno por línea (no solo al copiar de un PETS o de otro ATS).
+const LIST_JSON = new Set(["management_reviews.participants", "ats_forms.required_ppe", "procedure_versions.required_ppe"]);
 const isList = (table: string, f: RecordField) => f.type === "json" && (LIST_JSON.has(`${table}.${f.name}`) || `${table}.${f.name}` in JSON_EDITORS);
 function listText(v: unknown): string {
   if (!Array.isArray(v)) return "";

@@ -107,10 +107,14 @@ class InsToolsController extends Controller
                     count(*) filter (where i.status in ('completed', 'signed', 'closed')) as done,
                     count(*) filter (where i.status = 'overdue' or (i.status in ('scheduled', 'in_progress') and i.scheduled_on < ?::date)) as overdue,
                     round(avg(i.score_pct) filter (where i.status in ('completed', 'signed', 'closed')), 1) as avg_score,
-                    count(*) filter (where exists (select 1 from inspection_answers x where x.inspection_id = i.id and x.deleted_at is null and x.is_critical and x.is_compliant = false)) as critical
+                    count(*) filter (where exists (select 1 from inspection_answers x where x.inspection_id = i.id and x.deleted_at is null and x.is_critical and x.is_compliant = false)) as critical,
+                    coalesce(sum((select count(*) from findings f where f.inspection_id = i.id and f.deleted_at is null and f.status in ('open','action_assigned'))), 0) as findings_open,
+                    coalesce(sum((select count(*) from findings f join corrective_actions ca on ca.id = f.corrective_action_id
+                                   where f.inspection_id = i.id and f.deleted_at is null and f.status in ('open','action_assigned')
+                                     and ca.deleted_at is null and ca.status in ('open','in_progress','overdue') and ca.due_on < ?::date)), 0) as findings_overdue
                from inspections i left join areas a on a.id = i.area_id left join sites s on s.id = i.site_id
               where i.deleted_at is null and extract(year from coalesce(i.scheduled_on, i.created_at::date)) = ?".Scope::andSql('i.site_id', 'i.area_id').'
-              group by a.name, s.name order by s.name nulls last, a.name nulls last', [$today, $today, $year]);
+              group by a.name, s.name order by s.name nulls last, a.name nulls last', [$today, $today, $today, $year]);
         foreach ($rows as $r) {
             $r->due = (int) $r->due;
             $r->done = (int) $r->done;
@@ -122,6 +126,34 @@ class InsToolsController extends Controller
         $scores = array_filter(array_column($rows, 'avg_score'), fn ($x) => $x !== null);
 
         return response()->json(['data' => ['year' => $year, 'areas' => $rows, 'total' => ['due' => $due, 'done' => $done, 'pct' => $due ? (int) round(min($done, $due) * 100 / $due) : null,
-            'avg_score' => $scores ? round(array_sum($scores) / count($scores), 1) : null, 'critical' => array_sum(array_map('intval', array_column($rows, 'critical')))]]]);
+            'avg_score' => $scores ? round(array_sum($scores) / count($scores), 1) : null, 'critical' => array_sum(array_map('intval', array_column($rows, 'critical'))),
+            'findings_open' => array_sum(array_map('intval', array_column($rows, 'findings_open'))), 'findings_overdue' => array_sum(array_map('intval', array_column($rows, 'findings_overdue')))]]]);
+    }
+
+    /**
+     * SCR-INS-01: programa de inspecciones en calendario: las del mes por sede, área y tipo (filtros opcionales).
+     * GET /ins/calendar?month=AAAA-MM&site_id=&type=
+     */
+    public function calendar(Request $request): JsonResponse
+    {
+        if (! in_array('ins.inspections.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve las inspecciones.');
+        }
+        $month = preg_match('/^\d{4}-\d{2}$/', (string) $request->query('month')) ? (string) $request->query('month') : now('America/Lima')->format('Y-m');
+        $from = "{$month}-01";
+        $bind = [$from, $from];
+        $sql = "select i.id, i.code, i.title, i.inspection_type, i.scheduled_on, i.status, i.is_critical, s.name as site, a.name as area
+                  from inspections i left join sites s on s.id = i.site_id left join areas a on a.id = i.area_id
+                 where i.deleted_at is null and i.scheduled_on >= ?::date and i.scheduled_on < (?::date + interval '1 month')";
+        if (Str::isUuid((string) $request->query('site_id'))) {
+            $sql .= ' and i.site_id = ?';
+            $bind[] = $request->query('site_id');
+        }
+        if (preg_match('/^[a-z_]{2,40}$/', (string) $request->query('type'))) {
+            $sql .= ' and i.inspection_type = ?';
+            $bind[] = $request->query('type');
+        }
+
+        return response()->json(['data' => ['month' => $month, 'items' => DB::select($sql.Scope::andSql('i.site_id', 'i.area_id').' order by i.scheduled_on, s.name, a.name', $bind)]]);
     }
 }

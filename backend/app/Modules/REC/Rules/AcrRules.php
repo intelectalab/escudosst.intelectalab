@@ -90,7 +90,7 @@ class AcrRules extends RecordRules
         }
         // RN-ACR-08: el origen queda atendido.
         DB::update("update findings set status = 'resolved' where corrective_action_id = ? and status in ('open', 'action_assigned')", [$id]);
-        DB::update("update iperc_controls set status = 'verified' where corrective_action_id = ? and status in ('proposed', 'implemented')", [$id]);
+        DB::update("update iperc_controls set status = 'verified' where corrective_action_id = ? and status in ('proposed', 'in_progress', 'implemented')", [$id]);
         DB::update("update substandard_reports set status = 'closed', closed_at = now() where corrective_action_id = ? and status <> 'closed'", [$id]);
         DB::update("update baseline_gaps set status = 'closed', closed_at = now() where corrective_action_id = ? and status <> 'closed'", [$id]);
         DB::update("update meeting_agreements set status = 'fulfilled', fulfilled_at = now() where corrective_action_id = ? and status not in ('fulfilled','cancelled')", [$id]);
@@ -104,9 +104,9 @@ class AcrRules extends RecordRules
                                  where c.investigation_id = i.id and c.deleted_at is null and a.status not in ('verified', 'cancelled'))",
             [$id]
         );
-        // RN-INS-07: la inspección se cierra cuando todos sus hallazgos están atendidos.
+        // RN-INS-07: la inspección firmada se cierra cuando todos sus hallazgos están atendidos (sin saltarse la firma).
         DB::update(
-            "update inspections i set status = 'closed' where i.status = 'completed' and i.id in (select inspection_id from findings where corrective_action_id = ?)
+            "update inspections i set status = 'closed' where i.status = 'signed' and i.id in (select inspection_id from findings where corrective_action_id = ?)
                 and not exists (select 1 from findings f where f.inspection_id = i.id and f.deleted_at is null and f.status in ('open', 'action_assigned'))",
             [$id]
         );
@@ -160,6 +160,11 @@ class AcrRules extends RecordRules
             }
             $count = (int) $current->extension_count + 1;
             $extra['extension_count'] = ['?', [$count]];
+            // SCR-ACR-02: cada ampliación queda en el historial (fecha, de qué fecha a cuál, motivo y quién la hizo).
+            $who = (string) (DB::selectOne('select full_name from users where id = ?', [(string) auth()->id()])?->full_name ?? '');
+            $line = sprintf('%s · %s → %s · %s · %s', now('America/Lima')->format('d/m/Y'), date('d/m/Y', strtotime((string) $current->due_on)),
+                date('d/m/Y', strtotime((string) $values['due_on'])), trim((string) $values['extension_reason']), $who);
+            $extra['extension_history'] = ["concat_ws(E'\\n', nullif(extension_history, ''), ?::text)", [$line]];
             if (! $current->original_due_on) {
                 $extra['original_due_on'] = ['?::date', [$current->due_on]];
             }
@@ -173,7 +178,7 @@ class AcrRules extends RecordRules
                 $values['status'] = $values['status'] ?? 'in_progress';
             }
         }
-        unset($values['extension_count'], $values['original_due_on'], $values['extension_approved_by']);
+        unset($values['extension_count'], $values['original_due_on'], $values['extension_approved_by'], $values['extension_history']);
         if ($op === 'update' && $current->status === 'pending_verification'
             && array_intersect(array_keys($values), ['responsible_user_id', 'responsible_worker_id', 'contractor_id']) !== []) {
             $this->invalidTransition('La acción está por verificar: no se cambia el responsable. Si hace falta, devuélvela a «En curso» primero.');

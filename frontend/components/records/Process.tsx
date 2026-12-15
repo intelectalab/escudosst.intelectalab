@@ -9,7 +9,7 @@ import { SiteMapLink } from "@/components/modules/SiteMapLink";
 import { InvWorkspace } from "./InvWorkspace";
 import { BaselineRadar } from "@/components/modules/LbaExtras";
 import { AccreditationScope } from "@/components/modules/CtrExtras";
-import { AtsTrainingCheck, EscalateReport, PermitQr, RotateQr, TemplateVersion } from "./FieldExtras";
+import { AtsTrainingCheck, EscalateReport, PermitQr, RotateQr, TemplateVersion, TrainingProgramVersion } from "./FieldExtras";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -298,6 +298,13 @@ function RecordActionsInner({
       </div>
     );
   if (res.table === "inspection_templates" && res.can.create && !readOnly && row.status !== "draft") return <TemplateVersion row={row} onChanged={onChanged} />;
+  if (res.table === "training_programs" && res.can.create && !readOnly && ["approved", "in_execution"].includes(String(row.status)))
+    return (
+      <div className="space-y-3">
+        <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />
+        <TrainingProgramVersion row={row} onChanged={onChanged} />
+      </div>
+    );
   if (res.table === "credentials" || res.table === "work_permits")
     return (
       <div className="space-y-3">
@@ -1242,6 +1249,16 @@ function renamedSteps(names: Record<string, string>): Step[] {
 }
 
 /** Por tabla: el texto que explica el ciclo y los botones disponibles en cada estado. */
+/** M-ACC SCR-ACC-05: definiciones del glosario del D.S. 005-2012-TR, a la vista al clasificar. */
+const EVENT_DEFINITIONS: [string, string][] = [
+  ["Accidente leve", "suceso cuya lesión, resultado de la evaluación médica, genera en el accidentado un descanso breve con retorno máximo al día siguiente a sus labores habituales."],
+  ["Accidente incapacitante", "suceso cuya lesión, resultado de la evaluación médica, da lugar a descanso, ausencia justificada al trabajo y tratamiento. Según el grado de incapacidad puede ser total temporal, parcial permanente o total permanente."],
+  ["Accidente mortal", "suceso cuyas lesiones producen la muerte del trabajador."],
+  ["Incidente peligroso", "todo suceso potencialmente riesgoso que pudiera causar lesiones o enfermedades a las personas en su trabajo o a la población."],
+  ["Incidente", "suceso acaecido en el curso del trabajo o en relación con el trabajo, en el que la persona afectada no sufre lesiones corporales, o en el que estas solo requieren cuidados de primeros auxilios."],
+  ["Enfermedad ocupacional", "enfermedad contraída como resultado de la exposición a factores de riesgo relacionados al trabajo."],
+];
+
 const STEPS: Record<string, { help: string; steps: Step[] }> = {
   sst_policies: {
     help: "Borrador → revisión → aprobada por gerencia con el código que llega a su correo (queda su firma) → vigente. Al ponerla vigente, la anterior queda obsoleta.",
@@ -1268,11 +1285,12 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   substandard_reports: {
-    help: "Recibido → revisado (con nivel de riesgo) → acción asignada o descartado (con motivo) → cerrado.",
+    help: "Recibido → revisado (con nivel de riesgo) → asignado a un responsable (p. ej. el jefe del área) → en acción (con su acción correctiva) → cerrado. También se puede descartar (con motivo) o escalar a incidente.",
     steps: [
       { from: ["received"], label: "Marcar revisado", body: { status: "triaged" }, primary: true },
-      { from: ["received", "triaged"], label: "Descartar", body: { status: "rejected" }, ask: "rejection_reason" },
-      { from: ["action_assigned", "triaged"], label: "Cerrar", body: { status: "closed" } },
+      { from: ["triaged", "assigned"], label: "Asignar a un responsable", body: { status: "assigned" }, ask: "assigned_to_user_id", primary: true },
+      { from: ["received", "triaged", "assigned"], label: "Descartar", body: { status: "rejected" }, ask: "rejection_reason" },
+      { from: ["action_assigned", "triaged", "assigned"], label: "Cerrar", body: { status: "closed" } },
     ],
   },
   safety_talks: {
@@ -1296,7 +1314,6 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     steps: [
       { from: ["draft"], label: "Enviar observación", body: { status: "submitted" }, primary: true },
       { from: ["submitted"], label: "Marcar revisada", body: { status: "reviewed" }, primary: true },
-      { from: ["submitted"], label: "Devolver a borrador", body: { status: "draft" } },
     ],
   },
   drills: {
@@ -1320,10 +1337,10 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   sst_events: {
-    help: "SST lo clasifica (tipo y, si es accidente, gravedad) y desde ahí registra acciones. El evento se cierra cuando su investigación está cerrada, tiene afectados y no quedan notificaciones pendientes.",
+    help: "SST lo clasifica (tipo y, si es accidente, gravedad) y desde ahí registra acciones. Al aprobarse la investigación pasa a «Acciones en curso». El evento se cierra cuando su investigación está cerrada, tiene afectados y no quedan notificaciones pendientes.",
     steps: [
       { from: ["reported"], label: "Clasificar", body: { status: "registered" }, primary: true },
-      { from: ["reported", "registered", "notified", "under_investigation"], label: "Cerrar evento", body: { status: "closed" } },
+      { from: ["reported", "registered", "notified", "under_investigation", "actions_in_progress"], label: "Cerrar evento", body: { status: "closed" } },
       { from: ["reported", "registered", "under_investigation"], label: "Descartar", body: { status: "discarded" }, ask: "discarded_reason" },
     ],
   },
@@ -1383,9 +1400,11 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   work_permits: {
-    help: "Borrador → solicitado → aprobado (aprobaciones en orden, ejecutantes con sus requisitos SST, sin verificaciones en «No») → activo (vigente, con ATS y gases en rango si el tipo lo exige) → cerrado con el área segura.",
+    help: "Solicitado (borrador) → requisitos verificados (cada ejecutante con sus requisitos del puesto y del tipo de permiso; si alguno falla queda «Bloqueado» con el motivo) → por aprobar → aprobado (aprobaciones en orden, cada una firmada) → activo (vigente, con ATS firmado y gases en rango) → cerrado con el área segura.",
     steps: [
-      { from: ["draft"], label: "Solicitar aprobación", body: { status: "pending_approval" }, primary: true },
+      { from: ["draft", "blocked"], label: "Verificar requisitos", body: { status: "checks_passed" } },
+      { from: ["draft", "checks_passed", "blocked"], label: "Solicitar aprobación", body: { status: "pending_approval" }, primary: true },
+      { from: ["checks_passed", "blocked"], label: "Volver a borrador", body: { status: "draft" } },
       // RN-PTR-03: si el tipo exige gases, la medición se registra (en rango) antes de aprobar.
       { from: ["pending_approval"], label: "Aprobar", body: { status: "approved" }, primary: true, ask: "gas_measurements" },
       { from: ["pending_approval", "approved"], label: "Rechazar", body: { status: "rejected" } },
@@ -1437,8 +1456,11 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   committees: {
-    help: "Para activarlo, los titulares deben ser pares y mitad por cada lado.",
-    steps: [{ from: ["forming"], label: "Activar comité", body: { status: "active" }, primary: true }],
+    help: "Para instalarlo, los titulares deben ser pares y mitad por cada lado; después de la instalación se activa.",
+    steps: [
+      { from: ["forming"], label: "Instalar comité", body: { status: "installed" }, primary: true },
+      { from: ["installed"], label: "Activar comité", body: { status: "active" }, primary: true },
+    ],
   },
 };
 
@@ -1503,6 +1525,14 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
       {table === "sst_events" && <EventDeadline row={row} />}
       <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
         <p className="text-muted">{cfg.help}</p>
+        {table === "sst_events" && ["reported", "registered"].includes(String(row.status)) && (
+          <details className="rounded-lg bg-bg px-3 py-2">
+            <summary className="cursor-pointer font-semibold">Definiciones del reglamento (D.S. 005-2012-TR, glosario)</summary>
+            <dl className="mt-2 space-y-1.5 text-[13px]">
+              {EVENT_DEFINITIONS.map(([t, d]) => <div key={t}><dt className="inline font-semibold">{t}: </dt><dd className="inline text-muted">{d}</dd></div>)}
+            </dl>
+          </details>
+        )}
         {table === "credentials" && (
           <a href={`/imprimir/fotocheck/${row.id}`} target="_blank" rel="noreferrer" className="inline-block rounded-lg border border-line px-3 py-1.5 font-semibold text-brand hover:border-brand">Imprimir fotocheck con QR</a>
         )}
@@ -1567,7 +1597,16 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
             </div>
           </div>
         )}
-        {asking && asking.ask !== "gas_measurements" && asking.ask !== "policy_otp" && asking.ask !== "moc_closure" && (
+        {asking?.ask === "assigned_to_user_id" && (
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[16rem] flex-1">
+              <RefSelect code={code} table={table} f={{ name: "assigned_to_user_id", label: "Responsable", type: "ref", ref: "users" }}
+                value={text} disabled={false} invalid={false} onChange={(v) => setText((v as string) ?? "")} />
+            </div>
+            <Button variant="primary" disabled={!text} onClick={() => run(asking, { assigned_to_user_id: text })}>{asking.label}</Button>
+          </div>
+        )}
+        {asking && asking.ask !== "gas_measurements" && asking.ask !== "policy_otp" && asking.ask !== "moc_closure" && asking.ask !== "assigned_to_user_id" && (
           <div className="flex flex-wrap gap-2">
             <input autoFocus className="input flex-1" placeholder="Motivo" aria-label="Motivo" value={text} onChange={(e) => setText(e.target.value)} />
             <Button variant="danger" disabled={!text.trim()} onClick={() => run(asking, { [asking.ask!]: text })}>
@@ -1798,7 +1837,7 @@ function WebhookSecret({ row, canEdit }: { row: RecordRow; canEdit: boolean }) {
   };
   return (
     <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
-      <p>Cada envío llega firmado: la cabecera <code>X-EscudoSST-Signature</code> es <code>sha256=</code> + HMAC-SHA256 del cuerpo con el secreto de firma, que solo se muestra al crear el webhook o al rotarlo. Eventos: event.created, action.created, action.verified, inspection.completed, report.received, worker.created, training.certificate_issued y credential.status_changed (lleva el estado nuevo en «data»). Se reintenta hasta 6 veces.</p>
+      <p>Cada envío llega firmado: la cabecera <code>X-EscudoSST-Signature</code> es <code>sha256=</code> + HMAC-SHA256 del cuerpo con el secreto de firma, que solo se muestra al crear el webhook o al rotarlo. Eventos: event.created, action.created, action.verified, inspection.completed, report.received, worker.created, worker.terminated, worker.position_changed (lleva el puesto nuevo en «data»), training.certificate_issued y credential.status_changed (lleva el estado nuevo en «data»). Se reintenta hasta 6 veces.</p>
       {secret && <SecretBox secret={secret} />}
       {canEdit && (
         <div className="flex flex-wrap gap-2">

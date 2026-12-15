@@ -3,15 +3,23 @@
 namespace App\Providers;
 
 use App\Core\Auth\PersonalAccessToken;
+use App\Core\Support\LegalParams;
+use App\Core\Support\PanelMail;
 use App\Core\Support\SystemPulse;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\Consultora\MailBrand;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
-use Symfony\Component\HttpFoundation\IpUtils;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Symfony\Component\HttpFoundation\IpUtils;
+use Symfony\Component\Mime\Address;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -26,10 +34,22 @@ class AppServiceProvider extends ServiceProvider
         // médica se corren aparte con --database=medical --path=database/migrations/medical.
         $this->loadMigrationsFrom(database_path('migrations/main'));
         // M-CON: los correos llevan la marca blanca de la consultora de la empresa, si tiene (MailBrand::use antes de enviar).
-        \Illuminate\Support\Facades\View::composer('mail.*', fn ($view) => $view->with('brand', \App\Modules\Consultora\MailBrand::current()));
+        View::composer('mail.*', fn ($view) => $view->with('brand', MailBrand::current()));
+        // RN-CON-04: los PDF que arma el servidor (IPERC, plan anual y su cierre, charlas) llevan el pie de la marca blanca.
+        View::composer('reports.*', fn ($view) => $view->with('pdfBrand', app()->bound(CompanyContext::class)
+            ? MailBrand::pdf(app(CompanyContext::class)->companyId) : null));
 
         // Correo saliente cargado en el panel (Elastic Email u otro SMTP): manda sobre MAIL_* al crearse el gestor de correo.
-        $this->app->resolving('mail.manager', fn () => \App\Core\Support\PanelMail::apply());
+        $this->app->resolving('mail.manager', fn () => PanelMail::apply());
+
+        // SCR-CON-05: con marca blanca, el correo sale con el nombre de remitente de la consultora (la dirección no cambia).
+        Event::listen(MessageSending::class, function ($event) {
+            $sender = MailBrand::current()['sender'] ?? null;
+            $from = $event->message->getFrom()[0] ?? null;
+            if ($sender && $from) {
+                $event->message->from(new Address($from->getAddress(), $sender));
+            }
+        });
 
         // Conteo de correos enviados para «Salud del sistema».
         Event::listen(MessageSent::class, fn () => SystemPulse::mailSent());
@@ -48,16 +68,16 @@ class AppServiceProvider extends ServiceProvider
         // SCR-CAP-13: desde la página de una empresa (?empresa=), rige el límite que fijó esa empresa (o el global).
         RateLimiter::for('cert-verify', function (Request $request) {
             $company = (string) ($request->query('empresa') ?: $request->route('company') ?: '');
-            if (\Illuminate\Support\Str::isUuid($company)) {
-                $v = \App\Core\Support\LegalParams::forCompany($company, 'certificate_verify_rate_limit');
+            if (Str::isUuid($company)) {
+                $v = LegalParams::forCompany($company, 'certificate_verify_rate_limit');
 
                 return Limit::perMinute(max(1, is_numeric($v) ? (int) $v : 30))->by('cert-verify|'.$company.'|'.$request->ip());
             }
 
-            return Limit::perMinute(max(1, (int) \App\Core\Support\LegalParams::number('certificate_verify_rate_limit', 30)))->by('cert-verify|'.$request->ip());
+            return Limit::perMinute(max(1, (int) LegalParams::number('certificate_verify_rate_limit', 30)))->by('cert-verify|'.$request->ip());
         });
         // M-FOT RN-FOT-06: consultas de verificación pública del fotocheck por IP y minuto (parámetro credential_verify_rate_limit).
-        RateLimiter::for('cred-verify', fn (Request $request) => Limit::perMinute(max(1, (int) \App\Core\Support\LegalParams::number('credential_verify_rate_limit', 30)))
+        RateLimiter::for('cred-verify', fn (Request $request) => Limit::perMinute(max(1, (int) LegalParams::number('credential_verify_rate_limit', 30)))
             ->by('cred-verify|'.$request->ip()));
 
         // Límites con nombre del sitio y del panel: cada uno con su propio contador por persona (usuario o IP real).

@@ -99,7 +99,7 @@ it('SCR-IAA-03: lee un informe de monitoreo y al aceptarlo completa la campaña 
 });
 
 it('SCR-IAA-03: lee un documento de una contratista y al aceptarlo lo registra como presentado', function () {
-    $ruc = '20'.random_int(100000000, 999999999);
+    $ruc = rucForTests();
     $ctr = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => $ruc, 'legal_name' => 'Contrata IAA SAC'], $this->h)->assertCreated()->json('data.id');
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $req = DB::selectOne("insert into contractor_requirements (company_id, applies_to, requirement_code, name, document_kind) values (?, 'company', ?, 'Constancia de capacitacion en trabajos verticales', 'certificate') returning id",
@@ -139,7 +139,7 @@ it('SCR-IAA-04: sugiere cursos por persona y por empresa compradora y van a la b
         ->target_scope->toBe('person')->status->toBe('suggested')->sent_at->toBeNull()->worker_id->toBe($worker);
 
     // Empresa compradora: sus participantes llevaron un curso de soldadura; se sugiere otro relacionado que aún no compró.
-    $ruc = '20'.random_int(100000000, 999999999);
+    $ruc = rucForTests();
     $base = $mk('Soldadura segura nivel basico', 'Soldadores');
     $other = $mk('Soldadura segura en espacios confinados', 'Soldadores');
     $xl = DB::selectOne("insert into external_learners (company_id, document_type, document_number, document_number_hash, document_last4, first_name, last_name, email, buyer_company_ruc,

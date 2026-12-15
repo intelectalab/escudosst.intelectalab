@@ -64,9 +64,17 @@ class ImprovementRules extends RecordRules
         };
     }
 
+    /** Plan del que se está creando una nueva versión (lo marca /pla/plans/{id}/new-version mientras crea la copia). */
+    public static ?string $planVersionOf = null;
+
     private function plan(string $op, array &$values, ?object $current, array &$extra): void
     {
         if ($op === 'create') {
+            // M-PLA criterio 3: con un plan aprobado o vigente del año, el cambio se hace con «Nueva versión» de ese plan.
+            $year = (int) ($values['year'] ?? date('Y'));
+            if (self::$planVersionOf === null && DB::selectOne("select 1 as ok from annual_plans where year = ? and status in ('approved', 'current') and deleted_at is null", [$year])) {
+                $this->fail('year', "Ya hay un Plan Anual {$year} aprobado: ábrelo y usa «Nueva versión» para cambiarlo.");
+            }
             $values['status'] = 'draft';
             // RN-PLA-01: versión del plan por año (una nueva versión la crea /pla/plans/{id}/new-version).
             $extra['version_number'] = ['?', [(int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from annual_plans where year = ? and deleted_at is null',
@@ -604,14 +612,17 @@ class ImprovementRules extends RecordRules
                 Notify::users(Notify::roles(['occupational_doctor'], 'measurements', $id), 'mag.exposed', 'MAG', $id, 'Trabajadores expuestos sobre el límite',
                     'Medición de '.($m->agent ?? 'agente').' en '.($m->point ?? 'un punto').' sobre el límite: revisa la lista de expuestos para la vigilancia médica.', '/m/mag', 'high', 'mag.exposed:'.$id);
             }
+            $newExceed = false;
             if ($m && $m->result === 'exceeds_limit' && ! $m->corrective_action_id) {
+                $newExceed = true;
                 $action = AutoAction::create($m->company_id, 'monitoring', $id,
                     'Controlar la exposición sobre el límite: '.trim(($m->agent ?? 'agente').' en '.($m->point ?? 'el punto medido')),
                     "Medido {$m->value} {$m->unit} (".round((float) $m->ratio_to_limit * 100).' % del límite).', $m->responsible_user_id, null, 'high', $m->site_id, $m->area_id);
                 DB::update('update measurements set corrective_action_id = ? where id = ?', [$action, $id]);
             }
-            // RN-MAG-03 / criterio 1: una medición aprobada sobre el límite (o en nivel de acción) deja el IPERC del área «por revisar».
-            if ($m && $m->status === 'approved' && in_array($m->result, ['exceeds_limit', 'action_level'], true) && ($values['status'] ?? null) === 'approved' && $m->area_id) {
+            // RN-MAG-03 / criterio 1: la medición sobre el límite deja el IPERC del área «por revisar» al registrarla (junto con su acción);
+            // la de nivel de acción, cuando se aprueba.
+            if ($m && $m->area_id && ($newExceed || ($m->status === 'approved' && $m->result === 'action_level' && ($values['status'] ?? null) === 'approved'))) {
                 foreach (DB::select("select id from iperc_matrices where area_id = ? and deleted_at is null and status in ('active', 'review_overdue')", [$m->area_id]) as $mx) {
                     IpercReview::flag($mx->id, ($m->result === 'exceeds_limit' ? 'Medición sobre el límite' : 'Medición en nivel de acción').' de '.($m->agent ?? 'un agente').' en '.($m->point ?? 'el área'), $id);
                 }
@@ -634,8 +645,9 @@ class ImprovementRules extends RecordRules
                 }
             }
         }
-        // RN-MOC-05: las condiciones de una revisión que aprueba con condiciones se vuelven acciones para quien pidió el cambio.
-        if ($res['table'] === 'change_reviews' && $op === 'create') {
+        // RN-MOC-05: las condiciones de una revisión que aprueba con condiciones se vuelven acciones para quien pidió el cambio
+        // (al crearla ya decidida o cuando el revisor asignado registra su decisión después).
+        if ($res['table'] === 'change_reviews') {
             $r = DB::selectOne('select r.*, c.company_id as cid, c.code, c.requested_by, c.planned_implementation_on, c.site_id, c.area_id from change_reviews r
                                   join change_requests c on c.id = r.change_request_id where r.id = ?', [$id]);
             if ($r->decision === 'approve_with_conditions' && trim((string) $r->conditions) !== ''

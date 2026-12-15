@@ -405,7 +405,7 @@ class AulAdminController extends Controller
         $d = $request->validate([
             'worker_ids' => ['nullable', 'array', 'max:500'], 'worker_ids.*' => ['uuid'],
             'position_id' => ['nullable', 'uuid'], 'area_id' => ['nullable', 'uuid'],
-            'due_on' => ['nullable', 'date', 'after_or_equal:today'], 'dry_run' => ['boolean'],
+            'due_on' => ['nullable', 'date', 'after_or_equal:today'], 'dry_run' => ['boolean'], 'training_id' => ['nullable', 'uuid'],
         ], ['due_on.after_or_equal' => 'La fecha límite no puede ser pasada.']);
         if (empty($d['worker_ids']) && empty($d['position_id']) && empty($d['area_id'])) {
             $this->fail('worker_ids', 'Elige a los trabajadores, un puesto o un área.');
@@ -438,7 +438,14 @@ class AulAdminController extends Controller
         $me = (string) auth()->id();
         DB::transaction(function () use ($todo, $res, $id, $d, $me) {
             foreach ($todo as $w) {
-                $this->records->create($res, array_filter(['course_id' => $id, 'worker_id' => $w, 'source' => 'manual', 'enrolled_by' => $me, 'due_on' => $d['due_on'] ?? null, 'status' => 'enrolled'], fn ($v) => $v !== null));
+                // M-AUL §7 «Matrícula por la matriz»: desde el cumplimiento de CAP la matrícula sale de la matriz de su cargo,
+                // con la fecha límite según el plazo del requisito (due_within_days).
+                $req = ! empty($d['training_id']) ? DB::selectOne(
+                    'select r.id, r.due_within_days from position_training_requirements r join workers w on w.current_position_id = r.position_id
+                      where w.id = ? and r.training_id = ? and r.deleted_at is null and r.is_active order by r.effective_from desc nulls last limit 1', [$w, $d['training_id']]) : null;
+                $due = $d['due_on'] ?? ($req?->due_within_days ? date('Y-m-d', strtotime('+'.(int) $req->due_within_days.' days')) : null);
+                $this->records->create($res, array_filter(['course_id' => $id, 'worker_id' => $w, 'source' => $req ? 'position_assignment' : 'manual',
+                    'position_training_requirement_id' => $req?->id, 'enrolled_by' => $me, 'due_on' => $due, 'status' => 'enrolled'], fn ($v) => $v !== null));
             }
         });
         // M-AUL §10 «Matrícula en un curso» → participante (nunca interrumpe la matrícula).

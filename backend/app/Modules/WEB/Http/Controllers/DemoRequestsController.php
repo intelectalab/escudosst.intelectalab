@@ -98,7 +98,8 @@ class DemoRequestsController extends Controller
     public function update(Request $request, string $id): Response
     {
         $data = $request->validate([
-            'status' => ['required', 'in:new,contacted,demo_scheduled,converted,discarded'],
+            // M-WEB §9: … → demo_scheduled → demo_done → won (converted) / lost (discarded); new → spam (fuera de los reportes).
+            'status' => ['required', 'in:new,contacted,demo_scheduled,demo_done,converted,discarded,spam'],
             'demo_scheduled_at' => ['nullable', 'required_if:status,demo_scheduled', 'date'],
             'discard_reason' => ['nullable', 'required_if:status,discarded', 'string', 'max:300'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -112,6 +113,12 @@ class DemoRequestsController extends Controller
         $before = $db->selectOne("select d.status from demo_requests d where d.id = ? and d.deleted_at is null{$mine}", [$id, ...$bind]);
         if (! $before) {
             throw ApiProblem::notFound('La solicitud no existe.');
+        }
+        if ($data['status'] === 'spam' && ! in_array($before->status, ['new', 'spam'], true)) {
+            throw new ApiProblem(409, 'conflict', 'No se puede', 'Solo una solicitud nueva se marca como spam; si ya la atendiste, descártala con un motivo.');
+        }
+        if ($before->status === 'spam' && $data['status'] !== 'spam') {
+            throw new ApiProblem(409, 'conflict', 'No se puede', 'Una solicitud marcada como spam ya no cambia de estado.');
         }
         $actor = $request->user()->id;
         $db->transaction(function () use ($db, $data, $id, $actor, $before) {

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { api, ApiError } from "@/lib/api";
 
-type Brand = { custom_domain?: string | null; domain_verified_at?: string | null; brand_name: string; logo: string | null; primary_color: string | null; secondary_color: string | null; pdf_footer_text: string | null; show_powered_by: boolean; active: boolean };
+type Brand = { custom_domain?: string | null; domain_verified_at?: string | null; brand_name: string; logo: string | null; primary_color: string | null; secondary_color: string | null; pdf_footer_text: string | null; email_sender_name?: string | null; show_powered_by: boolean; active: boolean };
 let cache: { company: string; p: Promise<Brand | null> } | null = null;
 
 export function useCompanyBrand(companyId: string): Brand | null {
@@ -86,7 +86,7 @@ export function WhiteLabelPanel({ bare = false }: { bare?: boolean } = {}) {
   };
   const save = () =>
     api("/con/white-label", { method: "PUT", withCompany: true, body: { brand_name: d.brand_name, primary_color: d.primary_color, secondary_color: d.secondary_color,
-      logo: d.newLogo ?? null, remove_logo: !!d.remove_logo, pdf_footer_text: d.pdf_footer_text, show_powered_by: d.show_powered_by, active: d.active } })
+      logo: d.newLogo ?? null, remove_logo: !!d.remove_logo, pdf_footer_text: d.pdf_footer_text, email_sender_name: d.email_sender_name || null, show_powered_by: d.show_powered_by, active: d.active } })
       .then(() => { setMsg({ text: d.active ? "Marca guardada y activa: tus empresas cliente ya la ven." : "Marca guardada (aún no activa).", ok: true }); cache = null; load(); })
       .catch((e: ApiError) => setMsg({ text: Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title, ok: false }));
 
@@ -104,6 +104,7 @@ export function WhiteLabelPanel({ bare = false }: { bare?: boolean } = {}) {
           </FormField>
           <FormField label="Color principal"><input type="color" className="input h-10 p-1" value={d.primary_color ?? "#1b6fb7"} onChange={(e) => setD({ ...d, primary_color: e.target.value.toUpperCase() })} /></FormField>
           <FormField label="Color oscuro"><input type="color" className="input h-10 p-1" value={d.secondary_color ?? "#0D3B6E"} onChange={(e) => setD({ ...d, secondary_color: e.target.value.toUpperCase() })} /></FormField>
+          <div className="sm:col-span-2"><FormField label="Nombre del remitente de los correos (opcional; si lo dejas vacío se usa el nombre de la marca)"><input className="input" maxLength={60} value={d.email_sender_name ?? ""} onChange={(e) => setD({ ...d, email_sender_name: e.target.value })} /></FormField></div>
           <div className="sm:col-span-2"><FormField label="Pie de página en documentos (opcional)"><input className="input" maxLength={200} value={d.pdf_footer_text ?? ""} onChange={(e) => setD({ ...d, pdf_footer_text: e.target.value })} /></FormField></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={d.show_powered_by} onChange={(e) => setD({ ...d, show_powered_by: e.target.checked })} /> Mostrar «Con tecnología EscudoSST»</label>
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} /> Activar la marca para mis clientes</label>

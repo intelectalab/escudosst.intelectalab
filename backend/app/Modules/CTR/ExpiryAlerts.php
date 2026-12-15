@@ -81,6 +81,8 @@ final class ExpiryAlerts
         $db->update("update sctr_coverages set status = 'expired', updated_at = now()
                       where deleted_at is null and status = 'covered' and covered_until < current_date");
 
+        $created += $this->suspendPermitsWithoutSctr($db, $company);
+
         $docs = $db->select(
             "select d.id, d.contractor_id, d.expires_on, d.status, coalesce(r.name, d.document_kind, 'Documento') as name, c.legal_name,
                     nullif(trim(coalesce(w.first_name, '') || ' ' || coalesce(w.paternal_last_name, '')), '') as worker
@@ -119,6 +121,47 @@ final class ExpiryAlerts
         }
 
         return $created;
+    }
+
+    /**
+     * M-SCT RN-SCT-05 y M-PTR: al vencer la cobertura se reevalúan los permisos de trabajo activos. Si el líder o alguien de la
+     * cuadrilla ya no tiene SCTR salud y pensión vigentes, el permiso queda suspendido con el motivo y se avisa al solicitante y al equipo SST.
+     */
+    private function suspendPermitsWithoutSctr(ConnectionInterface $db, string $company): int
+    {
+        $covered = "(select count(distinct p.coverage_kind) from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
+                      where %s and c.status = 'covered' and c.deleted_at is null and (c.covered_from is null or c.covered_from <= current_date)
+                        and (c.covered_until is null or c.covered_until >= current_date) and p.deleted_at is null and p.status in ('active', 'expiring')
+                        and (p.ends_on is null or p.ends_on >= current_date) and p.coverage_kind in ('health', 'pension')) = 2";
+        $permits = $db->select(
+            "select wp.id, wp.code, wp.requested_by,
+                    (select string_agg(x.name, ', ') from (
+                        select w.full_name as name from workers w
+                         where (w.id = wp.executor_leader_worker_id or w.id::text in (select e->>'worker_id' from jsonb_array_elements(coalesce(wp.crew, '[]'::jsonb)) e))
+                           and not ".sprintf($covered, 'c.worker_id = w.id')."
+                        union
+                        select concat_ws(' ', cw.first_name, cw.paternal_last_name) from contractor_workers cw
+                         where cw.id = wp.executor_leader_contractor_worker_id and not ".sprintf($covered, 'c.contractor_worker_id = cw.id').") x) as missing
+               from work_permits wp where wp.deleted_at is null and wp.status = 'active'"
+        );
+        $n = 0;
+        foreach ($permits as $p) {
+            if (! $p->missing) {
+                continue;
+            }
+            $reason = mb_substr("SCTR vencido o sin salud y pensión vigentes: {$p->missing}. Se suspende hasta regularizar la cobertura.", 0, 500);
+            $db->update("update work_permits set status = 'suspended', suspended_reason = ?, updated_at = now() where id = ? and status = 'active'", [$reason, $p->id]);
+            $users = array_column($db->select(
+                "select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.status = 'active' and m.deleted_at is null
+                    and coalesce(r.base_role_code, r.code) in ('sst_manager', 'sst_supervisor')", [$company]), 'user_id');
+            foreach (array_unique(array_filter([$p->requested_by, ...$users])) as $u) {
+                $n += $db->insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
+                                   values (?, 'ptr.suspended', 'PTR', ?, ?, 'Permiso de trabajo suspendido por SCTR', ?, ?, 'high', ?) on conflict do nothing",
+                    [$company, $p->id, $u, "Se suspendió el permiso {$p->code}: ".$reason, '/m/ptr?t=work_permits&open='.$p->id, "ptr.sctr:{$p->id}:{$u}:".date('Y-m-d')]) ? 1 : 0;
+            }
+        }
+
+        return $n;
     }
 
     /** Aviso al Jefe SST de la principal y a los administradores del contratista, sin repetir. */

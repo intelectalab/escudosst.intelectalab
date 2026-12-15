@@ -7,6 +7,8 @@
 // cada regla tiene «Vista previa» (a quiénes alcanzaría) y «Ejecutar ahora» (el job diario también la corre).
 
 import { useCallback, useEffect, useState } from "react";
+import { useApp } from "@/components/AppContext";
+import { IaaCourses } from "@/components/addons/IaaExtras";
 import { api } from "@/lib/api";
 import { records } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
@@ -52,6 +54,10 @@ const CHANNEL: Record<string, string> = { in_app: "Portal", email: "Correo", wha
 const fmtDate = (v: string | null) => (v ? new Date(v).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
 
 export function AulRecs({ readOnly }: { readOnly: boolean }) {
+  // SCR-IAA-04: con el complemento IAA activo, los cursos sugeridos también se piden desde aquí (quedan en la bandeja).
+  const { modules } = useApp();
+  const iaaOn = modules.some((m) => m.code === "IAA" && m.mode === "enabled" && m.role_can_use);
+  const [iaaOpen, setIaaOpen] = useState(false);
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"items" | "rules">("items");
@@ -107,8 +113,14 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
         {!readOnly && (
           <div className="flex flex-wrap gap-2">
             <Button icon="plus" onClick={() => setNewRule("new")}>Nueva regla</Button>
+            {iaaOn && <Button icon="sparkle" onClick={() => setIaaOpen(true)}>Cursos sugeridos por la IA</Button>}
             <Button variant="primary" icon="star" onClick={() => setRecommend(true)}>Recomendar curso</Button>
           </div>
+        )}
+        {iaaOpen && (
+          <Modal size="lg" title="Cursos sugeridos por la IA" onClose={() => { setIaaOpen(false); load(); }}>
+            <IaaCourses />
+          </Modal>
         )}
       </div>
       {error && <p className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}

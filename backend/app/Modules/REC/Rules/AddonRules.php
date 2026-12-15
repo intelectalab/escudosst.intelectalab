@@ -2,8 +2,15 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Support\CompanySettings;
 use App\Core\Support\LegalParams;
-
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\AMB\AmbToolsController;
+use App\Modules\API\Webhooks;
+use App\Modules\AUL\ExamLock;
+use App\Modules\HOM\VendorScoring;
+use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -51,7 +58,7 @@ class AddonRules extends RecordRules
         if (array_intersect(array_keys($values), $graded) === [] && ! (($values['status'] ?? null) && $values['status'] !== $current->status)) {
             return;
         }
-        if (\App\Modules\AUL\ExamLock::bankLocked((string) $current->question_bank_id)) {
+        if (ExamLock::bankLocked((string) $current->question_bank_id)) {
             $this->invalidTransition('Esta pregunta se usa en la evaluación de un curso publicado con matriculados: no cambia. Agrega una pregunta nueva o crea una nueva versión del curso.');
         }
     }
@@ -64,7 +71,7 @@ class AddonRules extends RecordRules
             $this->fail('ends_on', 'La fecha de fin no puede ser anterior a la de inicio.');
         }
         if ($e && ($this->value($values, $current, 'status') ?? 'active') !== 'cancelled') {
-            $notice = (int) \App\Core\Support\LegalParams::number('sctr_policy_notice_days', 15);
+            $notice = (int) LegalParams::number('sctr_policy_notice_days', 15);
             $values['status'] = $e < date('Y-m-d') ? 'expired' : ($e <= date('Y-m-d', strtotime("+{$notice} days")) ? 'expiring' : 'active');
         }
     }
@@ -190,7 +197,7 @@ class AddonRules extends RecordRules
             DB::update('update credentials set status = ?, blocking_reasons = ?::jsonb, last_evaluated_at = now() where id = ?',
                 [$newStatus, json_encode($live, JSON_UNESCAPED_UNICODE), $cred->id]);
             if ($newStatus !== $cred->status) {
-                \App\Modules\API\Webhooks::queue('credentials', 'update', $cred->id, ['status' => $newStatus]);
+                Webhooks::queue('credentials', 'update', $cred->id, ['status' => $newStatus]);
             }
             // M-FOT §10: el fotocheck que portería encuentra no habilitado (y antes lo estaba) se avisa en el momento.
             if ($newStatus === 'not_enabled' && in_array($cred->status, PeopleRules::CREDENTIAL_ENABLED, true)) {
@@ -252,7 +259,7 @@ class AddonRules extends RecordRules
         }
         if (! empty($values['credential_id'])) {
             $c = DB::selectOne('select c.credential_number, w.full_name from credentials c left join workers w on w.id = c.worker_id where c.id = ?', [$values['credential_id']]);
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['sst_manager']), 'fot.gate_not_enabled', 'FOT', $id, 'Fotocheck no habilitado en portería',
+            Notify::users(Notify::roles(['sst_manager']), 'fot.gate_not_enabled', 'FOT', $id, 'Fotocheck no habilitado en portería',
                 "Se verificó en portería el fotocheck {$c?->credential_number} de {$c?->full_name}, que no está habilitado.", '/m/fot?t=credentials&open='.$values['credential_id'], 'high', 'fot.gate:'.$id);
         }
         $w = DB::selectOne('select w.full_name, w.current_area_id, a.name as area, a.site_id, a.manager_worker_id
@@ -318,17 +325,25 @@ class AddonRules extends RecordRules
             }
             // Flujo 2: la homologación la aprueba (o rechaza) gerencia.
             if (in_array($to, ['approved', 'rejected'], true)) {
-                if (! in_array('hom.vendor_evaluations.approve', \App\Core\Auth\Permissions::effective(), true)) {
+                if (! in_array('hom.vendor_evaluations.approve', Permissions::effective(), true)) {
                     $this->fail('status', 'La homologación la aprueba la gerencia.');
                 }
                 $extra['approved_by'] = ['?', [(string) auth()->id()]];
                 $extra['approved_at'] = ['now()', []];
             }
         }
+        // RN-HOM-02 / criterio 2: aprueba solo si el total alcanza el mínimo de la plantilla; bajo el mínimo se rechaza.
+        if ($to === 'approved' && $current?->status !== 'approved') {
+            $passing = VendorScoring::template($this->value($values, $current, 'template_id'))['passing'];
+            $total = $current?->total_score;   // calculado al calificar (no se escribe a mano)
+            if ($total === null || (float) $total < $passing) {
+                $this->fail('status', 'El puntaje total ('.($total === null ? 'sin calificar' : round((float) $total, 1)).") no alcanza el mínimo de {$passing}: la homologación se rechaza.");
+            }
+        }
         // RN-HOM-03: al aprobarse vale hasta la fecha de evaluación + validity_months de la plantilla (o vendor_validity_months).
         if ($to === 'approved' && $current?->status !== 'approved' && ! $this->value($values, $current, 'valid_until')) {
             $months = (int) (DB::selectOne('select validity_months from vendor_evaluation_templates where id = ?', [$this->value($values, $current, 'template_id')])?->validity_months
-                ?? \App\Core\Support\LegalParams::number('vendor_validity_months', 12));
+                ?? LegalParams::number('vendor_validity_months', 12));
             $values['valid_until'] = date('Y-m-d', strtotime(($this->value($values, $current, 'evaluated_on') ?? date('Y-m-d'))." +{$months} months"));
         }
         // RN-HOM-01/02: con los puntajes por criterio se calculan el total y la calificación A/B/C (VendorScoring, el mismo
@@ -339,8 +354,8 @@ class AddonRules extends RecordRules
             $scores = json_decode($scores, true);
         }
         if (is_array($scores) && $scores !== []) {
-            $by = app(\App\Core\Tenancy\CompanyContext::class)->roleCode === 'contractor_admin' ? 'proveedor' : 'sst';
-            $r = \App\Modules\HOM\VendorScoring::score($this->value($values, $current, 'template_id'), $scores,
+            $by = app(CompanyContext::class)->roleCode === 'contractor_admin' ? 'proveedor' : 'sst';
+            $r = VendorScoring::score($this->value($values, $current, 'template_id'), $scores,
                 $current ? (json_decode((string) $current->scores, true) ?: []) : [], $by);
             $values['scores'] = $r['scores'];
             $values['total_score'] = $r['total_score'];
@@ -365,7 +380,7 @@ class AddonRules extends RecordRules
         $sev = (int) ($this->value($values, $current, 'severity_value') ?? 0);
         $prob = (int) ($this->value($values, $current, 'probability_value') ?? 0);
         // RN-AMB-01: escalas y umbral son criterios de la empresa (Medio ambiente › Criterios de significancia).
-        $c = \App\Modules\AMB\AmbToolsController::criteria();
+        $c = AmbToolsController::criteria();
         if ($sev > $c['severity_max'] || $sev < 0) {
             $this->fail('severity_value', "La severidad va de 1 a {$c['severity_max']}.");
         }
@@ -390,7 +405,7 @@ class AddonRules extends RecordRules
         }
         // M-AMB §5: con la lista de categorías de la empresa (ajuste amb_waste_categories), la categoría se elige de ella.
         if (array_key_exists('category', $values) && ($cat = trim((string) $values['category'])) !== ''
-            && ($cats = \App\Core\Support\CompanySettings::value('amb_waste_categories')) && ! in_array($cat, $cats, true)) {
+            && ($cats = CompanySettings::value('amb_waste_categories')) && ! in_array($cat, $cats, true)) {
             $this->fail('category', 'Elige una categoría de la lista de la empresa: '.implode(', ', $cats).'.');
         }
         $type = $this->value($values, $current, 'waste_type');

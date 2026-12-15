@@ -77,6 +77,8 @@ class ProgramRules extends RecordRules
             self::supersede($id);
         }
         if ($res['table'] === 'training_programs' && ($values['status'] ?? null) === 'approved' && $current?->status !== 'approved') {
+            // RN-PCA-06: la versión aprobada reemplaza a la anterior, que queda cerrada.
+            DB::update("update training_programs o set status = 'closed' from training_programs n where n.id = ? and o.id = n.previous_program_id and o.status <> 'closed'", [$id]);
             self::syncCredentialRequirements($id);
         }
         if ($res['table'] === 'activity_executions') {
@@ -123,6 +125,10 @@ class ProgramRules extends RecordRules
     private function program(string $table, string $op, array &$values, ?object $current, array &$extra): void
     {
         if ($op === 'create') {
+            // RN-PCA-06: un programa de capacitación por año; los cambios del aprobado van en «Nueva versión».
+            if ($table === 'training_programs' && DB::selectOne('select 1 as ok from training_programs where year = ? and deleted_at is null', [(int) ($values['year'] ?? 0)])) {
+                $this->fail('year', 'Ya existe el programa de capacitación de ese año: ábrelo y, si está aprobado, usa «Nueva versión».');
+            }
             $values['status'] = 'draft';
 
             return;
@@ -282,6 +288,13 @@ class ProgramRules extends RecordRules
         if ($current && $current->status === 'cancelled' && $values !== []) {
             $this->invalidTransition('La sesión está anulada.');
         }
+        // M-CAP §9: programada → realizada → cerrada; la sesión cerrada (y sus asistencias) ya no cambia.
+        if ($current && $current->status === 'closed' && $values !== []) {
+            $this->invalidTransition('La sesión está cerrada: ya no se modifica.');
+        }
+        if (($values['status'] ?? null) === 'closed' && $current?->status !== 'held') {
+            $this->fail('status', 'Solo se cierra una sesión realizada.');
+        }
         // RN-CAP-17: una sesión fuera del horario de trabajo de la sede (sus turnos activos) queda marcada y se registra con advertencia.
         if (array_intersect(array_keys($values), ['starts_at', 'ends_at', 'site_id']) || $op === 'create') {
             $start = $this->value($values, $current, 'starts_at');
@@ -324,6 +337,27 @@ class ProgramRules extends RecordRules
      */
     private function matrixVersion(string $op, array &$values, ?object $current, array &$extra): void
     {
+        // M-CAP §9: borrador → vigente → retirado. Solo el vigente cuenta en la matriz (is_active); al retirarse se fija effective_to
+        // y el historial se conserva.
+        $to = $values['status'] ?? null;
+        if ($current && $current->status === 'retired' && array_diff(array_keys($values), ['notes']) !== []) {
+            $this->invalidTransition('El requisito está retirado: crea uno nuevo para volver a exigir el tema.');
+        }
+        if ($to !== null && $to !== $current?->status) {
+            if ($current && ! in_array($to, ['draft' => ['active', 'retired'], 'active' => ['retired']][$current->status] ?? [], true)) {
+                $this->fail('status', 'El requisito va de borrador a vigente y de vigente a retirado.');
+            }
+            $values['is_active'] = $to === 'active';
+            if ($to === 'retired') {
+                $values['effective_to'] = $this->value($values, $current, 'effective_to') ?? DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
+            }
+
+            return;
+        }
+        if ($current === null) {
+            $values['status'] ??= 'active';
+            $values['is_active'] = $values['status'] === 'active';
+        }
         if ($op !== 'update' || ! $current) {
             return;
         }
@@ -389,7 +423,7 @@ class ProgramRules extends RecordRules
         if ($st === 'cancelled') {
             $this->invalidTransition('La sesión está anulada: no admite asistencias.');
         }
-        if ($st === 'held') {
+        if ($st === 'held' || $st === 'closed') {
             $this->invalidTransition('La sesión ya se marcó como realizada: su lista de asistencia quedó cerrada (RN-CAP-19).');
         }
     }

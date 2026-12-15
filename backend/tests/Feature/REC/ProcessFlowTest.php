@@ -85,8 +85,9 @@ it('sigue el ciclo de la acción correctiva hasta cerrar el hallazgo y la inspec
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'], pf())
         ->assertStatus(422)->assertJsonPath('errors.status.0', fn ($m) => str_starts_with($m, 'El responsable no puede verificar su propia acción: la verifica el área SST u otra persona.'));
 
-    // Otra persona como responsable → ahora sí se verifica (eficaz) y el origen se cierra.
+    // Otra persona como responsable → ahora sí se verifica (eficaz) y el origen se cierra (la inspección, ya firmada: RN-INS-07 no se salta la firma).
     DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $action]);
+    DB::update("update inspections set status = 'signed', signed_at = now() where id = ?", [$insp]);
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'], pf())->assertOk()
         ->assertJsonPath('data.status', 'verified');
     expect(DB::table('findings')->where('id', $finding)->value('status'))->toBe('resolved')

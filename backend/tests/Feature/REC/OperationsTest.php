@@ -151,8 +151,8 @@ it('el comité exige titulares pares y mitad por lado, y sin quórum no hay acue
         $this->postJson('/api/v1/records/COM/committee_members', ['committee_id' => $com, 'worker_id' => $wid, 'representation' => $rep, 'member_type' => 'titular',
             'role_in_committee' => 'member', 'starts_on' => '2026-01-01', 'status' => 'active'], $h)->assertCreated();
     }
-    $this->patchJson("/api/v1/records/COM/committees/{$com}", ['status' => 'active'], $h)
-        ->assertStatus(422)->assertJsonPath('errors.status.0', 'Para activar el comité, los titulares deben ser pares y mitad por cada lado (hoy: 1 del empleador y 2 de los trabajadores).');
+    $this->patchJson("/api/v1/records/COM/committees/{$com}", ['status' => 'installed'], $h)
+        ->assertStatus(422)->assertJsonPath('errors.status.0', 'Para instalar el comité, los titulares deben ser pares y mitad por cada lado (hoy: 1 del empleador y 2 de los trabajadores).');
 
     $m1 = $this->postJson('/api/v1/records/COM/committee_meetings', ['committee_id' => $com, 'meeting_type' => 'ordinary', 'scheduled_at' => now()->toIso8601String(),
         'status' => 'held', 'quorum_reached' => false], $h)->assertCreated()->assertJsonPath('data.number', 1)->json('data.id');

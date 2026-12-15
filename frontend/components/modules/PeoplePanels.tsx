@@ -16,7 +16,9 @@ import { openDocumentPreview } from "@/components/DocumentPreview";
 const err = (e: unknown) => { const x = e as ApiError; return x.errors ? Object.values(x.errors).flat()[0] : (x.detail ?? x.title); };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 
-type Exp = { id: string; worker_id: string; full_name: string; position: string | null; area: string | null; site: string | null; training_id: string; training: string; expires_on: string; expired: boolean };
+type Exp = { id: string; worker_id: string; full_name: string; position: string | null; area: string | null; site: string | null; training_id: string; training: string; expires_on: string; expired: boolean;
+  course_id: string | null; recommendation_status: string | null };
+const REC: Record<string, string> = { suggested: "Por aprobar", approved: "Aprobada", sent: "Enviada", viewed: "Vista", clicked: "Abierta", converted: "Matriculado", dismissed: "Descartada", expired: "Vencida" };
 
 export function CapTools({ readOnly }: { readOnly: boolean }) {
   const [ver, setVer] = useState<{ enabled: boolean; trainings: { id: string; title: string }[]; page_text: string; rate_limit: number; page_url: string; can_edit: boolean } | null>(null);
@@ -52,6 +54,17 @@ export function CapTools({ readOnly }: { readOnly: boolean }) {
       setSel({});
     } catch (e) { setMsg({ ok: false, text: err(e) }); }
   };
+  const recommend = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ data: { recommended: number } }>("/cap/expirations/recommend", { method: "POST", withCompany: true,
+        body: { training_id: form.training_id, worker_ids: chosen.map((x) => x.worker_id) } });
+      setMsg({ ok: true, text: `Curso recomendado a ${r.data.recommended} trabajador(es): lo ven en «Recomendados para ti» del aula.` });
+      setSel({});
+      load();
+    } catch (e) { setMsg({ ok: false, text: err(e) }); }
+  };
+  const withCourse = new Set((exp?.rows ?? []).filter((r) => r.course_id).map((r) => r.training_id));
   const trainings = [...new Map((exp?.rows ?? []).map((r) => [r.training_id, r.training])).entries()];
   return (
     <div className="space-y-4">
@@ -60,12 +73,13 @@ export function CapTools({ readOnly }: { readOnly: boolean }) {
         {!exp || exp.rows.length === 0 ? <p className="text-sm text-muted">No hay certificados vencidos ni por vencer en los próximos {exp?.days ?? 30} días.</p> : (
           <>
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-xs text-muted"><tr><th /><th className="py-1">Trabajador</th><th>Tema</th><th>Puesto · área</th><th>Vence</th></tr></thead>
+              <thead className="border-b border-line text-xs text-muted"><tr><th /><th className="py-1">Trabajador</th><th>Tema</th><th>Puesto · área</th><th>Vence</th><th>Recomendación en el aula</th></tr></thead>
               <tbody>{exp.rows.map((r) => (
                 <tr key={r.id} className="border-b border-line last:border-0">
                   <td><input type="checkbox" aria-label={`Elegir a ${r.full_name}`} checked={!!sel[r.id]} onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })} /></td>
                   <td className="py-1.5">{r.full_name}</td><td>{r.training}</td><td>{[r.position, r.area].filter(Boolean).join(" · ") || "—"}</td>
                   <td className={r.expired ? "font-semibold text-bad" : "text-amber-ink"}>{fmt(r.expires_on)}{r.expired ? " (vencido)" : ""}</td>
+                  <td className="text-xs text-muted">{r.recommendation_status ? REC[r.recommendation_status] ?? r.recommendation_status : r.course_id ? "Sin recomendar" : "Tema sin curso"}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -76,6 +90,12 @@ export function CapTools({ readOnly }: { readOnly: boolean }) {
                 <label className="text-xs text-muted">Inicio<input type="datetime-local" className="input mt-1" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} /></label>
                 <label className="text-xs text-muted">Fin<input type="datetime-local" className="input mt-1" value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} /></label>
                 <Button variant="primary" disabled={!form.training_id || !form.starts_at || !form.ends_at || chosen.length === 0} onClick={retrain}>Programar reentrenamiento ({chosen.length})</Button>
+              </div>
+            )}
+            {!readOnly && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <Button size="sm" disabled={!form.training_id || !withCourse.has(form.training_id) || chosen.length === 0} onClick={recommend}>Recomendar recapacitación en el aula ({chosen.length})</Button>
+                {form.training_id && !withCourse.has(form.training_id) && <span>Este tema no tiene un curso del aula vinculado.</span>}
               </div>
             )}
           </>

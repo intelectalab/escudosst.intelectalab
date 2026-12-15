@@ -26,6 +26,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:COM'])->prefix('com')->gro
         Route::post('elections/{id}/open-nominations', [ElectionController::class, 'openNominations'])->whereUuid('id');
         Route::post('elections/{id}/open-voting', [ElectionController::class, 'openVoting'])->whereUuid('id');
         Route::post('elections/{id}/publish', [ElectionController::class, 'publish'])->whereUuid('id');
+        Route::post('elections/{id}/certify', [ElectionController::class, 'certify'])->whereUuid('id');
         Route::post('elections/{id}/cancel', [ElectionController::class, 'cancel'])->whereUuid('id');
         Route::patch('elections/{id}/roll/{rollId}', [ElectionController::class, 'updateRoll'])->whereUuid('id');
         Route::post('elections/{id}/candidates', [ElectionController::class, 'addCandidate'])->whereUuid('id');

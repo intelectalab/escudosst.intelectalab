@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Reglas de objetivos SST y brechas de la línea base según sus fichas:
- * - M-POL RN-POL-05: el objetivo se liga a la política vigente y, para activarse, tiene meta con valor y unidad.
+ * - M-POL RN-POL-05: el objetivo se liga a la política vigente y, para activarse, tiene al menos una meta con valor, unidad y periodo.
  * - M-LBA §9: una brecha aceptada como riesgo la acepta la gerencia con su motivo; cerrada exige su acción verificada o el motivo.
  */
 class PlanningRules extends RecordRules
@@ -47,13 +47,10 @@ class PlanningRules extends RecordRules
         if ($to === 'approved' && $from !== 'approved' && $from !== 'draft' && $from !== null) {
             $this->fail('status', 'Solo se aprueba un objetivo en borrador.');
         }
-        if ($to === 'active') {
-            if ($this->value($values, $current, 'target_value') === null) {
-                $this->fail('target_value', 'Para activar el objetivo indica su meta (valor).');
-            }
-            if (! trim((string) $this->value($values, $current, 'unit'))) {
-                $this->fail('unit', 'Indica la unidad de la meta (%, número, días…).');
-            }
+        // RN-POL-05: para activarse, el objetivo tiene al menos una meta (pestaña «Metas») con valor, unidad y periodo.
+        if ($to === 'active' && ! DB::selectOne("select 1 as ok from objective_targets where objective_id = ? and deleted_at is null and target_value is not null
+                                                  and trim(coalesce(unit, '')) <> '' and (trim(coalesce(period_label, '')) <> '' or target_on is not null)", [$current?->id])) {
+            $this->fail('status', 'Para activar el objetivo registra al menos una meta con valor, unidad y periodo (pestaña «Metas»).');
         }
     }
 

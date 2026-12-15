@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { QrCode } from "@/components/mfa/QrCode";
 import { CertificateView, type CertData } from "./CertificateView";
+import { useBrand } from "@/components/modules/FieldReports";
 
 const d = (v: unknown) => (v ? String(v).slice(0, 10).split("-").reverse().join("/") : "—");
 
@@ -34,12 +35,13 @@ type Cert = CertData & { public_verification_enabled: boolean };
 
 export function CertificateSheet({ id }: { id: string }) {
   const { data: c, error } = useSheet<Cert>(`/cap/certificates/${id}/print`);
+  const brand = useBrand();
   if (error) return <p className="p-8">{error}</p>;
   if (!c) return <p className="p-8">Preparando el certificado…</p>;
   return (
     <div className="min-h-screen bg-gray-100 p-4 print:bg-white print:p-0">
       <Toolbar hint={c.public_verification_enabled ? "El QR permite verificarlo en línea." : "La verificación pública de este certificado está desactivada: actívala en el certificado para que el QR funcione."} />
-      <CertificateView c={c} />
+      <CertificateView c={c} brand={brand} />
     </div>
   );
 }
@@ -94,7 +96,7 @@ function CardFront({ c, photo }: { c: Cred; photo: string | null }) {
 }
 
 /** Reverso: tipo de fotocheck, número, vigencia, empresa con RUC y cómo verificarlo. */
-function CardBack({ c }: { c: Cred }) {
+function CardBack({ c, brand = null }: { c: Cred; brand?: ReturnType<typeof useBrand> }) {
   return (
     <div className="flex flex-col items-center justify-between overflow-hidden bg-white px-3 py-3 text-center text-gray-900" style={CARD}>
       <div>
@@ -110,6 +112,7 @@ function CardBack({ c }: { c: Cred }) {
       <div className="text-[7px] text-gray-600">
         <p className="font-semibold">{c.company.legal_name}</p>
         <p>RUC {c.company.ruc}</p>
+        {brand?.brand_name && <p className="mt-0.5">{brand.pdf_footer_text || brand.brand_name}</p>}
       </div>
     </div>
   );
@@ -145,27 +148,28 @@ function CropMarks({ children }: { children: ReactNode }) {
  */
 export function CredentialCard({ id, toolbar = false, mode = "sheet" }: { id: string; toolbar?: boolean; mode?: "sheet" | "crop" | "preview" }) {
   const { c, error, photo } = useCredential(id, mode === "preview");
+  const brand = useBrand();
   if (error) return <p className="p-8">{error}</p>;
   if (!c) return <p className="p-8">Preparando el fotocheck…</p>;
   if (mode === "crop")
     return (
       <div className="flex gap-[12mm]" style={{ breakInside: "avoid" }}>
         <CropMarks><CardFront c={c} photo={photo} /></CropMarks>
-        <CropMarks><CardBack c={c} /></CropMarks>
+        <CropMarks><CardBack c={c} brand={brand} /></CropMarks>
       </div>
     );
   if (mode === "preview")
     return (
       <div className="flex flex-wrap gap-4">
         <figure className="space-y-1"><div className="rounded-lg border border-line shadow-sm"><CardFront c={c} photo={photo} /></div><figcaption className="text-center text-xs text-muted">Anverso</figcaption></figure>
-        <figure className="space-y-1"><div className="rounded-lg border border-line shadow-sm"><CardBack c={c} /></div><figcaption className="text-center text-xs text-muted">Reverso</figcaption></figure>
+        <figure className="space-y-1"><div className="rounded-lg border border-line shadow-sm"><CardBack c={c} brand={brand} /></div><figcaption className="text-center text-xs text-muted">Reverso</figcaption></figure>
       </div>
     );
   return (
     <>
       {toolbar && <Toolbar hint={c.status === "enabled" || c.status === "expiring" ? "Imprime en tarjeta (54 × 86 mm): anverso y reverso." : "Atención: el fotocheck no está habilitado; el QR dirá que no está habilitado."} />}
       <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardFront c={c} photo={photo} /></div>
-      <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardBack c={c} /></div>
+      <div className="mx-auto mb-4 w-fit overflow-hidden rounded-xl shadow print:mb-0 print:rounded-none print:shadow-none" style={{ breakAfter: "page" }}><CardBack c={c} brand={brand} /></div>
     </>
   );
 }

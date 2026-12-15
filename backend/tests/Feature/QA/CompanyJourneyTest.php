@@ -348,6 +348,8 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
     $this->postJson('/api/v1/records/ACR/action_evidences', ['corrective_action_id' => $action, 'evidence_type' => 'photo', 'description' => 'Señal instalada', 'file_id' => $file], $b)->qaStatus(201);
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'pending_verification'], $b)->qaStatus(200);
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'], $b)->assertStatus(422);   // no verifica el responsable
+    // RN-INS-07: la inspección firmada (la firma se prueba en FIR) se cierra cuando su hallazgo queda atendido.
+    DB::table('inspections')->where('id', $ins)->update(['status' => 'signed', 'signed_at' => now()]);
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'], $a)->qaStatus(200);
     expect($this->getJson("/api/v1/records/INS/findings/{$finding}", $a)->json('data.status'))->toBe('resolved')
         ->and($this->getJson("/api/v1/records/INS/inspections/{$ins}", $a)->json('data.status'))->toBe('closed');

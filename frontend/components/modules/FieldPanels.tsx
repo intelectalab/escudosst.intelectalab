@@ -12,7 +12,7 @@ import { ReportButton } from "./CtrExtras";
 import { RefSelect } from "./RefSelect";
 
 type W = { worker_id: string; name: string; position_id: string; compliant: boolean; pct: number; items: { ppe_item_id: string; item: string; state: "ok" | "expired" | "missing" }[] };
-type Matrix = { positions: { position_id: string; position: string; items: { ppe_item_id: string; item: string; quantity: number; mandatory: boolean }[] }[]; workers: W[]; compliance: number | null };
+type Matrix = { positions: { position_id: string; position: string; items: { ppe_item_id: string; item: string; quantity: number; mandatory: boolean; origin?: string }[] }[]; workers: W[]; compliance: number | null };
 type Stock = { item_id: string; code: string; item: string; site_id: string | null; site: string; balance: number; min_stock: number | null; low: boolean };
 type Req = { id: string; reason: string; notes: string | null; status: string; created_at: string; worker: string; item: string; resolution_note: string | null };
 const REASON: Record<string, string> = { worn: "Desgastado", damaged: "Dañado", lost: "Perdido", size: "Talla", other: "Otro" };
@@ -98,7 +98,13 @@ export function EppPanel({ readOnly }: { readOnly: boolean }) {
             </table>
           )}
           <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Matriz puesto × EPP</summary>
-            <ul className="mt-2 space-y-1">{m.positions.map((p) => <li key={p.position_id}><b>{p.position}:</b> {p.items.map((i) => `${i.item}${i.quantity > 1 ? ` ×${i.quantity}` : ""}${i.mandatory ? "" : " (opcional)"}`).join(", ")}</li>)}</ul>
+            <ul className="mt-2 space-y-2">{m.positions.map((p) => (
+              <li key={p.position_id}><b>{p.position}</b>
+                <ul className="ml-4 list-disc">{p.items.map((i) => (
+                  <li key={i.ppe_item_id}>{i.item}{i.quantity > 1 ? ` ×${i.quantity}` : ""}{i.mandatory ? "" : " (opcional)"}{i.origin && <span className="text-xs text-muted"> · Origen: {i.origin}</span>}</li>
+                ))}</ul>
+              </li>
+            ))}</ul>
           </details>
         </Card>
       )}
@@ -111,8 +117,8 @@ export function EppPanel({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-type Area = { area: string; site: string | null; due: number; done: number; overdue: string; avg_score: number | null; critical: string; pct: number | null };
-type Dash = { year: number; areas: Area[]; total: { due: number; done: number; pct: number | null; avg_score: number | null; critical: number } };
+type Area = { area: string; site: string | null; due: number; done: number; overdue: string; avg_score: number | null; critical: string; pct: number | null; findings_open: string; findings_overdue: string };
+type Dash = { year: number; areas: Area[]; total: { due: number; done: number; pct: number | null; avg_score: number | null; critical: number; findings_open: number; findings_overdue: number } };
 
 export function InsDashboard() {
   const [d, setD] = useState<Dash | null>(null);
@@ -120,16 +126,18 @@ export function InsDashboard() {
   if (!d || d.areas.length === 0) return null;
   return (
     <Card title={`Tablero de inspecciones ${d.year}`}>
-      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+      <div className="mb-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Kpi label="Ejecutadas a la fecha" value={d.total.pct != null ? `${d.total.pct} %` : "—"} sub={`${d.total.done} de ${d.total.due}`} />
         <Kpi label="Puntaje promedio" value={d.total.avg_score != null ? `${d.total.avg_score} %` : "—"} />
         <Kpi label="Con ítems críticos incumplidos" value={String(d.total.critical)} color={d.total.critical ? "text-bad" : "text-ok"} />
+        <Kpi label="Hallazgos abiertos" value={String(d.total.findings_open)} color={d.total.findings_open ? "text-amber-ink" : "text-ok"} />
+        <Kpi label="Hallazgos vencidos" value={String(d.total.findings_overdue)} sub="Su acción pasó la fecha meta" color={d.total.findings_overdue ? "text-bad" : "text-ok"} />
       </div>
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Sede · área</th><th>Ejecutadas</th><th>Atrasadas</th><th>Puntaje promedio</th><th>Críticas</th></tr></thead>
+        <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Sede · área</th><th>Ejecutadas</th><th>Atrasadas</th><th>Puntaje promedio</th><th>Críticas</th><th>Hallazgos abiertos</th><th>Vencidos</th></tr></thead>
         <tbody>{d.areas.map((a, k) => (
           <tr key={k} className="border-b border-line last:border-0"><td className="py-1.5">{a.site ? `${a.site} · ` : ""}{a.area}</td><td>{a.done} de {a.due}{a.pct != null ? ` (${a.pct} %)` : ""}</td>
-            <td className={Number(a.overdue) ? "text-bad" : ""}>{a.overdue}</td><td>{a.avg_score != null ? `${a.avg_score} %` : "—"}</td><td>{a.critical}</td></tr>
+            <td className={Number(a.overdue) ? "text-bad" : ""}>{a.overdue}</td><td>{a.avg_score != null ? `${a.avg_score} %` : "—"}</td><td>{a.critical}</td><td>{a.findings_open}</td><td className={Number(a.findings_overdue) ? "text-bad" : ""}>{a.findings_overdue}</td></tr>
         ))}</tbody>
       </table>
     </Card>
@@ -191,5 +199,61 @@ export function InsSeries() {
         </div>
       )}
     </section>
+  );
+}
+
+type CalItem = { id: string; code: string; title: string; inspection_type: string; scheduled_on: string; status: string; is_critical: boolean; site: string | null; area: string | null };
+const CAL_STATUS: Record<string, string> = { scheduled: "bg-brand-soft text-brand-strong", in_progress: "bg-amber-soft text-amber-ink", overdue: "bg-bad-soft text-bad",
+  completed: "bg-ok-soft text-ok", signed: "bg-ok-soft text-ok", closed: "bg-bg text-muted", cancelled: "bg-bg text-muted line-through" };
+
+/** M-INS SCR-INS-01: el programa de inspecciones en calendario del mes, filtrable por sede, área y tipo. */
+export function InsCalendar() {
+  const now = new Date();
+  const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+  const [items, setItems] = useState<CalItem[] | null>(null);
+  const [site, setSite] = useState("");
+  const [area, setArea] = useState("");
+  const [type, setType] = useState("");
+  useEffect(() => {
+    api<{ data: { items: CalItem[] } }>(`/ins/calendar?month=${month}`, { withCompany: true }).then((r) => setItems(r.data.items)).catch(() => setItems([]));
+  }, [month]);
+  if (!items) return null;
+  const sites = [...new Set(items.map((i) => i.site ?? "Sin sede"))].sort();
+  const areas = [...new Set(items.filter((i) => !site || (i.site ?? "Sin sede") === site).map((i) => i.area ?? "Sin área"))].sort();
+  const shown = items.filter((i) => (!site || (i.site ?? "Sin sede") === site) && (!area || (i.area ?? "Sin área") === area) && (!type || i.inspection_type === type));
+  const [y, m] = month.split("-").map(Number);
+  const first = new Date(y, m - 1, 1);
+  const offset = (first.getDay() + 6) % 7;
+  const days = new Date(y, m, 0).getDate();
+  const move = (k: number) => { const d = new Date(y, m - 1 + k, 1); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); };
+  return (
+    <Card title="Programa de inspecciones (calendario)">
+      <div className="mb-3 flex flex-wrap items-end gap-2 text-sm">
+        <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => move(-1)} aria-label="Mes anterior">‹</button>
+        <input type="month" className="input w-52" aria-label="Mes" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+        <button type="button" className="rounded-lg border border-line px-2 py-1" onClick={() => move(1)} aria-label="Mes siguiente">›</button>
+        <select className="input w-auto" aria-label="Sede" value={site} onChange={(e) => { setSite(e.target.value); setArea(""); }}><option value="">Todas las sedes</option>{sites.map((s) => <option key={s}>{s}</option>)}</select>
+        <select className="input w-auto" aria-label="Área" value={area} onChange={(e) => setArea(e.target.value)}><option value="">Todas las áreas</option>{areas.map((a) => <option key={a}>{a}</option>)}</select>
+        <select className="input w-auto" aria-label="Tipo" value={type} onChange={(e) => setType(e.target.value)}><option value="">Todos los tipos</option>{INS_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-[11px]">
+        {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((d) => <div key={d} className="px-1 font-semibold text-muted">{d}</div>)}
+        {Array.from({ length: offset }).map((_, i) => <div key={`e${i}`} />)}
+        {Array.from({ length: days }).map((_, i) => {
+          const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+          const list = shown.filter((x) => x.scheduled_on === day);
+          return (
+            <div key={day} className="min-h-[4.5rem] rounded-lg border border-line p-1">
+              <p className="font-semibold">{i + 1}</p>
+              {list.map((x) => (
+                <a key={x.id} href={`/m/ins?t=inspections&open=${x.id}`} title={`${x.code} · ${x.title}${x.site ? ` · ${x.site}` : ""}${x.area ? ` · ${x.area}` : ""}`}
+                  className={`mt-0.5 block truncate rounded px-1 ${CAL_STATUS[x.status] ?? "bg-bg"} ${x.is_critical ? "ring-1 ring-bad" : ""}`}>{x.code} · {x.title}</a>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-muted">{shown.length} inspección(es) en el mes. Borde rojo: con ítem crítico que no cumple.</p>
+    </Card>
   );
 }

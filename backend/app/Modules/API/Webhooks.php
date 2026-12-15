@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
  * «php artisan escudo:webhooks» (cada minuto) los envía firmados con HMAC-SHA256 (cabecera X-EscudoSST-Signature)
  * y reintenta con espera creciente; tras 6 intentos fallidos lo abandona y, con 20 fallos seguidos, pausa el webhook.
  * Eventos: event.created, action.created, action.verified, inspection.completed, report.received y, de M-API §12, worker.created,
+ * worker.terminated, worker.position_changed,
  * training.certificate_issued y credential.status_changed (este último lleva el estado nuevo en «data»).
  */
 final class Webhooks
@@ -25,7 +26,8 @@ final class Webhooks
         'corrective_actions' => ['create' => 'action.created', 'verified' => 'action.verified'],
         'inspections' => ['completed' => 'inspection.completed'],
         'substandard_reports' => ['create' => 'report.received'],
-        'workers' => ['create' => 'worker.created'],
+        // M-TRB §12: alta, cese y cambio de puesto (este se emite desde WorkerRules al cambiar el puesto vigente).
+        'workers' => ['create' => 'worker.created', 'terminated' => 'worker.terminated', 'position_changed' => 'worker.position_changed'],
         // Emitido = validado (al crearse ya validado o al validarse después en la bandeja «Por validar»).
         'training_certificates' => ['validated' => 'training.certificate_issued'],
         // Cualquier cambio de estado del fotocheck (lo haga una persona o la reevaluación automática).
@@ -55,6 +57,12 @@ final class Webhooks
         if (! $code) {
             return;
         }
+        self::emit($code, $table, $id, isset($map['*status']) && $op !== 'create' ? ['status' => $values['status']] : [], $db);
+    }
+
+    /** Encola un evento para los webhooks suscritos (data va en el cuerpo si no está vacía). */
+    public static function emit(string $code, string $table, string $id, array $data = [], ?ConnectionInterface $db = null): void
+    {
         $db ??= DB::connection();
         try {
             $hooks = $db->select('select id, company_id from webhooks where is_active and deleted_at is null and ? = any(event_codes)', [$code]);
@@ -62,8 +70,7 @@ final class Webhooks
             return;   // sin módulo o sin permiso: no se interrumpe el registro
         }
         foreach ($hooks as $h) {
-            $body = ['event' => $code, 'id' => $id, 'table' => $table, 'occurred_at' => now()->toIso8601String()]
-                + (isset($map['*status']) && $op !== 'create' ? ['data' => ['status' => $values['status']]] : []);
+            $body = ['event' => $code, 'id' => $id, 'table' => $table, 'occurred_at' => now()->toIso8601String()] + ($data ? ['data' => $data] : []);
             $db->insert("insert into webhook_deliveries (company_id, webhook_id, event_code, event_id, request_body, payload_sha256, status, next_retry_at)
                         values (?, ?, ?, ?, ?::jsonb, decode(?, 'hex'), 'pending', now())",
                 [$h->company_id, $h->id, $code, $id, json_encode($body), hash('sha256', json_encode($body))]);
@@ -124,8 +131,8 @@ final class Webhooks
             $max = (int) self::param($db, 'webhook_max_retries', 6);
             $next = (int) $d->attempt + 1;
             $abandoned = $next > $max;
-            $db->update("update webhook_deliveries set attempt = ?, response_status = ?, response_ms = ?, error = ?,
-                           status = ?, next_retry_at = case when ? then null else now() + make_interval(mins => ?::int) end where id = ?",
+            $db->update('update webhook_deliveries set attempt = ?, response_status = ?, response_ms = ?, error = ?,
+                           status = ?, next_retry_at = case when ? then null else now() + make_interval(mins => ?::int) end where id = ?',
                 [$next, $status, $ms, $err, $abandoned ? 'abandoned' : 'pending', $abandoned ? 'true' : 'false', 2 ** min($next, 8), $d->id]);
             $w = $db->selectOne('update webhooks set failure_count = failure_count + 1, is_active = case when failure_count + 1 >= 20 then false else is_active end,
                            disabled_at = case when failure_count + 1 >= 20 then now() else disabled_at end where id = ? returning name, is_active, failure_count', [$d->webhook_id]);

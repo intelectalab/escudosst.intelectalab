@@ -2,6 +2,19 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Support\Approvers;
+use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\ACR\AutoAction;
+use App\Modules\ACT\ReportPointController;
+use App\Modules\DOC\ApprovalController;
+use App\Modules\MAP\PictogramsController;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\NOT\Notify;
+use App\Modules\PET\PetStepsController;
+use App\Modules\REC\AtsTrainingController;
+use App\Modules\REC\Registry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -87,8 +100,20 @@ class DocsFieldRules extends RecordRules
             'document_acknowledgements' => $this->ack($values),
             'risk_map_markers' => $this->marker($values, $current),
             'emergency_equipment' => $this->equipment($values, $current, $extra),
+            'documents' => $this->documentStatus($values, $current, $extra),
             default => null,
         };
+    }
+
+    /** M-DOC §9: el documento se archiva a mano y con motivo. */
+    private function documentStatus(array &$values, ?object $current, array &$extra): void
+    {
+        if (($values['status'] ?? null) === 'archived' && $current?->status !== 'archived') {
+            if (! trim((string) $this->value($values, $current, 'archived_reason'))) {
+                $this->fail('archived_reason', 'Indica el motivo para archivar el documento.');
+            }
+            $extra['archived_at'] = ['now()', []];
+        }
     }
 
     public function prepareDelete(array $res, object $current): void
@@ -100,7 +125,7 @@ class DocsFieldRules extends RecordRules
         if ($res['table'] === 'register_exports' && ! in_array($current->status, ['queued', 'generating', 'failed'], true) && $current->generated_at) {
             $key = ['accidents' => 'records_retention_accidents_years', 'incidents' => 'records_retention_accidents_years',
                 'occupational_diseases' => 'records_retention_diseases_years'][$current->register_type] ?? 'records_retention_other_years';
-            $years = (int) \App\Core\Support\LegalParams::number($key, 5);
+            $years = (int) LegalParams::number($key, 5);
             $until = date('Y-m-d', strtotime(substr((string) ($current->period_to ?: $current->generated_at), 0, 10).' +'.$years.' years'));
             if ($until > date('Y-m-d')) {
                 $this->conflict('Este registro se conserva hasta el '.date('d/m/Y', strtotime($until))." ({$years} años según su tipo): no se elimina antes. Si cambió, genera una nueva versión.");
@@ -116,10 +141,10 @@ class DocsFieldRules extends RecordRules
             if ($v?->last_valid) {
                 $key = DB::selectOne('select c.retention_param_key from documents d left join document_categories c on c.id = d.category_id where d.id = ?', [$docId])?->retention_param_key
                     ?: 'records_retention_other_years';
-                $years = (int) \App\Core\Support\LegalParams::number($key, 5);
+                $years = (int) LegalParams::number($key, 5);
                 $until = date('Y-m-d', strtotime($v->last_valid.' +'.$years.' years'));
                 if ($until > date('Y-m-d')) {
-                    $this->conflict("Este documento se publicó: se conserva hasta el ".date('d/m/Y', strtotime($until))." ({$years} años). Mientras tanto, déjalo obsoleto en lugar de borrarlo.");
+                    $this->conflict('Este documento se publicó: se conserva hasta el '.date('d/m/Y', strtotime($until))." ({$years} años). Mientras tanto, déjalo obsoleto en lugar de borrarlo.");
                 }
             }
         }
@@ -138,9 +163,9 @@ class DocsFieldRules extends RecordRules
         }
         $type = $this->value($values, $current, 'marker_type');
         // RN-MAP-07: si la biblioteca controlada tiene pictogramas (con imagen) para ese tipo, se elige solo de ella.
-        if ($type && \App\Modules\MAP\PictogramsController::libraryHas($type)
+        if ($type && PictogramsController::libraryHas($type)
             && (! $current || array_intersect(['marker_type', 'pictogram_code'], array_keys($values)) !== [])
-            && ! \App\Modules\MAP\PictogramsController::validCode($type, (string) $this->value($values, $current, 'pictogram_code'))) {
+            && ! PictogramsController::validCode($type, (string) $this->value($values, $current, 'pictogram_code'))) {
             $this->fail('pictogram_code', 'Elige el pictograma de la biblioteca NTP 399.010-1 para este tipo de marcador.');
         }
         // RN-MAP-01: un marcador de peligro va ligado a una fila del IPERC vigente de la misma sede.
@@ -180,22 +205,22 @@ class DocsFieldRules extends RecordRules
         $t = $res['table'];
         if ($t === 'substandard_reports' && $op === 'create') {
             $code = DB::selectOne('select code from substandard_reports where id = ?', [$id])->code;
-            \App\Modules\NOT\Notify::newReport(app(\App\Core\Tenancy\CompanyContext::class)->companyId, $code);
+            Notify::newReport(app(CompanyContext::class)->companyId, $code);
         }
         // M-DOC §10: versión enviada a revisión → aviso a quienes la aprueban según la categoría.
         if ($t === 'document_versions' && ($values['status'] ?? null) === 'in_review' && $current?->status !== 'in_review') {
             $d = DB::selectOne("select d.id, d.code, d.title, coalesce(c.requires_approval_by, 'sst') as req_by from document_versions v join documents d on d.id = v.document_id
                                   left join document_categories c on c.id = d.category_id where v.id = ?", [$id]);
-            [$roles] = \App\Modules\DOC\ApprovalController::APPROVERS[$d->req_by] ?? \App\Modules\DOC\ApprovalController::APPROVERS['sst'];
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles($roles, 'documents', $d->id), 'doc.review_pending', 'DOC', $d->id, 'Documento por aprobar',
+            [$roles] = ApprovalController::APPROVERS[$d->req_by] ?? ApprovalController::APPROVERS['sst'];
+            Notify::users(Notify::roles($roles, 'documents', $d->id), 'doc.review_pending', 'DOC', $d->id, 'Documento por aprobar',
                 "{$d->code} · {$d->title} se envió a revisión.", '/m/doc?t=documents&open='.$d->id, 'normal', 'doc.review_pending:'.$id);
         }
         // M-PET RN-PET-03: la versión aprobada deja su capacitación pendiente para los puestos vinculados en CAP.
         if ($t === 'procedure_versions' && in_array($values['status'] ?? null, ['approved', 'current'], true) && ! in_array($current?->status, ['approved', 'current'], true)) {
-            \App\Modules\PET\PetStepsController::requireTrainings($id);
+            PetStepsController::requireTrainings($id);
         }
         if ($t === 'report_points' && $op === 'create') {
-            $token = \App\Modules\ACT\ReportPointController::token(app(\App\Core\Tenancy\CompanyContext::class)->companyId, $id);
+            $token = ReportPointController::token(app(CompanyContext::class)->companyId, $id);
             DB::update("update report_points set token_hash = decode(?, 'hex'), token_last4 = ? where id = ?", [hash('sha256', $token), substr($token, -4), $id]);
 
             return;
@@ -220,11 +245,11 @@ class DocsFieldRules extends RecordRules
             $on = substr($c->checked_at, 0, 10);
             match ($c->check_type) {
                 'recharge' => DB::update('update emergency_equipment set last_recharge_on = ?, next_recharge_on = ?::date + make_interval(months => ?::int) where id = ?',
-                    [$on, $on, (int) \App\Core\Support\LegalParams::number('extinguisher_recharge_months', 12), $c->equipment_id]),
+                    [$on, $on, self::extinguisherPeriod('extinguisher_recharge_months', 12, $c->equipment_id), $c->equipment_id]),
                 'hydrostatic_test' => DB::update('update emergency_equipment set last_hydrostatic_test_on = ?, next_hydrostatic_test_on = ?::date + make_interval(years => ?::int) where id = ?',
-                    [$on, $on, (int) \App\Core\Support\LegalParams::number('hydrostatic_test_years', 5), $c->equipment_id]),
+                    [$on, $on, self::extinguisherPeriod('hydrostatic_test_years', 5, $c->equipment_id), $c->equipment_id]),
                 'monthly_inspection' => DB::update('update emergency_equipment set next_inspection_on = ?::date + ?::int where id = ?',
-                    [$on, (int) \App\Core\Support\LegalParams::number('equipment_check_days', 30), $c->equipment_id]),
+                    [$on, (int) LegalParams::number('equipment_check_days', 30), $c->equipment_id]),
                 default => null,
             };
             DB::update(
@@ -238,7 +263,7 @@ class DocsFieldRules extends RecordRules
             // RN-EQE-03: un equipo inoperativo genera su acción correctiva al guardar la inspección (una sola por inspección).
             if ($c->result === 'failed' && ! DB::selectOne("select 1 as ok from corrective_actions where source_type = 'equipment_check' and source_id = ? and deleted_at is null", [$id])) {
                 $e = DB::selectOne('select code, equipment_type, location_text, site_id, area_id from emergency_equipment where id = ?', [$c->equipment_id]);
-                \App\Modules\ACR\AutoAction::create($c->company_id, 'equipment_check', $id,
+                AutoAction::create($c->company_id, 'equipment_check', $id,
                     mb_substr('Reparar o reemplazar el equipo inoperativo '.$e->code.($e->location_text ? ' ('.$e->location_text.')' : ''), 0, 300),
                     mb_substr('La inspección del '.date('d/m/Y', strtotime($c->checked_at)).' dio «inoperativo».'.(trim((string) ($c->comments ?? '')) !== '' ? ' Observaciones: '.trim((string) $c->comments) : ''), 0, 2000),
                     null, null, 'high', $e->site_id, $e->area_id);
@@ -266,7 +291,7 @@ class DocsFieldRules extends RecordRules
                     }
                 });
                 $desc = 'Resultado del simulacro: '.($d->result === 'unsatisfactory' ? 'no satisfactorio' : 'por mejorar').'.'.($notes ? ' Observaciones: '.implode('; ', $notes) : '');
-                \App\Modules\ACR\AutoAction::create($d->company_id, 'drill', $id, mb_substr('Corregir lo observado en el simulacro: '.$d->title, 0, 300),
+                AutoAction::create($d->company_id, 'drill', $id, mb_substr('Corregir lo observado en el simulacro: '.$d->title, 0, 300),
                     mb_substr($desc, 0, 2000), null, null, $d->result === 'unsatisfactory' ? 'high' : 'medium', $d->site_id);
             }
         }
@@ -279,7 +304,7 @@ class DocsFieldRules extends RecordRules
     private const PROGRAM_SOURCES = [
         'inspections' => ["(coalesce(completed_at, scheduled_on::timestamptz) at time zone 'America/Lima')::date", 'site_id', 'area_id', 'title', true],
         'drills' => ["(coalesce(executed_at, scheduled_at) at time zone 'America/Lima')::date", 'site_id', 'null::uuid', 'title', true],
-        'training_sessions' => ["(starts_at at time zone 'America/Lima')::date", 'site_id', 'null::uuid', "(select t.title from trainings t where t.id = training_sessions.training_id)", false],
+        'training_sessions' => ["(starts_at at time zone 'America/Lima')::date", 'site_id', 'null::uuid', '(select t.title from trainings t where t.id = training_sessions.training_id)', false],
         // M-PAS §12: EMO y MAG. Del EMO solo la orden de la base principal (tipo y fecha de atención; nunca datos clínicos), con la
         // sede y el área actuales del trabajador; de MAG la medición aprobada con la sede y el área de su punto.
         'medical_exam_orders' => ["(coalesce(attended_at, scheduled_at) at time zone 'America/Lima')::date",
@@ -347,8 +372,8 @@ class DocsFieldRules extends RecordRules
             }
             $by = auth()->id() ? (string) auth()->id() : null;
             $exec = DB::selectOne(
-                "insert into activity_executions (company_id, activity_id, executed_on, planned_month, quantity, description, source_module, source_id, recorded_by, created_by, updated_by)
-                 values (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?) returning id",
+                'insert into activity_executions (company_id, activity_id, executed_on, planned_month, quantity, description, source_module, source_id, recorded_by, created_by, updated_by)
+                 values (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?) returning id',
                 [$r->company_id, $activity, $date, $month, mb_substr("Registrado desde {$module}: ".($r->title ?? ''), 0, 500), $module, $id, $by, $by, $by]
             )->id;
             if ($st === 'approved') {
@@ -385,6 +410,15 @@ class DocsFieldRules extends RecordRules
         if (in_array($from, ['current', 'review_required', 'obsolete'], true) && array_diff(array_keys($values), ['status']) !== []) {
             $this->invalidTransition('La versión ya está vigente u obsoleta: su contenido no cambia. Crea una nueva versión.');
         }
+        // M-PET RN-PET-02: una versión aprobada del PETS es inmutable (no se edita ni vuelve a borrador): se crea una nueva versión.
+        if ($t === 'procedure_versions' && $from === 'approved') {
+            if (array_diff(array_keys($values), ['status', 'effective_on']) !== []) {
+                $this->invalidTransition('La versión del PETS ya está aprobada: su contenido no cambia. Usa «Editar (nueva versión)».');
+            }
+            if (($values['status'] ?? null) === 'draft') {
+                $this->fail('status', 'Una versión aprobada del PETS no vuelve a borrador: crea una nueva versión.');
+            }
+        }
         $to = self::commonState($t, $values['status'] ?? null);
         if (! $to || $to === $from) {
             return;
@@ -402,12 +436,12 @@ class DocsFieldRules extends RecordRules
                 .mb_substr(trim($miss[0]->hazard.' – '.$miss[0]->risk, ' –'), 0, 80).'»): ubícalos o justifica por qué no van.');
         }
         // M-PET RN-PET-04: un paso con riesgo significativo debe tener su control antes de revisarse o aprobarse.
-        if ($t === 'procedure_versions' && in_array($to, ['in_review', 'approved'], true) && ($msg = \App\Modules\PET\PetStepsController::missingControl($current->id))) {
+        if ($t === 'procedure_versions' && in_array($to, ['in_review', 'approved'], true) && ($msg = PetStepsController::missingControl($current->id))) {
             $this->fail('status', $msg);
         }
         if ($t === 'sst_policies' && in_array($to, ['in_review', 'approved'], true)) {
             // RN-POL-01: no se envía a revisión ni se aprueba sin todos los principios del art. 23 marcados como incluidos.
-            $need = \App\Core\Support\LegalParams::list('pol_policy_principles');
+            $need = LegalParams::list('pol_policy_principles');
             $raw = $this->value($values, $current, 'principles_checklist');
             for ($i = 0; $i < 2 && is_string($raw); $i++) {
                 $raw = json_decode($raw, true);
@@ -420,7 +454,7 @@ class DocsFieldRules extends RecordRules
         }
         if ($t === 'risst_versions' && in_array($to, ['in_review', 'approved'], true)) {
             // RN-RIS-02: no se envía ni se aprueba sin todas las secciones mínimas del art. 74 marcadas.
-            $need = \App\Core\Support\LegalParams::list('ris_risst_sections');
+            $need = LegalParams::list('ris_risst_sections');
             $raw = $this->value($values, $current, 'content_outline');
             for ($i = 0; $i < 2 && is_string($raw); $i++) {
                 $raw = json_decode($raw, true);
@@ -430,7 +464,7 @@ class DocsFieldRules extends RecordRules
                 $this->fail('content_outline', 'Marca todas las secciones mínimas del art. 74 que el reglamento incluye. Falta: «'.implode('», «', $missing).'».');
             }
         }
-        if ($t === 'sst_policies' && $to === 'approved' && ! in_array('pol.sst_policies.approve', \App\Core\Auth\Permissions::effective(), true)) {
+        if ($t === 'sst_policies' && $to === 'approved' && ! in_array('pol.sst_policies.approve', Permissions::effective(), true)) {
             // RN-POL-02: solo gerencia aprueba la política.
             $this->fail('status', 'La política la aprueba la gerencia (su rol tiene el permiso de aprobar la política).');
         }
@@ -441,15 +475,15 @@ class DocsFieldRules extends RecordRules
         if ($to === 'approved') {
             $author = $current->prepared_by ?? $current->submitted_by ?? null;
             if ($author && $author === (string) auth()->id()) {
-                $perm = strtolower((string) (\App\Modules\REC\Registry::data()['resources'][$t]['module'] ?? 'doc')).".{$t}.update";
-                $this->fail('status', 'Quien elaboró la versión no puede aprobarla: la aprueba otra persona (gerencia, comité o supervisor).'.\App\Core\Support\Approvers::hint($perm));
+                $perm = strtolower((string) (Registry::data()['resources'][$t]['module'] ?? 'doc')).".{$t}.update";
+                $this->fail('status', 'Quien elaboró la versión no puede aprobarla: la aprueba otra persona (gerencia, comité o supervisor).'.Approvers::hint($perm));
             }
             // RN-DOC-03: la categoría del documento decide quién aprueba (también por la API común, no solo la bandeja).
             if ($t === 'document_versions') {
                 $req = DB::selectOne("select coalesce(c.requires_approval_by, 'sst') as r from documents d left join document_categories c on c.id = d.category_id where d.id = ?",
                     [$current->document_id])?->r ?? 'sst';
-                [$roles, $label] = \App\Modules\DOC\ApprovalController::APPROVERS[$req] ?? \App\Modules\DOC\ApprovalController::APPROVERS['sst'];
-                if (! in_array(app(\App\Core\Tenancy\CompanyContext::class)->roleCode, $roles, true)) {
+                [$roles, $label] = ApprovalController::APPROVERS[$req] ?? ApprovalController::APPROVERS['sst'];
+                if (! in_array(app(CompanyContext::class)->roleCode, $roles, true)) {
                     $this->fail('status', "Esta versión la aprueba {$label} (según la categoría del documento).");
                 }
             }
@@ -492,7 +526,7 @@ class DocsFieldRules extends RecordRules
             if (empty($values['is_anonymous'])) {
                 $extra['reporter_user_id'] = ['?', [(string) auth()->id()]];
                 // App del trabajador: el reporte queda ligado a su ficha (Mis reportes, aviso al cerrarse).
-                $ctx = app(\App\Core\Tenancy\CompanyContext::class);
+                $ctx = app(CompanyContext::class);
                 $own = DB::selectOne('select worker_id from memberships where id = ?', [$ctx->membershipId])?->worker_id;
                 if ($own && ($ctx->roleCode === 'worker' || empty($values['reporter_worker_id']))) {
                     unset($values['reporter_worker_id']);
@@ -503,7 +537,9 @@ class DocsFieldRules extends RecordRules
             return;
         }
         $to = $values['status'] ?? null;
-        $flow = ['received' => ['triaged', 'rejected'], 'triaged' => ['action_assigned', 'closed', 'rejected'], 'action_assigned' => ['closed'], 'rejected' => [], 'closed' => []];
+        // M-ACT §9: received → triaged → assigned → in_action («action_assigned») → closed; triaged → escalated; received → rejected.
+        $flow = ['received' => ['triaged', 'rejected'], 'triaged' => ['assigned', 'action_assigned', 'closed', 'rejected'],
+            'assigned' => ['assigned', 'action_assigned', 'closed', 'rejected'], 'action_assigned' => ['closed'], 'rejected' => [], 'closed' => []];
         if ($to && $to !== $current->status && ! in_array($to, $flow[$current->status] ?? [], true)) {
             $this->fail('status', $current->status === 'received' ? 'Primero revisa el reporte (nivel de riesgo) o descártalo con su motivo.' : 'Ese cambio de estado no está permitido.');
         }
@@ -513,6 +549,17 @@ class DocsFieldRules extends RecordRules
             }
             $extra['triaged_by'] = ['?', [(string) auth()->id()]];
             $extra['triaged_at'] = ['now()', []];
+        }
+        // SCR-ACT-04: asignar el reporte a un responsable (p. ej. el jefe del área), que recibe el aviso.
+        if ($to === 'assigned') {
+            $who = $this->value($values, $current, 'assigned_to_user_id');
+            if (! $who) {
+                $this->fail('assigned_to_user_id', 'Elige a quién se asigna el reporte.');
+            }
+            if ($who && $who !== $current->assigned_to_user_id) {
+                Notify::users([(string) $who], 'act.assigned', 'ACT', (string) $current->id, 'Te asignaron un reporte: '.$current->code,
+                    mb_substr((string) $current->description, 0, 300), "/m/act?t=substandard_reports&open={$current->id}", 'normal', "act.assigned:{$current->id}:{$who}");
+            }
         }
         if ($to === 'rejected' && ! $this->value($values, $current, 'rejection_reason')) {
             $this->fail('rejection_reason', 'Para descartar el reporte indica el motivo.');
@@ -581,8 +628,8 @@ class DocsFieldRules extends RecordRules
         // capacitación exigida (igual que en la app del trabajador).
         $signing = ($values['signed_at'] ?? null) || ($values['signature_id'] ?? null);
         $worker = $participant ? $this->value($values, $current, 'worker_id') : null;
-        if ($signing && $ats && $worker && \App\Core\Support\LegalParams::flag('ats_block_untrained', false)
-            && ($miss = \App\Modules\REC\AtsTrainingController::missing((string) $ats, (string) $worker))) {
+        if ($signing && $ats && $worker && LegalParams::flag('ats_block_untrained', false)
+            && ($miss = AtsTrainingController::missing((string) $ats, (string) $worker))) {
             $this->fail(($values['signature_id'] ?? null) ? 'signature_id' : 'signed_at', 'Este trabajador no puede firmar el ATS: le falta la capacitación «'.implode('», «', $miss).'».');
         }
         if (in_array($st, ['signed_by_team', 'active'], true)) {
@@ -722,6 +769,20 @@ class DocsFieldRules extends RecordRules
         }
     }
 
+    /**
+     * RN-EQE-01: periodicidad por tipo de agente del extintor (PQS, CO2, agua, K…): parámetro «clave.agente» si existe,
+     * si no el general. Los valores por tipo están a confirmar con la NTP.
+     */
+    public static function extinguisherPeriod(string $key, int $default, ?string $equipmentId, ?string $agent = null): int
+    {
+        if ($equipmentId && $agent === null) {
+            $agent = DB::selectOne('select extinguisher_agent from emergency_equipment where id = ?', [$equipmentId])?->extinguisher_agent;
+        }
+        $general = (int) LegalParams::number($key, $default);
+
+        return $agent ? (int) LegalParams::number("{$key}.{$agent}", $general) : $general;
+    }
+
     /** RN-EQE-01/07: próximas recarga y prueba hidrostática desde las últimas; el extintor que pasó su vida útil queda fuera de servicio. */
     private function equipment(array &$values, ?object $current, array &$extra): void
     {
@@ -729,13 +790,13 @@ class DocsFieldRules extends RecordRules
             return;
         }
         if (array_key_exists('last_recharge_on', $values) && $values['last_recharge_on']) {
-            $extra['next_recharge_on'] = ['?', [date('Y-m-d', strtotime($values['last_recharge_on'].' +'.(int) \App\Core\Support\LegalParams::number('extinguisher_recharge_months', 12).' months'))]];
+            $extra['next_recharge_on'] = ['?', [date('Y-m-d', strtotime($values['last_recharge_on'].' +'.self::extinguisherPeriod('extinguisher_recharge_months', 12, null, $this->value($values, $current, 'extinguisher_agent')).' months'))]];
         }
         if (array_key_exists('last_hydrostatic_test_on', $values) && $values['last_hydrostatic_test_on']) {
-            $extra['next_hydrostatic_test_on'] = ['?', [date('Y-m-d', strtotime($values['last_hydrostatic_test_on'].' +'.(int) \App\Core\Support\LegalParams::number('hydrostatic_test_years', 5).' years'))]];
+            $extra['next_hydrostatic_test_on'] = ['?', [date('Y-m-d', strtotime($values['last_hydrostatic_test_on'].' +'.self::extinguisherPeriod('hydrostatic_test_years', 5, null, $this->value($values, $current, 'extinguisher_agent')).' years'))]];
         }
         $made = $this->value($values, $current, 'manufacture_date');
-        if ($made && date('Y-m-d', strtotime($made.' +'.(int) \App\Core\Support\LegalParams::number('extinguisher_max_life_years', 20).' years')) < date('Y-m-d')
+        if ($made && date('Y-m-d', strtotime($made.' +'.(int) LegalParams::number('extinguisher_max_life_years', 20).' years')) < date('Y-m-d')
             && $this->value($values, $current, 'status') !== 'retired') {
             $values['status'] = 'out_of_service';
         }
@@ -760,7 +821,7 @@ class DocsFieldRules extends RecordRules
             $extra['achievement_pct'] = ['?', [$pct]];
             if (! array_key_exists('status', $values)) {
                 // RN-POL-07: el umbral ámbar es el parámetro objective_amber_pct.
-                $amber = \App\Core\Support\LegalParams::number('objective_amber_pct', 70);
+                $amber = LegalParams::number('objective_amber_pct', 70);
                 $values['status'] = $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk');
             }
             $values['measured_at'] = $this->value($values, $current, 'measured_at') ?? now()->toIso8601String();
@@ -779,7 +840,7 @@ class DocsFieldRules extends RecordRules
     /** RN-POL-06/07: actualiza las metas ligadas a un indicador con su último valor y su color (lo llama el guardado diario de indicadores). */
     public static function refreshKpiTargets(): int
     {
-        $amber = (float) \App\Core\Support\LegalParams::number('objective_amber_pct', 70);
+        $amber = (float) LegalParams::number('objective_amber_pct', 70);
         $n = 0;
         foreach (DB::select("select t.id, t.status, t.target_value, t.target_on, o.indicator_kpi_id from objective_targets t join sst_objectives o on o.id = t.objective_id
                               where t.deleted_at is null and o.deleted_at is null and o.indicator_kpi_id is not null and t.status <> 'achieved'") as $t) {
@@ -792,7 +853,7 @@ class DocsFieldRules extends RecordRules
             $n += DB::update('update objective_targets set actual_value = ?, achievement_pct = ?, status = ?, measured_at = now(), updated_at = now() where id = ?',
                 [$v, $pct, $status, $t->id]);
             if ($status !== $t->status) {
-                \App\Modules\NOT\FichaEvents::targetRed($t->id, $t);   // M-POL §10: la medición del indicador también avisa la meta en rojo
+                FichaEvents::targetRed($t->id, $t);   // M-POL §10: la medición del indicador también avisa la meta en rojo
             }
         }
 

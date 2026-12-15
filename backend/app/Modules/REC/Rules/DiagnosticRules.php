@@ -3,7 +3,10 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Support\LegalParams;
+use App\Modules\ACR\AutoAction;
+use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * LBA · Diagnóstico de línea base y MRL · Matriz de requisitos legales (docs/modulos/M-LBA.md y M-MRL.md §8).
@@ -48,14 +51,16 @@ class DiagnosticRules extends RecordRules
             $review = $values['status'] === 'in_review';
             // «Comité o Supervisor SST» según la organización de la empresa: con comité se avisa a sus miembros; con supervisor, al supervisor.
             $reviewers = DB::selectOne("select sst_model from companies where id = nullif(current_setting('app.company_id', true), '')::uuid")?->sst_model === 'supervisor' ? ['sst_supervisor'] : ['committee_member'];
-            \App\Modules\NOT\Notify::users($review ? \App\Modules\NOT\Notify::roles($reviewers, 'baseline_assessments', $a->id) : array_filter([$a->evaluator_user_id, $a->created_by]),
+            Notify::users($review ? Notify::roles($reviewers, 'baseline_assessments', $a->id) : array_filter([$a->evaluator_user_id, $a->created_by]),
                 $review ? 'lba.review_requested' : 'lba.review_returned', 'LBA', $id, $review ? 'Diagnóstico de línea base para revisar' : 'Diagnóstico de línea base devuelto',
                 $review ? "Revisa el diagnóstico «{$a->title}» y apruébalo o devuélvelo con observaciones." : "«{$a->title}» volvió de la revisión con observaciones.",
                 '/m/lba?t=baseline_assessments&open='.$id, 'normal', 'lba.review:'.$id.':'.$values['status'].':'.date('YmdHi'));
         }
         if ($res['table'] === 'requirement_evaluations') {
             $e = DB::selectOne('select * from requirement_evaluations where id = ?', [$id]);
-            DB::update('update legal_requirements set next_evaluation_on = ? where id = ?', [$e->next_evaluation_on, $e->legal_requirement_id]);
+            // SCR-MRL-02: la matriz muestra el último resultado (con semáforo) y su fecha.
+            DB::update('update legal_requirements set next_evaluation_on = ?, last_result = ?, last_evaluated_on = ? where id = ? and (last_evaluated_on is null or last_evaluated_on <= ?)',
+                [$e->next_evaluation_on, $e->result, $e->evaluated_on, $e->legal_requirement_id, $e->evaluated_on]);
             // RN-MRL-04: «parcial» o «no cumple» sin acción vinculada crea su acción correctiva (responsable: quien evaluó).
             if (in_array($e->result, ['partial', 'non_compliant'], true) && ! $e->corrective_action_id) {
                 $this->actionForEvaluation($e);
@@ -195,7 +200,7 @@ class DiagnosticRules extends RecordRules
     {
         $req = DB::selectOne("select r.article, r.requirement, r.responsible_user_id, concat_ws(' ', n.norm_type, n.number) as norm
                                 from legal_requirements r left join legal_norms n on n.id = r.legal_norm_id where r.id = ?", [$e->legal_requirement_id]);
-        $action = \App\Modules\ACR\AutoAction::create($e->company_id, 'legal_requirement', $e->legal_requirement_id,
+        $action = AutoAction::create($e->company_id, 'legal_requirement', $e->legal_requirement_id,
             'Cumplir el requisito legal: '.trim(implode(' ', array_filter([$req->norm ?? null, $req->article ?? null]))).' — '.$req->requirement,
             $e->evidence_notes, $req->responsible_user_id ?? $e->evaluator_user_id, null, $e->result === 'non_compliant' ? 'high' : 'medium');
         DB::update('update requirement_evaluations set corrective_action_id = ? where id = ?', [$action, $e->id]);
@@ -223,7 +228,7 @@ class DiagnosticRules extends RecordRules
             if (! $type || ! $rid || ! isset(self::EVIDENCE_TABLES[$type])) {
                 $this->fail('evidence_record_id', 'Elige el tipo y el registro del sistema que respalda el cumplimiento.');
             }
-            if (! \Illuminate\Support\Str::isUuid((string) $rid) || ! DB::selectOne("select 1 as ok from \"{$type}\" where id = ? and deleted_at is null", [$rid])) {
+            if (! Str::isUuid((string) $rid) || ! DB::selectOne("select 1 as ok from \"{$type}\" where id = ? and deleted_at is null", [$rid])) {
                 $this->fail('evidence_record_id', 'Ese registro no existe en tu empresa.');
             }
         }

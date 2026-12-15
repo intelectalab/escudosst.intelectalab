@@ -119,5 +119,5 @@ it('el comité con mandato vencido queda finalizado en la revisión diaria', fun
     $id = brAs(fn () => DB::selectOne("insert into committees (company_id, committee_type, name, period_start_on, period_end_on, status)
                                         values (?, 'committee', 'Comité 2022-2024', '2022-01-01', '2024-01-01', 'active') returning id", [HUAYLAS_ID])->id);
     brAs(fn () => app(SstAlerts::class)->refreshStatuses(DB::connection()));
-    expect(brAs(fn () => DB::selectOne('select status from committees where id = ?', [$id])->status))->toBe('ended');
+    expect(brAs(fn () => DB::selectOne('select status from committees where id = ?', [$id])->status))->toBe('expired');
 });

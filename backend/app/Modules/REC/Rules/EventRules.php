@@ -3,7 +3,10 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Support\LegalParams;
+use App\Modules\IAA\Sensitive;
+use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * ACC · Accidentes, incidentes y enfermedades ocupacionales, e INV · Investigación (docs/modulos/M-ACC.md y M-INV.md §8).
@@ -23,7 +26,9 @@ class EventRules extends RecordRules
         'reported' => ['registered', 'notified', 'under_investigation', 'closed', 'discarded'],
         'registered' => ['notified', 'under_investigation', 'closed', 'discarded'],
         'notified' => ['under_investigation', 'closed'],
-        'under_investigation' => ['closed', 'discarded'],
+        // M-ACC §9: aprobada la investigación, el evento sigue con sus acciones hasta cerrarse.
+        'under_investigation' => ['actions_in_progress', 'closed', 'discarded'],
+        'actions_in_progress' => ['closed'],
         'closed' => [],
         'discarded' => [],
     ];
@@ -138,7 +143,7 @@ class EventRules extends RecordRules
         // M-INV §10: informe aprobado → aviso al comité y a gerencia.
         if ($res['table'] === 'investigations' && ($values['status'] ?? null) === 'approved' && $current?->status !== 'approved') {
             $i = DB::selectOne('select i.id, i.code, e.code as event_code from investigations i join sst_events e on e.id = i.event_id where i.id = ?', [$id]);
-            \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['committee_member', 'management', 'sst_manager'], 'investigations', $id), 'inv.approved', 'INV', $id, 'Informe de investigación aprobado',
+            Notify::users(Notify::roles(['committee_member', 'management', 'sst_manager'], 'investigations', $id), 'inv.approved', 'INV', $id, 'Informe de investigación aprobado',
                 "Se aprobó la investigación {$i->code} del evento {$i->event_code}: revisa sus causas y acciones.", '/m/inv?t=investigations&open='.$id, 'normal', 'inv.approved:'.$id);
         }
         if ($res['table'] === 'sst_events' && ($op === 'create' || array_key_exists('event_type', $values) || array_key_exists('occurred_at', $values) || array_key_exists('diagnosed_on', $values))) {
@@ -164,9 +169,12 @@ class EventRules extends RecordRules
         }
         // Evento descartado: su investigación automática (sin causas) se archiva y las notificaciones pendientes dejan de exigirse.
         if ($res['table'] === 'sst_events' && ($values['status'] ?? null) === 'discarded') {
-            DB::update("update investigations set deleted_at = now() where event_id = ? and deleted_at is null
-                          and not exists (select 1 from investigation_causes c where c.investigation_id = investigations.id and c.deleted_at is null)", [$id]);
+            DB::update('update investigations set deleted_at = now() where event_id = ? and deleted_at is null
+                          and not exists (select 1 from investigation_causes c where c.investigation_id = investigations.id and c.deleted_at is null)', [$id]);
             DB::update("update event_notifications set status = 'not_required', notes = concat_ws(' ', notes, '(evento descartado)') where event_id = ? and status = 'pending' and deleted_at is null", [$id]);
+        }
+        if ($res['table'] === 'investigations' && ($values['status'] ?? null) === 'approved') {
+            DB::update("update sst_events set status = 'actions_in_progress' where id = (select event_id from investigations where id = ?) and status = 'under_investigation'", [$id]);
         }
         if ($res['table'] === 'investigations' && $op === 'create') {
             DB::update("update sst_events set status = 'under_investigation' where id = (select event_id from investigations where id = ?) and status not in ('closed','discarded')", [$id]);
@@ -216,7 +224,7 @@ class EventRules extends RecordRules
         if (DB::selectOne("select 1 as ok from investigation_team t
                              join committee_members cm on cm.deleted_at is null and cm.status = 'active' and (cm.ends_on is null or cm.ends_on >= current_date)
                               and cm.worker_id in (select t.worker_id union select w.id from workers w where t.user_id is not null and w.user_id = t.user_id and w.deleted_at is null)
-                             join committees c on c.id = cm.committee_id and c.deleted_at is null and c.status <> 'ended' and c.committee_type in {$types}
+                             join committees c on c.id = cm.committee_id and c.deleted_at is null and c.status <> 'expired' and c.committee_type in {$types}
                             where t.investigation_id = ? and t.role = 'committee_representative' and t.deleted_at is null limit 1", [$invId])) {
             return true;
         }
@@ -244,7 +252,7 @@ class EventRules extends RecordRules
         }
         if (array_key_exists('photo_file_ids', $values)) {
             $ids = is_array($values['photo_file_ids']) ? $values['photo_file_ids'] : (json_decode((string) $values['photo_file_ids'], true) ?: []);
-            $ids = array_values(array_filter($ids, fn ($x) => is_string($x) && \Illuminate\Support\Str::isUuid($x)));
+            $ids = array_values(array_filter($ids, fn ($x) => is_string($x) && Str::isUuid($x)));
             if (count($ids) > 10) {
                 $this->fail('photo_file_ids', 'Adjunta hasta 10 fotos.');
             }
@@ -282,8 +290,8 @@ class EventRules extends RecordRules
             if ($to === 'discarded' && ! $this->value($values, $current, 'discarded_reason')) {
                 $this->fail('discarded_reason', 'Para descartar el evento indica el motivo.');
             }
-            if ($to === 'discarded' && DB::selectOne("select 1 as ok from investigation_causes c join investigations i on i.id = c.investigation_id
-                    where i.event_id = ? and i.deleted_at is null and c.deleted_at is null", [$current->id])) {
+            if ($to === 'discarded' && DB::selectOne('select 1 as ok from investigation_causes c join investigations i on i.id = c.investigation_id
+                    where i.event_id = ? and i.deleted_at is null and c.deleted_at is null', [$current->id])) {
                 $this->fail('status', 'La investigación ya tiene causas registradas: no se puede descartar el evento. Si no corresponde, ciérrala con sus conclusiones.');
             }
             if ($to === 'closed') {
@@ -357,7 +365,7 @@ class EventRules extends RecordRules
                 $this->fail($col, "Registra hasta {$max} elementos.");
             }
             if ($col === 'evidence_file_ids') {
-                $list = array_values(array_filter($list, fn ($x) => is_string($x) && \Illuminate\Support\Str::isUuid($x)));
+                $list = array_values(array_filter($list, fn ($x) => is_string($x) && Str::isUuid($x)));
             } elseif ($col === 'chronology') {
                 $list = array_values(array_map(fn ($x) => ['at' => mb_substr((string) ($x['at'] ?? ''), 0, 25), 'what' => mb_substr(trim((string) ($x['what'] ?? '')), 0, 500)],
                     array_filter($list, fn ($x) => is_array($x) && trim((string) ($x['what'] ?? '')) !== '')));
@@ -365,6 +373,10 @@ class EventRules extends RecordRules
                 $list = array_values(array_map(fn ($x) => ['name' => mb_substr(trim((string) ($x['name'] ?? '')), 0, 120), 'role' => mb_substr(trim((string) ($x['role'] ?? '')), 0, 60),
                     'on' => mb_substr((string) ($x['on'] ?? ''), 0, 10), 'summary' => mb_substr(trim((string) ($x['summary'] ?? '')), 0, 2000)],
                     array_filter($list, fn ($x) => is_array($x) && trim((string) ($x['name'] ?? '')) !== '')));
+                // RN-INV-07: el resumen de una entrevista no lleva datos de salud (diagnósticos, enfermedades, resultados médicos).
+                if (Sensitive::has(implode(' ', array_column($list, 'summary')))) {
+                    $this->fail($col, 'Las entrevistas no registran datos de salud (diagnósticos, enfermedades o resultados médicos). Quítalos del resumen.');
+                }
             }
             $values[$col] = $list;
         }
@@ -579,16 +591,36 @@ class EventRules extends RecordRules
                     'occupational_disease_notification_business_days'];
             case 'disabling_accident':
             case 'minor_accident':
-                // Último día hábil del mes siguiente (regla del parámetro nonfatal_accident_notification_rule).
+                return [$this->nonfatalDeadline($at, LegalParams::text('nonfatal_accident_notification_rule', 'last_business_day_next_month'))->format(DATE_ATOM),
+                    'nonfatal_accident_notification_rule'];
+            default:
+                return [null, null];
+        }
+    }
+
+    /**
+     * RN-ACC-01: el plazo del accidente no mortal sale del parámetro nonfatal_accident_notification_rule.
+     * Valores: «last_business_day_next_month» (D.S. 005-2012-TR, el de hoy), «business_days:N», «calendar_days:N» o «hours:N».
+     * Un valor que no se reconoce usa el último día hábil del mes siguiente.
+     */
+    private function nonfatalDeadline(\DateTimeImmutable $at, string $rule): \DateTimeImmutable
+    {
+        [$kind, $n] = array_pad(explode(':', trim($rule), 2), 2, null);
+        $n = max(0, (int) $n);
+
+        return match (true) {
+            $kind === 'business_days' && $n > 0 => $this->businessDays($at, $n)->setTime(23, 59),
+            $kind === 'calendar_days' && $n > 0 => $at->modify("+{$n} days")->setTime(23, 59),
+            $kind === 'hours' && $n > 0 => $at->modify("+{$n} hours"),
+            default => (function () use ($at) {
                 $d = $at->modify('first day of next month')->modify('last day of this month');
                 while (! $this->isBusiness($d)) {
                     $d = $d->modify('-1 day');
                 }
 
-                return [$d->setTime(23, 59)->format(DATE_ATOM), 'nonfatal_accident_notification_rule'];
-            default:
-                return [null, null];
-        }
+                return $d->setTime(23, 59);
+            })(),
+        };
     }
 
     private function businessDays(\DateTimeImmutable $from, int $days): \DateTimeImmutable

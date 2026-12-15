@@ -6,6 +6,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
+import { BrandLogo, useBrand } from "./FieldReports";
 
 type Item = {
   number: number;
@@ -51,7 +52,7 @@ const ST: Record<string, string> = { included: "Incluido", missing: "Pendiente",
 const day = (v: string | null) => (v ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeZone: "America/Lima" }).format(new Date(v.length === 10 ? `${v}T12:00:00-05:00` : v)) : "—");
 const dtm = (v: string | null) => (v ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(v)) : "—");
 
-function Page({ folio, total, data, children }: { folio: number; total: number; data: Sheet; children: React.ReactNode }) {
+function Page({ folio, total, data, brand, children }: { folio: number; total: number; data: Sheet; brand: ReturnType<typeof useBrand>; children: React.ReactNode }) {
   return (
     <section className="sheet-page relative mx-auto flex min-h-[260mm] max-w-3xl flex-col bg-white p-8 shadow print:max-w-none print:p-0 print:shadow-none">
       <header className="mb-4 flex items-start justify-between gap-4 border-b border-gray-300 pb-2 text-xs text-gray-600">
@@ -60,11 +61,16 @@ function Page({ folio, total, data, children }: { folio: number; total: number; 
           <br />
           {data.dossier.title}
         </span>
-        <b className="whitespace-nowrap text-sm text-gray-900">Folio {folio} de {total}</b>
+        <span className="flex items-start gap-3">
+          <BrandLogo brand={brand} className="h-8 w-auto object-contain" />
+          <b className="whitespace-nowrap text-sm text-gray-900">Folio {folio} de {total}</b>
+        </span>
       </header>
       <div className="flex-1">{children}</div>
       <footer className="mt-6 flex justify-between border-t border-gray-300 pt-2 text-[10px] text-gray-500">
-        <span>Generado el {dtm(data.generated_at)} con EscudoSST · sin datos médicos</span>
+        <span>
+          Generado el {dtm(data.generated_at)}{brand?.brand_name ? ` · ${brand.pdf_footer_text || brand.brand_name}${brand.show_powered_by ? " · Con EscudoSST" : ""}` : " con EscudoSST"} · sin datos médicos
+        </span>
         <span>Folio {folio} de {total}</span>
       </footer>
     </section>
@@ -73,6 +79,7 @@ function Page({ folio, total, data, children }: { folio: number; total: number; 
 
 export function DossierSheet({ id }: { id: string }) {
   const [data, setData] = useState<Sheet | null>(null);
+  const brand = useBrand();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api<{ data: Sheet }>(`/sun/dossiers/${id}/print`, { withCompany: true }).then((r) => setData(r.data)).catch((e: ApiError) => setError(e.detail ?? e.title));
@@ -97,7 +104,7 @@ export function DossierSheet({ id }: { id: string }) {
       </div>
 
       {chunks.map((chunk, p) => (
-        <Page key={`idx-${p}`} folio={p + 1} total={data.total_folios} data={data}>
+        <Page key={`idx-${p}`} folio={p + 1} total={data.total_folios} data={data} brand={brand}>
           {p === 0 && (
             <div className="mb-5 space-y-1">
               <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Expediente para inspección</p>
@@ -162,7 +169,7 @@ export function DossierSheet({ id }: { id: string }) {
       ))}
 
       {data.items.map((it) => (
-        <Page key={it.number} folio={it.folio} total={data.total_folios} data={data}>
+        <Page key={it.number} folio={it.folio} total={data.total_folios} data={data} brand={brand}>
           <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
             Punto {it.number} · {it.code}{sections.length > 1 ? ` · ${sections.find((x) => x.key === it.section)?.title ?? ""}` : ""}
           </p>

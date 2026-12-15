@@ -37,11 +37,13 @@ import { RegRegisters } from "@/components/modules/RegRegisters";
 import { hasModuleReports, ModuleReports } from "@/components/modules/ModuleReports";
 import { hasModuleSettings, ModuleSettings } from "@/components/modules/ModuleSettings";
 import { SctReconcile } from "@/components/modules/SctReconcile";
+import { SctCoverage } from "@/components/modules/SctCoverage";
 import { Ch5Talks } from "@/components/modules/Ch5Talks";
 import { EmoProtocols } from "@/components/modules/EmoProtocols";
 import { SimRun } from "@/components/modules/SimRun";
 import { SimBrigades, SimCalendar } from "@/components/modules/SimExtras";
 import { AtsCopy } from "@/components/modules/AtsCopy";
+import { AtsDay } from "@/components/modules/AtsDay";
 import { AtsClose, EppQuick } from "@/components/modules/FieldWork";
 import { MagFollowUp, MagTools } from "@/components/modules/MagTools";
 import { MagOverview } from "@/components/modules/MagOverview";
@@ -51,7 +53,7 @@ import { ObsModule } from "@/components/modules/ObsModule";
 import { RebaForm } from "@/components/modules/RebaForm";
 import { PolOverview } from "@/components/modules/PolOverview";
 import { PreExecution } from "@/components/modules/PreExecution";
-import { EppPanel, InsDashboard, InsSeries } from "@/components/modules/FieldPanels";
+import { EppPanel, InsCalendar, InsDashboard, InsSeries } from "@/components/modules/FieldPanels";
 import { RisOverview } from "@/components/modules/RisOverview";
 import { PlaWizard } from "@/components/modules/PlaWizard";
 import { AuiTools } from "@/components/modules/AuiTools";
@@ -216,6 +218,7 @@ export default function ModulePage() {
       ) : m.code === "SCT" ? (
         <div className="space-y-6">
           <SctReconcile readOnly={m.mode === "read_only"} />
+          <SctCoverage />
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>
       ) : m.code === "EMO" ? (
@@ -258,6 +261,7 @@ export default function ModulePage() {
         <div className="space-y-6">
           {m.code === "EPP" && m.mode !== "read_only" && <EppQuick />}
           {m.code === "EPP" ? <EppPanel readOnly={m.mode === "read_only"} /> : <InsDashboard />}
+          {m.code === "INS" && <InsCalendar />}
           {m.code === "INS" && m.mode !== "read_only" && <InsSeries />}
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>
@@ -400,6 +404,7 @@ function AtsPage({ readOnly }: { readOnly: boolean }) {
   const [v, setV] = useState(0);
   return (
     <div className="space-y-6">
+      <AtsDay key={`d${v}`} />
       {!readOnly && <AtsCopy onSaved={() => setV((x) => x + 1)} />}
       {!readOnly && <AtsClose onSaved={() => setV((x) => x + 1)} />}
       <ModuleRecords key={v} code="ATS" readOnly={readOnly} />

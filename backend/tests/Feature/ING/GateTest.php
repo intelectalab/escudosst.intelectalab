@@ -129,7 +129,7 @@ it('el trabajador del contratista solo ingresa en las sedes de su acreditación'
     $siteA = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'CSA', 'name' => 'Sede A contratista'], $h)->json('data.id');
     $siteB = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'CSB', 'name' => 'Sede B contratista'], $h)->json('data.id');
     $pt = $this->postJson('/api/v1/records/ING/access_points', ['site_id' => $siteA, 'code' => 'CSA1', 'name' => 'Garita A', 'point_type' => 'main_gate'], $h)->assertCreated()->json('data.id');
-    $ctr = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => '20'.random_int(100000000, 999999999), 'legal_name' => 'Contrata Sedes SAC'], $h)->assertCreated()->json('data.id');
+    $ctr = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests(), 'legal_name' => 'Contrata Sedes SAC'], $h)->assertCreated()->json('data.id');
     $cw = $this->postJson('/api/v1/records/CTR/contractor_workers', ['contractor_id' => $ctr, 'document_type' => 'DNI', 'document_number' => '86868686', 'first_name' => 'Pepe',
         'paternal_last_name' => 'Sede', 'status' => 'active'], $h)->assertCreated()->json('data.id');
     $type = $this->postJson('/api/v1/records/FOT/credential_types', ['code' => 'FOT-CTS', 'name' => 'Fotocheck contratista', 'validity_months' => 12, 'applies_to' => 'contractor_workers'], $h)

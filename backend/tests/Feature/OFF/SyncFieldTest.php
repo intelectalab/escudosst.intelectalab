@@ -50,13 +50,16 @@ function sfPermit(string $status): string
 {
     return sfAs(function () use ($status) {
         $site = DB::selectOne("insert into sites (company_id, code, name) values (?, ?, 'Sede de campo') returning id", [HUAYLAS_ID, 'SF-'.substr(uniqid(), -6)])->id;
-        $type = DB::selectOne("insert into permit_types (company_id, code, name, category, validity_hours, requires_ats, requires_gas_test, checklist, approval_chain)
-                               values (?, ?, 'Trabajo en altura SF', 'work_at_height', 8, false, false, '[]'::jsonb, '[]'::jsonb) returning id", [HUAYLAS_ID, 'SF-'.substr(uniqid(), -6)])->id;
+        $type = DB::selectOne("insert into permit_types (company_id, code, name, category, validity_hours, requires_fitness, requires_sctr, requires_ats, requires_gas_test, checklist, approval_chain)
+                               values (?, ?, 'Trabajo en altura SF', 'work_at_height', 8, false, false, false, false, '[]'::jsonb, '[]'::jsonb) returning id", [HUAYLAS_ID, 'SF-'.substr(uniqid(), -6)])->id;
 
-        return DB::selectOne("insert into work_permits (company_id, code, permit_type_id, site_id, work_description, valid_from, valid_until, status, crew, activated_at, closed_at, area_left_safe)
+        // RN-PTR-07: todo permiso que se inicia lleva su ATS firmado.
+        $ats = DB::selectOne("insert into ats_forms (company_id, task, site_id, performed_on, status) values (?, 'Soldadura de baranda', ?, current_date, 'signed_by_team') returning id", [HUAYLAS_ID, $site])->id;
+
+        return DB::selectOne("insert into work_permits (company_id, code, permit_type_id, site_id, work_description, valid_from, valid_until, status, crew, activated_at, closed_at, area_left_safe, ats_form_id)
                               values (?, ?, ?, ?, 'Soldadura de baranda', now() - interval '1 minute', now() + interval '6 hours', ?, '[{\"name\": \"Vigía SF\", \"role\": \"vigía\"}]'::jsonb,
-                                      case when ?::text in ('active', 'closed') then now() end, case when ?::text = 'closed' then now() end, case when ?::text = 'closed' then true end) returning id",
-            [HUAYLAS_ID, 'PTR-SF-'.substr(uniqid(), -6), $type, $site, $status, $status, $status, $status])->id;
+                                      case when ?::text in ('active', 'closed') then now() end, case when ?::text = 'closed' then now() end, case when ?::text = 'closed' then true end, ?) returning id",
+            [HUAYLAS_ID, 'PTR-SF-'.substr(uniqid(), -6), $type, $site, $status, $status, $status, $status, $ats])->id;
     });
 }
 

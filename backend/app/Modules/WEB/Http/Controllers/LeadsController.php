@@ -30,7 +30,7 @@ class LeadsController extends Controller
         $rows = DB::connection('platform')->select(
             "select l.id, l.email, l.full_name, l.company_name, trim(l.ruc) as ruc, l.phone, l.sector, l.source, l.last_source,
                     l.last_activity_at, l.marketing_consent, l.status, l.created_at, l.assigned_to, u.full_name as assigned_name,
-                    (select count(*) from demo_requests d where lower(d.email) = l.email and d.deleted_at is null) as requests
+                    (select count(*) from demo_requests d where lower(d.email) = l.email and d.deleted_at is null and d.status <> 'spam') as requests
                from marketing_leads l left join users u on u.id = l.assigned_to where l.deleted_at is null{$mine}
               order by (l.status = 'new') desc, l.last_activity_at desc limit 500", $bind
         );

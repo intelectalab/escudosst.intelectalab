@@ -8,7 +8,7 @@ import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 
 type Row = { id: string; author_name: string; author_role: string | null; quote: string; rating: number | null; status: string; created_at: string };
-const STATUS: Record<string, string> = { pending: "Por aprobar", approved: "Publicado", hidden: "No publicado" };
+const STATUS: Record<string, string> = { draft: "En preparación", pending_approval: "Por aprobar", approved: "Aprobado", published: "Publicado", withdrawn: "Retirado", rejected: "No aprobado" };
 
 export function MyTestimonial() {
   const [rows, setRows] = useState<Row[] | null>(null);

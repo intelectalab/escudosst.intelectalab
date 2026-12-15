@@ -135,6 +135,66 @@ export default function CuentaDetallePage() {
   );
 }
 
+// RN-SUS-02: excepción de un módulo para esta empresa, por encima del plan (solo el Dueño). Al quitarla, el módulo vuelve
+// a lo que da el plan; si el plan no lo incluye, queda en solo lectura.
+function ModuleOverrides({ company: c }: { company: CompanyDetail }) {
+  const [rows, setRows] = useState(c.modules.all ?? []);
+  const [f, setF] = useState({ module: "", mode: "enabled", reason: "", valid_until: "" });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const overrides = rows.filter((m) => m.source === "override");
+  const fail = (e: unknown) => { const x = e as ApiError; setMsg({ ok: false, text: x.errors ? Object.values(x.errors).flat()[0] : (x.detail ?? x.title) }); };
+  const put = (code: string, r: { mode: string; source: string; reason: string | null; valid_until: string | null }) =>
+    setRows((all) => all.map((m) => (m.code === code ? { ...m, mode: r.mode as ModuleMode, source: r.source, reason: r.reason, valid_until: r.valid_until } : m)));
+  const give = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ data: { mode: string; source: string; reason: string | null; valid_until: string | null } }>(`/internal/companies/${c.id}/modules/${f.module}/override`,
+        { method: "PUT", body: { mode: f.mode, reason: f.reason, valid_until: f.valid_until || null } });
+      put(f.module, r.data);
+      setF({ module: "", mode: "enabled", reason: "", valid_until: "" });
+      setMsg({ ok: true, text: "Excepción guardada. La empresa la ve al recargar." });
+    } catch (e) { fail(e); }
+  };
+  const remove = async (code: string) => {
+    const reason = window.prompt("¿Por qué se quita la excepción?");
+    if (!reason) return;
+    setMsg(null);
+    try {
+      const r = await api<{ data: { mode: string; source: string; reason: string | null; valid_until: string | null } }>(`/internal/companies/${c.id}/modules/${code}/override`, { method: "DELETE", body: { reason } });
+      put(code, r.data);
+      setMsg({ ok: true, text: `Excepción quitada: el módulo quedó ${MODE[r.data.mode as ModuleMode]?.label.toLowerCase() ?? r.data.mode}.` });
+    } catch (e) { fail(e); }
+  };
+  return (
+    <div className="mt-4 space-y-2 rounded-xl border border-line p-3">
+      <p className="text-sm font-semibold">Excepciones de módulos</p>
+      {overrides.length === 0 ? <p className="text-xs text-muted">Sin excepciones: los módulos salen del plan y los complementos.</p> : (
+        <ul className="space-y-1 text-xs">
+          {overrides.map((m) => (
+            <li key={m.code} className="flex flex-wrap items-center gap-2">
+              <Code>{m.code}</Code><span>{m.name}: <b>{MODE[m.mode].label}</b>{m.valid_until ? ` hasta el ${formatDate(m.valid_until)}` : " sin fecha de fin"}{m.reason ? ` · ${m.reason}` : ""}</span>
+              <Button size="sm" variant="danger-ghost" onClick={() => remove(m.code)}>Quitar</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid gap-2 sm:grid-cols-[1fr_10rem_10rem]">
+        <select className="input" aria-label="Módulo" value={f.module} onChange={(e) => setF({ ...f, module: e.target.value })}>
+          <option value="">Módulo…</option>
+          {rows.map((m) => <option key={m.code} value={m.code}>{m.code} · {m.name} ({MODE[m.mode].label.toLowerCase()})</option>)}
+        </select>
+        <select className="input" aria-label="Modo" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>
+          <option value="enabled">Habilitado</option><option value="read_only">Solo lectura</option><option value="locked">Bloqueado</option>
+        </select>
+        <input type="date" className="input" aria-label="Vale hasta (opcional)" value={f.valid_until} onChange={(e) => setF({ ...f, valid_until: e.target.value })} />
+        <input className="input sm:col-span-2" placeholder="Motivo (queda en la auditoría)" maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />
+        <Button size="sm" variant="primary" disabled={!f.module || f.reason.trim().length < 5} onClick={give}>Dar excepción</Button>
+      </div>
+      {msg && <p role={msg.ok ? "status" : "alert"} className={`text-xs ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function CompanyCard({
   company: c,
   onAction,
@@ -347,6 +407,7 @@ function CompanyCard({
               )}
             </>
           )}
+          {owner && c.modules.all && <ModuleOverrides company={c} />}
         </Block>
 
         {/* Administradores */}

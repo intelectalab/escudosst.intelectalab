@@ -3,8 +3,14 @@
 namespace App\Modules\IPC\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Approvers;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\FIR\SignatureService;
+use App\Modules\NOT\FichaEvents;
+use App\Modules\NOT\Notify;
+use App\Modules\REC\Rules\AcrRules;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -20,12 +26,12 @@ final class IpercWorkflow
     {
         $m = $this->matrix($matrixId);
         $versions = DB::select(
-            "select v.id, v.version_number, v.status, v.change_reason, v.participants, v.prepared_at, v.approved_at, v.effective_on, v.obsoleted_at,
+            'select v.id, v.version_number, v.status, v.change_reason, v.participants, v.prepared_at, v.approved_at, v.effective_on, v.obsoleted_at,
                     pu.full_name as prepared_by_name, au.full_name as approved_by_name, v.prepared_by, v.criteria_snapshot
                from iperc_versions v
                left join users pu on pu.id = v.prepared_by
                left join users au on au.id = v.approved_by
-              where v.iperc_matrix_id = ? and v.deleted_at is null order by v.version_number desc",
+              where v.iperc_matrix_id = ? and v.deleted_at is null order by v.version_number desc',
             [$matrixId]
         );
         if ($versionId !== null && ! collect($versions)->contains('id', $versionId)) {
@@ -131,7 +137,7 @@ final class IpercWorkflow
         // También a los miembros del comité o al supervisor de SST en funciones (M-IPC §10).
         $committee = array_column(DB::select("select distinct w.user_id from committee_members cm join committees c on c.id = cm.committee_id join workers w on w.id = cm.worker_id
                                                where c.status = 'active' and c.deleted_at is null and cm.status = 'active' and cm.deleted_at is null and w.user_id is not null"), 'user_id');
-        \App\Modules\NOT\Notify::users([...\App\Modules\NOT\Notify::roles(['sst_manager', 'sst_supervisor'], 'iperc_matrices', $m->id), ...$committee], 'ipc.submitted', 'IPC', $m->id, 'IPERC enviado a aprobación',
+        Notify::users([...Notify::roles(['sst_manager', 'sst_supervisor'], 'iperc_matrices', $m->id), ...$committee], 'ipc.submitted', 'IPC', $m->id, 'IPERC enviado a aprobación',
             "La matriz {$m->code} · {$m->title} espera revisión y aprobación.", '/m/ipc?t=iperc_matrices&open='.$m->id, 'normal', 'ipc.submitted:'.$versionId);
         $this->audit('submit', $versionId, ['participants' => count($participants)]);
     }
@@ -158,7 +164,7 @@ final class IpercWorkflow
         $v = $this->version($versionId, 'in_review', 'Solo se aprueba una versión en revisión.');
         if ($v->prepared_by === (string) auth()->id()) {
             throw new ApiProblem(409, 'conflict', 'Aprueba otra persona',
-                'Quien elaboró y envió la matriz no puede aprobarla. Debe aprobarla el comité o el supervisor SST (otra persona).'.\App\Core\Support\Approvers::hint('ipc.iperc_versions.update'));
+                'Quien elaboró y envió la matriz no puede aprobarla. Debe aprobarla el comité o el supervisor SST (otra persona).'.Approvers::hint('ipc.iperc_versions.update'));
         }
         // RN-IPC-07: con comité, la aprobación lleva el acuerdo de una sesión realizada; sin comité, la firma del supervisor SST.
         $model = DB::selectOne('select sst_model from companies where id = ?', [$v->company_id])?->sst_model;
@@ -191,7 +197,7 @@ final class IpercWorkflow
         DB::update("update iperc_matrices set current_version_id = ?, next_review_on = ?, status = case when status = 'archived' then status else 'active' end, review_reason = null, review_flagged_at = null, updated_by = ? where id = ?",
             [$versionId, $next, $user, $v->iperc_matrix_id]);
 
-        \App\Modules\NOT\FichaEvents::ipercApproved($versionId);
+        FichaEvents::ipercApproved($versionId);
         $this->archivePdf($versionId);
         $actions = $this->openActions($v);
         $this->ppeRequirements($v);
@@ -211,7 +217,7 @@ final class IpercWorkflow
 
         return (bool) DB::selectOne(
             "select 1 as ok from signatures s join memberships m on m.user_id = s.signer_user_id and m.company_id = s.company_id and m.status = 'active' and m.deleted_at is null
-               join roles r on r.id = m.role_id where s.subject_type = 'iperc_versions' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'sst_supervisor'", [$versionId]);
+               join roles r on r.id = m.role_id where s.subject_type = 'iperc_versions' and s.subject_id = ? and ".SignatureService::valid('s')." and coalesce(r.base_role_code, r.code) = 'sst_supervisor'", [$versionId]);
     }
 
     /**
@@ -230,36 +236,36 @@ final class IpercWorkflow
 
     private function storePdf(string $versionId): void
     {
-        {
-            [$name, $bytes] = app(IpercExport::class)->pdf($versionId);
-            $v = DB::selectOne('select v.company_id, v.version_number, v.approved_by, v.approved_at, v.prepared_by, m.id as matrix_id, m.code, m.title, m.document_id, m.site_id, m.area_id
+
+        [$name, $bytes] = app(IpercExport::class)->pdf($versionId);
+        $v = DB::selectOne('select v.company_id, v.version_number, v.approved_by, v.approved_at, v.prepared_by, m.id as matrix_id, m.code, m.title, m.document_id, m.site_id, m.area_id
                                   from iperc_versions v join iperc_matrices m on m.id = v.iperc_matrix_id where v.id = ?', [$versionId]);
-            $fid = (string) Str::uuid7();
-            $disk = config('escudo.files_disk', 'local');
-            $path = "company/{$v->company_id}/".date('Y/m')."/{$fid}.pdf";
-            \Illuminate\Support\Facades\Storage::disk($disk)->put($path, $bytes);
-            DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
+        $fid = (string) Str::uuid7();
+        $disk = config('escudo.files_disk', 'local');
+        $path = "company/{$v->company_id}/".date('Y/m')."/{$fid}.pdf";
+        Storage::disk($disk)->put($path, $bytes);
+        DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                         values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'IPC', 'iperc_versions', ?, 'available', false, ?)",
-                [$fid, $v->company_id, $disk, $path, $name, strlen($bytes), hash('sha256', $bytes), $versionId, $v->approved_by]);
-            DB::update('update iperc_versions set file_id = ? where id = ?', [$fid, $versionId]);
-            $doc = $v->document_id;
-            if (! $doc) {
-                $code = mb_substr('IPERC-'.$v->code, 0, 60);
-                $doc = DB::selectOne('select id from documents where code = ? and deleted_at is null', [$code])?->id
-                    ?? DB::selectOne("insert into documents (company_id, category_id, code, title, description, owner_user_id, scope_type, site_id, area_id, status, created_by, updated_by)
+            [$fid, $v->company_id, $disk, $path, $name, strlen($bytes), hash('sha256', $bytes), $versionId, $v->approved_by]);
+        DB::update('update iperc_versions set file_id = ? where id = ?', [$fid, $versionId]);
+        $doc = $v->document_id;
+        if (! $doc) {
+            $code = mb_substr('IPERC-'.$v->code, 0, 60);
+            $doc = DB::selectOne('select id from documents where code = ? and deleted_at is null', [$code])?->id
+                ?? DB::selectOne("insert into documents (company_id, category_id, code, title, description, owner_user_id, scope_type, site_id, area_id, status, created_by, updated_by)
                                       values (?, ?, ?, ?, 'Matriz IPERC aprobada (se actualiza sola con cada versión aprobada).', ?, ?, ?, ?, 'active', ?, ?) returning id",
-                        [$v->company_id, $this->ipercCategory($v->company_id), $code, mb_substr('Matriz IPERC · '.$v->title, 0, 250), $v->approved_by, $v->area_id ? 'area' : ($v->site_id ? 'site' : 'company'),
-                            $v->site_id, $v->area_id, $v->approved_by, $v->approved_by])->id;
-                DB::update('update iperc_matrices set document_id = ? where id = ?', [$doc, $v->matrix_id]);
-            }
-            DB::update("update document_versions set status = 'obsolete', obsoleted_at = now() where document_id = ? and status = 'current' and deleted_at is null", [$doc]);
-            $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from document_versions where document_id = ?', [$doc])->n;
-            $dv = DB::selectOne("insert into document_versions (company_id, document_id, version_number, version_label, file_id, sha256, change_summary, status, submitted_by, approved_by, approved_at, effective_on, created_by, updated_by)
-                                 values (?, ?, ?, ?, ?, ?, ?, 'current', ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?) returning id",
-                [$v->company_id, $doc, $n, 'IPERC v'.$v->version_number, $fid, hash('sha256', $bytes), "Versión {$v->version_number} de la matriz IPERC aprobada.",
-                    $v->prepared_by !== $v->approved_by ? $v->prepared_by : null, $v->approved_by, $v->approved_at, $v->approved_by, $v->approved_by])->id;
-            DB::update("update documents set current_version_id = ?, status = 'active', updated_at = now() where id = ?", [$dv, $doc]);
+                    [$v->company_id, $this->ipercCategory($v->company_id), $code, mb_substr('Matriz IPERC · '.$v->title, 0, 250), $v->approved_by, $v->area_id ? 'area' : ($v->site_id ? 'site' : 'company'),
+                        $v->site_id, $v->area_id, $v->approved_by, $v->approved_by])->id;
+            DB::update('update iperc_matrices set document_id = ? where id = ?', [$doc, $v->matrix_id]);
         }
+        DB::update("update document_versions set status = 'obsolete', obsoleted_at = now() where document_id = ? and status = 'current' and deleted_at is null", [$doc]);
+        $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from document_versions where document_id = ?', [$doc])->n;
+        $dv = DB::selectOne("insert into document_versions (company_id, document_id, version_number, version_label, file_id, sha256, change_summary, status, submitted_by, approved_by, approved_at, effective_on, created_by, updated_by)
+                                 values (?, ?, ?, ?, ?, ?, ?, 'current', ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?) returning id",
+            [$v->company_id, $doc, $n, 'IPERC v'.$v->version_number, $fid, hash('sha256', $bytes), "Versión {$v->version_number} de la matriz IPERC aprobada.",
+                $v->prepared_by !== $v->approved_by ? $v->prepared_by : null, $v->approved_by, $v->approved_at, $v->approved_by, $v->approved_by])->id;
+        DB::update("update documents set current_version_id = ?, status = 'active', updated_at = now() where id = ?", [$dv, $doc]);
+
     }
 
     /** Categoría documental para la matriz: la que ya trate del IPERC; si no hay, se crea «Matriz IPERC». */
@@ -353,13 +359,16 @@ final class IpercWorkflow
     {
         $user = (string) auth()->id();
         $company = app(CompanyContext::class)->companyId;
-        foreach (DB::select("select distinct coalesce(r.position_id, m.position_id) as position_id, c.ppe_item_id
+        // SCR-EPP-02: se guarda el control del IPERC que origina el requerimiento (la matriz muestra de dónde viene).
+        foreach (DB::select('select distinct on (coalesce(r.position_id, m.position_id), c.ppe_item_id) coalesce(r.position_id, m.position_id) as position_id, c.ppe_item_id, c.id as control_id
                                from iperc_controls c join iperc_rows r on r.id = c.iperc_row_id join iperc_matrices m on m.id = ?
                               where r.iperc_version_id = ? and c.deleted_at is null and r.deleted_at is null and c.ppe_item_id is not null
-                                and coalesce(r.position_id, m.position_id) is not null", [$v->iperc_matrix_id, $v->id]) as $p) {
-            DB::insert("insert into ppe_position_requirements (company_id, position_id, ppe_item_id, quantity, is_mandatory, conditions, created_by, updated_by)
-                        values (?, ?, ?, 1, true, 'Del IPERC aprobado', ?, ?) on conflict (company_id, position_id, ppe_item_id) where deleted_at is null do nothing",
-                [$company, $p->position_id, $p->ppe_item_id, $user, $user]);
+                                and coalesce(r.position_id, m.position_id) is not null
+                              order by coalesce(r.position_id, m.position_id), c.ppe_item_id, r.row_number', [$v->iperc_matrix_id, $v->id]) as $p) {
+            DB::insert("insert into ppe_position_requirements (company_id, position_id, ppe_item_id, quantity, is_mandatory, conditions, iperc_control_id, created_by, updated_by)
+                        values (?, ?, ?, 1, true, 'Del IPERC aprobado', ?, ?, ?) on conflict (company_id, position_id, ppe_item_id) where deleted_at is null
+                        do update set iperc_control_id = excluded.iperc_control_id where ppe_position_requirements.conditions = 'Del IPERC aprobado'",
+                [$company, $p->position_id, $p->ppe_item_id, $p->control_id, $user, $user]);
         }
     }
 
@@ -384,7 +393,7 @@ final class IpercWorkflow
                     $m->site_id, $m->area_id, $c->responsible_user_id, $c->due_on, $c->is_significant ? 'high' : 'medium', $user, $user]
             )->id;
             DB::update("update iperc_controls set corrective_action_id = ?, status = 'proposed' where id = ?", [$id, $c->id]);
-            \App\Modules\REC\Rules\AcrRules::notifyAssigned($id);
+            AcrRules::notifyAssigned($id);
         }
 
         return count($controls);
@@ -441,8 +450,8 @@ final class IpercWorkflow
     private function param(string $key, int $default): int
     {
         $v = DB::selectOne(
-            "select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= current_date
-                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1",
+            'select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1',
             [$key, app(CompanyContext::class)->companyId]
         );
 

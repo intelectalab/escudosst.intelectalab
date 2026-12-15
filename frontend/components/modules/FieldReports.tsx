@@ -198,7 +198,7 @@ type Permit = {
   approvals: { step_order: number; approver_role: string | null; decision: string | null; decided_at: string | null; comments: string | null; approver: string | null }[];
   signatures: Sig[];
 };
-const PTR_STATUS: Record<string, string> = { draft: "Borrador", pending_approval: "Por aprobar", approved: "Aprobado", active: "En ejecución", suspended: "Suspendido", closed: "Cerrado", expired: "Vencido", cancelled: "Anulado", rejected: "Rechazado" };
+const PTR_STATUS: Record<string, string> = { draft: "Borrador", checks_passed: "Requisitos verificados", blocked: "Bloqueado", pending_approval: "Por aprobar", approved: "Aprobado", active: "En ejecución", suspended: "Suspendido", closed: "Cerrado", expired: "Vencido", cancelled: "Anulado", rejected: "Rechazado" };
 const PHASE: Record<string, string> = { pre_start: "Antes de iniciar", during: "Durante el trabajo", closure: "Al cerrar" };
 const DECISION: Record<string, string> = { approved: "Aprobó", rejected: "Rechazó", pending: "Pendiente" };
 

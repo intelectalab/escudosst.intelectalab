@@ -36,6 +36,18 @@ class ApiRules extends RecordRules
             if ($current && $current->status === 'revoked' && $values !== []) {
                 $this->invalidTransition('El cliente está revocado: crea uno nuevo.');
             }
+            // M-API api_clients.ip_allowlist: IP o rangos CIDR desde los que el cliente puede llamar (vacía = cualquiera).
+            if (array_key_exists('allowed_ips', $values)) {
+                $ips = is_array($values['allowed_ips']) ? $values['allowed_ips'] : array_filter(array_map('trim', explode(',', trim((string) $values['allowed_ips'], '{}'))));
+                foreach ($ips as $ip) {
+                    [$addr, $mask] = array_pad(explode('/', (string) $ip, 2), 2, null);
+                    $v6 = str_contains((string) $addr, ':');
+                    if (! filter_var($addr, FILTER_VALIDATE_IP) || ($mask !== null && (! ctype_digit($mask) || (int) $mask > ($v6 ? 128 : 32)))) {
+                        $this->fail('allowed_ips', "«{$ip}» no es una IP ni un rango válido (ej.: 200.48.10.5 o 200.48.10.0/24).");
+                    }
+                }
+                $values['allowed_ips'] = array_values($ips);
+            }
             // Permisos por recurso (M-API SCR-API-01): «read», «*» o «recurso.read»; ningún permiso abre datos de salud (RN-API-01).
             foreach ((array) ($values['scopes'] ?? []) as $sc) {
                 if (! in_array($sc, self::SCOPES, true)) {

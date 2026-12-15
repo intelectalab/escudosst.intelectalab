@@ -65,6 +65,7 @@ it('registra el reporte anónimo por chat desde el código del QR y guarda solo 
     waText($phone, WhatsAppIntake::startText(HUAYLAS_ID, $token));
     waText($phone, '7');            // opción inválida: vuelve a preguntar
     waText($phone, '2');            // condición insegura
+    waText($phone, '0');            // el punto no es de un área: «no sé / otra» (SCR-ACT-03)
     waText($phone, 'corto');        // muy corta
     waText($phone, 'Cable eléctrico pelado junto a la mezcladora');
     waText($phone, 'no');           // sin foto
@@ -91,6 +92,7 @@ it('con nombre guarda el contacto; sin código de punto no registra nada; un có
     waText($phone, WhatsAppIntake::startText(HUAYLAS_ID, str_repeat('A', 32)));
     waText($phone, WhatsAppIntake::startText(HUAYLAS_ID, $token));
     waText($phone, '1');
+    waText($phone, '0');
     waText($phone, 'Trabajador sin arnés en el andamio del bloque B');
     waText($phone, 'no');
     waText($phone, 'Rosa Quispe');

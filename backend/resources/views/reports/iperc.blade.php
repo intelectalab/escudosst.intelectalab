@@ -114,5 +114,6 @@
       <td><span>Aprobó: {{ $v->approved_by_name ?? '' }}</span></td>
     </tr>
   </table>
+@include('reports._brand')
 </body>
 </html>

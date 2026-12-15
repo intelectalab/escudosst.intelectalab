@@ -9,6 +9,7 @@ import { api, type ApiError } from "@/lib/api";
 import { canQueue, enqueue, readPackage } from "@/lib/offline";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { ReportButton } from "./CtrExtras";
 
 type Item = { category: string; behavior: string };
 type List = { id: string; version_number: number; status: string; items: Item[]; change_summary: string | null; published_at: string | null; published_by: string | null };
@@ -147,6 +148,7 @@ export function ObsModule({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
           <div className="mb-3 flex items-center gap-3">
             <input type="number" className="input w-28" aria-label="Año" value={year} onChange={(e) => setYear(Number(e.target.value))} />
             {trends && <span className="text-xs text-muted">{trends.observations} observación(es). En rojo, bajo el {trends.alert_pct} % de conductas seguras.</span>}
+            <span className="ml-auto"><ReportButton path={`/obs/trends.xlsx?year=${year}`} file={`tendencias-obs-${year}.xlsx`} label="Tendencias en Excel" /></span>
           </div>
           {trends && (
             <div className="space-y-4">

@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ComplaintForm, type Provider } from "@/components/site/ComplaintForms";
 import { Icon } from "@/components/ui/Icon";
+import { assetUrl, getSite } from "@/lib/site";
 
 const API = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -23,7 +24,8 @@ async function info(): Promise<{ provider: Provider; response_days: number | nul
 }
 
 export default async function LibroPage() {
-  const { provider, response_days } = await info();
+  const [{ provider: p, response_days }, site] = await Promise.all([info(), getSite()]);
+  const provider: Provider = { ...p, logo_url: assetUrl(site.settings.logo_file_id) };
   const date = new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeZone: "America/Lima" }).format(new Date());
 
   return (

@@ -4,6 +4,7 @@ namespace App\Modules\WEB\Mail;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
@@ -26,7 +27,7 @@ class SiteRequestMail extends Mailable
         public readonly ?string $buttonUrl = null,
         /** Archivo de calendario (.ics) opcional: [contenido, nombre]. */
         public readonly ?array $ics = null,
-        /** Archivo PDF opcional (p. ej. la cotización): [contenido, nombre]. */
+        /** Archivo opcional (p. ej. la cotización en PDF): [contenido, nombre, tipo MIME (PDF si falta)]. */
         public readonly ?array $attachment = null,
     ) {}
 
@@ -34,10 +35,10 @@ class SiteRequestMail extends Mailable
     {
         $files = [];
         if ($this->ics) {
-            $files[] = \Illuminate\Mail\Mailables\Attachment::fromData(fn () => $this->ics[0], $this->ics[1])->withMime('text/calendar; charset=UTF-8; method=PUBLISH');
+            $files[] = Attachment::fromData(fn () => $this->ics[0], $this->ics[1])->withMime('text/calendar; charset=UTF-8; method=PUBLISH');
         }
         if ($this->attachment) {
-            $files[] = \Illuminate\Mail\Mailables\Attachment::fromData(fn () => $this->attachment[0], $this->attachment[1])->withMime('application/pdf');
+            $files[] = Attachment::fromData(fn () => $this->attachment[0], $this->attachment[1])->withMime($this->attachment[2] ?? 'application/pdf');
         }
 
         return $files;

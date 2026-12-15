@@ -10,6 +10,7 @@ import { ParametersTab } from "@/components/catalogs/ParametersTab";
 import { PictogramsTab } from "@/components/catalogs/PictogramsTab";
 import { ReferenceTab } from "@/components/catalogs/ReferenceTab";
 import { ScatTab } from "@/components/catalogs/ScatTab";
+import { IsoKpiTab } from "@/components/catalogs/IsoKpiTab";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { PageHeader, StatCard } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -17,7 +18,7 @@ import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import type { Hazard, Holiday, LegalNorm, LegalParameter, ScatItem, SectorPack } from "@/lib/catalogs";
 
-type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms";
+type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms" | "isokpi";
 type Data = { parameters: LegalParameter[]; norms: LegalNorm[]; hazards: Hazard[]; scat: ScatItem[]; packs: SectorPack[]; holidays: Holiday[] };
 
 const TABS: [Tab, string, string][] = [
@@ -29,6 +30,7 @@ const TABS: [Tab, string, string][] = [
   ["holidays", "Feriados", "clock"],
   ["reference", "Referencias", "file"],
   ["pictograms", "Pictogramas NTP", "map"],
+  ["isokpi", "Normas ISO y KPI", "checklist"],
 ];
 
 export default function CatalogosPage() {
@@ -110,6 +112,7 @@ export default function CatalogosPage() {
       {tab === "holidays" && <HolidaysTab holidays={data.holidays} onChanged={changed} />}
       {tab === "reference" && <ReferenceTab canEdit={owner} onChanged={changed} />}
       {tab === "pictograms" && <PictogramsTab canEdit={owner} onChanged={changed} />}
+      {tab === "isokpi" && <IsoKpiTab canEdit={owner} onChanged={changed} />}
 
       {toast && <Toast message={toast} onClose={closeToast} />}
     </div>

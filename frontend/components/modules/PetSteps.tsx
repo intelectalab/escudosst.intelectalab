@@ -14,6 +14,7 @@ type Data = {
   steps: Step[];
   required_training_ids: string[];
   iperc_row_ids: string[];
+  required_ppe: string[];
   trainings: { id: string; title: string }[];
   iperc_rows: { id: string; row_number: number; task: string; hazard: string | null; risk: string | null; is_significant: boolean; matrix: string }[];
 };
@@ -22,8 +23,9 @@ export function PetSteps({ versionId, readOnly }: { versionId: string; readOnly:
   const [d, setD] = useState<Data | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ppe, setPpe] = useState("");
   const load = useCallback(() => {
-    api<{ data: Data }>(`/pet/versions/${versionId}/steps`, { withCompany: true }).then((r) => setD(r.data)).catch(() => setD(null));
+    api<{ data: Data }>(`/pet/versions/${versionId}/steps`, { withCompany: true }).then((r) => { setD(r.data); setPpe((r.data.required_ppe ?? []).join("\n")); }).catch(() => setD(null));
   }, [versionId]);
   useEffect(load, [load]);
   if (!d) return null;
@@ -35,10 +37,18 @@ export function PetSteps({ versionId, readOnly }: { versionId: string; readOnly:
   const save = () => {
     setBusy(true);
     api<{ data: Data }>(`/pet/versions/${versionId}/steps`, { method: "PUT", withCompany: true,
-      body: { steps: d.steps.filter((s) => s.step.trim()), required_training_ids: d.required_training_ids, iperc_row_ids: d.iperc_row_ids } })
+      body: { steps: d.steps.filter((s) => s.step.trim()), required_training_ids: d.required_training_ids, iperc_row_ids: d.iperc_row_ids,
+        required_ppe: ppe.split("\n").map((x) => x.trim()).filter(Boolean) } })
       .then((r) => { setD(r.data); setMsg({ text: "Pasos guardados.", ok: true }); })
       .catch((e: ApiError) => setMsg({ text: Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title, ok: false }))
       .finally(() => setBusy(false));
+  };
+
+  const newVersion = () => {
+    setBusy(true);
+    api<{ data: { id: string } }>(`/pet/versions/${versionId}/new-version`, { method: "POST", withCompany: true })
+      .then((r) => { window.location.href = `/m/pet?t=procedure_versions&open=${r.data.id}`; })
+      .catch((e: ApiError) => { setMsg({ text: e.detail ?? e.title, ok: false }); setBusy(false); });
   };
 
   return (
@@ -47,6 +57,12 @@ export function PetSteps({ versionId, readOnly }: { versionId: string; readOnly:
         <h3 className="font-semibold">Pasos, riesgos y controles</h3>
         <p className="text-sm text-muted">Un paso con riesgo significativo necesita su control antes de enviar el PETS a revisión.</p>
       </div>
+      {!readOnly && d.status !== "draft" && d.status !== "in_review" && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-soft p-3 text-sm">
+          <span>Esta versión ya está aprobada y no cambia. Para modificarla se crea una nueva versión en borrador con estos mismos pasos.</span>
+          <Button size="sm" variant="primary" disabled={busy} onClick={newVersion}>Editar (nueva versión)</Button>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-line text-xs font-semibold text-muted">
@@ -76,6 +92,14 @@ export function PetSteps({ versionId, readOnly }: { versionId: string; readOnly:
         </table>
       </div>
       {editable && <Button size="sm" variant="secondary" icon="plus" onClick={() => setD({ ...d, steps: [...d.steps, { step: "", risk: "", control: "", significant: false }] })}>Agregar paso</Button>}
+
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">EPP requerido</span>
+        <span className="block text-xs text-muted">Uno por línea (p. ej. casco, arnés de cuerpo entero). Se copia al ATS que use este PETS.</span>
+        {editable
+          ? <textarea className="input min-h-[80px]" value={ppe} onChange={(e) => setPpe(e.target.value)} />
+          : <p className="text-sm">{d.required_ppe?.length ? d.required_ppe.join(", ") : "—"}</p>}
+      </label>
 
       <div className="grid gap-4 md:grid-cols-2">
         <fieldset className="space-y-1">

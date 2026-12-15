@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureService;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,15 +39,15 @@ use Illuminate\Support\Str;
  */
 class ElectionController extends Controller
 {
-    private const STEP = ['convened' => 0, 'nominations_open' => 1, 'nominations_closed' => 1, 'voting_open' => 2, 'voting_closed' => 3, 'results_published' => 4];
+    private const STEP = ['convened' => 0, 'nominations_open' => 1, 'nominations_closed' => 1, 'voting_open' => 2, 'voting_closed' => 3, 'results_published' => 4, 'certified' => 4];
 
     public function __construct(private AccountsService $accounts) {}
 
     public function index(): JsonResponse
     {
         return response()->json(['data' => DB::select(
-            "select id, title, period_label, status, seats_titular, seats_alternate, eligible_voters, votes_cast, voting_opens_at, voting_closes_at, results_published_at, created_at
-               from elections where deleted_at is null order by created_at desc limit 20"
+            'select id, title, period_label, status, seats_titular, seats_alternate, eligible_voters, votes_cast, voting_opens_at, voting_closes_at, results_published_at, created_at
+               from elections where deleted_at is null order by created_at desc limit 20'
         )]);
     }
 
@@ -205,9 +206,9 @@ class ElectionController extends Controller
         $this->election($id);
         $this->canSeeRoll();
         $rows = DB::select(
-            "select r.id, r.worker_id, w.full_name, w.document_last4, p.name as position, r.excluded, r.exclusion_reason, r.has_voted
+            'select r.id, r.worker_id, w.full_name, w.document_last4, p.name as position, r.excluded, r.exclusion_reason, r.has_voted
                from election_roll r join workers w on w.id = r.worker_id left join positions p on p.id = w.current_position_id
-              where r.election_id = ? order by r.excluded, w.full_name", [$id]);
+              where r.election_id = ? order by r.excluded, w.full_name', [$id]);
 
         return response()->json(['data' => $rows, 'meta' => [
             'total' => count($rows),
@@ -353,7 +354,7 @@ class ElectionController extends Controller
     public function minutes(string $id): JsonResponse
     {
         $e = $this->election($id);
-        if (! in_array($e->status, ['voting_closed', 'results_published'], true)) {
+        if (! in_array($e->status, ['voting_closed', 'results_published', 'certified'], true)) {
             throw new ApiProblem(409, 'conflict', 'Sin escrutinio', 'El acta de elección está disponible después del escrutinio.');
         }
         $co = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [$this->company()]);
@@ -361,7 +362,24 @@ class ElectionController extends Controller
         return response()->json(['data' => [
             'company' => ['name' => $co->trade_name ?: $co->legal_name, 'legal_name' => $co->legal_name, 'ruc' => trim((string) $co->ruc)],
             'election' => $this->detail($id),
+            // M-COM: firmas electrónicas (FIR) del acta de elección: las hechas desde la publicación de los resultados.
+            'signatures' => $e->results_published_at ? DB::select("select s.signer_name, s.signed_at, s.method from signatures s where s.subject_type = 'elections' and s.subject_id = ?
+                                                                       and s.signed_at >= ? and ".SignatureService::valid('s').' order by s.signed_at', [$id, $e->results_published_at]) : [],
         ]]);
+    }
+
+    /** M-COM §9: el acta de elección firmada electrónicamente (pestaña «Firmas» de la elección) queda certificada. */
+    public function certify(string $id): JsonResponse
+    {
+        $e = $this->election($id);
+        $this->expect($e, ['results_published'], 'Se certifica el acta de una elección con resultados publicados.');
+        if (! DB::selectOne("select 1 as ok from signatures s where s.subject_type = 'elections' and s.subject_id = ? and s.signed_at >= ? and ".SignatureService::valid('s'), [$id, $e->results_published_at])) {
+            $this->fail('status', 'El acta aún no tiene firmas: pide las firmas de la junta electoral en la pestaña «Firmas» de la elección.');
+        }
+        DB::update("update elections set status = 'certified', updated_by = ? where id = ?", [(string) auth()->id(), $id]);
+        $this->accounts->audit((string) auth()->id(), 'election_certified', 'elections', $id, []);
+
+        return response()->json(['data' => $this->detail($id)]);
     }
 
     // ── Internos ──
@@ -369,7 +387,7 @@ class ElectionController extends Controller
     private function nominate(object $e, string $worker, ?string $list): JsonResponse
     {
         $this->expect($e, ['nominations_open'], 'La inscripción de candidatos no está abierta.');
-        $w = DB::selectOne("select id, status from workers where id = ? and deleted_at is null", [$worker]);
+        $w = DB::selectOne('select id, status from workers where id = ? and deleted_at is null', [$worker]);
         if (! $w || $w->status === 'terminated') {
             $this->fail('worker_id', 'El trabajador no existe o ya no labora en la empresa.');
         }
@@ -481,7 +499,7 @@ class ElectionController extends Controller
     /** Comité que recibe a los elegidos: el que se está formando o el vigente; si no hay, se crea uno «en formación». */
     private function committeeFor(object $e): string
     {
-        $c = DB::selectOne("select id from committees where deleted_at is null and status in ('forming','active') order by (status = 'forming') desc, period_start_on desc limit 1");
+        $c = DB::selectOne("select id from committees where deleted_at is null and status in ('forming', 'installed', 'active') order by (status = 'forming') desc, period_start_on desc limit 1");
         if ($c) {
             return $c->id;
         }
@@ -517,11 +535,11 @@ class ElectionController extends Controller
     private function detail(string $id): array
     {
         $e = DB::selectOne('select * from elections where id = ?', [$id]);
-        $closed = in_array($e->status, ['voting_closed', 'results_published'], true);
+        $closed = in_array($e->status, ['voting_closed', 'results_published', 'certified'], true);
         $candidates = DB::select(
-            "select c.id, c.worker_id, w.full_name as name, p.name as position, c.list_name, c.status, c.rejection_reason, c.votes_count, w.photo_file_id
+            'select c.id, c.worker_id, w.full_name as name, p.name as position, c.list_name, c.status, c.rejection_reason, c.votes_count, w.photo_file_id
                from election_candidates c join workers w on w.id = c.worker_id left join positions p on p.id = w.current_position_id
-              where c.election_id = ? and c.deleted_at is null order by c.votes_count desc nulls last, w.full_name", [$id]);
+              where c.election_id = ? and c.deleted_at is null order by c.votes_count desc nulls last, w.full_name', [$id]);
         $manage = $this->can('com.elections.update');
         foreach ($candidates as $c) {
             if (! $closed) {

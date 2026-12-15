@@ -43,21 +43,21 @@ class MyTestimonialController extends Controller
         ]);
         $db = DB::connection('platform');
         $uid = (string) $request->user()->id;
-        if ((int) $db->selectOne("select count(*) as n from site_testimonials where created_by = ? and status = 'pending' and deleted_at is null", [$uid])->n >= 3) {
+        if ((int) $db->selectOne("select count(*) as n from site_testimonials where created_by = ? and status = 'pending_approval' and deleted_at is null", [$uid])->n >= 3) {
             throw new ApiProblem(409, 'conflict', 'Ya tienes testimonios por revisar', 'Espera a que revisemos los testimonios que ya enviaste.');
         }
         $company = $db->selectOne('select coalesce(trade_name, legal_name) as name, legal_name from companies where id = ?', [$ctx->companyId]);
         $evidence = mb_substr('Dado en la aplicación por '.$request->user()->full_name.', administrador de cuenta de '.($company->legal_name ?? $company->name ?? 'la empresa')
             .', el '.now('America/Lima')->format('d/m/Y H:i').' (consentimiento de la persona y de la empresa).', 0, 300);
         $id = $db->selectOne(
-            "insert into site_testimonials (author_name, author_role, company_name, quote, rating, publication_consent, consent_evidence, is_example, status, created_by, updated_by)
-             values (?, ?, ?, ?, ?, true, ?, false, 'pending', ?, ?) returning id",
+            "insert into site_testimonials (author_name, author_role, company_name, quote, rating, publication_consent, consent_evidence, is_example, status, created_by, updated_by, consent_given_at)
+             values (?, ?, ?, ?, ?, true, ?, false, 'pending_approval', ?, ?, now()) returning id",
             [trim($d['author_name']), trim((string) ($d['author_role'] ?? '')) ?: null, $company->name ?? null, trim($d['quote']), $d['rating'] ?? null, $evidence, $uid, $uid])->id;
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, ip, user_agent)
                     values (?, ?, ?, 'user', 'testimonial_submitted', 'WEB', 'site_testimonials', ?, ?::jsonb, ?::inet, ?)",
             [$ctx->companyId, $uid, $ctx->roleCode, $id, json_encode(['author_name' => trim($d['author_name'])], JSON_UNESCAPED_UNICODE), $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]);
 
-        return response()->json(['data' => ['id' => $id, 'status' => 'pending']], 201);
+        return response()->json(['data' => ['id' => $id, 'status' => 'pending_approval']], 201);
     }
 
     /** WEB no es un módulo de la empresa (sin feature flag): el permiso se mira directo en el rol de la membresía. */

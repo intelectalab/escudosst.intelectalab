@@ -3,6 +3,7 @@
 namespace App\Modules\USR\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\USR\Mail\AccountInvitationMail;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
- * Invitación por correo a una empresa (hoy: administrador de cuenta creado desde el panel de la plataforma).
+ * Invitación por correo (y WhatsApp opcional) a una empresa.
  *
  * - El enlace lleva un token aleatorio; en caché solo se guarda su hash (sha256), con vencimiento.
  * - Cada reenvío invalida el enlace anterior.
@@ -41,6 +42,27 @@ class InvitationService
         }
 
         Mail::to($email)->send(new AccountInvitationMail($name, $companyName, $url, $hours, $roleName));
+        $this->whatsApp($userId, $companyName, $url ?? rtrim((string) config('escudo.frontend_url'), '/').'/ingresar');
+    }
+
+    /**
+     * M-USR §10 «Invitación a una empresa»: además del correo, por WhatsApp si la persona tiene celular registrado y el
+     * proveedor de WhatsApp está conectado (plantilla «invitation»; sin ella, la plantilla general de avisos). Nunca interrumpe.
+     */
+    private function whatsApp(string $userId, string $companyName, string $url): void
+    {
+        try {
+            $wa = new WhatsAppCloud;
+            $phone = WhatsAppCloud::normalize(DB::connection('platform')->selectOne('select phone_e164 from users where id = ?', [$userId])?->phone_e164);
+            if (! $phone || ! $wa->ready()) {
+                return;
+            }
+            $tpl = $wa->template('invitation');
+            $tpl ? $wa->sendTemplate($phone, $tpl, [$companyName, $url])
+                : (($alert = $wa->template('alert')) ? $wa->sendTemplate($phone, $alert, ['Invitación a '.$companyName, 'Te invitaron a EscudoSST. Acepta desde el enlace.', $url]) : null);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /** @return array{full_name: string, email: string, company_name: string} */

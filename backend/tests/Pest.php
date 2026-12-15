@@ -281,3 +281,29 @@ function pdfOverlaidPagesForTests(string $pdf): int
 
     return (int) $n;
 }
+
+/** RUC válido (dígito verificador correcto) a partir de sus 10 primeros dígitos; sin ellos, uno al azar de persona jurídica (20…). */
+function rucForTests(?string $first10 = null): string
+{
+    $b = $first10 ?? '20'.random_int(10000000, 99999999);
+    $sum = 0;
+    foreach ([5, 4, 3, 2, 7, 6, 5, 4, 3, 2] as $i => $w) {
+        $sum += (int) $b[$i] * $w;
+    }
+    $c = 11 - ($sum % 11);
+
+    return $b.($c === 10 ? 0 : ($c === 11 ? 1 : $c));
+}
+
+/** RN-CTR-08: cobertura SCTR vigente (salud y pensión) registrada en SCT para un trabajador contratista. */
+function sctrForContractorWorkerTests(string $companyId, string $contractorWorkerId): void
+{
+    DB::select("select set_config('app.company_id', ?, false)", [$companyId]);
+    foreach (['health', 'pension'] as $kind) {
+        $pol = DB::selectOne("insert into sctr_policies (company_id, coverage_kind, insurer_type, insurer_name, policy_number, starts_on, ends_on, status)
+                               values (?, ?, 'private_insurer', 'Aseguradora Prueba', ?, current_date - 30, current_date + 300, 'active') returning id", [$companyId, $kind, 'POL-'.$kind.'-'.random_int(1000, 999999)])->id;
+        DB::insert("insert into sctr_coverages (company_id, sctr_policy_id, contractor_worker_id, covered_from, covered_until, status, source)
+                    values (?, ?, ?, current_date - 30, current_date + 300, 'covered', 'certificate')", [$companyId, $pol, $contractorWorkerId]);
+    }
+    DB::select("select set_config('app.company_id', '', false)");
+}

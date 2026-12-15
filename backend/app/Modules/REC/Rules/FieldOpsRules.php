@@ -2,6 +2,7 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\LegalParams;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  */
 class FieldOpsRules extends RecordRules
 {
-    private const OBS_FLOW = ['draft' => ['submitted'], 'submitted' => ['reviewed', 'draft'], 'reviewed' => []];
+    // RN-OBS-04: la observación enviada (cerrada) no se edita ni vuelve a borrador; solo pasa a revisada.
+    private const OBS_FLOW = ['draft' => ['submitted'], 'submitted' => ['reviewed'], 'reviewed' => []];
 
     public function prepare(string $op, array $res, array &$values, ?object $current, array &$extra): void
     {
@@ -147,7 +149,7 @@ class FieldOpsRules extends RecordRules
         if ($training) {
             return self::trainedFor($worker, $training);
         }
-        $map = json_decode(\App\Core\Support\LegalParams::text('brigade_required_trainings', '{}'), true);
+        $map = json_decode(LegalParams::text('brigade_required_trainings', '{}'), true);
         $refs = is_array($map) ? array_values(array_filter((array) ($map[$brigadeType] ?? $map['*'] ?? []), 'is_string')) : [];
         $arr = '{'.implode(',', array_map(fn ($r) => '"'.str_replace(['"', '\\'], '', $r).'"', $refs)).'}';
         $ids = $refs
@@ -180,7 +182,7 @@ class FieldOpsRules extends RecordRules
         if (($values['status'] ?? null) !== 'active' || ! $current || $current->status === 'active') {
             return;
         }
-        $min = (int) \App\Core\Support\LegalParams::number('min_brigade_members', 2);
+        $min = (int) LegalParams::number('min_brigade_members', 2);
         $n = (int) DB::selectOne("select count(*) as n from brigade_members where brigade_id = ? and status = 'active' and deleted_at is null", [$current->id])->n;
         if ($n < $min) {
             $this->fail('status', "La brigada necesita al menos {$min} miembros activos para activarse (tiene {$n}).");

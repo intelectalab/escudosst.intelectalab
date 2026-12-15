@@ -44,5 +44,6 @@
   @empty
     <p class="muted">Sin charlas en el periodo.</p>
   @endforelse
+@include('reports._brand')
 </body>
 </html>

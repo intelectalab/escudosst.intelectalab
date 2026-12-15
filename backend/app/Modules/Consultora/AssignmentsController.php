@@ -16,7 +16,8 @@ use Illuminate\Support\Str;
  * Matriz consultor × empresa (M-CON SCR-CON-04, RN-CON-01) y vínculo visto desde la empresa cliente (RN-CON-02):
  *  GET  /con/assignments   consultores de la cuenta (consultores y administradores de sus empresas propias) × empresas
  *                          cliente, con la asignación vigente y quién es el responsable principal de cada empresa
- *  POST /con/assignments   {company_id, user_id, assigned, is_lead?} asignar / quitar / marcar responsable principal
+ *  POST /con/assignments   {company_id, user_id, assigned, is_lead?, role_code?} asignar / quitar / marcar responsable
+ *                          principal / cambiar el rol que tiene en esa empresa (M-CON §5 paso 3)
  *  GET  /con/link          la empresa activa: consultora que la gestiona y sus consultores asignados (para «Quitar acceso»)
  *
  * Solo el administrador de la cuenta consultora cambia la matriz; un consultor la ve en solo lectura. Asignar crea (o
@@ -25,6 +26,13 @@ use Illuminate\Support\Str;
  */
 class AssignmentsController extends Controller
 {
+    /**
+     * Roles base que un consultor puede tener en la empresa cliente (M-CON §5 «asigna consultores con un rol por empresa»).
+     * Se dejan fuera los de la plataforma, el administrador de la cuenta del cliente y los roles de trabajador, participante
+     * externo y contratista, que no son de quien opera el SST de la empresa.
+     */
+    public const ROLES = ['consultant', 'sst_manager', 'sst_supervisor', 'trainer', 'occupational_doctor', 'health_staff', 'external_auditor'];
+
     public function __construct(private AccountsService $accounts) {}
 
     public function index(): JsonResponse
@@ -51,22 +59,28 @@ class AssignmentsController extends Controller
         }
         $assign = $request->boolean('assigned');
         $lead = $request->boolean('is_lead');
+        $role = (string) ($request->input('role_code') ?: 'consultant');
+        if (! in_array($role, self::ROLES, true)) {
+            $this->fail('role_code', 'Elige un rol de la lista.');
+        }
         $actor = (string) auth()->id();
         $account = $con->account_id;
 
-        $this->accounts->withCompany($company, function (ConnectionInterface $db) use ($company, $user, $assign, $lead, $actor, $account) {
-            $current = $db->selectOne("select id, is_lead from consultant_assignments where consultant_user_id = ? and status = 'active' and deleted_at is null", [$user]);
+        $this->accounts->withCompany($company, function (ConnectionInterface $db) use ($company, $user, $assign, $lead, $actor, $account, $role) {
+            $current = $db->selectOne("select id, is_lead, role_code from consultant_assignments where consultant_user_id = ? and status = 'active' and deleted_at is null", [$user]);
             if ($assign) {
                 $m = $db->selectOne('select m.id, m.status, r.code from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.user_id = ? and m.deleted_at is null', [$company, $user]);
                 if (! $m) {
                     $mid = $db->selectOne(
                         "insert into memberships (company_id, user_id, role_id, status, invited_by, invited_at, accepted_at, created_by)
-                         select ?, ?, r.id, 'active', ?, now(), now(), ? from roles r where r.account_id is null and r.code = 'consultant' returning id",
-                        [$company, $user, $actor, $actor])->id;
+                         select ?, ?, r.id, 'active', ?, now(), now(), ? from roles r where r.account_id is null and r.code = ? returning id",
+                        [$company, $user, $actor, $actor, $role])->id;
                 } else {
                     $mid = $m->id;
-                    if ($m->code === 'consultant' && $m->status !== 'active') {
-                        $db->update("update memberships set status = 'active', updated_at = now() where id = ?", [$mid]);
+                    // Solo se toca la membresía que dio la consultora (rol consultor, el rol de su asignación o una ya revocada);
+                    // la que la empresa le haya dado por su cuenta y siga activa queda como está.
+                    if ($m->status !== 'active' || in_array($m->code, array_unique(['consultant', $current->role_code ?? 'consultant']), true)) {
+                        $db->update("update memberships set status = 'active', role_id = (select id from roles where account_id is null and code = ?), updated_at = now() where id = ?", [$role, $mid]);
                     }
                 }
                 if ($lead) {
@@ -74,20 +88,20 @@ class AssignmentsController extends Controller
                         [$actor, $account, $user]);
                 }
                 if ($current) {
-                    $db->update('update consultant_assignments set is_lead = ?, membership_id = coalesce(membership_id, ?), updated_at = now(), updated_by = ? where id = ?', [$lead, $mid, $actor, $current->id]);
+                    $db->update('update consultant_assignments set is_lead = ?, role_code = ?, membership_id = coalesce(membership_id, ?), updated_at = now(), updated_by = ? where id = ?', [$lead, $role, $mid, $actor, $current->id]);
                 } else {
-                    $db->insert('insert into consultant_assignments (company_id, consultancy_account_id, consultant_user_id, membership_id, is_lead, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?)',
-                        [$company, $account, $user, $mid, $lead, $actor, $actor]);
+                    $db->insert('insert into consultant_assignments (company_id, consultancy_account_id, consultant_user_id, membership_id, is_lead, role_code, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                        [$company, $account, $user, $mid, $lead, $role, $actor, $actor]);
                 }
             } elseif ($current) {
                 $db->update("update consultant_assignments set status = 'ended', ends_on = current_date, is_lead = false, updated_at = now(), updated_by = ? where id = ?", [$actor, $current->id]);
-                // RN-CON-01: sin asignación vigente no entra. Solo se revoca el acceso que le dio la consultora (rol consultor).
+                // RN-CON-01: sin asignación vigente no entra. Solo se revoca el acceso que le dio la consultora (el rol de su asignación).
                 $db->update("update memberships m set status = 'revoked', updated_at = now() from roles r
-                              where r.id = m.role_id and r.code = 'consultant' and m.company_id = ? and m.user_id = ? and m.status = 'active'", [$company, $user]);
+                              where r.id = m.role_id and r.code in ('consultant', ?) and m.company_id = ? and m.user_id = ? and m.status = 'active'", [$current->role_code, $company, $user]);
             }
         });
         $this->accounts->audit($actor, $assign ? 'consultant_assigned' : 'consultant_unassigned', 'consultant_assignments', $company,
-            ['user_id' => $user, 'company_id' => $company, 'is_lead' => $assign && $lead]);
+            ['user_id' => $user, 'company_id' => $company, 'is_lead' => $assign && $lead, 'role_code' => $assign ? $role : null]);
 
         return response()->json(['data' => $this->matrix(Consultancy::resolve())]);
     }
@@ -120,9 +134,9 @@ class AssignmentsController extends Controller
         $cells = [];
         foreach ($clients as $c) {
             $rows = $this->accounts->withCompany($c->id, fn (ConnectionInterface $db) => $db->select(
-                "select consultant_user_id, is_lead, starts_on from consultant_assignments where consultancy_account_id = ? and status = 'active' and deleted_at is null", [$con->account_id]));
+                "select consultant_user_id, is_lead, starts_on, role_code from consultant_assignments where consultancy_account_id = ? and status = 'active' and deleted_at is null", [$con->account_id]));
             foreach ($rows as $r) {
-                $cells[] = ['company_id' => $c->id, 'user_id' => $r->consultant_user_id, 'is_lead' => (bool) $r->is_lead, 'since' => $r->starts_on];
+                $cells[] = ['company_id' => $c->id, 'user_id' => $r->consultant_user_id, 'is_lead' => (bool) $r->is_lead, 'since' => $r->starts_on, 'role_code' => $r->role_code];
                 if (! isset($team[$r->consultant_user_id])) {
                     $team[$r->consultant_user_id] = 'consultant';   // asignado que ya no está en la cuenta: se muestra para poder quitarlo
                 }
@@ -145,6 +159,9 @@ class AssignmentsController extends Controller
             'companies' => array_map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'ruc' => $c->ruc,
                 'assigned' => count(array_filter($cells, fn ($x) => $x['company_id'] === $c->id))], $clients),
             'assignments' => $cells,
+            'roles' => array_map(fn ($r) => ['code' => $r->code, 'name' => $r->name],
+                $this->p()->select('select code, name from roles where account_id is null and code in ('.implode(',', array_fill(0, count(self::ROLES), '?')).') order by array_position(?::text[], code)',
+                    [...self::ROLES, '{'.implode(',', self::ROLES).'}'])),
         ];
     }
 

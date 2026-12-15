@@ -14,6 +14,11 @@ import { ChoiceCards } from "@/components/ui/Form";
 import { Chip } from "./Summary";
 import { SummaryRow, Wizard, type WizardStep } from "./Wizard";
 
+const IMPORT_STATUS: Record<string, string> = {
+  uploaded: "Subida", validating: "Validando", validated: "Validada", validated_with_errors: "Validada con errores", importing: "Importando",
+  completed: "Completada", completed_with_errors: "Completada con errores", failed: "Fallida",
+};
+
 type Row = { row: number; document: string; name: string; site: string; area: string; position: string; action: "create" | "update" | "terminate" | "error"; errors: string[]; result?: string; termination_on?: string | null };
 type Preview = { total: number; valid: number; with_errors: number; rows: Row[] };
 type Mode = "create" | "upsert" | "terminate";
@@ -105,6 +110,7 @@ function PastImports() {
               </span>
             </span>
             <span className="flex gap-1.5">
+              <Chip tone={b.status === "failed" ? "bad" : b.status === "completed_with_errors" ? "warn" : b.status === "completed" ? "ok" : "na"}>{IMPORT_STATUS[b.status] ?? b.status}</Chip>
               <Chip tone="ok">{b.ok_rows} aplicada(s)</Chip>
               {b.error_rows > 0 && <Chip tone="bad">{b.error_rows} con error</Chip>}
             </span>

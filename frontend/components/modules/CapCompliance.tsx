@@ -14,7 +14,7 @@ import { Card } from "./Summary";
 import { RefSelect } from "./RefSelect";
 
 type Item = { training_id: string; title: string; course_id: string | null; state: "valid" | "expiring" | "expired" | "missing" | "in_window"; expires_on: string | null };
-type Worker = { id: string; name: string; position: string | null; area: string | null; site: string | null; items: Item[] };
+type Worker = { id: string; name: string; position: string | null; area: string | null; site: string | null; items: Item[]; year_trainings?: number; year_minimum?: number };
 type Session = { id: string; training_id: string; starts_at: string; capacity: number | null; invited: number };
 type Data = { workers: Worker[]; counts: Record<string, number>; sessions: Session[] };
 
@@ -71,7 +71,7 @@ export function CapCompliance() {
   const enroll = () => {
     if (!sel?.course_id) return;
     setBusy(true);
-    api<{ data: { enrolled?: number } }>(`/aul/admin/courses/${sel.course_id}/enroll`, { method: "POST", withCompany: true, body: { worker_ids: [...picked] } })
+    api<{ data: { enrolled?: number } }>(`/aul/admin/courses/${sel.course_id}/enroll`, { method: "POST", withCompany: true, body: { worker_ids: [...picked], training_id: training } })
       .then((r) => { setMsg({ text: `Matriculados en el aula: ${r.data.enrolled ?? picked.size}.`, ok: true }); setPicked(new Set()); })
       .catch((e: ApiError) => setMsg({ text: e.detail ?? e.title, ok: false }))
       .finally(() => setBusy(false));
@@ -123,6 +123,11 @@ export function CapCompliance() {
                   <td className="px-3 py-2">
                     <b>{w.name}</b>
                     <span className="block text-xs text-muted">{[w.position, w.area, w.site].filter(Boolean).join(" · ")}</span>
+                    {w.year_minimum !== undefined && (
+                      <span className={`block text-xs ${(w.year_trainings ?? 0) >= w.year_minimum ? "text-ok" : "text-amber-ink"}`}>
+                        Capacitaciones este año: {w.year_trainings ?? 0} de {w.year_minimum} mínimas
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <span className="flex flex-wrap gap-1.5">

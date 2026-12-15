@@ -5,8 +5,12 @@ namespace App\Modules\WEB\Services;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\RichText;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -100,6 +104,28 @@ class LegalDocumentsService
         // El abogado que lo revisó es opcional: sin él se publica igual y el panel lo muestra como advertencia.
         $reviewer = trim((string) ($data['legal_reviewed_by'] ?? ''));
 
+        // M-WEB §9 «scheduled → effective»: con vigencia futura queda programada y entra en vigencia sola al llegar la fecha;
+        // hasta entonces la versión anterior sigue vigente.
+        $from = ! empty($data['effective_from']) ? Carbon::parse($data['effective_from']) : null;
+        if ($from && $from->isFuture()) {
+            if ($this->db()->selectOne("select 1 from legal_document_versions where legal_document_id = ? and status = 'scheduled' and deleted_at is null", [$v->legal_document_id])) {
+                throw $this->conflict('Ya hay una versión programada de este documento: espera a que entre en vigencia.');
+            }
+            $this->db()->update(
+                "update legal_document_versions
+                    set status = 'scheduled', approved_by = ?, approved_at = now(), published_by = ?, effective_from = ?::timestamptz,
+                        content_sha256 = sha256(convert_to(content, 'UTF8')), requires_reacceptance = ?, legal_reviewed_by = ?, updated_by = ?
+                  where id = ?",
+                [$actor, $actor, $from->toIso8601String(), (bool) ($data['requires_reacceptance'] ?? false), $reviewer ?: null, $actor, $v->id]
+            );
+            $this->accounts->audit($actor, 'legal_version_scheduled', 'legal_document_versions', $v->id, [
+                'document' => $v->title, 'version' => $v->version_label, 'effective_from' => $from->toIso8601String(),
+                'reviewed_by' => $reviewer ?: 'Sin revisión legal (confirmado)',
+            ]);
+
+            return;
+        }
+
         $this->db()->transaction(function () use ($v, $data, $reviewer, $actor) {
             $this->db()->update(
                 "update legal_document_versions set status = 'superseded', superseded_at = now(), updated_by = ?
@@ -122,6 +148,23 @@ class LegalDocumentsService
                 'requires_reacceptance' => (bool) ($data['requires_reacceptance'] ?? false),
             ]);
         });
+    }
+
+    /** Revisión programada: las versiones cuya vigencia llegó pasan a vigentes y la anterior a reemplazada. */
+    public function activateScheduled(): int
+    {
+        $n = 0;
+        foreach ($this->db()->select("select id, legal_document_id, published_by, version_label from legal_document_versions where status = 'scheduled' and effective_from <= now() and deleted_at is null") as $v) {
+            $this->db()->transaction(function () use ($v) {
+                $this->db()->update("update legal_document_versions set status = 'superseded', superseded_at = now() where legal_document_id = ? and status = 'published' and deleted_at is null", [$v->legal_document_id]);
+                $this->db()->update("update legal_document_versions set status = 'published', published_at = now() where id = ?", [$v->id]);
+                $this->db()->update('update legal_documents set current_version_id = ? where id = ?', [$v->id, $v->legal_document_id]);
+            });
+            $this->accounts->audit(null, 'legal_version_published', 'legal_document_versions', $v->id, ['version' => $v->version_label, 'scheduled' => true]);
+            $n++;
+        }
+
+        return $n;
     }
 
     /** Página pública: la versión publicada; si aún no hay, el borrador como vista previa rotulada «en preparación». */
@@ -176,8 +219,8 @@ class LegalDocumentsService
         }
         $due = $this->db()->select(
             "select v.id, v.version_label, v.effective_from, v.summary_of_changes, d.id as document_id, d.title, d.slug, d.applies_to
-               from legal_documents d join legal_document_versions v on v.id = d.current_version_id
-              where v.status = 'published' and v.requires_reacceptance and v.deleted_at is null
+               from legal_documents d join legal_document_versions v on v.legal_document_id = d.id and (v.id = d.current_version_id or v.status = 'scheduled')
+              where v.status in ('published', 'scheduled') and v.requires_reacceptance and v.deleted_at is null
                 and d.requires_acceptance_on_signup and d.is_active and d.deleted_at is null and d.applies_to <> 'visitors'
                 and v.effective_from > now() and v.effective_from <= now() + make_interval(days => ?)
                 and not exists (select 1 from audit_logs a where a.action = 'legal_reacceptance_notice' and a.entity_id = v.id)",
@@ -195,10 +238,10 @@ class LegalDocumentsService
                     and not exists (select 1 from legal_acceptances a where a.user_id = u.id and a.legal_document_version_id = ?)",
                 [$v->applies_to, $v->document_id, $v->id]
             );
-            $when = \Illuminate\Support\Carbon::parse($v->effective_from)->timezone('America/Lima')->locale('es')->isoFormat('D [de] MMMM [de] YYYY');
+            $when = Carbon::parse($v->effective_from)->timezone('America/Lima')->locale('es')->isoFormat('D [de] MMMM [de] YYYY');
             foreach ($users as $u) {
                 try {
-                    \Illuminate\Support\Facades\Mail::to($u->email)->send(new \App\Modules\WEB\Mail\SiteRequestMail(
+                    Mail::to($u->email)->send(new SiteRequestMail(
                         explode(' ', trim((string) $u->full_name))[0] ?: 'Hola', "Cambia el documento: {$v->title}",
                         "Publicamos una versión nueva de «{$v->title}». Al entrar al sistema te pediremos que la leas y la aceptes para seguir.",
                         array_values(array_filter([['Versión', $v->version_label], ['Vigente desde', $when], $v->summary_of_changes ? ['Qué cambia', $v->summary_of_changes] : null])),
@@ -206,7 +249,7 @@ class LegalDocumentsService
                     ));
                     $n++;
                 } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('No se pudo enviar el aviso de la nueva versión del documento', ['error' => $e->getMessage()]);
+                    Log::warning('No se pudo enviar el aviso de la nueva versión del documento', ['error' => $e->getMessage()]);
                 }
             }
         }

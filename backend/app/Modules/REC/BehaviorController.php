@@ -7,11 +7,13 @@ use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Observación de conducta segura (M-OBS):
@@ -119,6 +121,29 @@ class BehaviorController extends Controller
             'observations' => (int) DB::selectOne("select count(*) as n from behavior_observations o where deleted_at is null and status in ('submitted', 'reviewed') and extract(year from observed_on) = ?"
                 .Scope::andTable('behavior_observations', 'o'), [$year])->n,
         ]]);
+    }
+
+    /** GET /obs/trends.xlsx?year= — M-OBS reporte «Tendencias por área y categoría» en Excel (las mismas cifras de la pantalla). */
+    public function trendsXlsx(Request $request): Response
+    {
+        $d = $this->trends($request)->getData(true)['data'];
+        $months = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        $c = DB::selectOne('select legal_name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
+        $rows = [['TENDENCIAS DE OBSERVACIÓN DE CONDUCTA SEGURA '.$d['year']], [($c->legal_name ?? '').' · RUC '.($c->ruc ?? '')],
+            ['Generado: '.now('America/Lima')->format('d/m/Y H:i')." · {$d['observations']} observación(es) · umbral de alerta {$d['alert_pct']} %"], []];
+        foreach (['by_category' => 'Por categoría', 'by_area' => 'Por área', 'by_month' => 'Por mes'] as $k => $title) {
+            $rows[] = [$title, 'Seguras', 'Total', '% seguro', 'Bajo el umbral'];
+            foreach ($d[$k] as $r) {
+                $rows[] = [$k === 'by_month' ? ($months[(int) $r['key']] ?? $r['key']) : (string) $r['key'], $r['safe'], $r['total'], $r['pct'] ?? '',
+                    $r['pct'] !== null && $r['pct'] < $d['alert_pct'] ? 'Sí' : ''];
+            }
+            $rows[] = [];
+        }
+
+        return response(Xlsx::build('Tendencias OBS', $rows, 5), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => "attachment; filename=\"tendencias-obs-{$d['year']}.xlsx\"",
+        ]);
     }
 
     private function can(string $p): void

@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\REC\AtsCopyController;
+use App\Modules\REC\AtsDayController;
 use App\Modules\REC\AtsSignController;
 use App\Modules\REC\AtsTrainingController;
 use App\Modules\REC\AuditToolsController;
@@ -123,6 +124,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:SIM'])->prefix('sim/drills
 Route::middleware(['auth:sanctum', 'company', 'module:SIM'])->prefix('sim')->controller(DrillRunController::class)->group(function () {
     Route::get('calendar', 'calendar');
     Route::get('brigades', 'brigades');
+    Route::get('brigade-coverage', 'brigadeCoverage');
 });
 
 // Nuevo ATS (M-ATS SCR-ATS-02): copiar pasos desde un PETS, un ATS anterior o filas del IPERC vigente.
@@ -162,6 +164,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:OBS'])->prefix('obs')->con
     Route::post('lists/publish', 'publish');
     Route::post('observe', 'observe')->middleware('throttle:60,1');
     Route::get('trends', 'trends');
+    Route::get('trends.xlsx', 'trendsXlsx');
 });
 
 // Evaluación ergonómica REBA con cálculo del puntaje (M-PSI SCR-PSI-02).
@@ -257,6 +260,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:MAP'])->prefix('map/maps/{
 
 // Capacitaciones exigidas a cada participante del ATS (M-ATS RN-ATS-03).
 Route::middleware(['auth:sanctum', 'company', 'module:ATS'])->get('ats/forms/{id}/training-check', AtsTrainingController::class)->whereUuid('id');
+Route::middleware(['auth:sanctum', 'company', 'module:ATS'])->get('ats/day', AtsDayController::class);
 
 // Matriz puesto × EPP, cumplimiento por trabajador y solicitudes de reposición (M-EPP RN-EPP-04).
 Route::middleware(['auth:sanctum', 'company', 'module:EPP'])->prefix('epp')->group(function () {

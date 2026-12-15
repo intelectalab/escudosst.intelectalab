@@ -92,15 +92,16 @@ it('compara la medición con el límite de exposición', function () {
     $area = $this->postJson('/api/v1/records/TEN/areas', ['site_id' => $site, 'code' => 'MAG-A', 'name' => 'Prensas'], $h)->assertCreated()->json('data.id');
     $point = $this->postJson('/api/v1/records/MAG/monitoring_points', ['site_id' => $site, 'area_id' => $area, 'agent_type_id' => $agent, 'code' => 'P-01', 'name' => 'Prensa'], $h)
         ->assertCreated()->json('data.id');
-    $m = $this->postJson('/api/v1/records/MAG/measurements', ['campaign_id' => $camp, 'monitoring_point_id' => $point, 'agent_type_id' => $agent,
-        'exposure_limit_id' => $limitId, 'measured_at' => now()->toIso8601String(), 'value' => 92, 'unit' => 'dB(A)'], $h)->assertCreated();
-    expect($m->json('data.result'))->toBe('exceeds_limit');
-
-    // RN-MAG-03: al aprobarla, el IPERC del área queda «por revisar».
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     $crit = DB::selectOne('select id from risk_criteria where company_id = ? or company_id is null order by company_id nulls last limit 1', [HUAYLAS_ID])->id;
     $mx = DB::selectOne("insert into iperc_matrices (company_id, code, title, risk_criteria_id, area_id, status) values (?, ?, 'IPERC prensas', ?, ?, 'active') returning id",
         [HUAYLAS_ID, 'IPC-MAG-'.random_int(1000, 99999), $crit, $area])->id;
+    DB::select("select set_config('app.company_id', '', false)");
+    $m = $this->postJson('/api/v1/records/MAG/measurements', ['campaign_id' => $camp, 'monitoring_point_id' => $point, 'agent_type_id' => $agent,
+        'exposure_limit_id' => $limitId, 'measured_at' => now()->toIso8601String(), 'value' => 92, 'unit' => 'dB(A)'], $h)->assertCreated();
+    expect($m->json('data.result'))->toBe('exceeds_limit');
+
+    // RN-MAG-03: la medición sobre el límite deja el IPERC del área «por revisar» al registrarse.
     $this->patchJson('/api/v1/records/MAG/measurements/'.$m->json('data.id'), ['status' => 'approved'], $h)->assertOk();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select status from iperc_matrices where id = ?', [$mx])->status)->toBe('review_required');

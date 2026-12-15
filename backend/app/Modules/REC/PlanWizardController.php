@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\Rules\ImprovementRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -97,10 +98,15 @@ class PlanWizardController extends Controller
             throw new ApiProblem(409, 'conflict', 'Ya hay una versión en trámite', 'Ya hay una versión de ese año en borrador o en revisión.');
         }
         $new = DB::transaction(function () use ($records, $p) {
-            $new = $records->create(Registry::resource('PLA', 'annual_plans'), array_filter([
-                'year' => $p->year, 'title' => $p->title, 'baseline_assessment_id' => $p->baseline_assessment_id, 'policy_id' => $p->policy_id, 'training_program_id' => $p->training_program_id,
-                'budget_id' => $p->budget_id, 'objectives_summary' => $p->objectives_summary, 'resources_text' => $p->resources_text,
-            ], fn ($x) => $x !== null));
+            ImprovementRules::$planVersionOf = $p->id;
+            try {
+                $new = $records->create(Registry::resource('PLA', 'annual_plans'), array_filter([
+                    'year' => $p->year, 'title' => $p->title, 'baseline_assessment_id' => $p->baseline_assessment_id, 'policy_id' => $p->policy_id, 'training_program_id' => $p->training_program_id,
+                    'budget_id' => $p->budget_id, 'objectives_summary' => $p->objectives_summary, 'resources_text' => $p->resources_text,
+                ], fn ($x) => $x !== null));
+            } finally {
+                ImprovementRules::$planVersionOf = null;
+            }
             DB::update('update annual_plans set previous_plan_id = ? where id = ?', [$p->id, $new['id']]);
             $items = Registry::resource('PLA', 'annual_plan_items');
             foreach (DB::select('select * from annual_plan_items where annual_plan_id = ? and deleted_at is null order by sort_order', [$p->id]) as $i) {

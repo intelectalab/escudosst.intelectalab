@@ -104,7 +104,7 @@ class PlatformNotificationsController extends Controller
         $add('partners_pending', 'Ventas', 'building', 'brand', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 solicitud de partner', "{$r->n} solicitudes de partner"), 'Consultoras o profesionales que quieren referir clientes.', '/plataforma/sitio/partners');
 
-        $r = $db->selectOne("select count(*) as n, max(created_at) as at from site_testimonials where status = 'pending' and deleted_at is null");
+        $r = $db->selectOne("select count(*) as n, max(created_at) as at from site_testimonials where status = 'pending_approval' and deleted_at is null");
         $add('testimonials_pending', 'Sitio web', 'heart', 'amber', (int) $r->n, $r->at,
             $plural((int) $r->n, '1 testimonio por aprobar', "{$r->n} testimonios por aprobar"), 'Revísalos antes de que salgan en el sitio.', '/plataforma/sitio/contenido');
 

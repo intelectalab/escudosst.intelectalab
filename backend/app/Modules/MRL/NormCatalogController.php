@@ -36,7 +36,7 @@ class NormCatalogController extends Controller
         $where = ['n.deleted_at is null'];
         $bind = [];
         if ($s = trim((string) $request->query('sector'))) {
-            $where[] = "(? = any(n.sectors) or (n.sector is not null and lower(n.sector) = lower(?)))";
+            $where[] = '(? = any(n.sectors) or (n.sector is not null and lower(n.sector) = lower(?)))';
             array_push($bind, $s, $s);
         }
         if ($t = trim((string) $request->query('topic'))) {
@@ -46,6 +46,11 @@ class NormCatalogController extends Controller
         if (in_array($type = (string) $request->query('type'), self::TYPES, true)) {
             $where[] = 'n.norm_type = ?';
             $bind[] = $type;
+        }
+        // SCR-MRL-01: filtro por estado de la norma (vigente, modificada, derogada).
+        if (in_array($st = (string) $request->query('status'), ['current', 'amended', 'repealed'], true)) {
+            $where[] = 'n.status = ?';
+            $bind[] = $st;
         }
         $origin = (string) $request->query('origin');
         if ($origin === 'global') {
@@ -78,6 +83,11 @@ class NormCatalogController extends Controller
             }
         }
         $perms = Permissions::effective();
+        // SCR-MRL-01: «Nueva o modificada» desde la última revisión de la matriz (última evaluación de un requisito o revisión de
+        // una novedad); sin ninguna revisión aún, los cambios de los últimos 30 días.
+        $since = DB::selectOne('select greatest((select max(evaluated_on)::timestamptz from requirement_evaluations where deleted_at is null),
+                                                 (select max(reviewed_at) from legal_requirements where deleted_at is null)) as at')?->at;
+        $since = $since ? strtotime((string) $since) : strtotime('-30 days');
 
         return response()->json([
             'data' => array_map(fn ($r) => [
@@ -87,8 +97,7 @@ class NormCatalogController extends Controller
                 'is_company' => (bool) $r->is_company, 'requirements_count' => (int) $r->requirements_count, 'added_count' => (int) $r->added_count,
                 // Requisitos de la empresa que requieren revisión por un cambio de esta norma (RN-MRL-05).
                 'review_count' => (int) $r->review_count,
-                // Marca «nueva/modificada» (SCR-MRL-01): cambios del catálogo en los últimos 30 días.
-                'recently_changed' => strtotime((string) $r->updated_at) > strtotime('-30 days'),
+                'recently_changed' => strtotime((string) $r->updated_at) > $since,
             ], $rows),
             'meta' => [
                 'sectors' => array_keys($sectors), 'topics' => array_keys($topics),

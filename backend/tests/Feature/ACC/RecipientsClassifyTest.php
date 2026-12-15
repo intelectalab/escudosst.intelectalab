@@ -28,7 +28,7 @@ it('crea una notificación por destinatario, guarda fotos y exige clasificar ant
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'ACCR-S', 'name' => 'Planta destinatarios'], $h)->assertCreated()->json('data.id');
     $photo = evidenceFile($h, 'ACC');
-    $ctr = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => '20'.random_int(100000000, 999999999), 'legal_name' => 'Contrata ACCR SAC'], $h)->assertCreated()->json('data.id');
+    $ctr = $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests(), 'legal_name' => 'Contrata ACCR SAC'], $h)->assertCreated()->json('data.id');
     $ev = $this->postJson('/api/v1/records/ACC/sst_events', ['event_type' => 'minor_accident', 'site_id' => $site, 'occurred_at' => now('America/Lima')->subHour()->toIso8601String(),
         'description' => 'Golpe en la mano con una herramienta', 'latitude' => -12.1, 'longitude' => -77.0, 'photo_file_ids' => [$photo], 'is_contractor_event' => true, 'contractor_id' => $ctr], $h)->assertCreated()->json('data');
     $auth = array_column(accrQuery('select authority from event_notifications where event_id = ? and deleted_at is null order by authority', [$ev['id']]), 'authority');

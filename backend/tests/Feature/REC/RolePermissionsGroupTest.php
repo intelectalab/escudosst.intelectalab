@@ -61,8 +61,9 @@ it('el objetivo lo aprueba la gerencia antes de ponerse en curso', function () {
     rpgRole('management');
     $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'approved'], $this->h)->assertOk()->assertJsonPath('data.status', 'approved');
 
-    // Aprobado, el área de SST lo pone en curso.
+    // Aprobado, el área de SST lo pone en curso (con su meta medible).
     rpgRole('sst_manager');
+    $this->postJson('/api/v1/records/POL/objective_targets', ['objective_id' => $id, 'period_label' => 'Año', 'target_value' => 20, 'unit' => '%'], $this->h)->assertCreated();
     $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active'], $this->h)->assertOk()->assertJsonPath('data.status', 'active');
 });
 
@@ -125,12 +126,12 @@ it('el administrador de cuenta envía un testimonio con consentimiento y queda p
     $this->postJson('/api/v1/me/testimonials', ['author_name' => 'Ana Pérez', 'quote' => 'Nos ordenó la gestión de SST.'], $this->h)
         ->assertStatus(422)->assertJsonValidationErrors('consent');
     $id = $this->postJson('/api/v1/me/testimonials', ['author_name' => 'Ana Pérez', 'author_role' => 'Gerente', 'quote' => 'Nos ordenó la gestión de SST.', 'rating' => 5, 'consent' => true], $this->h)
-        ->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+        ->assertCreated()->assertJsonPath('data.status', 'pending_approval')->json('data.id');
     $platform = DB::connection('platform');
     $this->cleanup[] = fn () => $platform->update('update site_testimonials set deleted_at = now() where id = ?', [$id]);
 
     $t = $platform->selectOne('select status, publication_consent, consent_evidence, company_name, is_example from site_testimonials where id = ?', [$id]);
-    expect($t->status)->toBe('pending')->and($t->publication_consent)->toBeTrue()->and($t->is_example)->toBeFalse()
+    expect($t->status)->toBe('pending_approval')->and($t->publication_consent)->toBeTrue()->and($t->is_example)->toBeFalse()
         ->and($t->company_name)->not->toBeEmpty()->and($t->consent_evidence)->toContain('administrador de cuenta');
     expect(collect($this->getJson('/api/v1/me/testimonials', $this->h)->assertOk()->json('data'))->pluck('id')->all())->toContain($id);
 });

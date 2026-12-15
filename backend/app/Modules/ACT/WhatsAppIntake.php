@@ -77,7 +77,8 @@ final class WhatsAppIntake
                 return;
             }
             Cache::put($key, ['step' => 'type', 'company' => $point->company_id, 'point' => $point->id, 'token' => strtoupper($m[2]),
-                'anon_ok' => (bool) $point->allow_anonymous], now()->addMinutes(self::TTL_MINUTES));
+                'anon_ok' => (bool) $point->allow_anonymous, 'areas' => $point->area_id ? [] : $this->areas($point->company_id, $point->site_id)],
+                now()->addMinutes(self::TTL_MINUTES));
             $this->reply($from, "Reporte para {$point->company_name}".($point->name ? " · {$point->name}" : '').".\n\n¿Qué quieres reportar? Responde con el número:\n"
                 ."1. Acto inseguro\n2. Condición insegura\n3. Casi accidente\n4. Sugerencia");
 
@@ -103,6 +104,24 @@ final class WhatsAppIntake
                     return;
                 }
                 $s = ['step' => 'description', 'type' => self::TYPES[$text]] + $s;
+                // SCR-ACT-03: si el punto no es de un área, se elige el área de una lista.
+                if (! empty($s['areas'])) {
+                    $s['step'] = 'area';
+                    $list = implode("\n", array_map(fn ($a, $i) => ($i + 1).". {$a['name']}", $s['areas'], array_keys($s['areas'])));
+                    $this->reply($from, "¿En qué área? Responde con el número:\n{$list}\n0. No sé / otra");
+                    break;
+                }
+                $this->reply($from, 'Cuéntanos qué viste y dónde (al menos 10 letras).');
+                break;
+            case 'area':
+                $n = (int) $text;
+                if (! ctype_digit($text) || $n > count($s['areas'])) {
+                    $this->reply($from, 'Responde con el número del área de la lista (o 0 si no sabes).');
+
+                    return;
+                }
+                $s['area'] = $n > 0 ? $s['areas'][$n - 1]['id'] : null;
+                $s['step'] = 'description';
                 $this->reply($from, 'Cuéntanos qué viste y dónde (al menos 10 letras).');
                 break;
             case 'description':
@@ -176,7 +195,7 @@ final class WhatsAppIntake
                 "insert into substandard_reports (company_id, code, report_type, origin, report_point_id, site_id, area_id, description, location_text, photo_file_id,
                     reported_at, is_anonymous, reporter_contact, whatsapp_conversation_id, status)
                  values (?, ?, ?, 'whatsapp', ?, ?, ?, ?, ?, ?, now(), ?, ?, ?, 'received')",
-                [$s['company'], $code, $s['type'], $p->id, $p->site_id, $p->area_id, $s['description'], $p->location_description, $photo,
+                [$s['company'], $code, $s['type'], $p->id, $p->site_id, $p->area_id ?? ($s['area'] ?? null), $s['description'], $p->location_description, $photo,
                     $s['anonymous'] ? 'true' : 'false', $s['anonymous'] ? null : RecordsService::encryptValue($s['name'].' · +'.preg_replace('/\D/', '', $from)), self::phoneHash($from)]
             );
             DB::update('update report_points set report_count = report_count + 1, last_used_at = now() where id = ?', [$p->id]);
@@ -234,6 +253,22 @@ final class WhatsAppIntake
             }
 
             return $p;
+        });
+    }
+
+    /**
+     * Áreas activas de la sede del punto (o de la empresa si el punto no tiene sede), para elegir en el chat (máx. 20).
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    private function areas(string $company, ?string $site): array
+    {
+        return DB::transaction(function () use ($company, $site) {
+            DbContext::setCompany($company);
+
+            return array_map(fn ($r) => ['id' => $r->id, 'name' => $r->name], DB::select(
+                "select id, name from areas where deleted_at is null and status = 'active'"
+                .($site ? ' and site_id = ?' : '').' order by name limit 20', $site ? [$site] : []));
         });
     }
 

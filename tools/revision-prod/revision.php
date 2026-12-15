@@ -310,7 +310,48 @@ try {
     check('P22 El Administrador de cuenta gestiona documentos y firma electrónica',
         $basePerm('account_admin', 'doc.document_versions.update') && $basePerm('account_admin', 'fir.signatures.read'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P23...).
+    // ------------------------------------------------ P23: pendientes de código, grupo 1 (eventos).
+    $cons = fn (string $n) => (string) DB::selectOne('select pg_get_constraintdef(oid) as d from pg_constraint where conname = ?', [$n])?->d;
+    $hasCol = fn (string $t, string $c) => (bool) DB::selectOne('select 1 as ok from information_schema.columns where table_name = ? and column_name = ?', [$t, $c]);
+    check('P23 El evento tiene el estado «Acciones en curso»', str_contains($cons('sst_events_status_check'), 'actions_in_progress'));
+    check('P23 Cada notificación obligatoria tiene «Responsable de notificar»', $hasCol('event_notifications', 'responsible_user_id'));
+    check('P23 La acción correctiva guarda el historial de ampliaciones', $hasCol('corrective_actions', 'extension_history'));
+    check('P23 El reporte de acto/condición se puede asignar (estado «Asignado»)', $hasCol('substandard_reports', 'assigned_to_user_id') && str_contains($cons('substandard_reports_status_check'), 'assigned'));
+    check('P23 La inspección se marca como crítica', $hasCol('inspections', 'is_critical'));
+    check('P23 Las entrevistas detectan datos de salud', \App\Modules\IAA\Sensitive::has('el trabajador es apto con restricciones') && ! \App\Modules\IAA\Sensitive::has('se resbaló en la rampa'));
+
+    // ------------------------------------------------ P24: pendientes de código, grupo 2 (operación en campo).
+    check('P24 El PETAR tiene los estados «Requisitos verificados» y «Bloqueado»', str_contains($cons('work_permits_status_check'), 'checks_passed') && str_contains($cons('work_permits_status_check'), 'blocked'));
+    check('P24 El tipo de permiso tiene capacitaciones, EPP, aptitud, SCTR y gases propios',
+        $hasCol('permit_types', 'required_training_ids') && $hasCol('permit_types', 'required_ppe_item_ids') && $hasCol('permit_types', 'requires_fitness')
+        && $hasCol('permit_types', 'requires_sctr') && $hasCol('permit_types', 'gas_ranges'));
+    check('P24 El EPP del puesto guarda su origen en el IPERC', $hasCol('ppe_position_requirements', 'iperc_control_id'));
+    check('P24 El extintor registra su agente y hay plazos por agente', $hasCol('emergency_equipment', 'extinguisher_agent')
+        && (int) DB::selectOne("select count(*) n from legal_parameters where company_id is null and key like 'extinguisher_recharge_months.%' and deleted_at is null")->n >= 4);
+    check('P24 Existe el parámetro de brigadas obligatorias por sede', (bool) DB::selectOne("select 1 ok from legal_parameters where key = 'sim_required_brigade_types' and company_id is null and deleted_at is null"));
+    check('P24 La aprobación del PETAR se firma (FIR admite pasos de aprobación)', isset(\App\Modules\FIR\SignatureService::CONTENT_COLUMNS['permit_approvals']));
+
+    // ------------------------------------------------ P25: pendientes de código, grupo 3 (planificación y riesgos).
+    check('P25 La meta del objetivo tiene unidad y evidencia', $hasCol('objective_targets', 'unit') && $hasCol('objective_targets', 'evidence_file_id'));
+    check('P25 El control del IPERC puede estar «en implementación» o «rechazado»', str_contains($cons('iperc_controls_status_check'), 'in_progress') && str_contains($cons('iperc_controls_status_check'), 'rejected'));
+    check('P25 La actividad del PASST tiene indicador y recursos; el tema de capacitación, base legal', $hasCol('program_activities', 'indicator') && $hasCol('program_activities', 'resources') && $hasCol('training_program_items', 'legal_basis'));
+    check('P25 El programa de capacitación tiene versiones', $hasCol('training_programs', 'version_number') && $hasCol('training_programs', 'previous_program_id'));
+    check('P25 La respuesta psicosocial ya no tiene columna del trabajador', ! $hasCol('psychosocial_responses', 'worker_id'));
+    check('P25 El requisito legal guarda su último resultado', $hasCol('legal_requirements', 'last_result') && $hasCol('legal_requirements', 'last_evaluated_on'));
+    check('P25 El comité tiene «instalado» y «vencido»; la elección, «acta certificada»', str_contains($cons('committees_status_check'), 'installed') && str_contains($cons('committees_status_check'), 'expired')
+        && str_contains($cons('elections_status_check'), 'certified'));
+    check('P25 El diagnóstico guarda su lista de verificación y versión', $hasCol('baseline_assessments', 'checklist_code') && $hasCol('baseline_assessments', 'checklist_version'));
+
+    // ------------------------------------------------ P26: pendientes de código, grupo 4 (personas, contratistas y configuración).
+    check('P26 El contratista puede estar «invitado» o «en incorporación»', str_contains($cons('contractors_status_check'), 'invited') && str_contains($cons('contractors_status_check'), 'onboarding'));
+    check('P26 El descanso médico pasa a «en curso» y «finalizado»', str_contains($cons('absences_status_check'), 'finished'));
+    check('P26 El documento tiene «revisión vencida» y motivo de archivo', str_contains($cons('documents_status_check'), 'review_overdue') && $hasCol('documents', 'archived_reason'));
+    check('P26 La sesión de capacitación se cierra; el requisito por cargo tiene estados', str_contains($cons('training_sessions_status_check'), 'closed') && $hasCol('position_training_requirements', 'status'));
+    check('P26 La asistencia del aula guarda origen, matrícula y minutos activos', $hasCol('training_attendances', 'source') && $hasCol('training_attendances', 'active_minutes') && $hasCol('training_attendances', 'course_enrollment_id'));
+    check('P26 El aviso guarda su estado (pendiente, enviado, leído, anulado)', $hasCol('notifications', 'status'));
+    check('P26 La carga masiva puede quedar «completada con errores»', str_contains($cons('bulk_imports_status_check'), 'completed_with_errors'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P27...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

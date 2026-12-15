@@ -36,8 +36,10 @@ it('el objetivo se liga a la política vigente y se activa con su meta', functio
     // M-POL §9: pasa a «En curso» después de que la gerencia lo aprueba (RolePermissionsGroupTest prueba la aprobación).
     $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active', 'target_value' => 20, 'unit' => '%'], $this->h)->assertStatus(422)->assertJsonValidationErrors('status');
     DB::update("update sst_objectives set status = 'approved' where id = ?", [$id]);
-    $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active'], $this->h)->assertStatus(422)->assertJsonValidationErrors('target_value');
-    $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active', 'target_value' => 20, 'unit' => '%'], $this->h)->assertOk();
+    // RN-POL-05: necesita al menos una meta con valor, unidad y periodo (pestaña «Metas»).
+    $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active', 'target_value' => 20, 'unit' => '%'], $this->h)->assertStatus(422)->assertJsonValidationErrors('status');
+    $this->postJson('/api/v1/records/POL/objective_targets', ['objective_id' => $id, 'period_label' => 'Año', 'target_value' => 20, 'unit' => '%'], $this->h)->assertCreated();
+    $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active'], $this->h)->assertOk();
 });
 
 it('la entrega física del RISST pide el cargo y una firmada solo se anula con motivo', function () {

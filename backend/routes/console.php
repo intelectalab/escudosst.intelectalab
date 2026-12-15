@@ -1,11 +1,40 @@
 <?php
 
+use App\Core\Support\RetentionPurge;
 use App\Core\Support\SystemPulse;
 use App\Core\Tenancy\DbContext;
 use App\Models\User;
+use App\Modules\API\Webhooks;
+use App\Modules\AUD\AuditArchive;
+use App\Modules\AUL\AulAlerts;
+use App\Modules\AUL\Invoicing\Invoicing;
+use App\Modules\AUL\Payments\Gateways;
+use App\Modules\AUL\RecommendationDelivery;
+use App\Modules\AUL\RecommendationEngine;
+use App\Modules\AUL\VtaSales;
+use App\Modules\CTR\ExpiryAlerts;
+use App\Modules\DSH\Services\KpiSnapshots;
+use App\Modules\NOT\AlertDelivery;
+use App\Modules\NOT\SstAlerts;
+use App\Modules\SUS\Services\AccountsService;
+use App\Modules\SUS\Services\BackupRestoreTestService;
+use App\Modules\SUS\Services\BackupService;
 use App\Modules\SUS\Services\RenewalService;
+use App\Modules\SUS\Services\SystemWatch;
+use App\Modules\USR\Services\AccessExpiry;
+use App\Modules\USR\Services\AccountSecurityService;
 use App\Modules\USR\Services\MfaService;
 use App\Modules\USR\Services\SupportAccessService;
+use App\Modules\WEB\Http\Controllers\AnalyticsController;
+use App\Modules\WEB\Http\Controllers\ReviewsController;
+use App\Modules\WEB\Http\Controllers\SitePagesController;
+use App\Modules\WEB\Services\ComplaintsService;
+use App\Modules\WEB\Services\CrmService;
+use App\Modules\WEB\Services\DemoService;
+use App\Modules\WEB\Services\LeadRetention;
+use App\Modules\WEB\Services\LegalDocumentsService;
+use App\Modules\WEB\Services\NewsletterService;
+use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -21,14 +50,14 @@ use Illuminate\Support\Facades\Schedule;
 | Uso: php artisan escudo:create-owner tu.correo@empresa.com "Tu nombre"
 | No pide contraseña: llega un correo con el enlace para crearla (y luego el código de verificación al ingresar).
 */
-Artisan::command('escudo:create-owner {email} {name}', function (\App\Modules\USR\Services\AccountSecurityService $accounts) {
+Artisan::command('escudo:create-owner {email} {name}', function (AccountSecurityService $accounts) {
     $owners = (int) DB::connection('platform')->selectOne("select count(*) as n from users where platform_role = 'owner' and deleted_at is null")->n;
     if ($owners > 0 && ! $this->confirm("Ya hay {$owners} Dueño(s) de la plataforma. ¿Crear otro?")) {
         return 1;
     }
     try {
         $accounts->invite(null, (string) $this->argument('name'), (string) $this->argument('email'), 'owner');
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         $this->error('No se pudo: '.$e->getMessage());
 
         return 1;
@@ -177,13 +206,13 @@ Schedule::call(fn () => app(SupportAccessService::class)->expire())->everyFiftee
 | Uso: php artisan escudo:backup [--target=main|medical]
 |      php artisan escudo:backup:decrypt archivo.dump.enc salida.dump --target=main   (para restaurar con pg_restore)
 */
-Artisan::command('escudo:backup {--target=all : main, medical o all}', function (\App\Modules\SUS\Services\BackupService $backups) {
+Artisan::command('escudo:backup {--target=all : main, medical o all}', function (BackupService $backups) {
     $target = (string) $this->option('target');
-    $targets = $target === 'all' ? array_keys(\App\Modules\SUS\Services\BackupService::TARGETS) : [$target];
+    $targets = $target === 'all' ? array_keys(BackupService::TARGETS) : [$target];
     $failed = false;
     foreach ($targets as $t) {
         $id = $backups->run($t, 'schedule');
-        $run = \Illuminate\Support\Facades\DB::connection('platform')->selectOne('select status, size_bytes, error, remote_status, remote_error from backup_runs where id = ?', [$id]);
+        $run = DB::connection('platform')->selectOne('select status, size_bytes, error, remote_status, remote_error from backup_runs where id = ?', [$id]);
         $run->status === 'ok' ? $this->info("{$t}: copia lista (".number_format($run->size_bytes / 1024, 1).' KB)') : $this->error("{$t}: falló — {$run->error}");
         $failed = $failed || $run->status !== 'ok';
         match ($run->remote_status) {
@@ -202,7 +231,7 @@ Artisan::command('escudo:backup {--target=all : main, medical o all}', function 
     return $failed ? 1 : 0;
 })->purpose('Copia de seguridad cifrada de las bases de datos');
 
-Artisan::command('escudo:backup:decrypt {input} {output} {--target=main}', function (\App\Modules\SUS\Services\BackupService $backups) {
+Artisan::command('escudo:backup:decrypt {input} {output} {--target=main}', function (BackupService $backups) {
     $backups->decrypt($this->argument('input'), $this->argument('output'), (string) $this->option('target'));
     $this->info('Descifrado. Restaura con: pg_restore --clean --if-exists -d <base> '.$this->argument('output'));
 })->purpose('Descifra un archivo de copia de seguridad para restaurarlo');
@@ -212,13 +241,13 @@ Artisan::command('escudo:backup:decrypt {input} {output} {--target=main}', funct
 | tablas, RLS, migraciones y filas de tablas clave, borra la base y deja el resultado en «Salud del sistema».
 | Uso: php artisan escudo:backup:restore-test [--target=main|medical|all]   (sale con 1 si alguna prueba falla)
 */
-Artisan::command('escudo:backup:restore-test {--target=all : main, medical o all}', function (\App\Modules\SUS\Services\BackupRestoreTestService $tests) {
+Artisan::command('escudo:backup:restore-test {--target=all : main, medical o all}', function (BackupRestoreTestService $tests) {
     $target = (string) $this->option('target');
-    $targets = $target === 'all' ? array_keys(\App\Modules\SUS\Services\BackupService::TARGETS) : [$target];
+    $targets = $target === 'all' ? array_keys(BackupService::TARGETS) : [$target];
     $failed = false;
     foreach ($targets as $t) {
         $id = $tests->run($t, 'schedule');
-        $r = \Illuminate\Support\Facades\DB::connection('platform')->selectOne('select status, duration_ms, tables_count, rls_tables_count, migrations_count, error from backup_restore_tests where id = ?', [$id]);
+        $r = DB::connection('platform')->selectOne('select status, duration_ms, tables_count, rls_tables_count, migrations_count, error from backup_restore_tests where id = ?', [$id]);
         if ($r->status === 'ok') {
             $this->info("{$t}: restauración probada en ".round($r->duration_ms / 1000, 1)." s — {$r->tables_count} tablas, {$r->rls_tables_count} con RLS".($r->migrations_count !== null ? ", {$r->migrations_count} migraciones" : ''));
         } else {
@@ -253,12 +282,12 @@ Schedule::command('escudo:backup')
     ->timezone('America/Lima')
     ->when(function () {
         try {
-            $db = \Illuminate\Support\Facades\DB::connection('platform');
+            $db = DB::connection('platform');
             $running = $db->selectOne("select 1 as ok from backup_runs where status = 'running' and started_at > now() - interval '3 hours' limit 1");
             $last = $db->selectOne("select max(started_at) as at from backup_runs where status = 'ok' and target = 'main'")?->at;
 
             return ! $running && (! $last || strtotime((string) $last) < time() - 24 * 3600);
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return false;
         }
     })
@@ -266,44 +295,43 @@ Schedule::command('escudo:backup')
     ->runInBackground()
     ->name('escudo:backup-catchup');
 
-
-Artisan::command('escudo:newsletter:send', function (\App\Modules\WEB\Services\NewsletterService $newsletter) {
+Artisan::command('escudo:newsletter:send', function (NewsletterService $newsletter) {
     $this->info('Correos del boletín enviados: '.$newsletter->sendDue());
 })->purpose('Envía las ediciones del boletín programadas cuya hora ya llegó');
 
 Schedule::command('escudo:newsletter:send')->everyMinute()->withoutOverlapping()->runInBackground()->name('escudo:newsletter:send');
 
 Artisan::command('escudo:analytics:daily', function () {
-    $this->info(\App\Modules\WEB\Http\Controllers\AnalyticsController::dailyMaintenance());
+    $this->info(AnalyticsController::dailyMaintenance());
 })->purpose('Resume las métricas del día anterior');
 
 Schedule::command('escudo:analytics:daily')->dailyAt('00:15')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:analytics:daily');
 
-Artisan::command('escudo:demos:reminders', function (\App\Modules\WEB\Services\DemoService $demos) {
+Artisan::command('escudo:demos:reminders', function (DemoService $demos) {
     $this->info('Recordatorios de demo enviados: '.$demos->sendReminders());
 })->purpose('Envía los recordatorios del día anterior y de la hora previa de las demos confirmadas');
 
 Schedule::command('escudo:demos:reminders')->everyFiveMinutes()->withoutOverlapping()->runInBackground()->name('escudo:demos:reminders');
 
-Artisan::command('escudo:webinars:reminders', function (\App\Modules\WEB\Services\WebinarsService $webinars) {
+Artisan::command('escudo:webinars:reminders', function (WebinarsService $webinars) {
     $this->info('Recordatorios de webinar enviados: '.$webinars->sendReminders());
 })->purpose('Envía a los inscritos el recordatorio del día anterior y de la hora previa de cada webinar');
 
 Schedule::command('escudo:webinars:reminders')->everyFiveMinutes()->withoutOverlapping()->runInBackground()->name('escudo:webinars:reminders');
 
-Artisan::command('escudo:legal:reacceptance-notices', function (\App\Modules\WEB\Services\LegalDocumentsService $legal) {
+Artisan::command('escudo:legal:reacceptance-notices', function (LegalDocumentsService $legal) {
     $this->info('Avisos de re-aceptación enviados: '.$legal->sendReacceptanceNotices());
 })->purpose('Avisa por correo, web.legal_notice_days antes de su vigencia, la versión nueva de un documento que pide volver a aceptarlo');
 
 Schedule::command('escudo:legal:reacceptance-notices')->dailyAt('08:00')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:legal:reacceptance-notices');
 
 Artisan::command('escudo:reviews:refresh', function () {
-    $this->info('Reseñas actualizadas: '.\App\Modules\WEB\Http\Controllers\ReviewsController::refreshDue());
+    $this->info('Reseñas actualizadas: '.ReviewsController::refreshDue());
 })->purpose('Renueva la copia de las reseñas de Google cuando vence');
 
 Schedule::command('escudo:reviews:refresh')->hourly()->withoutOverlapping()->runInBackground()->name('escudo:reviews:refresh');
 
-Artisan::command('escudo:crm:sync', function (\App\Modules\WEB\Services\CrmService $crm) {
+Artisan::command('escudo:crm:sync', function (CrmService $crm) {
     $this->info('Envíos al CRM procesados: '.$crm->processDue());
 })->purpose('Envía al CRM los registros pendientes y reintenta los fallidos');
 
@@ -314,7 +342,7 @@ Schedule::command('escudo:crm:sync')->everyMinute()->withoutOverlapping()->runIn
 | inspecciones atrasadas, aptitudes, EPP y fotochecks por vencer, reportes sin revisar → campana de quien debe actuar.
 | Uso: php artisan escudo:sst-alerts
 */
-Artisan::command('escudo:sst-alerts', function (\App\Modules\NOT\SstAlerts $alerts) {
+Artisan::command('escudo:sst-alerts', function (SstAlerts $alerts) {
     $this->info('Avisos creados: '.$alerts->run());
 })->purpose('Genera las alertas SST del día en la campana de cada empresa');
 
@@ -325,7 +353,7 @@ Schedule::command('escudo:sst-alerts')->hourlyAt(5)->timezone('America/Lima')->w
 | rezagado, resumen diario de recomendaciones por aprobar, pedido por vencer sin pago y pago sin matrícula creada.
 | Uso: php artisan escudo:aul-alerts
 */
-Artisan::command('escudo:aul-alerts', function (\App\Modules\AUL\AulAlerts $alerts) {
+Artisan::command('escudo:aul-alerts', function (AulAlerts $alerts) {
     $this->info('Avisos creados: '.$alerts->run());
 })->purpose('Genera los avisos del aula virtual y de la venta de cursos');
 
@@ -337,20 +365,20 @@ Schedule::command('escudo:aul-alerts')->hourlyAt(15)->timezone('America/Lima')->
 | comprobantes con error de envío al proveedor cuya espera ya pasó (RN-VTA-17).
 | Uso: php artisan escudo:vta-reconcile
 */
-Artisan::command('escudo:vta-reconcile', function (\App\Modules\SUS\Services\AccountsService $accounts) {
-    $companies = \Illuminate\Support\Facades\DB::connection('platform')->select(
+Artisan::command('escudo:vta-reconcile', function (AccountsService $accounts) {
+    $companies = DB::connection('platform')->select(
         "select c.id from companies c join feature_flags f on f.company_id = c.id and f.module_code = 'VTA' and f.mode = 'enabled' and f.deleted_at is null
           where c.deleted_at is null and c.status = 'active'");
     [$paid, $docs] = [0, 0];
     foreach ($companies as $c) {
         try {
             $accounts->withCompany($c->id, function () use ($c, &$paid, &$docs) {
-                \App\Modules\AUL\VtaSales::asCompany($c->id, function () use (&$paid, &$docs) {
-                    $paid += \App\Modules\AUL\Payments\Gateways::reconcile();
-                    $docs += \App\Modules\AUL\Invoicing\Invoicing::retryDue();
+                VtaSales::asCompany($c->id, function () use (&$paid, &$docs) {
+                    $paid += Gateways::reconcile();
+                    $docs += Invoicing::retryDue();
                 });
             });
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             report($e);
         }
     }
@@ -364,7 +392,7 @@ Schedule::command('escudo:vta-reconcile')->everyFiveMinutes()->withoutOverlappin
 | respuesta a reportes y resumen diario por WhatsApp a quien lo aceptó. Cada intento queda en notification_deliveries.
 | Uso: php artisan escudo:alerts-deliver
 */
-Artisan::command('escudo:alerts-deliver', function (\App\Modules\NOT\AlertDelivery $delivery) {
+Artisan::command('escudo:alerts-deliver', function (AlertDelivery $delivery) {
     $n = $delivery->run();
     $this->info("Correos: {$n['email']} · WhatsApp: {$n['whatsapp']}");
 })->purpose('Envía por correo y WhatsApp los avisos que lo requieren');
@@ -376,7 +404,7 @@ Schedule::command('escudo:alerts-deliver')->everyMinute()->withoutOverlapping()-
 | Jefe SST de la empresa principal y del administrador del contratista.
 | Uso: php artisan escudo:ctr-expiry
 */
-Artisan::command('escudo:ctr-expiry', function (\App\Modules\CTR\ExpiryAlerts $alerts) {
+Artisan::command('escudo:ctr-expiry', function (ExpiryAlerts $alerts) {
     $this->info('Avisos creados: '.$alerts->run());
 })->purpose('Avisa los documentos y pólizas SCTR de contratistas por vencer o vencidos');
 
@@ -386,8 +414,8 @@ Schedule::command('escudo:ctr-expiry')->dailyAt('07:10')->timezone('America/Lima
 | Webhooks del complemento API: envía los eventos pendientes firmados y reintenta los fallidos.
 | Uso: php artisan escudo:webhooks
 */
-Artisan::command('escudo:webhooks', function (\App\Modules\SUS\Services\AccountsService $accounts) {
-    $this->info('Envíos: '.\App\Modules\API\Webhooks::dispatch($accounts));
+Artisan::command('escudo:webhooks', function (AccountsService $accounts) {
+    $this->info('Envíos: '.Webhooks::dispatch($accounts));
 })->purpose('Envía los webhooks pendientes de las empresas con el complemento API');
 
 Schedule::command('escudo:webhooks')->everyMinute()->withoutOverlapping()->runInBackground()->name('escudo:webhooks');
@@ -397,7 +425,7 @@ Schedule::command('escudo:webhooks')->everyMinute()->withoutOverlapping()->runIn
 | complementarios → recomendaciones con motivo, sin repetir, respetando consentimiento y límite de envíos.
 | Uso: php artisan escudo:aul-recommendations
 */
-Artisan::command('escudo:aul-recommendations', function (\App\Modules\AUL\RecommendationEngine $engine) {
+Artisan::command('escudo:aul-recommendations', function (RecommendationEngine $engine) {
     $this->info('Recomendaciones creadas: '.$engine->run());
 })->purpose('Evalúa las reglas de recomendación de cursos del aula virtual');
 
@@ -406,7 +434,7 @@ Artisan::command('escudo:aul-recommendations', function (\App\Modules\AUL\Recomm
 | M-VTA RN-VTA-22): con consentimiento, con enlace de baja y sin WhatsApp si no está configurado.
 | Uso: php artisan escudo:aul-recommendations-deliver
 */
-Artisan::command('escudo:aul-recommendations-deliver', function (\App\Modules\AUL\RecommendationDelivery $delivery) {
+Artisan::command('escudo:aul-recommendations-deliver', function (RecommendationDelivery $delivery) {
     $n = $delivery->run();
     $this->info("Correos: {$n['email']} · WhatsApp: {$n['whatsapp']}");
 })->purpose('Envía por correo y WhatsApp las recomendaciones de cursos');
@@ -419,7 +447,7 @@ Schedule::command('escudo:aul-recommendations')->dailyAt('06:00')->timezone('Ame
 | Historia de indicadores (M-DSH): guarda cada día el valor de los indicadores de cada empresa por mes y sede.
 | Uso: php artisan escudo:kpi-snapshots
 */
-Artisan::command('escudo:kpi-snapshots', function (\App\Modules\DSH\Services\KpiSnapshots $snapshots) {
+Artisan::command('escudo:kpi-snapshots', function (KpiSnapshots $snapshots) {
     $this->info('Valores guardados: '.$snapshots->run());
 })->purpose('Guarda el valor diario de los indicadores para su historia');
 
@@ -430,7 +458,7 @@ Schedule::command('escudo:kpi-snapshots')->dailyAt('01:30')->timezone('America/L
 | si la persona no tiene otra empresa activa, se cierran sus sesiones abiertas.
 | Uso: php artisan escudo:access-expiry
 */
-Artisan::command('escudo:access-expiry', function (\App\Modules\USR\Services\AccessExpiry $expiry) {
+Artisan::command('escudo:access-expiry', function (AccessExpiry $expiry) {
     $this->info('Accesos vencidos cerrados: '.$expiry->run());
 })->purpose('Cierra los accesos vencidos y sus sesiones');
 
@@ -443,15 +471,25 @@ Schedule::command('escudo:access-expiry')->hourlyAt(5)->timezone('America/Lima')
 | El registro queda anónimo (para las métricas) y eliminado lógicamente (App\Modules\WEB\Services\LeadRetention).
 | Uso: php artisan escudo:web-retention
 */
-Artisan::command('escudo:web-retention', function (\App\Modules\WEB\Services\LeadRetention $retention) {
+Artisan::command('escudo:web-retention', function (LeadRetention $retention) {
     $this->line(json_encode($retention->run(), JSON_UNESCAPED_UNICODE));
 })->purpose('Borra los datos personales de los contactos de la web al pasar el plazo');
+
+/*
+| M-WEB §9: publicaciones programadas. Páginas del sitio «programadas» (se publican solas a su hora) y versiones legales
+| «programadas» (entran en vigencia al llegar su fecha; la anterior pasa a reemplazada).
+| Uso: php artisan escudo:web-scheduled
+*/
+Artisan::command('escudo:web-scheduled', function (LegalDocumentsService $legal) {
+    $this->line(json_encode(['pages' => SitePagesController::runScheduled(), 'legal' => $legal->activateScheduled()]));
+})->purpose('Publica las páginas y versiones legales programadas cuando llega su hora');
+Schedule::command('escudo:web-scheduled')->everyMinute()->withoutOverlapping()->runInBackground()->name('escudo:web-scheduled');
 
 /*
 | M-WEB §10: correos «Reclamo por vencer» (responsable y dueños, `complaint_warning_days` hábiles antes) y «Reclamo vencido
 | sin respuesta» (dueños). Cada aviso queda en el historial de la hoja y no se repite para el mismo plazo.
 */
-Artisan::command('escudo:web-complaint-reminders', function (\App\Modules\WEB\Services\ComplaintsService $complaints) {
+Artisan::command('escudo:web-complaint-reminders', function (ComplaintsService $complaints) {
     $this->info('Avisos de plazo enviados: '.$complaints->sendDeadlineReminders());
 
     return 0;
@@ -468,7 +506,7 @@ Schedule::command('escudo:web-retention')->dailyAt('03:10')->timezone('America/L
 | vencidas. Los registros SST, la historia clínica y la bitácora no se borran aquí (su purga necesita aprobación).
 | Queda en la bitácora qué se borró. Uso: php artisan escudo:retention
 */
-Artisan::command('escudo:retention', function (\App\Core\Support\RetentionPurge $purge) {
+Artisan::command('escudo:retention', function (RetentionPurge $purge) {
     $this->line(json_encode($purge->run(), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 })->purpose('Borra los datos sin obligación de conservarse cuando vence su plazo');
 
@@ -479,7 +517,7 @@ Schedule::command('escudo:retention')->dailyAt('03:20')->timezone('America/Lima'
 | copias y, si está configurado, en el almacenamiento externo. No borra registros: la purga necesita aprobación.
 | Uso: php artisan escudo:audit-archive [--before=AAAA-MM-01]
 */
-Artisan::command('escudo:audit-archive {--before=}', function (\App\Modules\AUD\AuditArchive $archive) {
+Artisan::command('escudo:audit-archive {--before=}', function (AuditArchive $archive) {
     $n = $archive->run($this->option('before') ?: null);
     $this->info("Meses de bitácora archivados: {$n}");
 })->purpose('Archiva cifrada la bitácora que pasó su plazo de retención');
@@ -512,7 +550,7 @@ Artisan::command('escudo:con-domain {domain}', function () {
 | Vigilante del servidor (cada hora): si falta la copia de seguridad de alguna base (más de 26 h), la hace y avisa; si el
 | disco pasa el 85 %, avisa. Uso: php artisan escudo:watch
 */
-Artisan::command('escudo:watch', function (\App\Modules\SUS\Services\SystemWatch $watch) {
+Artisan::command('escudo:watch', function (SystemWatch $watch) {
     $r = $watch->run();
     $this->info("Copia: {$r['backup']} · Disco usado: {$r['disk_used_pct']} %");
 })->purpose('Vigila que la copia de seguridad se haga y que el disco no se llene');

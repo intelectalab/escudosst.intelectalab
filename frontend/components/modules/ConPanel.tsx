@@ -55,6 +55,16 @@ export function ConsultancyPanel({ readOnly = false }: { readOnly?: boolean }) {
   }, []);
   useEffect(load, [load]);
 
+  // SCR-CON-03: el administrador de la consultora deja de gestionar a un cliente (sus datos quedan en la empresa).
+  const unlink = async (c: Company) => {
+    if (!window.confirm(`¿Desvincular a ${c.name}? Tus consultores pierden el acceso y la empresa conserva sus datos.`)) return;
+    try {
+      await api(`/con/clients/${c.company_id}/unlink`, { method: "POST", withCompany: true });
+      setToast(`${c.name} quedó desvinculada de tu consultora.`);
+      load();
+    } catch (e) { setToast((e as ApiError).detail ?? (e as ApiError).title); }
+  };
+
   const rows = useMemo(
     () => (data?.companies ?? []).filter((c) => (!plan || c.plan?.code === plan) && (!consultant || c.consultants.includes(consultant))),
     [data, plan, consultant],
@@ -163,6 +173,10 @@ export function ConsultancyPanel({ readOnly = false }: { readOnly?: boolean }) {
                       <td className="px-4 py-3">
                         <a href={`/imprimir/informe-cliente/${c.company_id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
                           className="whitespace-nowrap text-xs font-semibold text-brand hover:underline">PDF / Excel</a>
+                        {data.consultancy.is_admin && (
+                          <button type="button" className="ml-3 whitespace-nowrap text-xs font-semibold text-bad hover:underline"
+                            onClick={(e) => { e.stopPropagation(); void unlink(c); }} onKeyDown={(e) => e.stopPropagation()}>Desvincular</button>
+                        )}
                       </td>
                     </tr>
                   ))}

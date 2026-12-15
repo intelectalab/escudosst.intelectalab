@@ -121,7 +121,7 @@ function CommitteeTabs({ tab, readOnly }: { tab: "committee" | "meetings"; readO
     <>
       {tab === "committee" ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <Card title={c.name} action={<Chip tone={c.status === "active" ? "ok" : "warn"}>{c.status === "active" ? "Vigente" : "En formación"}</Chip>}>
+          <Card title={c.name} action={<Chip tone={c.status === "active" ? "ok" : "warn"}>{c.status === "active" ? "Vigente" : c.status === "installed" ? "Instalado" : "En formación"}</Chip>}>
             <p className="mb-3 flex items-center gap-2 text-sm">
               <Dot tone={c.term_tone} />
               Mandato del {fmtDate(c.period_start_on)} al {fmtDate(c.period_end_on)}

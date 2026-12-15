@@ -3,7 +3,7 @@
 
 import { Icon } from "@/components/ui/Icon";
 import { topicName } from "@/lib/faq";
-import type { Faq, Testimonial } from "@/lib/site";
+import { assetUrl, type Faq, type Testimonial } from "@/lib/site";
 
 export function FaqList({ faqs, grouped = false }: { faqs: Faq[]; grouped?: boolean }) {
   const groups = grouped ? Array.from(new Set(faqs.map((f) => f.topic))) : [null];
@@ -62,6 +62,11 @@ export function TestimonialCards({ items }: { items: Testimonial[] }) {
               <b className="block text-[var(--site-navy-title)]">{t.author_name}</b>
               <span className="text-[var(--site-text-2)]">{[t.author_role, t.company_name].filter(Boolean).join(" · ")}</span>
             </span>
+            {t.company_logo_file_id && (
+              // RN-WEB-12: el logo de la empresa solo sale con su consentimiento (lo filtra la API).
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={assetUrl(t.company_logo_file_id) ?? ""} alt={t.company_name ?? "Logo de la empresa"} className="h-8 w-auto max-w-[5rem] object-contain" loading="lazy" />
+            )}
             {t.is_example && <span className="rounded-md bg-[#F4B90F]/20 px-2 py-0.5 text-[11px] font-bold uppercase text-[#6b5003]">Ejemplo</span>}
           </footer>
         </li>

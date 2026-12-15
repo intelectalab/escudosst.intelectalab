@@ -12,6 +12,7 @@ import { Chip } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { QrCode } from "@/components/mfa/QrCode";
+import { BrandFooter, BrandLogo, useBrand } from "./FieldReports";
 
 export type Credential = {
   roll_id: string; worker_id: string; full_name: string; document_last4: string | null; position: string | null; site: string | null;
@@ -120,6 +121,7 @@ export function VoteCredentialsModal({ electionId, onClose }: { electionId: stri
 /** Hoja imprimible: una credencial recortable por elector con su QR, nombre y enlace. */
 export function VoteCredentialsSheet({ id }: { id: string }) {
   const { rows, meta, error } = useCredentials(id);
+  const brand = useBrand();
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
   if (error) return <p className="p-8">{error}</p>;
@@ -133,6 +135,7 @@ export function VoteCredentialsSheet({ id }: { id: string }) {
         <button onClick={() => window.print()} className="rounded-lg bg-[#0d3b6e] px-4 py-2 text-sm font-semibold text-white">Imprimir / Guardar PDF</button>
       </div>
       <div className="mx-auto max-w-4xl bg-white p-6 shadow print:max-w-none print:p-0 print:shadow-none">
+        <div className="mb-2 flex justify-center"><BrandLogo brand={brand} /></div>
         <p className="text-center text-base font-bold uppercase">Credenciales de voto · {meta.election.title}</p>
         <p className="mb-4 text-center text-sm">{meta.company.name} · RUC {meta.company.ruc} · Votación hasta el {fmt(meta.election.voting_closes_at)}</p>
         {list.length === 0 ? (
@@ -152,6 +155,7 @@ export function VoteCredentialsSheet({ id }: { id: string }) {
             ))}
           </div>
         )}
+        <div className="mt-4"><BrandFooter brand={brand} /></div>
       </div>
     </div>
   );

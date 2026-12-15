@@ -12,7 +12,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
 import { RichTextEditor, RichTextView } from "@/components/ui/RichTextEditor";
-import { api, ApiError } from "@/lib/api";
+import { api, API_URL, ApiError } from "@/lib/api";
+import { downloadFile } from "@/lib/records";
 import { session } from "@/lib/session";
 
 type Light = "green" | "amber" | "red" | "gray";
@@ -38,6 +39,7 @@ type Detail = Record<string, unknown> & {
   extended_until: string | null;
   max_extension_on: string | null;
   response_text: string | null;
+  answer_file_id: string | null;
   events: { event_type: string; reason: string | null; actor_type: string; actor_name: string | null; occurred_at: string; details: string | null }[];
 };
 
@@ -199,6 +201,7 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
   const [mode, setMode] = useState<null | "extend" | "answer" | "note">(null);
   const [text, setText] = useState("");
   const [until, setUntil] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -213,9 +216,23 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
     setError(null);
     setErrors({});
     try {
-      await api(`/internal/site/complaints/${id}/actions`, { method: "POST", body: { action, ...body } });
+      if (action === "answer" && file) {
+        // SCR-WEB-25: la respuesta con archivo adjunto va como formulario con el archivo.
+        const fd = new FormData();
+        fd.append("action", action);
+        Object.entries(body).forEach(([k, v]) => fd.append(k, String(v ?? "")));
+        fd.append("file", file);
+        const res = await fetch(`${API_URL}/api/v1/internal/site/complaints/${id}/actions`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${session.getToken()}` }, body: fd });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new ApiError(res.status, j.type ?? "error", j.title ?? "Error", j.detail ?? "No se pudo enviar.", j.errors);
+        }
+      } else {
+        await api(`/internal/site/complaints/${id}/actions`, { method: "POST", body: { action, ...body } });
+      }
       setMode(null);
       setText("");
+      setFile(null);
       await reload();
       onDone(msg);
     } catch (e) {
@@ -295,6 +312,11 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
               <div className="rounded-xl bg-ok-soft px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ok">Respuesta enviada</p>
                 <RichTextView value={d.response_text} className="mt-1" />
+                {d.answer_file_id && (
+                  <Button size="sm" variant="ghost" icon="download" className="mt-2" onClick={() => downloadFile(`/internal/site/complaints/${id}/answer-file`, `respuesta-${d.complaint_code}`)}>
+                    Descargar el adjunto de la respuesta
+                  </Button>
+                )}
               </div>
             )}
           </section>
@@ -323,6 +345,11 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
                   <textarea className="input min-h-[120px]" maxLength={6000} value={text} onChange={(e) => setText(e.target.value)} />
                 )}
               </FormField>
+              {mode === "answer" && (
+                <FormField label="Archivo adjunto (opcional)" hint="PDF, PNG o JPG de hasta 5 MB. Va en el correo al consumidor y queda en la hoja." error={errors.file?.[0]}>
+                  <input className="input" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                </FormField>
+              )}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button onClick={() => setMode(null)}>Cancelar</Button>
                 <Button type="submit" variant="primary" icon="check" loading={saving}>

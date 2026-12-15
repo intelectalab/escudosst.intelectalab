@@ -121,7 +121,7 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
   if (error) return <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">{error}</p>;
   if (!list) return <div className="h-48 animate-pulse rounded-xl bg-surface" />;
 
-  const finished = !e || ["results_published", "cancelled", "annulled"].includes(e.status);
+  const finished = !e || ["results_published", "certified", "cancelled", "annulled"].includes(e.status);
   const manage = !!e?.can.manage && !readOnly;
 
   return (
@@ -189,7 +189,11 @@ export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCr
           {e.step === 4 && (
             <p role="status" className="rounded-lg bg-ok-soft px-4 py-3 text-sm text-ok">
               Resultados publicados el {fmtDateTime(e.results_published_at)}. Los elegidos se registraron en el comité con la vigencia del mandato.
+              {e.status === "certified" ? " Acta certificada con firma electrónica." : " Falta certificar el acta: pide las firmas en la pestaña «Firmas» de la elección y luego pulsa «Certificar acta»."}
             </p>
+          )}
+          {e.status === "results_published" && e.can.manage && (
+            <Button variant="secondary" loading={busy === "certify"} onClick={() => act("certify", {}, "Acta de elección certificada")}>Certificar acta</Button>
           )}
 
           {e.can.see_roll && e.step >= 0 && e.step <= 4 && e.roll.total > 0 && (

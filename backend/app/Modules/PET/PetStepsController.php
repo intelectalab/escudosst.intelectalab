@@ -34,6 +34,7 @@ class PetStepsController extends Controller
             'status' => $v->status,
             'steps' => json_decode((string) $v->steps, true) ?: [],
             'required_training_ids' => $this->ids($v->required_training_ids),
+            'required_ppe' => json_decode((string) ($v->required_ppe ?? '[]'), true) ?: [],
             'iperc_row_ids' => $this->ids($v->iperc_row_ids),
             'trainings' => DB::select("select id, title from trainings where deleted_at is null and status <> 'cancelled' order by title limit 300"),
             'iperc_rows' => $rows,
@@ -103,6 +104,7 @@ class PetStepsController extends Controller
             'steps.*.significant' => ['boolean'],
             'required_training_ids' => ['array', 'max:30'], 'required_training_ids.*' => ['uuid'],
             'iperc_row_ids' => ['array', 'max:60'], 'iperc_row_ids.*' => ['uuid'],
+            'required_ppe' => ['array', 'max:40'], 'required_ppe.*' => ['string', 'max:120'],
         ], ['steps.*.step.required' => 'Cada paso necesita su descripción.'], ['steps' => 'pasos']);
         $steps = array_values(array_map(fn ($s) => ['step' => trim($s['step']), 'risk' => trim((string) ($s['risk'] ?? '')), 'control' => trim((string) ($s['control'] ?? '')),
             'significant' => (bool) ($s['significant'] ?? false)], $d['steps']));
@@ -110,8 +112,40 @@ class PetStepsController extends Controller
             json_encode($steps, JSON_UNESCAPED_UNICODE), '{'.implode(',', $d['required_training_ids'] ?? []).'}', '{'.implode(',', $d['iperc_row_ids'] ?? []).'}',
             (string) auth()->id(), $id,
         ]);
+        // SCR-PET-02: el EPP requerido se edita junto con los pasos.
+        if (array_key_exists('required_ppe', $d)) {
+            $ppe = array_values(array_unique(array_filter(array_map(fn ($x) => trim((string) $x), $d['required_ppe']), fn ($x) => $x !== '')));
+            DB::update('update procedure_versions set required_ppe = ?::jsonb where id = ?', [json_encode($ppe, JSON_UNESCAPED_UNICODE), $id]);
+        }
 
         return $this->show($id);
+    }
+
+    /**
+     * M-PET criterio 3 y RN-PET-02: una versión aprobada o vigente no se edita; «editarla» crea una nueva versión en borrador
+     * con su contenido, pasos, EPP, capacitaciones y filas del IPERC. Si ya hay un borrador del mismo PETS, se usa ese.
+     */
+    public function newVersion(string $id): JsonResponse
+    {
+        $this->can('pet.procedure_versions.create');
+        $v = $this->version($id);
+        if ($v->status === 'draft') {
+            return response()->json(['data' => ['id' => $v->id, 'created' => false]]);
+        }
+        $draft = DB::selectOne("select id from procedure_versions where procedure_id = ? and status in ('draft', 'in_review') and deleted_at is null order by version_number desc limit 1", [$v->procedure_id]);
+        if ($draft) {
+            return response()->json(['data' => ['id' => $draft->id, 'created' => false]]);
+        }
+        $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from procedure_versions where procedure_id = ? and deleted_at is null', [$v->procedure_id])->n;
+        $me = (string) auth()->id();
+        $new = DB::selectOne(
+            "insert into procedure_versions (company_id, procedure_id, version_number, content_html, file_id, required_ppe, participants, steps, required_training_ids, iperc_row_ids,
+                    change_summary, status, prepared_by, created_by, updated_by)
+             select company_id, procedure_id, ?, content_html, file_id, required_ppe, participants, steps, required_training_ids, iperc_row_ids,
+                    ?, 'draft', ?, ?, ? from procedure_versions where id = ? returning id",
+            [$n, 'Nueva versión a partir de la versión '.$v->version_number, $me, $me, $me, $id]);
+
+        return response()->json(['data' => ['id' => $new->id, 'created' => true, 'version_number' => $n]], 201);
     }
 
     /** RN-PET-04: cada paso con riesgo significativo tiene su control. Devuelve el mensaje del primero que falte. */

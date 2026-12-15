@@ -13,9 +13,9 @@ import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/lib/api";
 import { PAGE_TYPES, type PageType } from "@/lib/pages";
 
-type Row = { id: string; slug: string; page_type: PageType; title: string; summary: string | null; status: "draft" | "published" | "archived"; has_changes: boolean; published_at: string | null };
+type Row = { id: string; slug: string; page_type: PageType; title: string; summary: string | null; status: "draft" | "in_review" | "scheduled" | "published" | "archived"; has_changes: boolean; published_at: string | null; scheduled_at: string | null };
 
-const STATUS = { draft: ["Borrador", "amber"], published: ["Publicada", "ok"], archived: ["Quitada del sitio", "na"] } as const;
+const STATUS = { draft: ["Borrador", "amber"], in_review: ["En revisión", "brand"], scheduled: ["Programada", "brand"], published: ["Publicada", "ok"], archived: ["Quitada del sitio", "na"] } as const;
 
 export default function PaginasPage() {
   const [rows, setRows] = useState<Row[] | null>(null);

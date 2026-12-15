@@ -52,7 +52,11 @@ export type ModuleMode = "enabled" | "read_only" | "locked" | "disabled_by_compa
 
 export type CompanyDetail = AccountCompany & {
   addons: { code: string; name: string; module_code: string; started_at: string }[];
-  modules: { counts: Record<ModuleMode, number>; items: { code: string; name: string; mode: ModuleMode; source: string }[] };
+  modules: {
+    counts: Record<ModuleMode, number>;
+    items: { code: string; name: string; mode: ModuleMode; source: string }[];
+    all?: { code: string; name: string; mode: ModuleMode; source: string; reason: string | null; valid_until: string | null }[];
+  };
   payments: Payment[];
   admins: { membership_id: string; user_id: string; full_name: string; email: string; status: string; mfa_enabled: boolean; last_login_at: string | null }[];
 };

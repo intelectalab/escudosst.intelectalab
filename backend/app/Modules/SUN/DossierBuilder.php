@@ -5,6 +5,10 @@ namespace App\Modules\SUN;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\FieldOpsRules;
+use App\Modules\REC\Rules\PeopleRules;
+use App\Modules\REG\RegistersController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -192,8 +196,12 @@ class DossierBuilder extends Controller
         $epp = (int) $one("select count(*) as n from ppe_deliveries where deleted_at is null and status <> 'pending_signature' and signature_id is not null and (delivered_at at time zone 'America/Lima')::date between ? and ?", [$from, $to])->n;
         $add('12', "Registro de entrega de EPP en el periodo ({$epp})", 'EPP', 'ppe_deliveries', null, $epp > 0 ? 'included' : 'missing', $epp > 0 ? null : 'No hay entregas de EPP registradas.');
 
-        $insp = (int) $one("select count(*) as n from inspections where deleted_at is null and status in ('completed','closed') and scheduled_on between ? and ?", [$from, $to])->n;
-        $add('13', "Inspecciones internas realizadas ({$insp})", 'INS', 'inspections', null, $insp > 0 ? 'included' : 'missing', $insp > 0 ? null : 'No hay inspecciones realizadas en el periodo.');
+        // M-INS §11: cuentan las realizadas (completadas, firmadas o cerradas) y se informa el estado de sus hallazgos.
+        $insp = (int) $one("select count(*) as n from inspections where deleted_at is null and status in ('completed','signed','closed') and scheduled_on between ? and ?", [$from, $to])->n;
+        $fd = $one("select count(*) as n, count(*) filter (where f.status in ('open','action_assigned')) as open from findings f join inspections i on i.id = f.inspection_id
+                     where f.deleted_at is null and i.deleted_at is null and i.status in ('completed','signed','closed') and i.scheduled_on between ? and ?", [$from, $to]);
+        $add('13', "Inspecciones internas realizadas ({$insp}; hallazgos: {$fd->n}, abiertos: {$fd->open})", 'INS', 'inspections', null, $insp > 0 ? 'included' : 'missing',
+            $insp === 0 ? 'No hay inspecciones realizadas en el periodo.' : ((int) $fd->open > 0 ? "{$fd->open} hallazgo(s) aún sin atender." : null));
 
         $ev = $one("select count(*) as n, count(*) filter (where notification_overdue) as late from event_notifications where deleted_at is null and status <> 'not_required'
                       and deadline_at::date between ? and ?", [$from, $to]);
@@ -213,7 +221,7 @@ class DossierBuilder extends Controller
         // M-SUN §11: cada registro obligatorio de REG entra como su propio punto, con la versión formal (generada o firmada) que
         // cubre el periodo del expediente; su copia congelada es la de esa versión.
         $n = 0;
-        foreach (\App\Modules\REG\RegistersController::TYPES as $type => $name) {
+        foreach (RegistersController::TYPES as $type => $name) {
             $n++;
             $x = $one("select id, status, period_from, period_to from register_exports where deleted_at is null and register_type = ? and status in ('generated', 'pending_signature', 'signed')
                          and period_from <= ?::date and period_to >= ?::date order by (period_from <= ?::date and period_to >= ?::date) desc, coalesce(generated_at, created_at) desc limit 1",
@@ -320,7 +328,7 @@ class DossierBuilder extends Controller
         $bUntrained = 0;
         foreach ($brig as $b) {
             foreach (DB::select("select worker_id, training_id from brigade_members where brigade_id = ? and status = 'active' and deleted_at is null", [$b->id]) as $m) {
-                if (! \App\Modules\REC\Rules\FieldOpsRules::brigadeTrainingValid($m->worker_id, $b->brigade_type, $m->training_id)) {
+                if (! FieldOpsRules::brigadeTrainingValid($m->worker_id, $b->brigade_type, $m->training_id)) {
                     $bUntrained++;
                 }
             }
@@ -362,23 +370,39 @@ class DossierBuilder extends Controller
                 $ris || $workers < $risstMin ? null : 'No consta la entrega del RISST.', $w);
             // M-SUN: el IPERC que corresponde es el del puesto que tuvo en cada tramo del periodo (historial de asignaciones);
             // sin historial, el puesto actual.
-            $held = DB::select("select a.position_id, a.area_id, p.name as position, greatest(a.starts_on, ?::date) as from_on, least(coalesce(a.ends_on, ?::date), ?::date) as to_on
+            $held = DB::select('select a.position_id, a.area_id, p.name as position, greatest(a.starts_on, ?::date) as from_on, least(coalesce(a.ends_on, ?::date), ?::date) as to_on
                                   from worker_assignments a left join positions p on p.id = a.position_id
                                  where a.worker_id = ? and a.is_primary and a.deleted_at is null and a.starts_on <= ?::date and (a.ends_on is null or a.ends_on >= ?::date)
-                                 order by a.starts_on", [$from, $to, $to, $w, $to, $from]);
+                                 order by a.starts_on', [$from, $to, $to, $w, $to, $from]);
             if (! $held) {
                 $held = [(object) ['position_id' => $worker->current_position_id, 'area_id' => $worker->current_area_id, 'position' => null, 'from_on' => null, 'to_on' => null]];
             }
             $mes = fn (?string $d) => $d ? ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'][(int) substr($d, 5, 2) - 1].' '.substr($d, 0, 4) : '';
             foreach ($held as $h) {
-                $ip = $one("select id from iperc_matrices where status in ('active', 'review_required', 'review_overdue') and current_version_id is not null and deleted_at is null and (position_id = ? or (position_id is null and area_id = ?)) limit 1",
-                    [$h->position_id, $h->area_id]);
-                $label = $h->position ? "{$n}: IPERC del puesto {$h->position}".(count($held) > 1 ? ' ('.$mes($h->from_on).' a '.$mes($h->to_on).')' : '') : "{$n}: IPERC de su puesto o área";
-                $add('W6', $label, 'IPC', 'iperc_matrices', $ip?->id, $ip ? 'included' : 'missing', $ip ? null : 'Ese puesto o su área no tiene una matriz IPERC aprobada.', $w);
+                // Criterio 2 / RN-SUN-04: se adjunta la versión del IPERC que regía en ese tramo (aprobada y vigente al fin del tramo),
+                // no la de hoy; sin tramo (sin historial), la vigente al fin del periodo.
+                $at = $h->to_on ?? $to;
+                $ip = $one("select v.id, v.version_number from iperc_matrices m join iperc_versions v on v.iperc_matrix_id = m.id and v.deleted_at is null
+                             where m.deleted_at is null and (m.position_id = ? or (m.position_id is null and m.area_id = ?))
+                               and v.status in ('current', 'obsolete') and coalesce(v.effective_on, v.approved_at::date) <= ?::date
+                               and (v.obsoleted_at is null or (v.obsoleted_at at time zone 'America/Lima')::date >= ?::date)
+                             order by (m.position_id is not null) desc, coalesce(v.effective_on, v.approved_at::date) desc limit 1",
+                    [$h->position_id, $h->area_id, $at, $h->from_on ?? $from]);
+                $label = ($h->position ? "{$n}: IPERC del puesto {$h->position}".(count($held) > 1 ? ' ('.$mes($h->from_on).' a '.$mes($h->to_on).')' : '') : "{$n}: IPERC de su puesto o área")
+                    .($ip ? " · versión {$ip->version_number}" : '');
+                $add('W6', $label, 'IPC', 'iperc_versions', $ip?->id, $ip ? 'included' : 'missing', $ip ? null : 'Ese puesto o su área no tenía una matriz IPERC aprobada en ese periodo.', $w);
             }
-            $cr = $one("select id, status from credentials where worker_id = ? and deleted_at is null and status <> 'revoked' order by issued_at desc nulls last limit 1", [$w]);
+            // M-FOT §11: el fotocheck se evalúa con sus requisitos a la fecha de corte del expediente (fin del periodo, o hoy si
+            // el periodo aún no termina), no con su estado de hoy.
+            $cut = min($to, date('Y-m-d'));
+            $cr = $one("select id, credential_type_id, valid_from, expires_on from credentials where worker_id = ? and deleted_at is null
+                          and (status <> 'revoked' or (revoked_at at time zone 'America/Lima')::date > ?::date) and (issued_at is null or (issued_at at time zone 'America/Lima')::date <= ?::date)
+                        order by issued_at desc nulls last limit 1", [$w, $cut, $cut]);
             if ($cr) {
-                $add('W7', "{$n}: fotocheck SST", 'FOT', 'credentials', $cr->id, in_array($cr->status, ['enabled', 'expiring'], true) ? 'included' : 'expired', in_array($cr->status, ['enabled', 'expiring'], true) ? null : 'El fotocheck no está habilitado.', $w);
+                $ev = PeopleRules::credentialEvaluation($cr->credential_type_id, $w, null, $cr->expires_on ? substr((string) $cr->expires_on, 0, 10) : null, $cut);
+                $ok = $ev['reasons'] === [];
+                $add('W7', "{$n}: fotocheck SST (al ".date('d/m/Y', strtotime($cut)).')', 'FOT', 'credentials', $cr->id, $ok ? 'included' : 'expired',
+                    $ok ? null : 'A la fecha de corte el fotocheck no estaba habilitado: '.implode(', ', array_column($ev['reasons'], 'text')).'.', $w);
             }
             // M-PTR §11: permisos de trabajo de alto riesgo del periodo en los que participó (líder ejecutante o cuadrilla, incluido el vigía).
             $pw = (int) $one("select count(*) as n from work_permits where deleted_at is null and status in ('active', 'closed', 'expired', 'suspended') and valid_from::date between ? and ?
@@ -397,7 +421,7 @@ class DossierBuilder extends Controller
             $add('W10', "{$n}: simulacros en que participó ({$dp})", 'SIM', 'drill_participants', null, $dp > 0 ? 'included' : 'not_applicable',
                 $dp > 0 ? null : 'No registra participación en simulacros en el periodo.', $w);
             // M-SUN §9 (paso 2) y M-SCT: SCTR del periodo, solo si su puesto o su sede exigen SCTR (actividad de riesgo, Anexo 5).
-            $needsSctr = (bool) $one("select (coalesce((select requires_sctr from positions where id = ?), false) or coalesce((select requires_sctr from sites where id = ?), false)) as r",
+            $needsSctr = (bool) $one('select (coalesce((select requires_sctr from positions where id = ?), false) or coalesce((select requires_sctr from sites where id = ?), false)) as r',
                 [$worker->current_position_id, $worker->current_site_id])->r;
             if ($needsSctr) {
                 $cov = $one("select c.id, c.covered_until from sctr_coverages c where c.worker_id = ? and c.deleted_at is null and c.status = 'covered'
@@ -447,9 +471,9 @@ class DossierBuilder extends Controller
                 $snap = [$j, hash('sha256', $j)];
             }
             DB::insert(
-                "insert into dossier_items (company_id, dossier_id, worker_id, section_code, register_type, title, source_module, source_type, source_id, status, gap_description, sort_order,
+                'insert into dossier_items (company_id, dossier_id, worker_id, section_code, register_type, title, source_module, source_type, source_id, status, gap_description, sort_order,
                         exclusion_reason, manual_sort, snapshot, snapshot_hash, frozen_at, dossier_version, is_medical_certificate, approved_by, approved_at, created_by, updated_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, now(), ?, ?, ?, ?, ?, ?)",
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, now(), ?, ?, ?, ?, ?, ?)',
                 [$d->company_id, $dossier, $it['worker_id'], $it['code'], $it['register_type'], mb_substr($it['title'], 0, 300), $it['module'], $it['table'], $it['id'], $excluded ? 'excluded' : $it['status'], $it['gap'],
                     $p && $p->manual_sort ? (int) $p->sort_order : $k + 1, $excluded ? $p->exclusion_reason : null, $p && $p->manual_sort ? 'true' : 'false',
                     $snap[0], $snap[1], $version, $it['medical'] ? 'true' : 'false', $it['approved_by'], $it['approved_at'], $userId, $userId]
@@ -469,8 +493,8 @@ class DossierBuilder extends Controller
     /** Recalcula las brechas del expediente después de revisar un ítem (sin volver a armarlo); el estado no cambia. */
     public static function refreshGaps(string $dossier): void
     {
-        $gaps = DB::select("select section_code as code, title, gap_description as gap from dossier_items where dossier_id = ? and deleted_at is null
-                              and status = any(?::text[]) order by sort_order", [$dossier, '{'.implode(',', self::GAP_STATUSES).'}']);
+        $gaps = DB::select('select section_code as code, title, gap_description as gap from dossier_items where dossier_id = ? and deleted_at is null
+                              and status = any(?::text[]) order by sort_order', [$dossier, '{'.implode(',', self::GAP_STATUSES).'}']);
         DB::update('update inspection_dossiers set gaps = ?::jsonb where id = ?', [json_encode($gaps, JSON_UNESCAPED_UNICODE), $dossier]);
     }
 
@@ -508,7 +532,7 @@ class DossierBuilder extends Controller
         if (! is_array($snap) || isset($snap['item'])) {
             return [];
         }
-        $res = $item->source_type ? (\App\Modules\REC\Registry::data()['resources'][$item->source_type] ?? null) : null;
+        $res = $item->source_type ? (Registry::data()['resources'][$item->source_type] ?? null) : null;
         if (! $res) {
             return [];
         }
@@ -576,7 +600,7 @@ class DossierBuilder extends Controller
      */
     public static function snapshot(?string $table, ?string $id): array
     {
-        if (! $table || ! $id || ! preg_match('/^[a-z_]+$/', $table) || ! \Illuminate\Support\Str::isUuid($id)
+        if (! $table || ! $id || ! preg_match('/^[a-z_]+$/', $table) || ! Str::isUuid($id)
             || ! DB::selectOne("select 1 as ok from information_schema.columns where table_schema = 'public' and table_name = ? and column_name = 'id'", [$table])) {
             return [null, null];
         }

@@ -6,12 +6,15 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\RichText;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Libro de Reclamaciones virtual de EscudoSST (Ley 29571, D.S. 011-2011-PCM; SCR-WEB-17, 18 y 25).
@@ -187,9 +190,9 @@ class ComplaintsService
             ? $this->db()->selectOne('select add_business_days(?::date, ?) as d', [$c->response_due_on, $extDays])->d
             : null;
         $row['events'] = $this->db()->select(
-            "select e.event_type, e.from_status, e.to_status, e.reason, e.details, e.actor_type, e.occurred_at, u.full_name as actor_name
+            'select e.event_type, e.from_status, e.to_status, e.reason, e.details, e.actor_type, e.occurred_at, u.full_name as actor_name
                from complaint_events e left join users u on u.id = e.actor_user_id
-              where e.consumer_complaint_id = ? order by e.occurred_at",
+              where e.consumer_complaint_id = ? order by e.occurred_at',
             [$id]
         );
 
@@ -197,7 +200,8 @@ class ComplaintsService
     }
 
     /** Acción del panel: start | extend | answer | close | note. Responder envía la respuesta al correo del consumidor. */
-    public function act(string $id, array $data, string $actor): void
+    /** @param array{content: string, mime: string, ext: string, size: int, name: string}|null $file adjunto de la respuesta */
+    public function act(string $id, array $data, string $actor, ?array $file = null): void
     {
         $c = $this->db()->selectOne('select id, status, complaint_code, consumer_full_name, consumer_email, complaint_type, response_due_on from consumer_complaints where id = ?', [$id]);
         if (! $c) {
@@ -219,13 +223,27 @@ class ComplaintsService
             throw ValidationException::withMessages(['until' => 'El plazo de respuesta ya venció: la prórroga solo se puede registrar antes del vencimiento.']);
         }
 
-        $this->db()->transaction(function () use ($id, $data, $actor, $action) {
+        // SCR-WEB-25: el adjunto se guarda como archivo privado del sitio y queda fijo en la hoja al responder.
+        $assetId = null;
+        if ($file && $action === 'answer') {
+            $assetId = (string) Str::uuid7();
+            $disk = config('escudo.site_assets_disk', 'local');
+            $path = "private/complaint-answer-{$assetId}.{$file['ext']}";
+            Storage::disk($disk)->put($path, $file['content']);
+            $this->db()->insert('insert into site_assets (id, kind, disk, path, mime_type, size_bytes, original_name, created_by) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                [$assetId, 'report', $disk, $path, $file['mime'], $file['size'], $file['name'], $actor]);
+        }
+
+        $this->db()->transaction(function () use ($id, $data, $actor, $action, $assetId) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actor]);
             try {
                 $this->db()->select('select web_complaint_action(?, ?, ?, ?::date, ?) as r', [
                     $id, $action, $data['text'] ?? null, $data['until'] ?? null, $action === 'answer' ? ($data['channel'] ?? 'email') : null,
                 ]);
-            } catch (\Illuminate\Database\QueryException $e) {
+                if ($assetId) {
+                    $this->db()->update('update consumer_complaints set answer_file_id = ? where id = ?', [$assetId, $id]);
+                }
+            } catch (QueryException $e) {
                 if (str_contains($e->getMessage(), 'antes del vencimiento')) {
                     throw ValidationException::withMessages(['until' => 'El plazo de respuesta ya venció: la prórroga solo se puede registrar antes del vencimiento.']);
                 }
@@ -237,7 +255,7 @@ class ComplaintsService
         });
 
         if ($action === 'answer' && ($data['channel'] ?? 'email') === 'email') {
-            $this->sendResponse($c, $data['text']);
+            $this->sendResponse($c, $data['text'], $file ? [$file['content'], 'respuesta-'.$c->complaint_code.'.'.$file['ext'], $file['mime']] : null);
         }
         // La prórroga se le comunica al consumidor antes de que venza el plazo (D.S. 011-2011-PCM).
         if ($action === 'extend') {
@@ -330,13 +348,13 @@ class ComplaintsService
         try {
             Mail::to($d['consumer_email'])->send(new SiteRequestMail(
                 $first, "Constancia de tu {$type} {$code}",
-                "Registramos tu hoja en el Libro de Reclamaciones de EscudoSST. Guarda este correo: es tu constancia. Te responderemos a este correo.",
+                'Registramos tu hoja en el Libro de Reclamaciones de EscudoSST. Guarda este correo: es tu constancia. Te responderemos a este correo.',
                 $rows, "Detalle: {$d['detail']}\nPedido: {$d['consumer_request']}",
                 'Ver el estado de mi hoja', "{$site}/libro-de-reclamaciones/seguimiento?codigo={$code}"
             ));
             $officer = $this->db()->selectOne('select complaints_officer_email from site_settings where singleton and deleted_at is null')?->complaints_officer_email;
             // Tope por hora contra robots (la hoja igual queda registrada y con su plazo en el panel).
-            if ($officer && \App\Modules\WEB\Services\FormShield::teamAlert('complaint', null)) {
+            if ($officer && FormShield::teamAlert('complaint', null)) {
                 Mail::to($officer)->send(new SiteRequestMail(
                     'equipo', "Nueva hoja del Libro de Reclamaciones: {$code}",
                     "Llegó un {$type} desde el sitio web. El plazo para responder vence el {$due}.",
@@ -366,19 +384,31 @@ class ComplaintsService
         }
     }
 
-    private function sendResponse(object $c, string $text): void
+    private function sendResponse(object $c, string $text, ?array $attachment = null): void
     {
         try {
             Mail::to($this->decrypt($c->consumer_email))->send(new SiteRequestMail(
                 explode(' ', trim((string) $this->decrypt($c->consumer_full_name)))[0],
-                "Respuesta a tu ".mb_strtolower(self::TYPES[$c->complaint_type])." {$c->complaint_code}",
-                $text, [], 'Este correo es la respuesta formal a tu hoja del Libro de Reclamaciones de EscudoSST.',
+                'Respuesta a tu '.mb_strtolower(self::TYPES[$c->complaint_type])." {$c->complaint_code}",
+                $text, [], 'Este correo es la respuesta formal a tu hoja del Libro de Reclamaciones de EscudoSST.'.($attachment ? ' Va con un archivo adjunto.' : ''),
                 // §10: «Correo con enlace de seguimiento». La clave de seguimiento está en la constancia.
-                'Ver el estado de mi hoja', rtrim(config('escudo.frontend_url'), '/')."/libro-de-reclamaciones/seguimiento?codigo={$c->complaint_code}"
+                'Ver el estado de mi hoja', rtrim(config('escudo.frontend_url'), '/')."/libro-de-reclamaciones/seguimiento?codigo={$c->complaint_code}",
+                null, $attachment
             ));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar la respuesta del Libro de Reclamaciones', ['code' => $c->complaint_code, 'error' => $e->getMessage()]);
         }
+    }
+
+    public function answerFile(string $id, string $actor): StreamedResponse
+    {
+        $a = $this->db()->selectOne('select a.disk, a.path, a.mime_type, a.original_name, c.complaint_code from consumer_complaints c join site_assets a on a.id = c.answer_file_id where c.id = ?', [$id]);
+        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+            throw ApiProblem::notFound('La respuesta de esta hoja no tiene adjunto.');
+        }
+
+        return Storage::disk($a->disk)->download($a->path, $a->original_name ?: "respuesta-{$a->complaint_code}", [
+            'Content-Type' => $a->mime_type, 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     // ---------------------------------------------------------------- Apoyo
@@ -398,8 +428,8 @@ class ComplaintsService
     private function param(string $key): ?string
     {
         $v = DB::selectOne(
-            "select value from legal_parameters where company_id is null and key = ? and deleted_at is null
-                and valid_from <= current_date and (valid_to is null or valid_to >= current_date) order by valid_from desc limit 1",
+            'select value from legal_parameters where company_id is null and key = ? and deleted_at is null
+                and valid_from <= current_date and (valid_to is null or valid_to >= current_date) order by valid_from desc limit 1',
             [$key]
         );
 

@@ -1,7 +1,9 @@
 "use client";
 
 // Editor de una página por bloques (SCR-WEB-20): bloques ordenables, vista previa (escritorio o celular), SEO y
-// mensaje de WhatsApp de la página. Guardar = borrador; Publicar = lo que se ve en el sitio.
+// mensaje de WhatsApp de la página. Guardar = borrador; Publicar = lo que se ve en el sitio. Estados (M-WEB §9): borrador →
+// en revisión → programada → publicada → quitada; «Programar» publica sola a la hora elegida. Historial de versiones con
+// «Restaurar» (copia esa versión al borrador).
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -11,6 +13,7 @@ import { PageBlocks } from "@/components/site/PageBlocks";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
+import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
@@ -24,10 +27,13 @@ type Page = {
   title: string;
   summary: string | null;
   blocks: Block[];
-  status: "draft" | "published" | "archived";
+  status: "draft" | "in_review" | "scheduled" | "published" | "archived";
   meta_title: string | null;
   meta_description: string | null;
   noindex: boolean;
+  canonical_url: string | null;
+  og_image_file_id: string | null;
+  scheduled_at: string | null;
   whatsapp_message: string | null;
   sort_order: number;
   version: number;
@@ -35,6 +41,11 @@ type Page = {
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const STATUS: Record<Page["status"], [string, "ok" | "amber" | "na" | "brand"]> = {
+  draft: ["Borrador", "amber"], in_review: ["En revisión", "brand"], scheduled: ["Programada", "brand"], published: ["Publicada", "ok"], archived: ["Quitada del sitio", "na"],
+};
+const fmtDT = (v: string) => new Date(v).toLocaleString("es-PE", { timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+type Version = { version_number: number; published_at: string; published_by: string | null; title: string; blocks: number };
 
 export default function EditPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +56,10 @@ export default function EditPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [when, setWhen] = useState("");
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  const [pickingOg, setPickingOg] = useState(false);
 
   const load = useCallback(() => api<{ data: Page }>(`/internal/site/pages/${id}`).then((r) => setP(r.data)), [id]);
   useEffect(() => {
@@ -73,7 +88,7 @@ export default function EditPage() {
     try {
       const r = await api<{ data: { version: number } }>(`/internal/site/pages/${id}`, {
         method: "PATCH",
-        body: { slug: p.slug, title: p.title, summary: p.summary, blocks: p.blocks, meta_title: p.meta_title, meta_description: p.meta_description, noindex: p.noindex, whatsapp_message: p.whatsapp_message, sort_order: p.sort_order, version: p.version },
+        body: { slug: p.slug, title: p.title, summary: p.summary, blocks: p.blocks, meta_title: p.meta_title, meta_description: p.meta_description, noindex: p.noindex, canonical_url: p.canonical_url, og_image_file_id: p.og_image_file_id, whatsapp_message: p.whatsapp_message, sort_order: p.sort_order, version: p.version },
       });
       setP((x) => (x ? { ...x, version: r.data.version } : x));
       setDirty(false);
@@ -89,18 +104,47 @@ export default function EditPage() {
     }
   }
 
-  async function act(action: "publish" | "archive") {
-    if (action === "publish" && dirty && !(await save())) return;
+  async function act(action: "publish" | "archive" | "review" | "schedule" | "unschedule") {
+    if (["publish", "review", "schedule"].includes(action) && dirty && !(await save())) return;
     setBusy(action);
     try {
-      await api(`/internal/site/pages/${id}/${action}`, { method: "POST" });
+      await api(`/internal/site/pages/${id}/${action}`, { method: "POST", body: action === "schedule" ? { at: when } : undefined });
       await load();
-      setToast({ text: action === "publish" ? "Publicada. El sitio la muestra en menos de un minuto." : "Se quitó del sitio. Puedes volver a publicarla cuando quieras.", tone: "ok" });
+      setScheduling(false);
+      if (versions) loadVersions();
+      const done: Record<typeof action, string> = {
+        publish: "Publicada. El sitio la muestra en menos de un minuto.",
+        archive: "Se quitó del sitio. Puedes volver a publicarla cuando quieras.",
+        review: "Enviada a revisión. El dueño de la plataforma la publica o la programa.",
+        schedule: "Programada: se publicará sola en la fecha y hora elegidas.",
+        unschedule: "Se quitó la programación.",
+      };
+      setToast({ text: done[action], tone: "ok" });
     } catch (e) {
       if (e instanceof ApiError) {
         setErrors(e.errors ?? {});
         setToast({ text: e.message, tone: "bad" });
       }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadVersions() {
+    const r = await api<{ data: Version[] }>(`/internal/site/pages/${id}/versions`);
+    setVersions(r.data);
+  }
+
+  async function restore(n: number) {
+    if (dirty && !window.confirm("Tienes cambios sin guardar: se reemplazarán por la versión elegida. ¿Continuar?")) return;
+    setBusy(`restore-${n}`);
+    try {
+      await api(`/internal/site/pages/${id}/versions/${n}/restore`, { method: "POST" });
+      await load();
+      setDirty(false);
+      setToast({ text: `Se copió la versión ${n} al borrador. Revísala y publícala para que se vea en el sitio.`, tone: "ok" });
+    } catch (e) {
+      if (e instanceof ApiError) setToast({ text: e.message, tone: "bad" });
     } finally {
       setBusy(null);
     }
@@ -116,9 +160,8 @@ export default function EditPage() {
 
       <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-sm backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone={p.status === "published" ? "ok" : p.status === "draft" ? "amber" : "na"} dot>
-            {p.status === "published" ? "Publicada" : p.status === "draft" ? "Borrador" : "Quitada del sitio"}
-          </Chip>
+          <Chip tone={STATUS[p.status][1]} dot>{STATUS[p.status][0]}</Chip>
+          {p.scheduled_at && <Chip tone="brand">Se publica el {fmtDT(p.scheduled_at)}</Chip>}
           {dirty && <Chip tone="amber">Sin guardar</Chip>}
           <div className="flex rounded-lg bg-bg p-1" role="tablist">
             {(
@@ -148,6 +191,22 @@ export default function EditPage() {
           <Button variant="secondary" icon="check" loading={busy === "save"} disabled={!dirty} onClick={save}>
             Guardar borrador
           </Button>
+          {(p.status === "draft" || p.status === "archived") && (
+            <Button variant="secondary" loading={busy === "review"} onClick={() => act("review")}>
+              Enviar a revisión
+            </Button>
+          )}
+          {p.scheduled_at ? (
+            <Button variant="ghost" loading={busy === "unschedule"} onClick={() => act("unschedule")}>
+              Quitar programación
+            </Button>
+          ) : (
+            p.status !== "archived" && (
+              <Button variant="secondary" icon="clock" onClick={() => setScheduling(true)}>
+                Programar
+              </Button>
+            )
+          )}
           <Button variant="primary" icon="globe" loading={busy === "publish"} onClick={() => act("publish")}>
             {p.status === "published" ? "Publicar cambios" : "Publicar"}
           </Button>
@@ -217,6 +276,45 @@ export default function EditPage() {
                 <p className="line-clamp-2 text-xs text-[#545454]">{p.meta_description || p.summary}</p>
               </div>
               <SwitchRow label="Ocultar de Google" hint="La página se ve, pero Google no la muestra en búsquedas." checked={p.noindex} onChange={(v) => set("noindex", v)} />
+              <FormField label="URL canónica (opcional)" hint="Si esta página repite el contenido de otra, escribe la dirección principal (https://… o /…). Vacía: su propia dirección." error={err("canonical_url")}>
+                <input className="input font-mono text-sm" maxLength={300} value={p.canonical_url ?? ""} onChange={(e) => set("canonical_url", e.target.value.trim() || null)} placeholder={`/${p.slug}`} />
+              </FormField>
+              <FormField label="Imagen al compartir en redes (Open Graph)" error={err("og_image_file_id")}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="h-16 w-28 shrink-0 overflow-hidden rounded-lg border border-line bg-bg">
+                    {p.og_image_file_id ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={assetUrl(p.og_image_file_id) ?? ""} alt="Imagen para redes" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="grid h-full place-items-center text-xs text-muted">Sin imagen</span>
+                    )}
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="soft" onClick={() => setPickingOg(true)}>{p.og_image_file_id ? "Cambiar" : "Elegir de la biblioteca"}</Button>
+                    {p.og_image_file_id && <Button size="sm" variant="ghost" onClick={() => set("og_image_file_id", null)}>Quitar</Button>}
+                  </span>
+                </div>
+              </FormField>
+            </section>
+            <section className="form-section space-y-3">
+              <h3 className="font-display text-[15px] font-semibold">Historial de versiones</h3>
+              {versions === null ? (
+                <Button size="sm" variant="soft" icon="history" onClick={loadVersions}>Ver versiones publicadas</Button>
+              ) : versions.length === 0 ? (
+                <p className="text-sm text-muted">Aún no se ha publicado ninguna versión.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {versions.map((v) => (
+                    <li key={v.version_number} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+                      <span className="min-w-0">
+                        <b>Versión {v.version_number}</b>
+                        <span className="block truncate text-xs text-muted">{fmtDT(v.published_at)}{v.published_by ? ` · ${v.published_by}` : " · programada"} · {v.blocks} bloque(s)</span>
+                      </span>
+                      <Button size="sm" variant="ghost" loading={busy === `restore-${v.version_number}`} onClick={() => restore(v.version_number)}>Restaurar</Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
             <section className="form-section space-y-3">
               <h3 className="font-display text-[15px] font-semibold">WhatsApp de esta página</h3>
@@ -233,6 +331,25 @@ export default function EditPage() {
         </Link>
       </p>
       {toast && <Toast message={toast.text} tone={toast.tone} onClose={() => setToast(null)} />}
+      {scheduling && (
+        <Modal title="Programar la publicación" onClose={() => setScheduling(false)}>
+          <div className="space-y-4">
+            <p className="text-sm text-muted">
+              {p.status === "published" ? "La versión actual sigue en el sitio hasta esa hora; luego se publica lo que tengas guardado en el borrador." : "La página se publicará sola en la fecha y hora elegidas (hora de Lima)."}
+            </p>
+            <FormField label="Fecha y hora" error={err("at")}>
+              <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
+            </FormField>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setScheduling(false)}>Cancelar</Button>
+              <Button variant="primary" icon="clock" disabled={!when} loading={busy === "schedule"} onClick={() => act("schedule")}>Programar</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {pickingOg && (
+        <MediaPicker kind="image" onClose={() => setPickingOg(false)} onPick={([m]) => { setPickingOg(false); set("og_image_file_id", m.file_id); }} />
+      )}
     </div>
   );
 }

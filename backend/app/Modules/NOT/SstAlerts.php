@@ -60,10 +60,28 @@ final class SstAlerts
             $db->update("update document_versions set status = 'obsolete', obsoleted_at = now(), effective_until = coalesce(effective_until, (now() at time zone 'America/Lima')::date), updated_at = now()
                           where document_id = ? and id <> ? and status = 'current'", [$v->document_id, $v->id]);
             $db->update("update document_versions set status = 'current', updated_at = now() where id = ?", [$v->id]);
-            $db->update("update documents set current_version_id = ?, status = case when status = 'draft' then 'active' else status end, updated_at = now() where id = ?", [$v->id, $v->document_id]);
+            $db->update("update documents set current_version_id = ?, status = case when status in ('draft', 'review_overdue') then 'active' else status end, updated_at = now() where id = ?", [$v->id, $v->document_id]);
             $db->update("update documents d set next_review_on = ((now() at time zone 'America/Lima')::date + make_interval(months => coalesce(c.default_validity_months, c.review_period_months)))::date
                           from document_categories c where d.id = ? and c.id = d.category_id and coalesce(c.default_validity_months, c.review_period_months) is not null", [$v->document_id]);
         }
+        // M-POL criterio 3: la política aprobada pasa sola a vigente en su fecha de vigencia (la anterior queda obsoleta) y nace su
+        // campaña de cargos (RN-POL-04). Sin fecha de vigencia se publica a mano.
+        foreach ($db->select("select id from sst_policies where status = 'approved' and effective_on is not null and effective_on <= (now() at time zone 'America/Lima')::date
+                               and deleted_at is null order by effective_on, approved_at") as $p) {
+            $db->update("update sst_policies set status = 'obsolete', obsoleted_at = now(), updated_at = now() where id <> ? and status in ('current', 'review_required') and deleted_at is null", [$p->id]);
+            $db->update("update sst_policies set status = 'current', published_at = now(), updated_at = now() where id = ?", [$p->id]);
+            AckCampaigns::policyPublished($p->id);
+        }
+        // M-NOT §9: el aviso programado pasa a «enviado» al llegar su hora (el disparador hace el resto).
+        $db->update("update notifications set status = 'sent' where status = 'pending' and deleted_at is null and coalesce(scheduled_for, created_at) <= now()");
+        // M-AUL §9: la matrícula sin terminar pasa a «vencida» al pasar su fecha de acceso.
+        $db->update("update course_enrollments set status = 'expired', updated_at = now() where status in ('enrolled', 'in_progress') and deleted_at is null
+                      and access_until is not null and access_until < now()");
+        // M-DOC §9: el documento vigente con su revisión vencida pasa solo a «revisión vencida» y vuelve a «vigente» al renovarse la fecha.
+        $db->update("update documents set status = 'review_overdue', updated_at = now() where status = 'active' and deleted_at is null
+                      and next_review_on < (now() at time zone 'America/Lima')::date");
+        $db->update("update documents set status = 'active', updated_at = now() where status = 'review_overdue' and deleted_at is null
+                      and (next_review_on is null or next_review_on >= (now() at time zone 'America/Lima')::date)");
         // M-ACC §9: una notificación obligatoria pendiente pasa a «vencida» al pasar su plazo (queda marcada fuera de plazo).
         $db->update("update event_notifications set status = 'overdue', notification_overdue = true, updated_at = now()
                       where status = 'pending' and deadline_at < now() and deleted_at is null");
@@ -127,7 +145,7 @@ final class SstAlerts
         // M-EPP §9 / RN-EPP-01: la entrega cuya fecha de reposición pasó queda «para reponer».
         $db->update("update ppe_deliveries set status = 'due_for_replacement', updated_at = now() where status = 'delivered' and deleted_at is null and expires_on < (now() at time zone 'America/Lima')::date");
         // M-COM RN-COM-07: el comité o supervisor cuyo mandato pasó su fecha de fin queda «terminado» (vencido).
-        $db->update("update committees set status = 'ended', updated_at = now() where deleted_at is null and status = 'active' and period_end_on < (now() at time zone 'America/Lima')::date");
+        $db->update("update committees set status = 'expired', updated_at = now() where deleted_at is null and status in ('installed', 'active') and period_end_on < (now() at time zone 'America/Lima')::date");
         // M-PLA §9 / RN-PLA-08: el plan vigente pasa a «cerrado» al terminar su año y se genera su informe de cumplimiento
         // (lo mismo que «Cerrar el año» a mano; closed_by queda vacío porque lo cierra el sistema).
         foreach ($db->select("update annual_plans set status = 'closed', closed_at = now(), closed_by = null, updated_at = now()
@@ -370,11 +388,11 @@ final class SstAlerts
                       where deleted_at is null and status in ('open','in_progress') and due_on between current_date and current_date + ".self::days('action_due_notice_days', 3),
                 'acr.due_soon', 'normal', 'Acción correctiva por vencer', fn ($r) => "{$r->ref} · {$r->name} vence el ".date('d/m/Y', strtotime($r->due)).'.', '/m/acr?t=corrective_actions&open=', [], false],
             // M-ACC §10: notificación obligatoria por vencer (notify_warning_hours antes) → responsable del evento y Jefe SST.
-            ['ACC', "select n.id, e.code as ref, e.description as name, e.reporter_user_id as owner, n.deadline_at as due, 'deadline' as kind from event_notifications n join sst_events e on e.id = n.event_id
+            ['ACC', "select n.id, e.code as ref, e.description as name, coalesce(n.responsible_user_id, e.reporter_user_id) as owner, n.deadline_at as due, 'deadline' as kind from event_notifications n join sst_events e on e.id = n.event_id
                       where n.deleted_at is null and n.status = 'pending' and n.deadline_at between now() and now() + make_interval(hours => ".self::days('notify_warning_hours', 24).')',
                 'acc.notification', 'critical', 'Notificación obligatoria por vencer', fn ($r) => "El evento {$r->ref} debe notificarse antes del ".date('d/m/Y H:i', strtotime($r->due)).'.', '/m/acc?t=event_notifications&open=', ['sst_manager'], false],
             // M-ACC §10: notificación vencida → Jefe SST y gerencia, al vencer.
-            ['ACC', "select n.id, e.code as ref, e.description as name, null as owner, n.deadline_at as due, 'overdue' as kind from event_notifications n join sst_events e on e.id = n.event_id
+            ['ACC', "select n.id, e.code as ref, e.description as name, n.responsible_user_id as owner, n.deadline_at as due, 'overdue' as kind from event_notifications n join sst_events e on e.id = n.event_id
                       where n.deleted_at is null and n.status = 'overdue' and n.notified_at is null",
                 'acc.notification_overdue', 'critical', 'Notificación obligatoria vencida', fn ($r) => "Venció el plazo para notificar el evento {$r->ref} (".date('d/m/Y H:i', strtotime($r->due)).'): notifícalo cuanto antes.', '/m/acc?t=event_notifications&open=', ['sst_manager', 'management'], false],
             ['IPC', "select id, code as ref, title as name, null as owner, next_review_on as due, 'review' as kind from iperc_matrices
@@ -639,12 +657,18 @@ final class SstAlerts
                       where d.deleted_at is null and d.status in ('valid', 'expiring') and d.expires_on between current_date and current_date + ".self::days('worker_doc_notice_days', 30),
                 'trb.doc_expiring', 'normal', 'Documento del legajo por vencer', fn ($r) => "«{$r->name}» de {$r->ref} vence el ".date('d/m/Y', strtotime($r->due)).'.', '/m/trb?t=worker_documents&open=', ['sst_manager', 'hr'], false],
             // M-AUI §10: auditoría externa legal pendiente (external_audit_notice_days antes de cumplirse external_audit_years) → Jefe SST y gerencia.
-            ['AUI', "select a.id, a.code as ref, '' as name, null as owner, (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date as due, 'external' as kind
+            ['AUI', "select a.id, a.code as ref, '' as name, null as owner, (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2)."))::date as due, 'external' as kind, null as link
                        from (select distinct on (company_id) * from audits where deleted_at is null and audit_type = 'legal_mandatory' and status in ('report_pending', 'closed')
                               order by company_id, coalesce(ends_on, starts_on) desc) a
                       where (coalesce(a.ends_on, a.starts_on) + make_interval(years => ".self::days('external_audit_years', 2).'))::date <= current_date + '.self::days('external_audit_notice_days', 60)."
-                        and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status in ('planned', 'in_progress'))",
-                'aui.external_due', 'normal', 'Auditoría externa legal pendiente', fn ($r) => 'Toca la auditoría externa legal del SG-SST antes del '.date('d/m/Y', strtotime($r->due)).': prográmala.', '/m/aui?t=audits&open=', ['sst_manager', 'management'], true],
+                        and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status in ('planned', 'in_progress'))
+                     union all
+                     select c.id, 'none' as ref, '' as name, null as owner, current_date as due, 'external' as kind, '/m/aui?t=audits' as link from companies c
+                      where c.id = nullif(current_setting('app.company_id', true), '')::uuid
+                        and not exists (select 1 from audits x where x.deleted_at is null and x.audit_type = 'legal_mandatory' and x.status <> 'cancelled')",
+                'aui.external_due', 'normal', 'Auditoría externa legal pendiente', fn ($r) => $r->ref === 'none'
+                    ? 'No hay ninguna auditoría externa legal del SG-SST registrada: prográmala.'
+                    : 'Toca la auditoría externa legal del SG-SST antes del '.date('d/m/Y', strtotime($r->due)).': prográmala.', '/m/aui?t=audits&open=', ['sst_manager', 'management'], true],
             // M-SUN §10: autodiagnóstico periódico cada self_diagnostic_days → Jefe SST.
             ['SUN', "select c.id, coalesce(to_char(max(d.diagnostic_on), 'DD/MM/YYYY'), 'nunca') as ref, '' as name, coalesce(max(d.diagnostic_on)::text, 'none') as dk, null as owner, current_date as due, 'self' as kind
                        from companies c left join self_diagnostics d on d.status = 'completed' and d.deleted_at is null
@@ -983,11 +1007,16 @@ final class SstAlerts
                 }
                 // Al trabajador (en su app y por WhatsApp si lo aceptó), con un texto pensado para él.
                 if (isset($r->worker) && $r->worker) {
-                    $created += $db->affectingStatement(
+                    $new = $db->affectingStatement(
                         'insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, recipient_worker_id, title, body, link, priority, due_at, dedupe_key)
                          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing',
                         [$company, $event, $module, $r->id, $workerUser, $r->worker, $title, mb_substr($workerBody($r), 0, 500), ! empty($r->worker_link) ? $r->worker_link : '/mi', $priority, $r->due, $dedupe.':w:'.$r->worker]
                     );
+                    $created += $new;
+                    // M-SIM §10: el brigadista sin usuario (sin resumen diario) recibe el aviso del simulacro también por correo, si lo tiene registrado.
+                    if ($new && ! $workerUser && $event === 'sim.upcoming') {
+                        $this->workerEmail($db, $company, (string) $r->worker, $title, $workerBody($r));
+                    }
                 }
             }
         }
@@ -1012,6 +1041,23 @@ final class SstAlerts
      * avisos de la campana sin leer que aún no salieron por correo; también a quien eligió «resumen diario» en sus
      * preferencias. Respeta el correo desactivado (para todo o por módulo) y deja constancia en notification_deliveries.
      */
+    /** Correo directo a un trabajador sin usuario (a su correo personal registrado), con la marca de la empresa. */
+    private function workerEmail(ConnectionInterface $db, string $company, string $workerId, string $title, string $body): void
+    {
+        $w = $db->selectOne("select full_name, personal_email from workers where id = ? and deleted_at is null and coalesce(personal_email, '') <> ''", [$workerId]);
+        if (! $w || ! filter_var($w->personal_email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+        try {
+            $companyName = (string) ($db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? '');
+            MailBrand::use($company);
+            Mail::to($w->personal_email)->send(new AlertMail(explode(' ', (string) $w->full_name)[0], $companyName, $title, $body,
+                rtrim((string) config('escudo.frontend_url'), '/').'/mi', 'normal'));
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
     private function email(ConnectionInterface $db, string $company): void
     {
         $rows = $db->select(
