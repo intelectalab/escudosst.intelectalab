@@ -2,6 +2,8 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Auth\Permissions;
+use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -32,7 +34,20 @@ class PlanningRules extends RecordRules
         if (array_key_exists('policy_id', $values) && DB::selectOne('select status from sst_policies where id = ?', [$policy])?->status !== 'current') {
             $this->fail('policy_id', 'El objetivo se liga a la política vigente, no a un borrador ni a una versión anterior.');
         }
-        if (($values['status'] ?? null) === 'active') {
+        // M-POL §9: draft → approved (gerencia, pol.sst_objectives.approve) → active («En curso»). Quien solo aprueba no edita el objetivo.
+        $to = $values['status'] ?? null;
+        $from = $current?->status;
+        if ($op === 'update' && ! in_array('pol.sst_objectives.update', Permissions::effective(), true)
+            && (array_diff(array_keys($values), ['status']) || ! in_array($to, ['approved', 'draft'], true) || $from !== 'draft' && $to !== 'draft')) {
+            $this->fail('status', 'Tu rol solo aprueba el objetivo o lo devuelve a borrador; los datos los edita el área de SST.');
+        }
+        if ($to === 'active' && $from !== 'active' && ! in_array($from, ['approved', 'achieved', 'not_achieved'], true)) {
+            $this->fail('status', 'El objetivo pasa a «En curso» después de que la gerencia lo aprueba.');
+        }
+        if ($to === 'approved' && $from !== 'approved' && $from !== 'draft' && $from !== null) {
+            $this->fail('status', 'Solo se aprueba un objetivo en borrador.');
+        }
+        if ($to === 'active') {
             if ($this->value($values, $current, 'target_value') === null) {
                 $this->fail('target_value', 'Para activar el objetivo indica su meta (valor).');
             }
@@ -46,7 +61,7 @@ class PlanningRules extends RecordRules
     {
         $to = $values['status'] ?? null;
         if ($to === 'accepted_risk' && ($current?->status !== 'accepted_risk')) {
-            $role = app(\App\Core\Tenancy\CompanyContext::class)->roleCode;
+            $role = app(CompanyContext::class)->roleCode;
             if (! in_array($role, ['management', 'account_admin'], true)) {
                 $this->fail('status', 'Aceptar una brecha como riesgo lo decide la gerencia.');
             }

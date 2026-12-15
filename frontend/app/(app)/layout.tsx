@@ -107,7 +107,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // Trabajador (docs/07 §5.2): su inicio es la app del trabajador (/mi), sin el menú de gestión. Solo su cuenta queda aquí.
   const workerOnly = state?.company.role.code === "worker";
   useEffect(() => {
-    if (workerOnly && !pathname.startsWith("/cuenta")) router.replace("/mi");
+    // M-EQE §4: el QR de un equipo de emergencia abre su reporte en la app del trabajador.
+    const eq = pathname.match(/^\/m\/eqe\/revisar\/([0-9a-f-]{36})/);
+    if (workerOnly && !pathname.startsWith("/cuenta")) router.replace(eq ? `/mi/equipo/${eq[1]}` : "/mi");
   }, [workerOnly, pathname, router]);
 
   function leaveSupport() {

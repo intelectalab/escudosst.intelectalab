@@ -8,6 +8,7 @@ import { useApp } from "@/components/AppContext";
 import { MySignature } from "@/components/addons/SignaturePad";
 import { NotificationPrefs } from "@/components/NotificationPrefs";
 import { LegalHistory } from "@/components/legal/LegalHistory";
+import { MyTestimonial } from "@/components/legal/MyTestimonial";
 
 export default function CuentaPage() {
   const { user, company } = useApp();
@@ -22,6 +23,7 @@ export default function CuentaPage() {
       </div>
       <NotificationPrefs />
       <LegalHistory />
+      {company.role.code === "account_admin" && <MyTestimonial />}
     </div>
   );
 }

@@ -33,6 +33,9 @@ it('el objetivo se liga a la política vigente y se activa con su meta', functio
         return;
     }
     $id = $r->assertCreated()->assertJsonPath('data.policy_id', $current->id)->json('data.id');
+    // M-POL §9: pasa a «En curso» después de que la gerencia lo aprueba (RolePermissionsGroupTest prueba la aprobación).
+    $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active', 'target_value' => 20, 'unit' => '%'], $this->h)->assertStatus(422)->assertJsonValidationErrors('status');
+    DB::update("update sst_objectives set status = 'approved' where id = ?", [$id]);
     $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active'], $this->h)->assertStatus(422)->assertJsonValidationErrors('target_value');
     $this->patchJson("/api/v1/records/POL/sst_objectives/{$id}", ['status' => 'active', 'target_value' => 20, 'unit' => '%'], $this->h)->assertOk();
 });

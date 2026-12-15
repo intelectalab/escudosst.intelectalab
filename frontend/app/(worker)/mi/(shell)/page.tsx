@@ -37,6 +37,7 @@ export default function WorkerHomePage() {
         {m.MAP && <BigCard href="/mi/mapa" icon="map" title="Mapa de riesgos" line="El mapa de tu sede: toca un pictograma para ver el riesgo" />}
         {(m.ACT || m.ACC) && <BigCard href="/mi/reportar" icon="megaphone" title="Reportar" tone="amber" line={m.ACC ? "Acto o condición insegura, incidente o accidente, con foto" : "Acto o condición insegura, con foto"} />}
         {m.PTR && <BigCard href="/mi/petar" icon="shield" title="Mis permisos de trabajo" line="Los PETAR vigentes en los que estás autorizado" />}
+        {m.SIM && <BigCard href="/mi/simulacros" icon="alert" title="Simulacros y mi brigada" line="Confirma tu participación y mira tu brigada de emergencia" />}
         {m.ACR && <BigCard href="/mi/acciones" icon="checklist" title="Mis acciones" line="Las acciones a tu cargo y su evidencia con la cámara" />}
         {(m.CAP || m.AUL) && (
           <BigCard href="/mi/capacitaciones" icon="graduation" title={m.AUL ? "Mis capacitaciones y cursos" : "Mis capacitaciones"}

@@ -19,6 +19,7 @@ use App\Modules\WEB\Http\Controllers\LeadsController;
 use App\Modules\WEB\Http\Controllers\LegalAcceptanceController;
 use App\Modules\WEB\Http\Controllers\LegalDocumentsController;
 use App\Modules\WEB\Http\Controllers\MediaController;
+use App\Modules\WEB\Http\Controllers\MyTestimonialController;
 use App\Modules\WEB\Http\Controllers\NewsletterController;
 use App\Modules\WEB\Http\Controllers\PartnersController;
 use App\Modules\WEB\Http\Controllers\PopupsController;
@@ -371,3 +372,8 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 // WEB-14: historial de aceptaciones (las propias y, para el administrador de cuenta, las de su cuenta).
 Route::middleware(['auth:sanctum', 'company'])->get('me/legal-acceptances', [LegalAcceptanceController::class, 'history']);
+// M-WEB §4: el administrador de cuenta envía un testimonio de su empresa con consentimiento (queda pendiente del Dueño).
+Route::middleware(['auth:sanctum', 'company'])->group(function () {
+    Route::get('me/testimonials', [MyTestimonialController::class, 'index']);
+    Route::post('me/testimonials', [MyTestimonialController::class, 'store'])->middleware('throttle:10,1');
+});

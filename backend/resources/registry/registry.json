@@ -3860,8 +3860,12 @@
        "label": "Borrador"
       },
       {
+       "value": "approved",
+       "label": "Aprobado"
+      },
+      {
        "value": "active",
-       "label": "Activo"
+       "label": "En curso"
       },
       {
        "value": "achieved",

@@ -65,6 +65,9 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('me/worker')->group(funct
     Route::get('reports', [WorkerSelfController::class, 'reports']);
     Route::get('actions', [WorkerSelfController::class, 'actions']);
     Route::get('accesses', [WorkerSelfController::class, 'accesses']);
+    Route::get('emergency', [WorkerSelfController::class, 'emergency']);
+    Route::get('equipment/{id}', [WorkerSelfController::class, 'equipment'])->whereUuid('id');
+    Route::post('equipment/{id}/report', [WorkerSelfController::class, 'equipmentReport'])->whereUuid('id')->middleware('throttle:20,1');
     Route::post('actions/{id}/evidence', [WorkerSelfController::class, 'actionEvidence'])->whereUuid('id')->middleware('throttle:30,1');
     Route::get('health', [WorkerHealthController::class, 'summary']);
     Route::post('health/reauth', [WorkerHealthController::class, 'reauth'])->middleware('throttle:10,1');

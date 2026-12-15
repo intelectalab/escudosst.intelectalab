@@ -266,7 +266,17 @@ try {
     check('P18 La sesión de la web va en cookie HttpOnly con token CSRF', in_array(App\Core\Http\Middleware\SessionCookie::class, app(Illuminate\Contracts\Http\Kernel::class)->getMiddlewareGroups()['api'] ?? [], true));
     check('P18 La API acepta la cookie solo desde el dominio de la app', (bool) config('cors.supports_credentials') && ! in_array('*', (array) config('cors.allowed_origins'), true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P19...).
+    // ------------------------------------------------ P19: permisos por rol según las fichas (M-POL, M-SIM, M-EQE, M-WEB).
+    $platformDb = DB::connection('platform');
+    check('P19 La gerencia tiene el permiso de aprobar objetivos SST', (bool) $platformDb->selectOne("select 1 as ok from role_permissions rp join roles r on r.id = rp.role_id
+        join permissions p on p.id = rp.permission_id where r.account_id is null and r.code = 'management' and p.code = 'pol.sst_objectives.approve'"));
+    check('P19 El objetivo SST tiene el estado «Aprobado»', str_contains((string) DB::selectOne("select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'sst_objectives_status_check'")?->d, 'approved'));
+    $routes = collect(app('router')->getRoutes()->getRoutes())->map(fn ($r) => $r->uri())->all();
+    check('P19 App del trabajador: simulacros y mi brigada', in_array('api/v1/me/worker/emergency', $routes, true));
+    check('P19 App del trabajador: reportar un equipo dañado por QR', in_array('api/v1/me/worker/equipment/{id}/report', $routes, true));
+    check('P19 El administrador de cuenta envía el testimonio de su empresa', in_array('api/v1/me/testimonials', $routes, true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P20...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

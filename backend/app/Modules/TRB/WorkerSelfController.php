@@ -2,10 +2,12 @@
 
 namespace App\Modules\TRB;
 
+use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\ACR\AutoAction;
 use App\Modules\ACT\ReportPointController;
 use App\Modules\FIR\SignatureController;
 use App\Modules\FIR\SignatureImages;
@@ -43,7 +45,7 @@ use Illuminate\Support\Str;
  */
 class WorkerSelfController extends Controller
 {
-    private const KINDS = ['signature', 'document', 'risst', 'ppe', 'talk', 'ats', 'iperc'];
+    private const KINDS = ['signature', 'document', 'risst', 'ppe', 'talk', 'ats', 'iperc', 'drill'];
 
     public function home(): JsonResponse
     {
@@ -51,7 +53,7 @@ class WorkerSelfController extends Controller
         $ctx = app(CompanyContext::class);
         $today = WorkerSelf::today();
         $mods = [];
-        foreach (['FOT', 'FIR', 'DOC', 'RIS', 'CAP', 'AUL', 'EPP', 'EMO', 'ACT', 'COM', 'PSI', 'OFF', 'IPC', 'ACR', 'MAP', 'ACC', 'PTR'] as $c) {
+        foreach (['FOT', 'FIR', 'DOC', 'RIS', 'CAP', 'AUL', 'EPP', 'EMO', 'ACT', 'COM', 'PSI', 'OFF', 'IPC', 'ACR', 'MAP', 'ACC', 'PTR', 'SIM', 'EQE'] as $c) {
             $mods[$c] = WorkerSelf::usable($c);
         }
         $cred = $mods['FOT'] ? DB::selectOne("select status, expires_on from credentials where worker_id = ? and deleted_at is null and status <> 'revoked' order by issued_at desc nulls last limit 1", [$w->id]) : null;
@@ -256,6 +258,8 @@ class WorkerSelfController extends Controller
                 // RN-ATS-02: si el ATS ya estaba firmado o en ejecución, o ya pasó la hora de inicio, queda como firma tardía.
                 // M-IPC SCR-IPC-08: la firma «Lo conozco» queda como firma del trabajador sobre la versión vigente del IPERC.
                 'iperc' => null,
+                // M-SIM §4: el trabajador confirma su participación en el simulacro firmando su registro de participación.
+                'drill' => DB::update('update drill_participants set signature_id = ?, updated_by = ? where id = ?', [$sig, $uid, $row->id]),
                 'ats' => DB::update("update ats_participants p set signature_id = ?, signed_at = now(), updated_by = ?,
                         late_signature = exists (select 1 from ats_forms f where f.id = p.ats_form_id and (f.status in ('signed_by_team', 'active') or f.started_at < now())) where p.id = ?", [$sig, $uid, $row->id]),
             };
@@ -456,6 +460,98 @@ class WorkerSelfController extends Controller
             'what' => $labels[$r->resource] ?? $r->resource, 'action' => $actions[$r->action] ?? $r->action, 'purpose' => $r->purpose], $rows)]);
     }
 
+    private const DRILL_ROLES = ['participant' => 'participante', 'brigadist' => 'brigadista', 'observer' => 'observador', 'evaluator' => 'evaluador'];
+
+    /**
+     * GET /me/worker/emergency — M-SIM §4 (worker: sim.drill_participants.view, sim.brigade_members.view): los simulacros en los que
+     * participa (con su confirmación) y las brigadas que integra, con su líder y sus compañeros.
+     */
+    public function emergency(): JsonResponse
+    {
+        $this->module('SIM');
+        $w = WorkerSelf::row();
+        $drills = DB::select(
+            "select p.id, p.role, p.attended, p.signature_id is not null as confirmed, d.title, d.drill_type, d.scheduled_at, d.status, s.name as site
+               from drill_participants p join drills d on d.id = p.drill_id left join sites s on s.id = d.site_id
+              where p.worker_id = ? and p.deleted_at is null and d.deleted_at is null and d.status <> 'cancelled' order by d.scheduled_at desc limit 50", [$w->id]);
+        $brigades = DB::select(
+            "select b.id, b.name, b.brigade_type, m.role, s.name as site, l.full_name as leader
+               from brigade_members m join brigades b on b.id = m.brigade_id left join sites s on s.id = b.site_id left join workers l on l.id = b.leader_worker_id
+              where m.worker_id = ? and m.deleted_at is null and m.status = 'active' and b.deleted_at is null and b.status = 'active'
+                and (m.ends_on is null or m.ends_on >= ?::date) order by b.name", [$w->id, WorkerSelf::today()]);
+        foreach ($brigades as $b) {
+            $b->members = DB::select(
+                "select w.full_name as name, m.role from brigade_members m join workers w on w.id = m.worker_id
+                  where m.brigade_id = ? and m.deleted_at is null and m.status = 'active' and (m.ends_on is null or m.ends_on >= ?::date)
+                  order by case m.role when 'leader' then 0 when 'deputy' then 1 else 2 end, w.full_name", [$b->id, WorkerSelf::today()]);
+        }
+
+        return response()->json(['data' => ['drills' => $drills, 'brigades' => $brigades]]);
+    }
+
+    private const EQUIPMENT_TYPES = ['fire_extinguisher' => 'Extintor', 'emergency_light' => 'Luz de emergencia', 'alarm' => 'Alarma', 'hose_cabinet' => 'Gabinete contra incendio',
+        'eyewash' => 'Lavaojos', 'shower' => 'Ducha de emergencia', 'stretcher' => 'Camilla', 'aed' => 'Desfibrilador', 'signage' => 'Señalización', 'other' => 'Otro'];
+
+    /** GET /me/worker/equipment/{id} — M-EQE §4: el equipo del QR que escaneó el trabajador (si su rol puede reportarlo). */
+    public function equipment(string $id): JsonResponse
+    {
+        $e = $this->reportableEquipment($id);
+
+        return response()->json(['data' => ['id' => $e->id, 'code' => $e->code, 'type' => self::EQUIPMENT_TYPES[$e->equipment_type] ?? $e->equipment_type,
+            'location' => $e->location_text, 'site' => $e->site, 'status' => $e->status]]);
+    }
+
+    /**
+     * POST /me/worker/equipment/{id}/report {damage: not_working|damaged, description, photo?} — M-EQE §4: el trabajador reporta un
+     * equipo dañado escaneando su QR (permiso opcional eqe.equipment_checks.create que el administrador habilita en un rol propio).
+     * Queda como revisión del equipo («Reporte del trabajador»): «no funciona» lo deja fuera de servicio y genera la acción
+     * correctiva (RN-EQE-03); «dañado» lo deja observado. No cuenta como mantenimiento ni como inspección mensual.
+     */
+    public function equipmentReport(Request $request, string $id): JsonResponse
+    {
+        $e = $this->reportableEquipment($id);
+        $w = WorkerSelf::row();
+        $uid = (string) auth()->id();
+        $in = $request->validate(['damage' => ['required', 'in:not_working,damaged'], 'description' => ['required', 'string', 'min:5', 'max:1000'], 'photo' => ['nullable', 'image', 'max:8192'], 'file_id' => ['nullable', 'uuid']],
+            ['damage.required' => 'Indica si el equipo funciona o no.', 'description.required' => 'Cuenta qué le pasa al equipo.', 'description.min' => 'Cuenta un poco más qué le pasa al equipo.',
+                'photo.image' => 'La foto debe ser una imagen.']);
+        $company = app(CompanyContext::class)->companyId;
+        $file = $request->hasFile('photo') ? ReportPointController::cleanPhoto($company, $request->file('photo'))
+            : (! empty($in['file_id']) && DB::selectOne('select 1 as ok from files where id = ? and created_by = ? and deleted_at is null', [$in['file_id'], $uid]) ? $in['file_id'] : null);
+        if ($file) {
+            DB::update("update files set module_code = 'EQE', entity_type = 'equipment_checks', original_name = 'reporte-equipo.jpg' where id = ?", [$file]);
+        }
+        $result = $in['damage'] === 'not_working' ? 'failed' : 'observed';
+        $text = 'Reporte del trabajador '.$w->full_name.': '.trim($in['description']);
+        $check = DB::transaction(function () use ($company, $e, $result, $text, $file, $uid) {
+            $check = DB::selectOne("insert into equipment_checks (company_id, equipment_id, check_type, checked_at, result, checklist, checked_by, comments, photo_file_id, created_by, updated_by)
+                                    values (?, ?, 'other', now(), ?, '[]'::jsonb, ?, ?, ?, ?, ?) returning id", [$company, $e->id, $result, $uid, $text, $file, $uid, $uid])->id;
+            DB::update("update emergency_equipment set status = case when ? = 'failed' then 'out_of_service' when status = 'operational' then 'observed' else status end, updated_by = ?, updated_at = now()
+                         where id = ? and status <> 'retired'", [$result, $uid, $e->id]);
+            if ($result === 'failed') {
+                AutoAction::create($company, 'equipment_check', $check, mb_substr('Reparar o reemplazar el equipo inoperativo '.$e->code.($e->location_text ? ' ('.$e->location_text.')' : ''), 0, 300),
+                    mb_substr($text, 0, 2000), null, null, 'high', $e->site_id, $e->area_id);
+            }
+
+            return $check;
+        });
+        Notify::users(Notify::roles(['sst_manager', 'sst_supervisor'], 'emergency_equipment', $e->id), 'eqe.worker_report', 'EQE', $e->id, 'Equipo de emergencia reportado',
+            "{$w->full_name} reportó el equipo {$e->code}".($result === 'failed' ? ' como «no funciona»' : ' como dañado').'.', '/m/eqe?t=emergency_equipment&open='.$e->id, $result === 'failed' ? 'high' : 'normal', 'eqe.worker_report:'.$check);
+
+        return response()->json(['data' => ['id' => $check, 'result' => $result]], 201);
+    }
+
+    private function reportableEquipment(string $id): object
+    {
+        $this->module('EQE');
+        if (! in_array('eqe.equipment_checks.create', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu empresa no tiene habilitado el reporte de equipos desde la app. Avisa al área de SST.');
+        }
+
+        return (Str::isUuid($id) ? DB::selectOne('select e.*, s.name as site from emergency_equipment e left join sites s on s.id = e.site_id where e.id = ? and e.deleted_at is null', [$id]) : null)
+            ?? throw ApiProblem::notFound('No encontramos ese equipo. Revisa que el QR sea de tu empresa.');
+    }
+
     /** M-ACR: «Mis acciones», las acciones correctivas que tiene a cargo el trabajador. */
     public function actions(): JsonResponse
     {
@@ -575,6 +671,15 @@ class WorkerSelfController extends Controller
                   where p.worker_id = ? and p.signature_id is null and p.deleted_at is null and f.deleted_at is null and f.status in ('draft', 'signed_by_team', 'active')
                   order by f.performed_on", [$w->id]) as $r) {
                 $items[] = ['kind' => 'ats', 'id' => $r->id, 'title' => 'Firmar el ATS', 'detail' => trim(($r->code ? $r->code.' · ' : '').$r->task).($r->performed_on ? ' · '.date('d/m/Y', strtotime($r->performed_on)) : ''), 'due' => $r->performed_on, 'at' => $r->performed_on];
+            }
+        }
+        if (WorkerSelf::usable('SIM')) {
+            foreach (DB::select(
+                "select p.id, d.title, d.scheduled_at from drill_participants p join drills d on d.id = p.drill_id
+                  where p.worker_id = ? and p.signature_id is null and p.deleted_at is null and d.deleted_at is null and d.status in ('planned', 'executed')
+                  order by d.scheduled_at", [$w->id]) as $r) {
+                $items[] = ['kind' => 'drill', 'id' => $r->id, 'title' => 'Confirmar mi participación en el simulacro',
+                    'detail' => $r->title.($r->scheduled_at ? ' · '.date('d/m/Y', strtotime($r->scheduled_at)) : ''), 'due' => $r->scheduled_at, 'at' => $r->scheduled_at];
             }
         }
         if (WorkerSelf::usable('IPC')) {
@@ -702,6 +807,17 @@ class WorkerSelfController extends Controller
                     'signed' => $p->signature_id !== null || in_array($p->form_status, ['closed', 'cancelled'], true),
                     'declaration' => "Declaro que participé en el análisis de la tarea «{$p->task}», que conozco sus peligros y controles y que los cumpliré. Firmo con mi PIN.",
                     'content_html' => $html, 'file_id' => null]];
+            case 'drill':
+                $this->module('SIM');
+                $p = DB::selectOne('select p.*, d.title, d.drill_type, d.scheduled_at, d.scenario, d.status as drill_status from drill_participants p join drills d on d.id = p.drill_id
+                                     where p.id = ? and p.worker_id = ? and p.deleted_at is null and d.deleted_at is null', [$id, $w->id]) ?? throw $nf();
+                $row = DB::selectOne('select * from drill_participants where id = ?', [$p->id]);
+                $role = self::DRILL_ROLES[$p->role] ?? $p->role;
+
+                return ['drill_participants', $row, ['title' => 'Simulacro', 'subtitle' => $p->title.($p->scheduled_at ? ' · '.date('d/m/Y H:i', strtotime($p->scheduled_at)) : ''),
+                    'signed' => $p->signature_id !== null || in_array($p->drill_status, ['evaluated', 'closed', 'cancelled'], true),
+                    'declaration' => "Confirmo mi participación en el simulacro «{$p->title}» como {$role}. Firmo con mi PIN.",
+                    'content_html' => $p->scenario ? '<p><b>Escenario:</b> '.nl2br(e((string) $p->scenario)).'</p>' : null, 'file_id' => null]];
             default:
                 $this->module('EPP');
                 $d = DB::selectOne('select d.*, i.name as item from ppe_deliveries d join ppe_items i on i.id = d.ppe_item_id where d.id = ? and d.worker_id = ? and d.deleted_at is null', [$id, $w->id]) ?? throw $nf();

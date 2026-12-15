@@ -18078,3 +18078,7 @@ DROP POLICY IF EXISTS rls_first_aid_kit_movements_company ON first_aid_kit_movem
 CREATE POLICY rls_first_aid_kit_movements_company ON first_aid_kit_movements USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
 GRANT SELECT, INSERT ON first_aid_kit_movements TO escudo_app;
 GRANT SELECT, INSERT ON first_aid_kit_movements TO escudo_definer;
+
+-- 2026_12_14_000100_pol_objectives_approve: M-POL §9, el objetivo SST pasa por «aprobado» (gerencia) antes de estar en curso.
+ALTER TABLE sst_objectives DROP CONSTRAINT IF EXISTS sst_objectives_status_check;
+ALTER TABLE sst_objectives ADD CONSTRAINT sst_objectives_status_check CHECK (status = ANY (ARRAY['draft', 'approved', 'active', 'achieved', 'not_achieved', 'cancelled']));

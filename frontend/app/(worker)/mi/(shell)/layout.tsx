@@ -24,7 +24,7 @@ const WORKER_SCREENS: Record<string, string> = {
   "/mi": "Mi espacio", "/mi/fotocheck": "Mi fotocheck", "/mi/pendientes": "Mis pendientes", "/mi/avisos": "Mis avisos", "/mi/iperc": "Mi IPERC",
   "/mi/risst": "RISST", "/mi/mapa": "Mapa de riesgos", "/mi/reportar": "Reportar", "/mi/acciones": "Mis acciones", "/mi/capacitaciones": "Mis capacitaciones",
   "/mi/epp": "Mi EPP", "/mi/salud": "Mis resultados médicos", "/mi/comite": "Elección del comité", "/mi/ficha": "Mi ficha", "/mi/accesos": "Mis accesos",
-  "/mi/legajo": "Mi legajo", "/mi/privacidad": "Mis datos personales", "/mi/petar": "Mis permisos de trabajo",
+  "/mi/legajo": "Mi legajo", "/mi/privacidad": "Mis datos personales", "/mi/petar": "Mis permisos de trabajo", "/mi/simulacros": "Simulacros y mi brigada", "/mi/equipo": "Reportar un equipo",
 };
 
 export default function WorkerLayout({ children }: { children: React.ReactNode }) {

@@ -235,6 +235,7 @@ function RecordActionsInner({
   if (res.table === "equipment_checks" && row.result === "ok") return null;
   if (ACTION_SOURCES[res.table]) return <FindingAction table={res.table} row={row} onChanged={onChanged} />;
   if (res.table === "baseline_assessments") return <BaselineFlow row={row} canEdit={res.can.update} onChanged={onChanged} />;
+  if (res.table === "sst_objectives") return <ObjectiveFlow row={row} canApprove={!!res.can.approve} canEdit={res.can.update && !res.can.approve} onChanged={onChanged} />;
   if (res.table === "monthly_statistics") return <CloseMonth row={row} onChanged={onChanged} />;
   if (res.table === "inspection_dossiers") return <DossierBuild row={row} onChanged={onChanged} />;
   if (res.table === "api_clients") return <ApiSecret row={row} canEdit={res.can.update} onChanged={onChanged} />;
@@ -1116,6 +1117,32 @@ export function PanelActions({ table, onDone }: { table: string; onDone: () => v
 }
 
 // ─────────────── LBA: diagnóstico ───────────────
+
+/** M-POL §9: el objetivo en borrador lo aprueba la gerencia (pol.sst_objectives.approve); aprobado, el área de SST lo pone en curso. */
+function ObjectiveFlow({ row, canApprove, canEdit, onChanged }: { row: RecordRow; canApprove: boolean; canEdit: boolean; onChanged: () => void }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const st = String(row.status);
+  const act = (status: string, ok: string) =>
+    records.update("POL", "sst_objectives", row.id, { status })
+      .then(() => { setMsg(ok); onChanged(); })
+      .catch((e: ApiError) => setMsg(Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title));
+  if (st !== "draft" && st !== "approved") return null;
+  return (
+    <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
+      {st === "draft" && (canApprove ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => act("approved", "Objetivo aprobado.")}>Aprobar objetivo</Button>
+        </div>
+      ) : <p className="text-muted">En borrador: la gerencia lo aprueba antes de ponerlo en curso.</p>)}
+      {st === "approved" && (canEdit ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => act("active", "Objetivo en curso: ya puedes registrar el avance de sus metas.")}>Poner en curso</Button>
+        </div>
+      ) : <p className="text-muted">Aprobado por la gerencia. El área de SST lo pone en curso.</p>)}
+      {msg && <p className="text-brand-strong">{msg}</p>}
+    </section>
+  );
+}
 
 function BaselineFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boolean; onChanged: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);

@@ -69,7 +69,7 @@ final class RecordsService
      * debe citar esa sesión o tener esa firma (ImprovementRules, ProgramRules, DocsFieldRules).
      */
     public const APPROVAL_STATES = [
-        'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'], 'baseline_assessments' => ['approved'], 'risk_maps' => ['approved'],
+        'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'], 'baseline_assessments' => ['approved'], 'risk_maps' => ['approved'], 'sst_objectives' => ['approved'],
     ];
 
     /**
@@ -171,7 +171,8 @@ final class RecordsService
             'read' => $can('read'),
             'create' => $can('create') && ! $workerReadOnly,
             // M-ACR RN-ACR-06: la gerencia (acr.corrective_actions.approve) entra a editar solo para aprobar ampliaciones de plazo.
-            'update' => ($can('update') || ($res['table'] === 'corrective_actions' && $can('approve'))) && ! $res['immutable'] && ! $workerReadOnly,
+            // M-POL §4: la gerencia (pol.sst_objectives.approve) entra solo para aprobar el objetivo (PlanningRules limita qué cambia).
+            'update' => ($can('update') || (in_array($res['table'], ['corrective_actions', 'sst_objectives'], true) && $can('approve'))) && ! $res['immutable'] && ! $workerReadOnly,
             'approve' => $can('approve'),
             'delete' => $can('delete') && ! $res['immutable'] && ! $workerReadOnly,
             'export' => $can('export') && ! $workerReadOnly,
