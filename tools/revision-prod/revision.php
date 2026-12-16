@@ -442,8 +442,18 @@ try {
     app(Illuminate\Cache\RateLimiter::class)->clear(sha1(JEFE));
     [$st, $j] = req('POST', '/api/v1/records/EPP/ppe_items', ['code' => 'REV-'.random_int(10000, 99999), 'name' => 'Revisión: tapones', 'category' => 'hearing', 'min_stock' => 5], $jefe, HUAYLAS);
     $item = $j['data']['id'] ?? null;
-    $mov = fn (string $t, int $q) => req('POST', '/api/v1/records/EPP/ppe_stock_movements', ['ppe_item_id' => $item, 'movement_type' => $t, 'quantity' => $q,
-        'moved_at' => now()->toIso8601String(), 'reference' => 'Revisión'], $jefe, HUAYLAS)[0];
+    DB::select("select set_config('app.company_id', ?, true)", [HUAYLAS]);
+    $sede = DB::selectOne('select id from sites where deleted_at is null order by created_at limit 1')?->id;
+    $err = '';
+    $mov = function (string $t, int $q) use (&$item, &$sede, &$err, $jefe) {
+        [$s, $r] = req('POST', '/api/v1/records/EPP/ppe_stock_movements', ['ppe_item_id' => $item, 'site_id' => $sede, 'movement_type' => $t, 'quantity' => $q,
+            'moved_at' => now()->toIso8601String(), 'reference' => 'Revisión'], $jefe, HUAYLAS);
+        if ($s !== 201 && $err === '') {
+            $err = ' '.mb_substr(json_encode($r, JSON_UNESCAPED_UNICODE), 0, 200);
+        }
+
+        return $s;
+    };
     $avisos = function () use ($item) {
         DB::select("select set_config('app.company_id', ?, true)", [HUAYLAS]);
 
@@ -455,7 +465,7 @@ try {
     $cruce = $item ? $avisos() : -1;
     $s3 = $item ? $mov('disposal', 1) : 0;
     $despues = $item ? $avisos() : -1;
-    check('P34 Una salida que deja el EPP bajo el mínimo avisa al momento al Jefe SST', $st === 201 && $antes === 0 && $cruce > 0, "{$st}/".implode(',', $s1)."/{$s2} avisos {$antes}->{$cruce}");
+    check('P34 Una salida que deja el EPP bajo el mínimo avisa al momento al Jefe SST', $st === 201 && $antes === 0 && $cruce > 0, "{$st}/".implode(',', $s1)."/{$s2} avisos {$antes}->{$cruce}{$err}");
     check('P34 Las salidas siguientes bajo el mínimo no repiten el aviso', $cruce > 0 && $despues === $cruce, "{$s3} avisos {$cruce}->{$despues}");
 
     // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P35...).
