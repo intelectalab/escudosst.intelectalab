@@ -77,4 +77,11 @@ it('exporta el reporte del Libro de Reclamaciones sin datos personales', functio
 
     $csv = $this->get('/api/v1/internal/site/complaints/export', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk()->streamedContent();
     expect($csv)->toContain('Código;')->toContain($code)->toContain('Queja')->toContain('Pendiente')->not->toContain('Pedro');
+
+    // M-WEB §11: el mismo reporte en PDF (horizontal, con el resumen del periodo y sin datos personales).
+    $pdf = $this->get('/api/v1/internal/site/complaints/export?format=pdf', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect(substr($pdf->getContent(), 0, 5))->toBe('%PDF-');
+    $html = view('reports.complaints_book', ['provider' => ['legal_name' => 'Proveedor'], 'period' => 'x', 'generated' => 'y',
+        'head' => ['Código', 'Tipo', '¿Respondida a tiempo?'], 'rows' => [[$code, 'Queja', 'Pendiente']], 'total' => 1, 'claims' => 0, 'complaints' => 1, 'onTime' => 0, 'late' => 0, 'pending' => 1])->render();
+    expect($html)->toContain($code)->toContain('Hojas registradas')->not->toContain('Pedro');
 });

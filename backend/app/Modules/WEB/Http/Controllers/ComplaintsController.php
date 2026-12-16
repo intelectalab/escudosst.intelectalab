@@ -97,9 +97,32 @@ class ComplaintsController extends Controller
     /** Reporte en CSV (se abre con Excel): una fila por hoja, sin datos personales. */
     public function export(Request $request): \Symfony\Component\HttpFoundation\Response
     {
-        $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from'], 'format' => ['nullable', 'in:csv,xlsx']]);
+        $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from'], 'format' => ['nullable', 'in:csv,xlsx,pdf']]);
         $rows = $this->service->report($data['from'] ?? null, $data['to'] ?? null);
-        // M-WEB §11: el reporte para Indecopi también en Excel (formato a confirmar con abogado).
+        // M-WEB §11: el reporte para Indecopi en Excel y en PDF (formato a confirmar con abogado).
+        if (($data['format'] ?? 'csv') === 'pdf') {
+            [$head, $body] = [$rows[0], array_slice($rows, 1)];
+            $last = count($head) - 1;
+            $d = fn (?string $x) => $x ? date('d/m/Y', strtotime($x)) : null;
+            $html = view('reports.complaints_book', [
+                'provider' => $this->service->publicInfo()['provider'],
+                'period' => ($d($data['from'] ?? null) ?? 'desde el inicio').' al '.($d($data['to'] ?? null) ?? now('America/Lima')->format('d/m/Y')),
+                'generated' => now('America/Lima')->format('d/m/Y H:i'),
+                'head' => $head, 'rows' => $body, 'total' => count($body),
+                'claims' => count(array_filter($body, fn ($r) => $r[2] === ComplaintsService::TYPES['claim'])),
+                'complaints' => count(array_filter($body, fn ($r) => $r[2] === ComplaintsService::TYPES['complaint'])),
+                'onTime' => count(array_filter($body, fn ($r) => $r[$last] === 'Sí')),
+                'late' => count(array_filter($body, fn ($r) => $r[$last] === 'No')),
+                'pending' => count(array_filter($body, fn ($r) => $r[$last] === 'Pendiente')),
+            ])->render();
+            $pdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+
+            return response($pdf->output(), 200, ['Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="libro-de-reclamaciones-'.now('America/Lima')->format('Y-m-d').'.pdf"']);
+        }
         if (($data['format'] ?? 'csv') === 'xlsx') {
             return response(Xlsx::build('Libro de Reclamaciones', $rows, 1), 200, [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

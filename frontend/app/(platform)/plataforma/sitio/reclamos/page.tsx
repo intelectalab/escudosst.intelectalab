@@ -410,13 +410,13 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
   );
 }
 
-/** Reporte del Libro para Indecopi: Excel o CSV, sin datos personales, filtrable por fechas. */
+/** Reporte del Libro para Indecopi: Excel, PDF o CSV, sin datos personales, filtrable por fechas. */
 function ExportBar({ onError }: { onError: (msg: string) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function download(format: "csv" | "xlsx") {
+  async function download(format: "csv" | "xlsx" | "pdf") {
     setBusy(true);
     try {
       const q = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), format });
@@ -441,7 +441,7 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
     <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm">
       <div className="min-w-[12rem] flex-1">
         <p className="text-sm font-semibold">Reporte para Indecopi</p>
-        <p className="text-xs text-muted">Una fila por hoja: código, fechas, tipo, estado y si se respondió a tiempo. Sin datos personales. En Excel o CSV (formato a confirmar con abogado).</p>
+        <p className="text-xs text-muted">Una fila por hoja: código, fechas, tipo, estado y si se respondió a tiempo. Sin datos personales. En Excel, PDF o CSV (formato a confirmar con abogado).</p>
       </div>
       <label className="text-xs font-semibold text-muted">
         Desde
@@ -453,6 +453,9 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
       </label>
       <Button icon="file" loading={busy} onClick={() => download("xlsx")}>
         Descargar en Excel
+      </Button>
+      <Button variant="secondary" loading={busy} onClick={() => download("pdf")}>
+        PDF
       </Button>
       <Button variant="secondary" loading={busy} onClick={() => download("csv")}>
         CSV
