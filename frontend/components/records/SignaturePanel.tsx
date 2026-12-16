@@ -12,6 +12,7 @@ import { RefSelect } from "./ModuleRecords";
 import { SignaturePad } from "@/components/addons/SignaturePad";
 import { session } from "@/lib/session";
 import { signPlace } from "@/lib/geo";
+import { canQueueSignature, listQueuedSignatures, queueSignature } from "@/lib/offline";
 import { API_URL } from "@/lib/api";
 import { VerifyResult, VoidNote, VoidSignature, type Verification } from "@/components/modules/FirTools";
 
@@ -41,6 +42,9 @@ export function SignaturePanel({ table, id, version }: { table: string; id: stri
   const [who, setWho] = useState<{ kind: "user" | "worker"; id: string; role: string }>({ kind: "user", id: "", role: "responsible" });
   const [pwd, setPwd] = useState<Record<string, string>>({});
   const [assist, setAssist] = useState<{ id: string; image: string | null; dni?: string; pin?: string } | null>(null);
+  // RN-OFF-09: firmas tomadas sin señal que esperan en el equipo.
+  const [queued, setQueued] = useState<string[]>([]);
+  useEffect(() => { void listQueuedSignatures().then((q) => setQueued(q.map((x) => x.id))).catch(() => undefined); }, [items]);
   const [msg, setMsg] = useState<string | null>(null);
   const [checks, setChecks] = useState<Verification[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -102,7 +106,23 @@ export function SignaturePanel({ table, id, version }: { table: string; id: stri
     try {
       const own = otp[r.id] !== undefined ? { otp: otp[r.id] } : { password: pwd[r.id] ?? "" };
       const place = await signPlace();
-      await api(`/fir/requests/${r.id}/sign`, { method: "POST", withCompany: true, body: { ...(r.signer_user_id ? own : { assisted: true, image: assist?.image ?? null, dni: assist?.dni || undefined, pin: assist?.pin || undefined }), ...place } });
+      const body = { ...(r.signer_user_id ? own : { assisted: true, image: assist?.image ?? null, dni: assist?.dni || undefined, pin: assist?.pin || undefined }), ...place };
+      try {
+        await api(`/fir/requests/${r.id}/sign`, { method: "POST", withCompany: true, body });
+      } catch (e) {
+        const offline = (e instanceof ApiError && e.status === 0) || e instanceof TypeError;
+        if (!offline) throw e;
+        // Sin señal: solo la firma con el trazo del trabajador se guarda en el equipo (nunca contraseñas, PIN ni códigos).
+        if (r.signer_user_id || !assist?.image || assist.pin || !canQueueSignature()) {
+          setMsg(r.signer_user_id ? "Sin señal: para firmar con tu contraseña o un código necesitas conexión." : "Sin señal: pide al trabajador que firme con su trazo en la pantalla (sin DNI ni PIN) para guardarla en el equipo.");
+          return;
+        }
+        await queueSignature(r.id, r.signer_name ?? "el trabajador", { assisted: true, image: assist.image, ...place });
+        setQueued((q) => [...q, r.id]);
+        setMsg("Sin señal: la firma quedó guardada en el equipo y se envía sola al volver la conexión.");
+        setAssist(null);
+        return;   // sin señal no se recarga la lista: se ve la firma guardada
+      }
       setOtp((o) => { const n = { ...o }; delete n[r.id]; return n; });
       setAssist(null);
       load();
@@ -145,7 +165,8 @@ export function SignaturePanel({ table, id, version }: { table: string; id: stri
                   {otp[r.id] === undefined && <button type="button" className="text-xs text-brand underline" onClick={() => void sendOtp(r)}>Firmar con código (correo o WhatsApp)</button>}
                 </>
               )}
-              {r.status === "pending" && !r.signer_user_id && assist?.id !== r.id && (
+              {r.status === "pending" && queued.includes(r.id) && <span className="rounded-full bg-amber-soft px-2 py-0.5 text-xs font-semibold text-amber-ink">Firma guardada en el equipo, por enviar</span>}
+              {r.status === "pending" && !r.signer_user_id && assist?.id !== r.id && !queued.includes(r.id) && (
                 <Button size="sm" variant="secondary" onClick={() => setAssist({ id: r.id, image: null })} title="El trabajador está presente y firma en esta pantalla">Firma del trabajador (presente)</Button>
               )}
               {r.status === "pending" && !mine && (

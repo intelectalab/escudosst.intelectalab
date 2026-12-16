@@ -126,7 +126,7 @@ export function deviceUid(): string {
 
 // ── IndexedDB cifrada ────────────────────────────────────────────────────────
 
-const STORES = ["outbox", "records", "files", "catalogs", "sync_state"] as const;
+const STORES = ["outbox", "records", "files", "catalogs", "sync_state", "signatures"] as const;
 
 function dbName(c: Ctx) {
   return `escudo_${c.userId}_${c.companyId}`;
@@ -136,7 +136,7 @@ function openDb(): Promise<IDBDatabase> {
   if (!ctx) return Promise.reject(new Error("offline sin contexto"));
   const name = dbName(ctx);
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(name, 1);
+    const req = indexedDB.open(name, 2);   // v2: firmas sin conexión (RN-OFF-09)
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: s === "outbox" ? "k" : "id" });
@@ -318,16 +318,55 @@ export async function queueFile(input: File, module?: string): Promise<string> {
 
 const hasLocalFile = (v: unknown): boolean => (typeof v === "string" && v.startsWith(LOCAL_FILE)) || (Array.isArray(v) && v.some(hasLocalFile));
 
+type LocalFile = { id: string; iv: Uint8Array; data: ArrayBuffer; name: string; type: string; module: string | null; upload_id?: string };
+const PART = 256 * 1024;
+
+/**
+ * RN-OFF-06: sube la foto por partes. El id de la subida se guarda con la foto: si se corta la señal, la próxima
+ * sincronización pregunta cuánto llegó al servidor y sigue desde ahí, sin volver a mandar lo ya recibido.
+ */
+async function uploadResumable(row: LocalFile, bytes: ArrayBuffer): Promise<string> {
+  let upload = row.upload_id;
+  let received = 0;
+  if (upload) {
+    try {
+      received = (await api<{ data: { received: number } }>(`/files/uploads/${upload}`, { withCompany: true })).data.received;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      upload = undefined;   // la subida venció en el servidor: se empieza de nuevo
+    }
+  }
+  if (!upload) {
+    upload = (await api<{ data: { id: string } }>("/files/uploads", { method: "POST", withCompany: true, body: { name: row.name, type: row.type, size: bytes.byteLength, module: row.module ?? undefined } })).data.id;
+    received = 0;
+    await tx("files", "readwrite", (s) => s.put({ ...row, upload_id: upload }));
+  }
+  const { session } = await import("./session");
+  const { API_URL } = await import("./api");
+  while (received < bytes.byteLength) {
+    const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/octet-stream" };
+    const token = session.getToken();
+    const company = session.getCompanyId();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (company) headers["X-Company-Id"] = company;
+    const res = await fetch(`${API_URL}/api/v1/files/uploads/${upload}?offset=${received}`, { method: "PUT", headers, body: bytes.slice(received, received + PART) });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 409 && typeof data.received === "number") { received = data.received; continue; }
+    if (!res.ok) throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail, data.errors);
+    received = data.data.received;
+  }
+  return (await api<{ data: { id: string } }>(`/files/uploads/${upload}/complete`, { method: "POST", withCompany: true })).data.id;
+}
+
 /** Sube una foto guardada en el equipo y devuelve el id del archivo (null si ya no está o el servidor no la aceptó). */
 async function uploadLocal(ref: string): Promise<string | null> {
-  const { uploadFile } = await import("./records");
   const id = ref.slice(LOCAL_FILE.length);
-  const row = await tx<{ iv: Uint8Array; data: ArrayBuffer; name: string; type: string; module: string | null } | undefined>("files", "readonly", (s) => s.get(id));
+  const row = await tx<LocalFile | undefined>("files", "readonly", (s) => s.get(id));
   if (!row) return null;   // la foto ya no está en el equipo: el registro se envía sin ella
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv as BufferSource }, await key(), row.data);
   let out: string | null = null;
   try {
-    out = (await uploadFile(new File([plain], row.name, { type: row.type }), row.module ?? undefined)).id;
+    out = await uploadResumable(row, plain);
   } catch (e) {
     if (e instanceof TypeError || isNetwork(e)) throw e;   // sin señal otra vez (fetch no llegó): se reintenta luego
     out = null;   // el servidor no aceptó el archivo: el registro se envía sin la foto
@@ -362,6 +401,46 @@ async function uploadQueuedFiles(op: OutboxOp): Promise<OutboxOp> {
   return next;
 }
 
+// ── Firmas sin conexión (RN-OFF-09) ─────────────────────────────────────────
+// Solo la firma asistida con el trazo del trabajador: la contraseña, el PIN o un código nunca se guardan en el equipo.
+// La hora de captura viaja como offline_captured_at y el servidor la acepta si no pasó offline_signature_max_age.
+
+export type QueuedSignature = { id: string; label: string; captured_at: string };
+
+export function canQueueSignature(): boolean {
+  return !!ctx?.enabled;
+}
+
+export async function queueSignature(requestId: string, label: string, body: Record<string, unknown>): Promise<void> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key(), new TextEncoder().encode(JSON.stringify(body)));
+  await tx("signatures", "readwrite", (s) => s.put({ id: requestId, label, iv, data, captured_at: new Date().toISOString() }));
+  await refreshCounts();
+}
+
+export async function listQueuedSignatures(): Promise<QueuedSignature[]> {
+  if (!ctx) return [];
+  const rows = await tx<{ id: string; label: string; captured_at: string }[]>("signatures", "readonly", (s) => s.getAll()).catch(() => []);
+  return rows.map(({ id, label, captured_at }) => ({ id, label, captured_at }));
+}
+
+/** Envía las firmas guardadas. Una que el servidor rechaza (vencida, registro cambiado) se quita y se avisa. */
+async function sendQueuedSignatures(): Promise<string[]> {
+  const rows = await tx<{ id: string; label: string; iv: Uint8Array; data: ArrayBuffer; captured_at: string }[]>("signatures", "readonly", (s) => s.getAll()).catch(() => []);
+  const problems: string[] = [];
+  for (const r of rows) {
+    const body = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: r.iv as BufferSource }, await key(), r.data)));
+    try {
+      await api(`/fir/requests/${r.id}/sign`, { method: "POST", withCompany: true, body: { ...body, offline_captured_at: r.captured_at } });
+    } catch (e) {
+      if (isNetwork(e) || e instanceof TypeError) throw e;   // sin señal otra vez: queda para el próximo intento
+      problems.push(`La firma de ${r.label} no se registró: ${e instanceof ApiError ? e.detail ?? e.title : "error del servidor"}`);
+    }
+    await tx("signatures", "readwrite", (s) => s.delete(r.id));
+  }
+  return problems;
+}
+
 export async function listOutbox(): Promise<OutboxOp[]> {
   if (!ctx) return [];
   const rows = await tx<{ k: string; seq: number; iv: Uint8Array; data: ArrayBuffer }[]>("outbox", "readonly", (s) => s.getAll());
@@ -380,7 +459,8 @@ async function deleteOp(k: string) {
 
 async function refreshCounts() {
   const ops = await listOutbox().catch(() => []);
-  emit({ pending: ops.filter((o) => o.status === "pending").length, rejected: ops.filter((o) => o.status === "rejected").length });
+  const sigs = (await listQueuedSignatures().catch(() => [])).length;
+  emit({ pending: ops.filter((o) => o.status === "pending").length + sigs, rejected: ops.filter((o) => o.status === "rejected").length });
 }
 
 /** Borrado remoto o cierre de sesión confirmado: base local y caché de la API fuera. */
@@ -534,6 +614,27 @@ export function syncNow(): Promise<void> {
 async function doSync() {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
+  // Primero las firmas guardadas sin conexión (RN-OFF-09), en el orden en que se tomaron frente a los cambios.
+  let problems: string[] = [];
+  if ((await listQueuedSignatures().catch(() => [])).length) {
+    emit({ syncing: true, lastError: null });
+    try {
+      problems = await sendQueuedSignatures();
+    } catch {
+      retryTimer = setTimeout(() => void syncNow(), retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 300000);
+      await refreshCounts();
+      emit({ syncing: false, lastError: "Sin señal: las firmas guardadas se envían al volver la conexión." });
+      return;
+    }
+    await refreshCounts();
+    emit({ syncing: false });
+  }
+  await syncOutbox();
+  if (problems.length) emit({ lastError: problems.join(" · ") });
+}
+
+async function syncOutbox() {
   const pending = (await listOutbox().catch(() => [])).filter((o) => o.status === "pending");
   if (!pending.length) {
     await loadConflicts();
@@ -652,7 +753,7 @@ export async function registerDevice(): Promise<void> {
 
 /** Pendientes del dispositivo (para advertir antes de cerrar sesión). */
 export async function pendingCount(): Promise<number> {
-  return (await listOutbox().catch(() => [])).length;
+  return (await listOutbox().catch(() => [])).length + (await listQueuedSignatures().catch(() => [])).length;
 }
 
 /**

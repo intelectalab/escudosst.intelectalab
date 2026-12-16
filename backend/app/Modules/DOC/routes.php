@@ -3,11 +3,17 @@
 use App\Modules\DOC\ApprovalController;
 use App\Modules\DOC\CampaignController;
 use App\Modules\DOC\FilesController;
+use App\Modules\DOC\ResumableUploads;
 use Illuminate\Support\Facades\Route;
 
 // Archivos de la empresa (evidencias, fotos, planos, documentos), con empresa activa.
 Route::middleware(['auth:sanctum', 'company'])->group(function () {
     Route::post('files', [FilesController::class, 'store'])->middleware('throttle:60,1');
+    // RN-OFF-06: subida por partes que se retoma si se corta la señal.
+    Route::post('files/uploads', [ResumableUploads::class, 'start'])->middleware('throttle:60,1');
+    Route::get('files/uploads/{id}', [ResumableUploads::class, 'status'])->whereUuid('id');
+    Route::put('files/uploads/{id}', [ResumableUploads::class, 'chunk'])->whereUuid('id')->middleware('throttle:600,1');
+    Route::post('files/uploads/{id}/complete', [ResumableUploads::class, 'complete'])->whereUuid('id')->middleware('throttle:60,1');
     Route::get('files/{id}', [FilesController::class, 'show'])->whereUuid('id');
     Route::get('files/{id}/preview', [FilesController::class, 'preview'])->whereUuid('id')->middleware('throttle:120,1');
     Route::post('files/{id}/link', [FilesController::class, 'link'])->whereUuid('id')->middleware('throttle:30,1');
