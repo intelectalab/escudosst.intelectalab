@@ -37,7 +37,7 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
   const [data, setData] = useState<Standard[] | null>(null);
   const [sel, setSel] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [std, setStd] = useState({ code: "", name: "", version_year: "" });
+  const [std, setStd] = useState<{ name: string; version_year: string } | null>(null);
   const [cl, setCl] = useState<{ id?: string; clause_code: string; title: string; parent_clause_code: string; mapped_modules: string }>({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "" });
   const load = useCallback(() => {
     api<{ data: Standard[] }>("/internal/catalogs/iso").then((r) => { setData(r.data); setSel((s) => s || r.data[0]?.id || ""); }).catch((e) => setErr(errText(e)));
@@ -47,9 +47,10 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
   const saveStd = async () => {
     setErr(null);
     try {
-      await api("/internal/catalogs/iso-standards", { method: "POST", body: { code: std.code, name: std.name, version_year: std.version_year ? Number(std.version_year) : null } });
-      setStd({ code: "", name: "", version_year: "" });
-      onChanged("Norma ISO agregada.");
+      if (!std || !current) return;
+      await api(`/internal/catalogs/iso-standards/${current.id}`, { method: "PATCH", body: { name: std.name, version_year: std.version_year ? Number(std.version_year) : null } });
+      setStd(null);
+      onChanged("Datos de la norma guardados.");
       load();
     } catch (e) { setErr(errText(e)); }
   };
@@ -71,7 +72,7 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
       {err && <p role="alert" className="text-sm text-bad">{err}</p>}
       <div className={box}>
         <label className="block text-xs text-muted">Norma
-          <select className="input mt-1" value={sel} onChange={(e) => setSel(e.target.value)}>
+          <select className="input mt-1" value={sel} onChange={(e) => { setSel(e.target.value); setStd(null); }}>
             {data.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}{s.version_year ? ` (${s.version_year})` : ""}</option>)}
           </select>
         </label>
@@ -103,15 +104,24 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
           </div>
         )}
       </div>
-      {canEdit && (
+      {canEdit && current && (
         <div className={box}>
-          <p className="font-semibold">Nueva norma</p>
-          <div className="grid gap-2 sm:grid-cols-[10rem_1fr_7rem_auto] sm:items-end">
-            <label className="text-xs text-muted">Código<input className="input mt-1" placeholder="ISO 45001" value={std.code} onChange={(e) => setStd({ ...std, code: e.target.value })} /></label>
-            <label className="text-xs text-muted">Nombre<input className="input mt-1" value={std.name} onChange={(e) => setStd({ ...std, name: e.target.value })} /></label>
-            <label className="text-xs text-muted">Año<input type="number" className="input mt-1" value={std.version_year} onChange={(e) => setStd({ ...std, version_year: e.target.value })} /></label>
-            <button type="button" className={primary} disabled={!std.code || std.name.length < 3} onClick={saveStd}>Agregar norma</button>
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold">Datos de la norma</p>
+            {!std && <button type="button" className={secondary} onClick={() => setStd({ name: current.name, version_year: current.version_year ? String(current.version_year) : "" })}>Editar nombre y año</button>}
           </div>
+          {std ? (
+            <div className="grid gap-2 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
+              <label className="text-xs text-muted">Nombre<input className="input mt-1" value={std.name} onChange={(e) => setStd({ ...std, name: e.target.value })} /></label>
+              <label className="text-xs text-muted">Año de la versión<input type="number" className="input mt-1" value={std.version_year} onChange={(e) => setStd({ ...std, version_year: e.target.value })} /></label>
+              <div className="flex gap-2">
+                <button type="button" className={primary} disabled={std.name.trim().length < 3} onClick={saveStd}>Guardar</button>
+                <button type="button" className={secondary} onClick={() => setStd(null)}>Cancelar</button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted">El catálogo trae ISO 45001, ISO 9001 e ISO 14001. Solo se guarda el número y el título de cada cláusula, no el texto de la norma.</p>
+          )}
         </div>
       )}
     </div>

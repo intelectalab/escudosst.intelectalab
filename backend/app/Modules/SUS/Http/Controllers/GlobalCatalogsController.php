@@ -9,6 +9,7 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Catálogos globales que mantiene el Dueño de la plataforma (el equipo los consulta; cada cambio queda en audit_logs):
@@ -43,11 +44,16 @@ class GlobalCatalogsController extends Controller
     public function saveStandard(Request $request, ?string $id = null): JsonResponse
     {
         $d = $request->validate([
-            'code' => [$id ? 'sometimes' : 'required', 'string', 'max:30'],
+            // La tabla solo admite estas tres normas (M-ISO §14: ISO 27001 espera decisión); ya vienen sembradas.
+            'code' => [$id ? 'prohibited' : 'required', 'in:ISO45001,ISO9001,ISO14001'],
             'name' => [$id ? 'sometimes' : 'required', 'string', 'min:3', 'max:200'],
             'version_year' => ['nullable', 'integer', 'between:1980,2100'],
             'description' => ['nullable', 'string', 'max:2000'],
-        ], ['code.required' => 'Escribe el código (ej.: ISO 45001).', 'name.required' => 'Escribe el nombre de la norma.']);
+        ], ['code.required' => 'Escribe el código (ej.: ISO45001).', 'code.in' => 'Por ahora el sistema admite solo ISO 45001, ISO 9001 e ISO 14001.',
+            'code.prohibited' => 'El código de la norma no se cambia.', 'name.required' => 'Escribe el nombre de la norma.']);
+        if (! $id && $this->p()->selectOne('select 1 from iso_standards where code = ? and deleted_at is null', [$d['code']])) {
+            throw ValidationException::withMessages(['code' => 'Esa norma ya está en el catálogo: edítala.']);
+        }
         $me = (string) auth()->id();
         if ($id) {
             $this->exists('iso_standards', $id);
@@ -75,6 +81,13 @@ class GlobalCatalogsController extends Controller
         ], ['clause_code.required' => 'Escribe el número de la cláusula (ej.: 6.1.2).', 'title.required' => 'Escribe el título de la cláusula.',
             'mapped_modules.*.regex' => 'Los módulos van con su código de tres letras (ej.: IPC).']);
         $me = (string) auth()->id();
+        if (isset($d['clause_code'])) {
+            $std = $id ? $this->p()->selectOne('select iso_standard_id from iso_clauses where id = ?', [$id])?->iso_standard_id : $d['iso_standard_id'];
+            if ($this->p()->selectOne('select 1 from iso_clauses where iso_standard_id = ? and clause_code = ? and deleted_at is null and id is distinct from ?::uuid',
+                [$std, trim($d['clause_code']), $id])) {
+                throw ValidationException::withMessages(['clause_code' => 'Esa norma ya tiene una cláusula con ese número.']);
+            }
+        }
         if (array_key_exists('mapped_modules', $d)) {
             $d['mapped_modules'] = '{'.implode(',', array_unique($d['mapped_modules'] ?? [])).'}';
         }
