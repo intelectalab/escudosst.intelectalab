@@ -438,7 +438,27 @@ try {
     }
     check('P33 La firma sin señal tiene su plazo máximo configurado', \App\Core\Support\LegalParams::number('offline_signature_max_age', 72) > 0);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P34...).
+    // ------------------------------------------------ P34: aviso de stock de EPP bajo el mínimo al ocurrir (16/12/2026).
+    app(Illuminate\Cache\RateLimiter::class)->clear(sha1(JEFE));
+    [$st, $j] = req('POST', '/api/v1/records/EPP/ppe_items', ['code' => 'REV-'.random_int(10000, 99999), 'name' => 'Revisión: tapones', 'category' => 'hearing', 'min_stock' => 5], $jefe, HUAYLAS);
+    $item = $j['data']['id'] ?? null;
+    $mov = fn (string $t, int $q) => req('POST', '/api/v1/records/EPP/ppe_stock_movements', ['ppe_item_id' => $item, 'movement_type' => $t, 'quantity' => $q,
+        'moved_at' => now()->toIso8601String(), 'reference' => 'Revisión'], $jefe, HUAYLAS)[0];
+    $avisos = function () use ($item) {
+        DB::select("select set_config('app.company_id', ?, true)", [HUAYLAS]);
+
+        return (int) DB::selectOne("select count(*) as n from notifications where event_code = 'epp.low_stock' and subject_id = ? and dedupe_key like 'epp.low_stock.now:%'", [$item])->n;
+    };
+    $s1 = $item ? [$mov('in', 6), $mov('out', 1)] : [0, 0];
+    $antes = $item ? $avisos() : -1;
+    $s2 = $item ? $mov('out', 1) : 0;
+    $cruce = $item ? $avisos() : -1;
+    $s3 = $item ? $mov('disposal', 1) : 0;
+    $despues = $item ? $avisos() : -1;
+    check('P34 Una salida que deja el EPP bajo el mínimo avisa al momento al Jefe SST', $st === 201 && $antes === 0 && $cruce > 0, "{$st}/".implode(',', $s1)."/{$s2} avisos {$antes}->{$cruce}");
+    check('P34 Las salidas siguientes bajo el mínimo no repiten el aviso', $cruce > 0 && $despues === $cruce, "{$s3} avisos {$cruce}->{$despues}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P35...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

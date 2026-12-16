@@ -57,6 +57,14 @@ echo "== Paso 33 · cortes mensuales del tablero y dominios de consultoras en el
 grep -q '^publish_domain_shared()' deploy/escudo.sh && echo "OK    P33 El comando de dominios sabe publicar sin tocar el 443 compartido" || echo "FALLA P33 El comando de dominios no tiene el modo del servidor compartido"
 if sudo -n nginx -t >/dev/null 2>&1; then echo "OK    P33 nginx del servidor: configuración válida (puerta 443 y sitios)"; else echo "FALLA P33 nginx del servidor: nginx -t no pasa"; fi
 echo
+echo "== Paso 34 · imágenes fijadas, rol de solo lectura y consultas lentas"
+for c in pg-main pg-medical redis proxy; do
+  img=\$(docker inspect -f '{{.Config.Image}}' escudo-prod-\$c-1)
+  case "\$img" in *@sha256:*) echo "OK    P34 \$c: imagen fijada a su versión exacta";; *) echo "FALLA P34 \$c: imagen sin versión exacta (\$img)";; esac
+done
+\$DC exec -T pg-main psql -X -At -U postgres -d escudo_main -c "select case when rolcanlogin or rolbypassrls then 'FALLA P34 escudo_readonly puede entrar o salta la protección por empresa' else 'OK    P34 Rol escudo_readonly: solo lectura, sin entrar y con la protección por empresa' end from pg_roles where rolname = 'escudo_readonly' union all select 'FALLA P34 Falta el rol escudo_readonly' where not exists (select 1 from pg_roles where rolname = 'escudo_readonly')"
+\$DC exec -T pg-main psql -X -At -U postgres -d escudo_main -c "select case when exists (select 1 from pg_extension where extname = 'pg_stat_statements') then 'OK    P34 pg_stat_statements activo (consultas lentas)' else 'FALLA P34 pg_stat_statements no está activo' end"
+echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
 for u in / /login /planes; do
