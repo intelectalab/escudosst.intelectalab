@@ -18,6 +18,7 @@ import { MobileBar } from "@/components/MobileBar";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
+import { OfflinePinGate } from "@/components/OfflinePinGate";
 import { SupportRequestBanner } from "@/components/SupportRequestBanner";
 import { Icon } from "@/components/ui/Icon";
 import { formatDate } from "@/lib/accounts";
@@ -218,6 +219,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             {canSeeSupport && <SupportRequestBanner />}
             {!isSupport && <SubscriptionBanner />}
             {!isSupport && <OfflineIndicator />}
+            {!isSupport && <OfflinePinGate />}
             {!isSupport && <LegalPendingGate />}
             {children}
           </main>

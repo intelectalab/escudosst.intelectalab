@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppContext, type AppState } from "@/components/AppContext";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
+import { OfflinePinGate } from "@/components/OfflinePinGate";
 import { Icon } from "@/components/ui/Icon";
 import { HelpButton } from "@/components/HelpButton";
 import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
@@ -108,6 +109,7 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
           </header>
           <main className="mx-auto max-w-lg space-y-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
             <OfflineIndicator />
+            <OfflinePinGate />
             <LegalPendingGate />
             {children}
           </main>

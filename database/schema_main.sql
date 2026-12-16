@@ -18440,3 +18440,6 @@ create policy rls_refund_requests_company on refund_requests to escudo_app
   with check (company_id = nullif(current_setting('app.company_id', true), '')::uuid);
 grant select, insert, update on refund_requests to escudo_app;
 comment on table refund_requests is '[VTA] Reembolso registrado que espera la confirmación de otra persona (docs/05 §4.10)';
+
+-- M-PCA RN-PCA-01: el tema dice si se dicta en horario de trabajo (2026_12_16_000300).
+alter table training_program_items add column if not exists during_working_hours boolean not null default true;

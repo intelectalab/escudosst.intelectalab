@@ -89,3 +89,31 @@ it('propone los temas mínimos y los agrega al programa en borrador', function (
     pctAs(fn () => DB::update("update training_programs set status = 'approved' where id = ?", [$prog]));
     $this->postJson("/api/v1/pca/programs/{$prog}/suggested-topics", ['keys' => ['min:risst']], $this->h)->assertStatus(409);
 });
+
+it('RN-PCA-01: solo los temas en horario de trabajo cuentan para el mínimo, que la empresa puede cambiar', function () {
+    $prog = pctAs(function () {
+        $prog = DB::selectOne("insert into training_programs (company_id, year, title, status) values (?, ?, 'PCA horario', 'draft') returning id", [HUAYLAS_ID, 2101 + random_int(0, 800)])->id;
+        foreach (range(1, 4) as $i) {
+            DB::insert("insert into training_program_items (company_id, training_program_id, topic, training_type, during_working_hours) values (?, ?, ?, 'specific', ?)",
+                [HUAYLAS_ID, $prog, "Tema {$i}", $i < 4 ? 'true' : 'false']);
+        }
+
+        return $prog;
+    });
+    $send = fn () => $this->patchJson("/api/v1/records/PCA/training_programs/{$prog}", ['status' => 'committee_review'], $this->h);
+
+    // Mínimo general 4: hay 4 temas, pero uno es fuera del horario de trabajo.
+    $send()->assertStatus(422)->assertJsonPath('errors.status.0', 'El programa debe tener al menos 4 capacitaciones al año en horario de trabajo (Ley 29783, art. 35). Tiene 3 (de 4 temas; los demás están marcados fuera del horario de trabajo).');
+
+    // El ajuste se ve en el módulo y la empresa baja su mínimo a 3: ahora sí se envía.
+    $s = collect($this->getJson('/api/v1/company-settings/PCA', $this->h)->assertOk()->json('data'))->firstWhere('key', 'min_trainings_per_year');
+    expect($s['value'])->toBeNull()->and($s['can_edit'])->toBeTrue();
+    $this->putJson('/api/v1/company-settings/min_trainings_per_year', ['value' => 0], $this->h)->assertStatus(422);
+    $this->putJson('/api/v1/company-settings/min_trainings_per_year', ['value' => 3], $this->h)->assertOk()->assertJsonPath('data.value', 3);
+    $send()->assertOk();
+
+    // Los minutos del PIN de la app sin señal llegan al equipo: sin valor propio, 15.
+    $this->putJson('/api/v1/company-settings/min_trainings_per_year', ['value' => null], $this->h)->assertOk();
+    $usr = collect($this->getJson('/api/v1/company-settings/USR', $this->h)->assertOk()->json('data'))->firstWhere('key', 'offline_pin_lock_minutes');
+    expect($usr['value'])->toBeNull()->and($usr['min'])->toBe(1);
+});

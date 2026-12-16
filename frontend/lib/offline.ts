@@ -227,7 +227,178 @@ async function loadOrCreateKey(): Promise<CryptoKey> {
     base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
   );
   await migrateLegacyKey(k);
-  return k;
+  return unlockWithPin(raw, mat.v, k);
+}
+
+// ── PIN de la app sin señal (docs/16 §8) ─────────────────────────────────────
+// La llave que cifra lo guardado en el equipo sale de la sesión (RN-OFF-04) y además del PIN de la persona: sin los dos no
+// se lee la base local. El PIN es de cada persona en ese equipo (la base ya es por usuario y empresa) y nunca se guarda: en
+// la base queda solo un texto fijo cifrado con la llave («pin_check»), que sirve para saber si el PIN escrito es el correcto.
+// Tras offline_pin_lock_minutes sin usar la app, la llave se olvida y el PIN se vuelve a pedir la próxima vez que haga falta.
+
+export type PinRequest = { mode: "create" | "unlock"; error?: string; lockedUntil?: number };
+
+let pinRequest: PinRequest | null = null;
+let pinWaiter: { resolve: (pin: string) => void; reject: (e: Error) => void } | null = null;
+const pinListeners = new Set<(r: PinRequest | null) => void>();
+const PIN_CHECK_TEXT = "escudo-pin-ok";
+// Como el PIN de la app del trabajador (docs/10 §5.1): tras 5 PIN equivocados seguidos se espera 15 minutos.
+const PIN_MAX_FAILS = 5;
+const PIN_WAIT_MS = 15 * 60_000;
+const PIN_FAILS = "escudo.off_pin_fails.";
+
+function emitPin(r: PinRequest | null) {
+  pinRequest = r;
+  pinListeners.forEach((l) => l(r));
+}
+
+export function subscribePin(listener: (r: PinRequest | null) => void): () => void {
+  pinListeners.add(listener);
+  listener(pinRequest);
+  return () => pinListeners.delete(listener);
+}
+
+/** La pantalla del PIN entrega lo escrito. */
+export function submitPin(pin: string) {
+  const w = pinWaiter;
+  pinWaiter = null;
+  w?.resolve(pin);
+}
+
+/** «Ahora no»: lo que necesitaba los datos del equipo falla con un aviso; se vuelve a pedir el PIN la próxima vez. */
+export function cancelPin() {
+  const w = pinWaiter;
+  pinWaiter = null;
+  emitPin(null);
+  w?.reject(new Error("Escribe tu PIN para abrir lo guardado en este equipo."));
+}
+
+/** «Olvidé mi PIN»: borra lo guardado en el equipo (con lo pendiente) y la próxima vez se crea un PIN nuevo. */
+export async function forgetPin(): Promise<void> {
+  const w = pinWaiter;
+  pinWaiter = null;
+  emitPin(null);
+  w?.reject(new Error("Se borró lo guardado en el equipo."));
+  if (ctx) {
+    try { localStorage.removeItem(PIN_FAILS + dbName(ctx)); } catch { /* sin almacenamiento local */ }
+  }
+  await wipeLocal();
+}
+
+function askPin(r: PinRequest): Promise<string> {
+  return new Promise((resolve, reject) => {
+    pinWaiter = { resolve, reject };
+    emitPin(r);
+  });
+}
+
+/** Un PIN de 6 números, sin repetidos ni seguidos (como el del trabajador, docs/10 §5.1). null = válido. */
+export function pinProblem(pin: string): string | null {
+  if (!/^\d{6}$/.test(pin)) return "El PIN tiene 6 números.";
+  if (/^(\d)\1{5}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) return "Elige un PIN que no sea de números repetidos ni seguidos.";
+  return null;
+}
+
+async function pinKey(raw: Uint8Array, pin: string, v: number): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const name = enc.encode(dbName(ctx!));
+  const join = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  const salt = new Uint8Array(await crypto.subtle.digest("SHA-256", join(raw, name)));
+  const pk = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310_000 }, pk, 256));
+  const base = await crypto.subtle.importKey("raw", join(raw, bits), "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: name, info: enc.encode(`escudo-off-aes-gcm-pin-v${v}`) },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+  );
+}
+
+async function unlockWithPin(raw: Uint8Array, v: number, sessionKey: CryptoKey): Promise<CryptoKey> {
+  const name = dbName(ctx!);
+  const check = await tx<{ id: string; v: number; iv: Uint8Array; data: ArrayBuffer } | undefined>("sync_state", "readonly", (s) => s.get("pin_check")).catch(() => undefined);
+  if (!check || check.v !== v) {
+    // Primera vez en este equipo (o llave nueva de la sesión): se crea el PIN y lo guardado se vuelve a cifrar con él.
+    const pin = await askPin({ mode: "create" });
+    const k = await pinKey(raw, pin, v);
+    await reencrypt(sessionKey, k);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(PIN_CHECK_TEXT));
+    await tx("sync_state", "readwrite", (s) => s.put({ id: "pin_check", v, iv, data }));
+    emitPin(null);
+    touchOffline();
+    return k;
+  }
+  let error: string | undefined;
+  for (;;) {
+    let fails = { n: 0, until: 0 };
+    try { fails = { ...fails, ...JSON.parse(localStorage.getItem(PIN_FAILS + name) ?? "{}") }; } catch { /* sin almacenamiento local */ }
+    const locked = fails.until > Date.now() ? fails.until : undefined;
+    const pin = await askPin({ mode: "unlock", error, lockedUntil: locked });
+    if (locked && locked > Date.now()) {
+      error = "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.";
+      continue;
+    }
+    const k = await pinKey(raw, pin, v);
+    try {
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: check.iv as BufferSource }, k, check.data);
+      try { localStorage.removeItem(PIN_FAILS + name); } catch { /* sin almacenamiento local */ }
+      emitPin(null);
+      touchOffline();
+      return k;
+    } catch {
+      const n = fails.n + 1;
+      const next = n >= PIN_MAX_FAILS ? { n: 0, until: Date.now() + PIN_WAIT_MS } : { n, until: 0 };
+      try { localStorage.setItem(PIN_FAILS + name, JSON.stringify(next)); } catch { /* sin almacenamiento local */ }
+      error = n >= PIN_MAX_FAILS ? "PIN incorrecto. Por seguridad espera 15 minutos para volver a intentarlo." : `PIN incorrecto. Te quedan ${PIN_MAX_FAILS - n} intentos.`;
+    }
+  }
+}
+
+/** Vuelve a cifrar lo guardado en el equipo con la llave nueva. Lo que no se pueda leer se descarta (ya era ilegible). */
+async function reencrypt(from: CryptoKey, to: CryptoKey): Promise<void> {
+  for (const store of ["outbox", "files", "catalogs", "records", "signatures"] as const) {
+    const rows = await tx<Record<string, unknown>[]>(store, "readonly", (s) => s.getAll()).catch(() => [] as Record<string, unknown>[]);
+    for (const row of rows) {
+      if (!(row.iv instanceof Uint8Array) || !(row.data instanceof ArrayBuffer)) continue;
+      const id = (store === "outbox" ? row.k : row.id) as IDBValidKey;
+      try {
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv as BufferSource }, from, row.data);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, to, plain);
+        await tx(store, "readwrite", (s) => s.put({ ...row, iv, data }));
+      } catch {
+        await tx(store, "readwrite", (s) => s.delete(id));
+      }
+    }
+  }
+}
+
+// Bloqueo por inactividad: cada uso de la app marca la hora; pasado el plazo, la llave se olvida.
+let lastActive = Date.now();
+let idleWatch = false;
+
+export function touchOffline() {
+  lastActive = Date.now();
+}
+
+function lockMinutes(): number {
+  try { return Number(localStorage.getItem("escudo.offline_pin_lock_minutes") ?? "15") || 15; } catch { return 15; }
+}
+
+/** Si pasaron los minutos sin uso, olvida la llave: lo siguiente que la necesite pedirá el PIN. */
+export function checkIdleLock() {
+  if (!ctx || Date.now() - lastActive < lockMinutes() * 60_000) return;
+  keys.delete(dbName(ctx));
+}
+
+function watchIdle() {
+  if (idleWatch || typeof window === "undefined") return;
+  idleWatch = true;
+  const use = () => { checkIdleLock(); touchOffline(); };
+  window.addEventListener("pointerdown", use, { passive: true });
+  window.addEventListener("keydown", use);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") use(); });
+  setInterval(checkIdleLock, 30_000);
 }
 
 /**
@@ -488,6 +659,7 @@ export function setOfflineContext(c: Ctx) {
   ctx = c;
   emit({ enabled: c.enabled, online: typeof navigator === "undefined" ? true : navigator.onLine });
   if (c.enabled) {
+    watchIdle();
     void checkStorage(false);
     void refreshCounts();
   }
@@ -737,18 +909,26 @@ export async function discardOp(k: string) {
 export async function registerDevice(): Promise<void> {
   if (!ctx?.enabled || !navigator.onLine) return;
   try {
-    const r = await api<{ data: { offline_warning_days?: number; offline_photo_max_kb?: number; offline_max_days?: number; local_key?: string; local_key_version?: number } }>("/sync/devices", { method: "POST", withCompany: true, body: { device_uid: deviceUid(), platform: "web_pwa", model: navigator.userAgent.slice(0, 120) } });
+    const r = await api<{ data: { offline_warning_days?: number; offline_photo_max_kb?: number; offline_max_days?: number; offline_pin_lock_minutes?: number; local_key?: string; local_key_version?: number } }>("/sync/devices", { method: "POST", withCompany: true, body: { device_uid: deviceUid(), platform: "web_pwa", model: navigator.userAgent.slice(0, 120) } });
     if (r.data?.local_key) saveMaterial(r.data.local_key, r.data.local_key_version ?? 1);
     try {
       if (r.data?.offline_warning_days) localStorage.setItem("escudo.offline_warning_days", String(r.data.offline_warning_days));
       if (r.data?.offline_photo_max_kb) localStorage.setItem("escudo.offline_photo_max_kb", String(r.data.offline_photo_max_kb));
       if (r.data?.offline_max_days) localStorage.setItem("escudo.offline_max_days", String(r.data.offline_max_days));
+      if (r.data?.offline_pin_lock_minutes) localStorage.setItem("escudo.offline_pin_lock_minutes", String(r.data.offline_pin_lock_minutes));
     } catch {
       /* sin almacenamiento local */
     }
   } catch (e) {
     if (e instanceof ApiError && e.type === "device_revoked") await wipeLocal();
   }
+}
+
+/** Registros y firmas guardados en el equipo, contados sin descifrarlos (sirve con la app bloqueada por PIN). */
+export async function storedCount(): Promise<number> {
+  if (!ctx) return 0;
+  const n = async (store: "outbox" | "signatures") => tx<number>(store, "readonly", (s) => s.count()).catch(() => 0);
+  return (await n("outbox")) + (await n("signatures"));
 }
 
 /** Pendientes del dispositivo (para advertir antes de cerrar sesión). */

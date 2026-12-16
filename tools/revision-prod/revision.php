@@ -468,7 +468,23 @@ try {
     check('P34 Una salida que deja el EPP bajo el mínimo avisa al momento al Jefe SST', $st === 201 && $antes === 0 && $cruce > 0, "{$st}/".implode(',', $s1)."/{$s2} avisos {$antes}->{$cruce}{$err}");
     check('P34 Las salidas siguientes bajo el mínimo no repiten el aviso', $cruce > 0 && $despues === $cruce, "{$s3} avisos {$cruce}->{$despues}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P35...).
+    // ------------------------------------------------ P35: temas en horario de trabajo, mínimo editable por la empresa y PIN de la app sin señal (16/12/2026).
+    check('P35 Cada tema del programa dice si es en horario de trabajo', $hasCol('training_program_items', 'during_working_hours'));
+    app(Illuminate\Cache\RateLimiter::class)->clear(sha1(JEFE));
+    [$st, $j] = req('GET', '/api/v1/company-settings/PCA', [], $jefe, HUAYLAS);
+    $min = collect($j['data'] ?? [])->firstWhere('key', 'min_trainings_per_year');
+    check('P35 La empresa ve y puede cambiar su mínimo de capacitaciones al año', $st === 200 && $min !== null && ($min['can_edit'] ?? false) === true, (string) $st);
+    [$st, $j] = req('GET', '/api/v1/company-settings/USR', [], $jefe, HUAYLAS);
+    check('P35 La empresa ve los minutos sin uso para pedir el PIN de la app sin señal', $st === 200 && collect($j['data'] ?? [])->firstWhere('key', 'offline_pin_lock_minutes') !== null, (string) $st);
+    DB::select("select set_config('app.company_id', ?, true)", [HUAYLAS]);
+    $prog = DB::selectOne("insert into training_programs (company_id, year, title, status) values (?, ?, 'Revisión P35', 'draft') returning id", [HUAYLAS, 2900 + random_int(0, 99)])->id;
+    foreach (range(1, 4) as $i) {
+        DB::insert("insert into training_program_items (company_id, training_program_id, topic, training_type, during_working_hours) values (?, ?, ?, 'specific', ?)", [HUAYLAS, $prog, "Tema {$i}", $i < 4 ? 'true' : 'false']);
+    }
+    [$st, $j] = req('PATCH', "/api/v1/records/PCA/training_programs/{$prog}", ['status' => 'committee_review'], $jefe, HUAYLAS);
+    check('P35 Un tema fuera del horario de trabajo no cuenta para el mínimo', $st === 422 && str_contains(json_encode($j, JSON_UNESCAPED_UNICODE), 'en horario de trabajo'), (string) $st);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P36...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

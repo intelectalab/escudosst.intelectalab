@@ -1341,7 +1341,8 @@
   "extinguisher_minimum_id": "Tipo de riesgo (mínimo de extintores)",
   "risk_type": "Tipo de riesgo",
   "pets_review": "PETS actualizados",
-  "training_review": "Capacitaciones actualizadas"
+  "training_review": "Capacitaciones actualizadas",
+  "during_working_hours": "¿En horario de trabajo?"
  },
  "values": {
   "A": "Tipo A",

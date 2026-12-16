@@ -15951,6 +15951,17 @@
     "comment": null
    },
    {
+    "name": "during_working_hours",
+    "type": "boolean",
+    "not_null": true,
+    "default": "true",
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": "RN-PCA-01: solo los temas en horario de trabajo cuentan para el mínimo anual"
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,

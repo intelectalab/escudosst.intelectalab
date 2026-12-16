@@ -5398,6 +5398,12 @@
      "default": false
     },
     {
+     "name": "during_working_hours",
+     "label": "¿En horario de trabajo?",
+     "type": "bool",
+     "default": true
+    },
+    {
      "name": "legal_basis",
      "label": "Base legal",
      "type": "text"

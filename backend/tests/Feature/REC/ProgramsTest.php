@@ -75,7 +75,7 @@ it('exige el mínimo legal de capacitaciones y marca el tema ejecutado con la se
             'training_type' => 'specific', 'planned_month' => $k + 3, 'target_audience' => 'Todo el personal'], $h)->assertCreated()->json('data.id');
     }
     $this->patchJson("/api/v1/records/PCA/training_programs/{$prog}", ['status' => 'approved'], $h)
-        ->assertStatus(422)->assertJsonPath('errors.status.0', 'El programa debe tener al menos 4 capacitaciones al año (Ley 29783, art. 35). Tiene 3.');
+        ->assertStatus(422)->assertJsonPath('errors.status.0', 'El programa debe tener al menos 4 capacitaciones al año en horario de trabajo (Ley 29783, art. 35). Tiene 3.');
     $items[] = $this->postJson('/api/v1/records/PCA/training_program_items', ['training_program_id' => $prog, 'topic' => 'Respuesta ante emergencias',
         'training_type' => 'specific', 'planned_month' => 9, 'target_audience' => 'Brigadistas'], $h)->json('data.id');
     $this->patchJson("/api/v1/records/PCA/training_programs/{$prog}", ['status' => 'approved'], $h)->assertStatus(422);   // RN-PCA-05: falta la firma del supervisor

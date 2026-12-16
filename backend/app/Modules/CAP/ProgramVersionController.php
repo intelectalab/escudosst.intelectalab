@@ -41,10 +41,10 @@ final class ProgramVersionController
                 [$p->company_id, $p->year, $p->title, $p->annual_program_id, $p->min_trainings_param, $p->notes, $v, $p->id, $uid, $uid])->id;
             DB::insert(
                 'insert into training_program_items (company_id, training_program_id, topic, training_type, is_mandatory_legal, legal_basis, target_audience, position_id,
-                        planned_month, duration_minutes, modality, provider, responsible_user_id, training_id, status, reschedule_reason, original_month, target_positions,
+                        planned_month, duration_minutes, modality, provider, responsible_user_id, training_id, status, reschedule_reason, original_month, target_positions, during_working_hours,
                         created_by, updated_by)
                  select company_id, ?, topic, training_type, is_mandatory_legal, legal_basis, target_audience, position_id, planned_month, duration_minutes, modality, provider,
-                        responsible_user_id, training_id, status, reschedule_reason, original_month, target_positions, ?, ?
+                        responsible_user_id, training_id, status, reschedule_reason, original_month, target_positions, during_working_hours, ?, ?
                    from training_program_items where training_program_id = ? and deleted_at is null', [$new, $uid, $uid, $p->id]);
 
             return response()->json(['data' => ['id' => $new, 'version_number' => $v]], 201);

@@ -152,9 +152,13 @@ class ProgramRules extends RecordRules
                 $this->fail('status', 'El programa no tiene '.($table === 'annual_programs' ? 'actividades' : 'temas').'.');
             }
             if ($table === 'training_programs') {
+                // RN-PCA-01: solo cuentan los temas en horario de trabajo. El mínimo es el de la empresa (Mi empresa ›
+                // Programa de capacitación › Ajustes) o, sin valor propio, el general (4, Ley 29783, art. 35).
                 $min = (int) LegalParams::number('min_trainings_per_year', 4);
-                if ($items < $min) {
-                    $this->fail('status', "El programa debe tener al menos {$min} capacitaciones al año (Ley 29783, art. 35). Tiene {$items}.");
+                $inHours = (int) DB::selectOne("select count(*) as n from training_program_items where training_program_id = ? and deleted_at is null and status <> 'cancelled' and during_working_hours", [$current->id])->n;
+                if ($inHours < $min) {
+                    $this->fail('status', "El programa debe tener al menos {$min} capacitaciones al año en horario de trabajo (Ley 29783, art. 35). Tiene {$inHours}"
+                        .($inHours < $items ? ' (de '.$items.' temas; los demás están marcados fuera del horario de trabajo).' : '.'));
                 }
                 $noTarget = DB::selectOne("select count(*) as n from training_program_items where training_program_id = ? and deleted_at is null and is_mandatory_legal
                                              and cardinality(target_positions) = 0 and coalesce(target_audience, '') = ''", [$current->id])->n;

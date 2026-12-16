@@ -34,6 +34,8 @@ class SyncController extends Controller
             'offline_photo_max_kb' => max(100, (int) \App\Core\Support\LegalParams::number('offline_photo_max_kb', 800)),
             // RN-OFF-07: días sin sincronizar tras los que el equipo deja de aceptar nuevas capturas.
             'offline_max_days' => max(1, (int) \App\Core\Support\LegalParams::number('offline_max_days', 7)),
+            // docs/16 §8: minutos sin uso tras los que la app pide de nuevo el PIN (ajuste de la empresa; predeterminado 15).
+            'offline_pin_lock_minutes' => max(1, (int) \App\Core\Support\LegalParams::number('offline_pin_lock_minutes', 15)),
             // RN-OFF-04: material de la llave local, solo para la sesión autenticada del dueño del dispositivo.
             'local_key' => $this->sync->localKey($device), 'local_key_version' => (int) ($device->local_key_version ?? 1)]]);
     }
