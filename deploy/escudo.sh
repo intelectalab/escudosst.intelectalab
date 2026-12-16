@@ -120,6 +120,22 @@ publish_domain() {
   echo "Publicado: https://$D"
 }
 
+# docs/15 §2.3: rol escudo_readonly (reportes internos, sujeto a RLS: sin BYPASSRLS y sin inicio de sesión hasta que se
+# necesite) y pg_stat_statements activo en la base principal. Idempotente: se corre en cada actualización.
+main_roles() {
+  "${DC[@]}" exec -T pg-main psql -v ON_ERROR_STOP=1 -U postgres -d escudo_main -q <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'escudo_readonly') THEN CREATE ROLE escudo_readonly NOLOGIN NOBYPASSRLS; END IF;
+END $$;
+GRANT USAGE ON SCHEMA public TO escudo_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO escudo_readonly;
+ALTER DEFAULT PRIVILEGES FOR ROLE escudo_owner IN SCHEMA public GRANT SELECT ON TABLES TO escudo_readonly;
+DO $$ BEGIN
+  IF current_setting('shared_preload_libraries') LIKE '%pg_stat_statements%' THEN CREATE EXTENSION IF NOT EXISTS pg_stat_statements; END IF;
+END $$;
+SQL
+}
+
 # Migraciones de la base médica: cada backend/database/migrations/medical/*.sql que aún no figure en medical_migrations
 # se aplica una sola vez, en una transacción, como escudo_med_owner (el dueño de las tablas médicas, sin inicio de
 # sesión: se asume desde el superusuario del contenedor). Deben ser idempotentes, como las de la base principal,
@@ -158,6 +174,7 @@ case "${1:-}" in
   up)      "${DC[@]}" up -d --remove-orphans ;;
   migrate)
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
+    main_roles
     migrate_medical
     ;;
   smoke)   smoke ;;
@@ -183,6 +200,7 @@ case "${1:-}" in
     # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
     "${DC[@]}" exec -T -u root api sh -c 'chown www-data:www-data storage/app/private/medical && chmod 700 storage/app/private/medical'
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
+    main_roles
     migrate_medical
     # Tras reiniciar los contenedores, ninguna tarea programada (p. ej. la copia diaria) queda trabada por un bloqueo viejo.
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache

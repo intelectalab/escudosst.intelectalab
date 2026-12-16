@@ -63,7 +63,7 @@ x-api: &api-base
 services:
   pg-main:
     <<: *hardening
-    image: postgres:17
+    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
     environment:
       POSTGRES_DB: escudo_main
       POSTGRES_USER: postgres
@@ -74,6 +74,8 @@ services:
       ESCUDO_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?Falta DB_BACKUP_PASSWORD}
       ESCUDO_LOAD_DEV_DATA: "false"
       TZ: America/Lima
+    # docs/15 §2.3 y §10: pg_stat_statements activo (consultas lentas); la extensión la crea «escudo.sh» (main_roles).
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top"]
     volumes:
       - pg_main_data:/var/lib/postgresql/data
       - ./database:/database:ro
@@ -92,7 +94,7 @@ services:
   # Base médica separada (por ahora en el mismo VPS; docs/15 §3 la lleva a DigitalOcean cuando exista el módulo).
   pg-medical:
     <<: *hardening
-    image: postgres:17
+    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
     environment:
       POSTGRES_DB: escudo_medical
       POSTGRES_USER: postgres
@@ -116,7 +118,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Falta REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
@@ -129,7 +131,7 @@ services:
   # guarda los archivos sin esta revisión (el resto de controles de subida siguen: tipo real, tamaño y re-codificación).
   clamav:
     <<: *hardening
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
     profiles: ["antivirus"]
     volumes:
       - clamav_db:/var/lib/clamav
@@ -189,7 +191,7 @@ services:
   # puede escribir en memoria su archivo de proceso, sus temporales y /tmp.
   proxy:
     <<: *hardening
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
     user: "101:101"
     cap_drop: [ALL]
     read_only: true

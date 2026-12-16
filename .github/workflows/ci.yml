@@ -211,7 +211,7 @@ jobs:
           docker build -t escudo-web:ci --build-arg NEXT_PUBLIC_API_URL=https://api.ci.invalid --build-arg NEXT_PUBLIC_SITE_URL=https://ci.invalid --build-arg API_INTERNAL_URL=http://proxy ./frontend
       - name: Trivy sobre las imágenes propias y las de terceros que usa producción
         run: |
-          for img in escudo-api:ci escudo-web:ci postgres:17 redis:7-alpine nginx:1.27-alpine clamav/clamav:1.4; do
+          for img in escudo-api:ci escudo-web:ci postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49 redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b; do
             echo "::group::$img"
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --quiet \
               --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --no-progress "$img"
