@@ -193,7 +193,16 @@ export async function downloadFile(path: string, filename: string, extraHeaders:
     const data = await res.json().catch(() => ({}));
     throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail ?? Object.values((data.errors ?? {}) as Record<string, string[]>)[0]?.[0]);
   }
-  const url = URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  // Un PDF se ve primero en la vista previa del sistema, con su botón «Descargar PDF»; los demás archivos bajan directo.
+  if (blob.type.includes("application/pdf") || (/\.pdf$/i.test(filename) && !blob.type.startsWith("image/"))) {
+    const { openPdfPreview } = await import("@/components/DocumentPreview");
+    const name = /\.pdf$/i.test(filename) ? filename : `${filename}.pdf`;
+    const title = name.replace(/\.pdf$/i, "").replace(/[-_]+/g, " ");
+    openPdfPreview(blob, name, title.charAt(0).toUpperCase() + title.slice(1));
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;

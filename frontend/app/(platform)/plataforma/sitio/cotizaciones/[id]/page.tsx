@@ -4,6 +4,7 @@
 // complementos), se envía, y luego se sigue: aceptación del cliente, constancia de pago y confirmación del pago.
 // «nueva» abre el editor en blanco o con los datos de una solicitud (?solicitud=id).
 
+import { openPdfPreview } from "@/components/DocumentPreview";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -46,14 +47,20 @@ const METHODS: [string, string][] = [
 
 /** Abre un archivo privado de la cotización (PDF o constancia) en otra pestaña. */
 async function openFile(id: string, kind: "pdf" | "evidence") {
-  const w = window.open("", "_blank");
   const res = await fetch(`${API_URL}/api/v1/internal/site/quotes/${id}/file/${kind}`, { headers: { Authorization: `Bearer ${session.getToken()}` } });
-  if (!res.ok) {
-    w?.close();
+  if (!res.ok) return;
+  const blob = await res.blob();
+  // La cotización en PDF se ve en la vista previa del sistema; la evidencia que no es PDF (una imagen) se descarga.
+  if (blob.type.includes("application/pdf")) {
+    openPdfPreview(blob, kind === "pdf" ? `cotizacion-${id.slice(0, 8)}.pdf` : `evidencia-${id.slice(0, 8)}.pdf`, kind === "pdf" ? "Cotización" : "Evidencia de la cotización");
     return;
   }
-  const url = URL.createObjectURL(await res.blob());
-  if (w) w.location.href = url;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `evidencia-${id.slice(0, 8)}`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function CotizacionPage() {

@@ -37,7 +37,13 @@ it('el Dueño edita la norma y agrega y edita cláusulas sin repetir números', 
         $this->patchJson("/api/v1/internal/catalogs/iso-clauses/{$id}", ['clause_code' => '6.1.9', 'title' => 'Cláusula de prueba editada'], $h)->assertOk();
         $this->patchJson("/api/v1/internal/catalogs/iso-clauses/{$id}", ['mapped_modules' => ['ipc']], $h)
             ->assertStatus(422)->assertJsonPath('errors', fn ($e) => str_contains(json_encode($e, JSON_UNESCAPED_UNICODE), 'código de tres letras'));
-        expect($db->selectOne("select count(*) n from audit_logs where action = 'iso_clause_saved' and entity_id = ?", [$id])->n)->toBe(2);
+        // La descripción se escribe con la barra de formato: se guarda el HTML limpio (sin scripts) y una vacía queda en blanco.
+        $this->patchJson("/api/v1/internal/catalogs/iso-clauses/{$id}", ['description' => '<p><strong><u>Explicación propia</u></strong><script>alert(1)</script></p>'], $h)->assertOk();
+        $desc = $db->selectOne('select description from iso_clauses where id = ?', [$id])->description;
+        expect($desc)->toContain('<strong><u>Explicación propia</u></strong>')->not->toContain('script');
+        $this->patchJson("/api/v1/internal/catalogs/iso-standards/{$std['id']}", ['description' => '<p><br></p>'], $h)->assertOk();
+        expect($db->selectOne('select description from iso_standards where id = ?', [$std['id']])->description)->toBeNull();
+        expect($db->selectOne("select count(*) n from audit_logs where action = 'iso_clause_saved' and entity_id = ?", [$id])->n)->toBe(3);
     } finally {
         $db->rollBack();
     }

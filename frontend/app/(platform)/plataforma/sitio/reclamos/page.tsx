@@ -14,6 +14,7 @@ import { Toast } from "@/components/ui/Toast";
 import { RichTextEditor, RichTextView } from "@/components/ui/RichTextEditor";
 import { api, API_URL, ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
+import { openPdfPreview } from "@/components/DocumentPreview";
 import { session } from "@/lib/session";
 
 type Light = "green" | "amber" | "red" | "gray";
@@ -424,10 +425,16 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
         headers: { Authorization: `Bearer ${session.getToken()}` },
       });
       if (!res.ok) throw new Error();
+      const name = `libro-de-reclamaciones${from ? `-desde-${from}` : ""}${to ? `-hasta-${to}` : ""}.${format}`;
+      // El PDF se ve primero en la vista previa; Excel y CSV se descargan directo.
+      if (format === "pdf") {
+        openPdfPreview(await res.blob(), name, "Libro de Reclamaciones · reporte para Indecopi");
+        return;
+      }
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `libro-de-reclamaciones${from ? `-desde-${from}` : ""}${to ? `-hasta-${to}` : ""}.${format}`;
+      a.download = name;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -455,7 +462,7 @@ function ExportBar({ onError }: { onError: (msg: string) => void }) {
         Descargar en Excel
       </Button>
       <Button variant="secondary" loading={busy} onClick={() => download("pdf")}>
-        PDF
+        Ver PDF
       </Button>
       <Button variant="secondary" loading={busy} onClick={() => download("csv")}>
         CSV

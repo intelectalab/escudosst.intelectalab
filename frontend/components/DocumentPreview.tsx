@@ -15,8 +15,17 @@ export function openDocumentPreview(href: string, title?: string) {
   window.dispatchEvent(new CustomEvent(EVENT, { detail: { href, title } }));
 }
 
+/**
+ * PDF que arma el servidor (reportes): se ve primero aquí y «Descargar PDF» guarda el mismo archivo, sin pasar por el
+ * diálogo de impresión.
+ */
+export function openPdfPreview(pdf: Blob, fileName: string, title: string) {
+  const href = URL.createObjectURL(pdf.type === "application/pdf" ? pdf : new Blob([pdf], { type: "application/pdf" }));
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { href, title, file: fileName } }));
+}
+
 export function DocumentPreviewHost() {
-  const [doc, setDoc] = useState<{ href: string; title: string } | null>(null);
+  const [doc, setDoc] = useState<{ href: string; title: string; file?: string } | null>(null);
   const [ready, setReady] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -25,10 +34,13 @@ export function DocumentPreviewHost() {
   useEffect(() => {
     // Dentro de un documento o de la propia vista previa no se intercepta nada.
     if (window.location.pathname.startsWith("/imprimir") || window.self !== window.top) return;
-    const show = (href: string, title?: string) => {
+    const show = (href: string, title?: string, file?: string) => {
       opener.current = document.activeElement as HTMLElement | null;
       setReady(false);
-      setDoc({ href, title: title?.trim() || "Documento" });
+      setDoc((old) => {
+        if (old?.file) URL.revokeObjectURL(old.href);
+        return { href, title: title?.trim() || "Documento", file };
+      });
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -41,8 +53,8 @@ export function DocumentPreviewHost() {
       show(url.pathname + url.search, a.getAttribute("aria-label") || a.title || a.textContent || undefined);
     };
     const onOpen = (e: Event) => {
-      const d = (e as CustomEvent<{ href: string; title?: string }>).detail;
-      if (d?.href) show(d.href, d.title);
+      const d = (e as CustomEvent<{ href: string; title?: string; file?: string }>).detail;
+      if (d?.href) show(d.href, d.title, d.file);
     };
     document.addEventListener("click", onClick, true);
     window.addEventListener(EVENT, onOpen);
@@ -66,13 +78,19 @@ export function DocumentPreviewHost() {
   }, [doc]);
 
   function close() {
+    if (doc?.file) URL.revokeObjectURL(doc.href);
     setDoc(null);
     opener.current?.focus?.();
   }
 
   // El documento trae su propia barra «Imprimir / Guardar PDF»: aquí sobra, la reemplaza la de la vista previa.
   function onLoad() {
-    const d = frame.current?.contentDocument;
+    let d: Document | null | undefined = null;
+    try {
+      d = doc?.file ? null : frame.current?.contentDocument;   // un PDF lo muestra el visor del navegador
+    } catch {
+      d = null;
+    }
     if (d && !d.getElementById("escudo-preview-style")) {
       const s = d.createElement("style");
       s.id = "escudo-preview-style";
@@ -85,6 +103,13 @@ export function DocumentPreviewHost() {
   }
 
   function download() {
+    if (doc?.file) {
+      const a = document.createElement("a");
+      a.href = doc.href;
+      a.download = doc.file;
+      a.click();
+      return;
+    }
     const w = frame.current?.contentWindow;
     if (!w) return;
     w.focus();
@@ -111,7 +136,7 @@ export function DocumentPreviewHost() {
               <Icon name="close" size={18} />
             </button>
           </div>
-          <p className="basis-full text-xs text-muted">Al descargar se abre el diálogo de impresión: en «Destino» elige «Guardar como PDF».</p>
+          {!doc.file && <p className="basis-full text-xs text-muted">Al descargar se abre el diálogo de impresión: en «Destino» elige «Guardar como PDF».</p>}
         </header>
         <div className="relative flex-1 bg-bg">
           {!ready && <p className="absolute inset-0 grid place-items-center text-sm text-muted">Preparando el documento…</p>}

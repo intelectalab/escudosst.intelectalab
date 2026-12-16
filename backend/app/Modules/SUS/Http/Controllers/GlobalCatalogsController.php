@@ -48,12 +48,13 @@ class GlobalCatalogsController extends Controller
             'code' => [$id ? 'prohibited' : 'required', 'in:ISO45001,ISO9001,ISO14001'],
             'name' => [$id ? 'sometimes' : 'required', 'string', 'min:3', 'max:200'],
             'version_year' => ['nullable', 'integer', 'between:1980,2100'],
-            'description' => ['nullable', 'string', 'max:2000'],
+            'description' => ['nullable', 'string', 'max:20000'],
         ], ['code.required' => 'Escribe el código (ej.: ISO45001).', 'code.in' => 'Por ahora el sistema admite solo ISO 45001, ISO 9001 e ISO 14001.',
             'code.prohibited' => 'El código de la norma no se cambia.', 'name.required' => 'Escribe el nombre de la norma.']);
         if (! $id && $this->p()->selectOne('select 1 from iso_standards where code = ? and deleted_at is null', [$d['code']])) {
             throw ValidationException::withMessages(['code' => 'Esa norma ya está en el catálogo: edítala.']);
         }
+        $d = self::richDescription($d);
         $me = (string) auth()->id();
         if ($id) {
             $this->exists('iso_standards', $id);
@@ -75,11 +76,12 @@ class GlobalCatalogsController extends Controller
             'clause_code' => [$id ? 'sometimes' : 'required', 'string', 'max:20'],
             'title' => [$id ? 'sometimes' : 'required', 'string', 'min:3', 'max:300'],
             'parent_clause_code' => ['nullable', 'string', 'max:20'],
-            'description' => ['nullable', 'string', 'max:2000'],
+            'description' => ['nullable', 'string', 'max:20000'],
             'mapped_modules' => ['nullable', 'array', 'max:30'], 'mapped_modules.*' => ['string', 'regex:/^[A-Z]{3}$/'],
             'sort_order' => ['nullable', 'integer', 'between:0,9999'],
         ], ['clause_code.required' => 'Escribe el número de la cláusula (ej.: 6.1.2).', 'title.required' => 'Escribe el título de la cláusula.',
             'mapped_modules.*.regex' => 'Los módulos van con su código de tres letras (ej.: IPC).']);
+        $d = self::richDescription($d);
         $me = (string) auth()->id();
         if (isset($d['clause_code'])) {
             $std = $id ? $this->p()->selectOne('select iso_standard_id from iso_clauses where id = ?', [$id])?->iso_standard_id : $d['iso_standard_id'];
@@ -156,5 +158,17 @@ class GlobalCatalogsController extends Controller
         if (! $this->p()->selectOne("select 1 as ok from {$table} where id = ? and deleted_at is null and {$extra}", [$id])) {
             throw ApiProblem::notFound('El registro no existe.');
         }
+    }
+
+    /** La descripción de la norma o la cláusula se escribe con la barra de formato: se guarda el HTML limpio, hasta 2000 caracteres de texto. */
+    private static function richDescription(array $d): array
+    {
+        if (array_key_exists('description', $d)) {
+            $raw = trim((string) $d['description']);
+            $d['description'] = $raw === '' || \App\Core\Support\RichText::textLength($raw) === 0 ? null
+                : \App\Core\Support\RichText::forSave($raw, 0, 2000, fn (string $m) => throw ValidationException::withMessages(['description' => $m]));
+        }
+
+        return $d;
     }
 }

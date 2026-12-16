@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { RichTextEditor, RichTextView } from "@/components/ui/RichTextEditor";
 
 type Clause = { id: string; iso_standard_id: string; clause_code: string; title: string; parent_clause_code: string | null; description: string | null; mapped_modules: string[]; sort_order: number };
 type Standard = { id: string; code: string; name: string; version_year: number | null; description: string | null; clauses: Clause[] };
@@ -37,8 +38,8 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
   const [data, setData] = useState<Standard[] | null>(null);
   const [sel, setSel] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [std, setStd] = useState<{ name: string; version_year: string } | null>(null);
-  const [cl, setCl] = useState<{ id?: string; clause_code: string; title: string; parent_clause_code: string; mapped_modules: string }>({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "" });
+  const [std, setStd] = useState<{ name: string; version_year: string; description: string } | null>(null);
+  const [cl, setCl] = useState<{ id?: string; clause_code: string; title: string; parent_clause_code: string; mapped_modules: string; description: string }>({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "", description: "" });
   const load = useCallback(() => {
     api<{ data: Standard[] }>("/internal/catalogs/iso").then((r) => { setData(r.data); setSel((s) => s || r.data[0]?.id || ""); }).catch((e) => setErr(errText(e)));
   }, []);
@@ -48,7 +49,7 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
     setErr(null);
     try {
       if (!std || !current) return;
-      await api(`/internal/catalogs/iso-standards/${current.id}`, { method: "PATCH", body: { name: std.name, version_year: std.version_year ? Number(std.version_year) : null } });
+      await api(`/internal/catalogs/iso-standards/${current.id}`, { method: "PATCH", body: { name: std.name, version_year: std.version_year ? Number(std.version_year) : null, description: std.description || null } });
       setStd(null);
       onChanged("Datos de la norma guardados.");
       load();
@@ -56,12 +57,12 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
   };
   const saveClause = async () => {
     setErr(null);
-    const body = { clause_code: cl.clause_code, title: cl.title, parent_clause_code: cl.parent_clause_code || null,
+    const body = { clause_code: cl.clause_code, title: cl.title, parent_clause_code: cl.parent_clause_code || null, description: cl.description || null,
       mapped_modules: cl.mapped_modules.split(",").map((m) => m.trim().toUpperCase()).filter(Boolean) };
     try {
       if (cl.id) await api(`/internal/catalogs/iso-clauses/${cl.id}`, { method: "PATCH", body });
       else await api("/internal/catalogs/iso-clauses", { method: "POST", body: { ...body, iso_standard_id: sel } });
-      setCl({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "" });
+      setCl({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "", description: "" });
       onChanged(cl.id ? "Cláusula actualizada." : "Cláusula agregada.");
       load();
     } catch (e) { setErr(errText(e)); }
@@ -82,9 +83,9 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
             <tbody>
               {current.clauses.map((c) => (
                 <tr key={c.id} className="border-b border-line last:border-0">
-                  <td className="py-1.5 font-mono text-xs">{c.clause_code}</td><td>{c.title}</td><td className="text-xs">{c.mapped_modules.join(", ") || "—"}</td>
+                  <td className="py-1.5 align-top font-mono text-xs">{c.clause_code}</td><td className="py-1.5">{c.title}{c.description && <RichTextView value={c.description} className="mt-1 text-xs text-muted" />}</td><td className="text-xs">{c.mapped_modules.join(", ") || "—"}</td>
                   <td className="text-right">{canEdit && <button type="button" className="text-xs font-semibold text-brand hover:underline"
-                    onClick={() => setCl({ id: c.id, clause_code: c.clause_code, title: c.title, parent_clause_code: c.parent_clause_code ?? "", mapped_modules: c.mapped_modules.join(", ") })}>Editar</button>}</td>
+                    onClick={() => setCl({ id: c.id, clause_code: c.clause_code, title: c.title, parent_clause_code: c.parent_clause_code ?? "", mapped_modules: c.mapped_modules.join(", "), description: c.description ?? "" })}>Editar</button>}</td>
                 </tr>
               ))}
               {current.clauses.length === 0 && <tr><td colSpan={4} className="py-3 text-center text-muted">Sin cláusulas.</td></tr>}
@@ -97,9 +98,12 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
             <label className="text-xs text-muted">Título<input className="input mt-1" value={cl.title} onChange={(e) => setCl({ ...cl, title: e.target.value })} /></label>
             <label className="text-xs text-muted">Depende de<input className="input mt-1" value={cl.parent_clause_code} onChange={(e) => setCl({ ...cl, parent_clause_code: e.target.value })} /></label>
             <label className="text-xs text-muted">Módulos (IPC, CAP…)<input className="input mt-1" value={cl.mapped_modules} onChange={(e) => setCl({ ...cl, mapped_modules: e.target.value })} /></label>
+            <div className="text-xs text-muted sm:col-span-5">Descripción (opcional): explicación propia de lo que pide la cláusula, con formato; no copies el texto de la norma.
+              <div className="mt-1"><RichTextEditor key={cl.id ?? "nueva"} value={cl.description} onChange={(h) => setCl((c) => ({ ...c, description: h }))} ariaLabel="Descripción de la cláusula" minHeight={110} maxLength={2000} noImages /></div>
+            </div>
             <div className="flex gap-2">
               <button type="button" className={primary} disabled={!cl.clause_code || cl.title.length < 3} onClick={saveClause}>{cl.id ? "Guardar" : "Agregar cláusula"}</button>
-              {cl.id && <button type="button" className={secondary} onClick={() => setCl({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "" })}>Cancelar</button>}
+              {cl.id && <button type="button" className={secondary} onClick={() => setCl({ clause_code: "", title: "", parent_clause_code: "", mapped_modules: "", description: "" })}>Cancelar</button>}
             </div>
           </div>
         )}
@@ -108,19 +112,25 @@ function IsoSection({ canEdit, onChanged }: { canEdit: boolean; onChanged: (msg:
         <div className={box}>
           <div className="flex items-center justify-between gap-2">
             <p className="font-semibold">Datos de la norma</p>
-            {!std && <button type="button" className={secondary} onClick={() => setStd({ name: current.name, version_year: current.version_year ? String(current.version_year) : "" })}>Editar nombre y año</button>}
+            {!std && <button type="button" className={secondary} onClick={() => setStd({ name: current.name, version_year: current.version_year ? String(current.version_year) : "", description: current.description ?? "" })}>Editar datos de la norma</button>}
           </div>
           {std ? (
             <div className="grid gap-2 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
               <label className="text-xs text-muted">Nombre<input className="input mt-1" value={std.name} onChange={(e) => setStd({ ...std, name: e.target.value })} /></label>
               <label className="text-xs text-muted">Año de la versión<input type="number" className="input mt-1" value={std.version_year} onChange={(e) => setStd({ ...std, version_year: e.target.value })} /></label>
-              <div className="flex gap-2">
+              <div className="text-xs text-muted sm:col-span-3">Descripción (opcional), con formato
+                <div className="mt-1"><RichTextEditor value={std.description} onChange={(h) => setStd((x) => (x ? { ...x, description: h } : x))} ariaLabel="Descripción de la norma" minHeight={110} maxLength={2000} noImages /></div>
+              </div>
+              <div className="flex gap-2 sm:col-span-3">
                 <button type="button" className={primary} disabled={std.name.trim().length < 3} onClick={saveStd}>Guardar</button>
                 <button type="button" className={secondary} onClick={() => setStd(null)}>Cancelar</button>
               </div>
             </div>
           ) : (
-            <p className="text-sm text-muted">El catálogo trae ISO 45001, ISO 9001 e ISO 14001. Solo se guarda el número y el título de cada cláusula, no el texto de la norma.</p>
+            <div className="space-y-1">
+              {current.description && <RichTextView value={current.description} className="text-sm" />}
+              <p className="text-sm text-muted">El catálogo trae ISO 45001, ISO 9001 e ISO 14001. De cada cláusula se guarda el número, el título y una descripción propia, no el texto de la norma.</p>
+            </div>
           )}
         </div>
       )}
