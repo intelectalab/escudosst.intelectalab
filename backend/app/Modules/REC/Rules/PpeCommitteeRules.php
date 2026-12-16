@@ -34,6 +34,14 @@ class PpeCommitteeRules extends RecordRules
 
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
+        // M-EPP RN-EPP-08 / §10: el aviso «Stock bajo el mínimo» sale al ocurrir (una salida, baja o traslado que deja el
+        // stock de la sede por debajo de min_stock), además de la revisión diaria.
+        if ($res['table'] === 'ppe_stock_movements' && $op === 'create') {
+            $m = DB::selectOne('select ppe_item_id, site_id, movement_type, quantity from ppe_stock_movements where id = ?', [$id]);
+            if ($m && ! in_array($m->movement_type, ['in', 'return', 'adjustment'], true)) {
+                self::lowStockAlert($m->ppe_item_id, $m->site_id, (float) $m->quantity, $id);
+            }
+        }
         if ($res['table'] !== 'ppe_deliveries') {
             return;
         }
@@ -49,6 +57,7 @@ class PpeCommitteeRules extends RecordRules
                  values (?, ?, ?, 'out', ?, ?, coalesce(?, now()), 'Entrega al trabajador', ?, ?, ?)",
                 [$d->company_id, $d->ppe_item_id, $d->site_id, $d->quantity, $d->size, $d->delivered_at, $id, (string) auth()->id(), (string) auth()->id()]
             );
+            self::lowStockAlert($d->ppe_item_id, $d->site_id, (float) $d->quantity, $id);
         } elseif (($values['status'] ?? null) === 'returned' && $current->status !== 'returned') {
             DB::insert(
                 "insert into ppe_stock_movements (company_id, ppe_item_id, site_id, movement_type, quantity, size, moved_at, reference, ppe_delivery_id, notes, created_by, updated_by)
@@ -56,6 +65,27 @@ class PpeCommitteeRules extends RecordRules
                 [$d->company_id, $d->ppe_item_id, $d->site_id, $d->quantity, $d->size, $id, $d->return_condition, (string) auth()->id(), (string) auth()->id()]
             );
         }
+    }
+
+    /**
+     * Avisa al Jefe SST que ve la sede cuando una salida deja el stock por debajo del mínimo. Solo en el momento en que
+     * cruza el mínimo (antes estaba en el mínimo o más): las salidas siguientes no repiten el aviso.
+     */
+    private static function lowStockAlert(string $item, ?string $site, float $qty, string $ref): void
+    {
+        $i = DB::selectOne('select name, min_stock from ppe_items where id = ? and is_active and deleted_at is null', [$item]);
+        if (! $i || $i->min_stock === null) {
+            return;
+        }
+        $after = self::stock($item, $site);
+        $min = (float) $i->min_stock;
+        if ($after >= $min || $after + $qty < $min) {
+            return;
+        }
+        $sede = $site ? (DB::selectOne('select name from sites where id = ?', [$site])?->name ?? 'la sede') : 'sin sede';
+        Notify::users(Notify::roles(['sst_manager'], 'sites', $site), 'epp.low_stock', 'EPP', $item, 'Stock de EPP bajo',
+            "El stock de «{$i->name}» quedó en ".rtrim(rtrim(number_format($after, 2, '.', ''), '0'), '.')." en {$sede}, por debajo del mínimo (".rtrim(rtrim(number_format($min, 2, '.', ''), '0'), '.').'). Repón.',
+            '/m/epp?t=ppe_items&open='.$item, 'normal', 'epp.low_stock.now:'.$ref, null, true);
     }
 
     /** Stock de un ítem en una sede: entradas, devoluciones y ajustes menos salidas, bajas y traslados. */
