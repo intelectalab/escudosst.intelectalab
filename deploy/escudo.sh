@@ -188,7 +188,8 @@ case "${1:-}" in
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
     # Vigilante del programador en el cron del servidor (una sola vez; si ya está, no se duplica).
     CRON_LINE="*/5 * * * * $ROOT/deploy/escudo.sh watchdog >/dev/null 2>&1"
-    ( crontab -l 2>/dev/null | grep -v 'escudo.sh watchdog'; echo "$CRON_LINE" ) | crontab -
+    # «|| true»: con el cron vacío, grep no encuentra líneas y no debe cortar la actualización (pasó en el servidor nuevo).
+    ( crontab -l 2>/dev/null | grep -v 'escudo.sh watchdog' || true; echo "$CRON_LINE" ) | crontab -
     "${DC[@]}" ps
     # Al final, para que el resultado sea lo último que se lee.
     smoke
