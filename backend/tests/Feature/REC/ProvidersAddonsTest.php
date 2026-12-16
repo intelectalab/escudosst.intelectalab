@@ -214,6 +214,9 @@ it('dominio propio: se guarda sin verificar, da el registro TXT y solo se verifi
         $account = $db->selectOne('select account_id from companies where id = ?', [HUAYLAS_ID])->account_id;
         $db->insert("insert into white_label_settings (account_id, brand_name, show_powered_by, status) values (?, 'Consultora RF', true, 'draft')", [$account]);
         $this->putJson('/api/v1/con/white-label/domain', ['domain' => 'http://mal dominio'], $h)->assertStatus(422);
+        foreach (['escudosst.com', 'sst.escudosst.com', 'app.escudosst.pe', 'escudosst.intelectalab.com'] as $nuestro) {
+            $this->putJson('/api/v1/con/white-label/domain', ['domain' => $nuestro], $h)->assertStatus(422)->assertJsonPath('errors.domain.0', 'Dominio no permitido.');
+        }
         $r = $this->putJson('/api/v1/con/white-label/domain', ['domain' => 'sst.consultora-prueba.invalid'], $h)->assertOk()->json('data');
         expect($r['txt_name'])->toBe('_escudosst.sst.consultora-prueba.invalid')->and($r['txt_value'])->toStartWith('escudosst-verify=')->and($r['verified_at'])->toBeNull();
         $this->postJson('/api/v1/con/white-label/domain/verify', [], $h)->assertStatus(409);

@@ -85,7 +85,9 @@ class WhiteLabelController extends Controller
         $d = $request->validate(['domain' => ['required', 'string', 'max:120', 'regex:/^(?=.{4,120}$)([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/']],
             ['domain.regex' => 'Escribe solo el dominio, por ejemplo: sst.miconsultora.pe']);
         $domain = strtolower(trim($d['domain']));
-        if (str_ends_with($domain, 'intelectalab.com') || str_ends_with($domain, 'escudosst.pe')) {
+        // Dominios de EscudoSST (escudosst.com es la dirección del sistema desde el 16/12/2026) y sus subdominios.
+        $own = array_filter(['intelectalab.com', 'escudosst.pe', 'escudosst.com'], fn ($o) => $domain === $o || str_ends_with($domain, '.'.$o));
+        if ($own) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Ese dominio es de EscudoSST.', ['errors' => ['domain' => ['Dominio no permitido.']]]);
         }
         $w = $this->db()->selectOne('select id from white_label_settings where account_id = ? and deleted_at is null', [$this->account()])
