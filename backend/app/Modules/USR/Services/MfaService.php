@@ -39,14 +39,20 @@ class MfaService
 
     public function __construct(private readonly Google2FA $google2fa) {}
 
-    /** RN-USR-05: obligatorio por el rol (en BD o en la configuración) o por ser personal de la plataforma. */
+    /**
+     * RN-USR-05: obligatorio por el rol (en BD o en la configuración) o por ser personal de la plataforma.
+     * Excepción (16/12/2026): una cuenta de prueba marcada desde la consola (users.mfa_exempt) no lo pide.
+     */
     public function isRequired(string $userId, bool $isPlatformStaff): bool
     {
+        DbContext::setUser($userId);
+        if (DB::selectOne('select mfa_exempt from users where id = ?', [$userId])?->mfa_exempt) {
+            return false;
+        }
         if ($isPlatformStaff) {
             return true;
         }
 
-        DbContext::setUser($userId);
         $roles = DB::select(
             'select r.code as role_code, r.requires_mfa from app_my_memberships() m
                join roles r on r.code = split_part(m.role_code, \':\', 1) and r.account_id is null'

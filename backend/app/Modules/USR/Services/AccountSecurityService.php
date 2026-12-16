@@ -270,6 +270,12 @@ class AccountSecurityService
 
     // ------------------------------------------------------------ Apoyo
 
+    /** Enlace para crear la contraseña de alguien del equipo, sin enviar correo (cuentas de prueba desde la consola). */
+    public function teamInviteLink(string $id): string
+    {
+        return $this->url('/restablecer/'.$this->issue('team', $id, []));
+    }
+
     private function sendTeamInvite(string $id): void
     {
         $row = $this->member($id);

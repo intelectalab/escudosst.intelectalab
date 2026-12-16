@@ -1,0 +1,49 @@
+<?php
+
+// Cuentas de prueba sin verificación en dos pasos (pedido del 16/12/2026; excepción a RN-USR-05 marcada desde la consola).
+
+use App\Modules\USR\Services\MfaService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Testing\Fakes\MailFake;
+
+it('una cuenta marcada como de prueba entra sin verificación en dos pasos y al quitar la marca vuelve a pedirla', function () {
+    expect(challengeFor(ESENCIAL_EMAIL))->toMatchArray(['mfa_required' => true]);
+
+    $id = userIdOf(ESENCIAL_EMAIL);
+    DB::select("select set_config('app.company_id', ?, false)", [AGRO_ID]);
+    DB::update('update users set mfa_exempt = true where id = ?', [$id]);
+
+    $this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])
+        ->assertOk()->assertJsonMissing(['mfa_required' => true])->assertJsonStructure(['token']);
+    // La marca manda también sobre el personal de la plataforma (Dueño de prueba).
+    expect(app(MfaService::class)->isRequired($id, true))->toBeFalse();
+
+    DB::update('update users set mfa_exempt = false where id = ?', [$id]);
+    expect(challengeFor(ESENCIAL_EMAIL))->toMatchArray(['mfa_required' => true])
+        ->and(app(MfaService::class)->isRequired($id, true))->toBeTrue();
+});
+
+it('el comando crea un Dueño de prueba sin enviar correos, lo marca, deja bitácora y muestra el enlace de contraseña', function () {
+    $db = DB::connection('platform');
+    $db->beginTransaction();
+    try {
+        $this->artisan('escudo:cuenta-prueba', ['accion' => 'duenio', 'email' => 'Duenio.Prueba@example.com', 'nombre' => 'Dueño de prueba'])
+            ->expectsOutputToContain('No se envió ningún correo')
+            ->expectsOutputToContain('/restablecer/')
+            ->assertExitCode(0);
+        // El comando intercepta los correos (Mail::fake): la invitación se arma pero no sale a la dirección de prueba.
+        expect(Mail::getFacadeRoot())->toBeInstanceOf(MailFake::class);
+
+        $u = $db->selectOne("select id, platform_role, is_platform_staff, mfa_exempt, status from users where email = 'duenio.prueba@example.com'");
+        expect($u->platform_role)->toBe('owner')->and($u->is_platform_staff)->toBeTrue()->and($u->mfa_exempt)->toBeTrue()->and($u->status)->toBe('invited');
+        expect($db->selectOne("select count(*) as n from audit_logs where action = 'test_account_mfa_exempt' and entity_id = ?", [$u->id])->n)->toBe(1);
+
+        // Repetir con el mismo correo no crea otra cuenta; «quitar» devuelve la verificación.
+        $this->artisan('escudo:cuenta-prueba', ['accion' => 'duenio', 'email' => 'duenio.prueba@example.com', 'nombre' => 'Otro'])->assertExitCode(1);
+        $this->artisan('escudo:cuenta-prueba', ['accion' => 'quitar', 'email' => 'duenio.prueba@example.com'])->assertExitCode(0);
+        expect($db->selectOne('select mfa_exempt from users where id = ?', [$u->id])->mfa_exempt)->toBeFalse();
+    } finally {
+        $db->rollBack();
+    }
+});

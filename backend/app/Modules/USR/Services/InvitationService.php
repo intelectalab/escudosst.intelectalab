@@ -24,7 +24,7 @@ class InvitationService
 {
     private const PREFIX = 'invitation:';
 
-    public function send(string $userId, string $email, string $name, string $companyId, string $companyName, string $membershipId, bool $needsPassword, ?string $roleName = null): void
+    public function send(string $userId, string $email, string $name, string $companyId, string $companyName, string $membershipId, bool $needsPassword, ?string $roleName = null): ?string
     {
         $hours = (int) config('escudo.subscriptions.invitation_ttl_hours');
         $url = null;
@@ -43,6 +43,8 @@ class InvitationService
 
         Mail::to($email)->send(new AccountInvitationMail($name, $companyName, $url, $hours, $roleName));
         $this->whatsApp($userId, $companyName, $url ?? rtrim((string) config('escudo.frontend_url'), '/').'/ingresar');
+
+        return $url;   // el enlace para crear la contraseña (null si la persona ya tenía cuenta activa)
     }
 
     /**

@@ -23,6 +23,7 @@ use App\Modules\SUS\Services\RenewalService;
 use App\Modules\SUS\Services\SystemWatch;
 use App\Modules\USR\Services\AccessExpiry;
 use App\Modules\USR\Services\AccountSecurityService;
+use App\Modules\USR\Services\InvitationService;
 use App\Modules\USR\Services\MfaService;
 use App\Modules\USR\Services\SupportAccessService;
 use App\Modules\WEB\Http\Controllers\AnalyticsController;
@@ -38,7 +39,9 @@ use App\Modules\WEB\Services\ReferralLifecycle;
 use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Str;
 
 /*
 | Quita el segundo factor de un usuario (pérdida del celular, o en desarrollo para volver a probar el alta).
@@ -67,6 +70,94 @@ Artisan::command('escudo:create-owner {email} {name}', function (AccountSecurity
 
     return 0;
 })->purpose('Crea el primer Dueño de la plataforma y le envía el enlace para crear su contraseña');
+
+/*
+| Cuentas de prueba sin verificación en dos pasos (pedido de la dueña del producto, 16/12/2026; se aparta de RN-USR-05
+| solo para estos usuarios). No envía correos (las direcciones pueden ser inventadas): muestra el enlace para crear la
+| contraseña, que quien la use abre y completa. Cada cambio queda en la bitácora.
+|   php artisan escudo:cuenta-prueba duenio prueba.duenio@example.com "Dueño de prueba"
+|   php artisan escudo:cuenta-prueba empresa prueba.empresa@example.com "Administrador de prueba" --razon="Empresa Demo S.A.C." --ruc=20...
+|   php artisan escudo:cuenta-prueba enlace prueba.duenio@example.com      (enlace nuevo si venció o se perdió)
+|   php artisan escudo:cuenta-prueba quitar prueba.duenio@example.com      (vuelve a pedir la verificación en dos pasos)
+*/
+Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace o quitar} {email} {nombre?} {--razon=} {--ruc=} {--plan=C}',
+    function (AccountSecurityService $security, AccountsService $accountsService, InvitationService $invitations) {
+        $accion = (string) $this->argument('accion');
+        $email = Str::lower(trim((string) $this->argument('email')));
+        $nombre = trim((string) $this->argument('nombre'));
+        $pdb = DB::connection('platform');
+        Mail::fake();   // nada de correos a direcciones de prueba
+        $mark = function (string $userId, bool $exempt) use ($pdb, $accountsService, $email): void {
+            $pdb->update('update users set mfa_exempt = ?, updated_at = now() where id = ?', [$exempt, $userId]);
+            $accountsService->audit(null, $exempt ? 'test_account_mfa_exempt' : 'test_account_mfa_required', 'users', $userId,
+                ['email' => $email, 'mfa_exempt' => $exempt], 'Cuenta de prueba (consola del servidor)');
+        };
+        $user = fn () => $pdb->selectOne('select id, status, is_platform_staff from users where lower(email) = ? and deleted_at is null', [$email]);
+        $companyLink = function (object $u) use ($pdb, $invitations, $email): ?string {
+            $m = $pdb->selectOne("select m.id, m.company_id, coalesce(c.trade_name, c.legal_name) as company, u.full_name from memberships m
+                                    join companies c on c.id = m.company_id join users u on u.id = m.user_id
+                                   where m.user_id = ? and m.deleted_at is null order by m.created_at limit 1", [$u->id]);
+
+            return $m ? $invitations->send($u->id, $email, $m->full_name, $m->company_id, $m->company, $m->id, true) : null;
+        };
+
+        try {
+            if ($accion === 'duenio' || $accion === 'empresa') {
+                if ($user()) {
+                    $this->error('Ese correo ya tiene una cuenta. Usa «enlace» para un enlace nuevo.');
+
+                    return 1;
+                }
+                if ($nombre === '') {
+                    $this->error('Falta el nombre de la persona.');
+
+                    return 1;
+                }
+                if ($accion === 'duenio') {
+                    $id = $security->invite(null, $nombre, $email, 'owner');
+                    $mark($id, true);
+                    $link = $security->teamInviteLink($id);
+                } else {
+                    $razon = trim((string) $this->option('razon'));
+                    if ($razon === '' || ! $this->option('ruc')) {
+                        $this->error('Para una empresa faltan --razon y --ruc.');
+
+                        return 1;
+                    }
+                    $r = $accountsService->create([
+                        'account_type' => 'direct', 'ruc' => (string) $this->option('ruc'), 'legal_name' => $razon, 'trade_name' => $razon,
+                        'headcount' => 25, 'start' => 'active', 'plan' => (string) $this->option('plan'), 'billing_period' => 'annual',
+                        'admin_email' => $email, 'admin_name' => $nombre, 'notes' => 'Cuenta de prueba con datos ficticios (consola del servidor, 16/12/2026).',
+                    ], null);
+                    $mark($r['admin_user_id'], true);
+                    $link = $companyLink($user());
+                    $this->line('Empresa: '.$razon.' (RUC '.$this->option('ruc').')');
+                }
+            } elseif ($accion === 'enlace' || $accion === 'quitar') {
+                $u = $user() ?? throw new RuntimeException('No hay una cuenta con ese correo.');
+                if ($accion === 'quitar') {
+                    $mark($u->id, false);
+                    $this->info('Listo: '.$email.' vuelve a pedir la verificación en dos pasos.');
+
+                    return 0;
+                }
+                $link = $u->is_platform_staff ? $security->teamInviteLink($u->id) : ($companyLink($u) ?? throw new RuntimeException('La persona no tiene empresa.'));
+            } else {
+                $this->error('Acción desconocida: usa duenio, empresa, enlace o quitar.');
+
+                return 1;
+            }
+        } catch (Throwable $e) {
+            $this->error('No se pudo: '.$e->getMessage());
+
+            return 1;
+        }
+        $this->info('Listo: '.$email.' es cuenta de prueba (sin verificación en dos pasos). No se envió ningún correo.');
+        $this->line('Enlace para crear la contraseña (sirve una vez; mínimo 12 caracteres):');
+        $this->line($link);
+
+        return 0;
+    })->purpose('Crea o ajusta una cuenta de prueba sin verificación en dos pasos y muestra el enlace para crear la contraseña');
 
 /*
 | Sesión para las pruebas de interfaz automáticas (frontend/e2e): crea un token de Sanctum «e2e-…» que vence en 2 horas

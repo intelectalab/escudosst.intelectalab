@@ -320,6 +320,7 @@ CREATE TABLE IF NOT EXISTS users (
   deleted_at timestamptz,
   platform_role text,
   email_invalid_at timestamptz,
+  mfa_exempt boolean NOT NULL DEFAULT false,
   PRIMARY KEY (id)
 );
 COMMENT ON TABLE users IS '[USR] Identidad global de una persona; puede tener membresías en varias empresas';
