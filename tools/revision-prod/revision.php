@@ -404,7 +404,18 @@ try {
     check('P31 El resumen diario por WhatsApp incluye al trabajador sin usuario (EPP por reponer)', in_array('epp.expiring', \App\Modules\NOT\AlertDelivery::DIGEST_EVENTS, true)
         && str_contains((string) file_get_contents((new ReflectionClass(\App\Modules\NOT\AlertDelivery::class))->getFileName()), 'recipient_worker_id is not null'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P32...).
+    // ------------------------------------------------ P32: cuentas de prueba sin verificación en dos pasos (16/12/2026).
+    $exentas = DB::connection('platform')->select('select lower(email) as email from users where mfa_exempt and deleted_at is null order by 1');
+    check('P32 Solo las cuentas de prueba @example.com están sin verificación en dos pasos',
+        $hasCol('users', 'mfa_exempt') && count($exentas) <= 2 && collect($exentas)->every(fn ($u) => str_ends_with($u->email, '@example.com')),
+        implode(', ', array_map(fn ($u) => $u->email, $exentas)));
+    check('P32 El resto del equipo de la plataforma sigue con verificación obligatoria',
+        (int) DB::connection('platform')->selectOne('select count(*) n from users where is_platform_staff and not mfa_exempt and deleted_at is null')->n >= 1
+        && app(\App\Modules\USR\Services\MfaService::class)->isRequired(DB::connection('platform')->selectOne('select id from users where is_platform_staff and not mfa_exempt and deleted_at is null limit 1')->id, true));
+    check('P32 La marca solo se pone desde la consola del servidor', array_key_exists('escudo:cuenta-prueba', Artisan::all())
+        && ! str_contains((string) shell_exec('grep -rl mfa_exempt /var/www/backend/app/Modules/*/Http 2>/dev/null'), 'Controller'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P33...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
