@@ -8,9 +8,9 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Testing\Fakes\MailFake;
 
 it('una cuenta marcada como de prueba entra sin verificación en dos pasos y al quitar la marca vuelve a pedirla', function () {
-    expect(challengeFor(ESENCIAL_EMAIL))->toMatchArray(['mfa_required' => true]);
+    expect($this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])->json())->toMatchArray(['mfa_required' => true]);
 
-    $id = userIdOf(ESENCIAL_EMAIL);
+    $id = DB::selectOne('select id from app_auth_lookup_user(?)', [ESENCIAL_EMAIL])->id;
     DB::select("select set_config('app.company_id', ?, false)", [AGRO_ID]);
     DB::update('update users set mfa_exempt = true where id = ?', [$id]);
 
@@ -20,7 +20,7 @@ it('una cuenta marcada como de prueba entra sin verificación en dos pasos y al 
     expect(app(MfaService::class)->isRequired($id, true))->toBeFalse();
 
     DB::update('update users set mfa_exempt = false where id = ?', [$id]);
-    expect(challengeFor(ESENCIAL_EMAIL))->toMatchArray(['mfa_required' => true])
+    expect($this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])->json())->toMatchArray(['mfa_required' => true])
         ->and(app(MfaService::class)->isRequired($id, true))->toBeTrue();
 });
 
@@ -47,3 +47,6 @@ it('el comando crea un Dueño de prueba sin enviar correos, lo marca, deja bitá
         $db->rollBack();
     }
 });
+
+// El alta de una empresa de prueba («empresa») usa AccountsService::create, que escribe por dos conexiones y no cabe en la
+// transacción de las pruebas: se verificó a mano en local (16/12/2026).

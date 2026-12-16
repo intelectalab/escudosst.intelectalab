@@ -93,12 +93,19 @@ Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace o quita
                 ['email' => $email, 'mfa_exempt' => $exempt], 'Cuenta de prueba (consola del servidor)');
         };
         $user = fn () => $pdb->selectOne('select id, status, is_platform_staff from users where lower(email) = ? and deleted_at is null', [$email]);
-        $companyLink = function (object $u) use ($pdb, $invitations, $email): ?string {
-            $m = $pdb->selectOne("select m.id, m.company_id, coalesce(c.trade_name, c.legal_name) as company, u.full_name from memberships m
-                                    join companies c on c.id = m.company_id join users u on u.id = m.user_id
-                                   where m.user_id = ? and m.deleted_at is null order by m.created_at limit 1", [$u->id]);
+        // Las membresías son datos de cada empresa: se leen con la conexión de la app y el contexto de la empresa.
+        $companyLink = function (object $u) use ($pdb, $accountsService, $invitations, $email): ?string {
+            foreach ($pdb->select('select id, coalesce(trade_name, legal_name) as name from companies where deleted_at is null') as $c) {
+                $m = $accountsService->withCompany($c->id, fn ($db) => $db->selectOne(
+                    'select id from memberships where user_id = ? and company_id = ? and deleted_at is null', [$u->id, $c->id]));
+                if ($m) {
+                    $name = $pdb->selectOne('select full_name from users where id = ?', [$u->id])->full_name;
 
-            return $m ? $invitations->send($u->id, $email, $m->full_name, $m->company_id, $m->company, $m->id, true) : null;
+                    return $invitations->send($u->id, $email, $name, $c->id, $c->name, $m->id, true);
+                }
+            }
+
+            return null;
         };
 
         try {
