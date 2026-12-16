@@ -422,10 +422,13 @@ try {
     [$st, $j] = req('GET', '/api/v1/dsh/history', [], $jefe, HUAYLAS);
     $punto = collect($j['data']['series'] ?? [])->flatMap(fn ($x) => $x['points'] ?? [])->first();
     check('P33 La historia del tablero dice si cada mes es provisional o cerrado', $st === 200 && array_key_exists('can_reprocess', $j['data'] ?? []) && ($punto === null || in_array($punto['status'] ?? null, ['provisional', 'closed'], true)), (string) $st);
+    // El límite de intentos de Laravel se cuenta por usuario y lo comparten las rutas con el mismo límite: la revisión usa
+    // al Jefe SST en muchas llamadas seguidas, así que se reinicia su contador antes de esta prueba.
+    app(Illuminate\Cache\RateLimiter::class)->clear(sha1(JEFE));
     [$st, $j] = req('POST', '/api/v1/dsh/history/reprocess', ['year' => (int) now('America/Lima')->year, 'month' => (int) now('America/Lima')->month, 'reason' => 'Revisión: no debe aceptar el mes en curso'], $jefe, HUAYLAS);
     check('P33 No se recalcula el mes en curso (se actualiza solo)', $st === 422, (string) $st);
-    $res = app()->handle(Illuminate\Http\Request::create('/api/v1/internal/site/complaints/export?format=pdf', 'GET', [], [], [], ['HTTP_AUTHORIZATION' => "Bearer {$owner}", 'HTTP_ACCEPT' => 'application/json']));
-    check('P33 El reporte del Libro de Reclamaciones sale en PDF', $res->getStatusCode() === 200 && str_starts_with((string) $res->getContent(), '%PDF-'), (string) $res->getStatusCode());
+    [$st, , $raw] = req('GET', '/api/v1/internal/site/complaints/export?format=pdf', [], $owner);
+    check('P33 El reporte del Libro de Reclamaciones sale en PDF', $st === 200 && str_starts_with($raw, '%PDF-'), (string) $st);
     [$st, $j] = req('POST', '/api/v1/files/uploads', ['name' => 'revision.png', 'type' => 'image/png', 'size' => 10], $jefe, HUAYLAS);
     $sub = $j['data']['id'] ?? '';
     [$st2, $j2] = $sub ? req('GET', "/api/v1/files/uploads/{$sub}", [], $jefe, HUAYLAS) : [0, []];
