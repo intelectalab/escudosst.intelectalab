@@ -45,6 +45,7 @@ type Overview = {
   year: number;
   site_id: string | null;
   kpis: Kpi[];
+  period_status?: "provisional" | "closed" | "live";
   alerts: { module: string; tone: "bad" | "amber"; count: number; text: string; link: Link_ }[];
   counts: { workers: number; sites: number; positions: number };
   sites: { id: string; name: string }[];
@@ -153,6 +154,9 @@ export function Dashboard() {
         </div>
       )}
 
+      {data && data.period_status === "closed" && (
+        <p className="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">Año {year} cerrado: los indicadores muestran los valores guardados al 31 de diciembre y no cambian aunque se edite un registro de ese año.</p>
+      )}
       {data && isManagement && home?.management && <ManagementPanel data={home} />}
 
       {data && (

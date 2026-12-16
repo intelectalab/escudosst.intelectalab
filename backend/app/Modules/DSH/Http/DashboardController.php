@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Tablero principal de la empresa (SCR-DSH-01):
@@ -52,12 +53,37 @@ class DashboardController extends Controller
         // M-DSH: el jefe de área ve solo los indicadores de su área (y subáreas) según el alcance de su acceso.
         $areas = Scope::restricted() ? (Scope::areaMode() ? Scope::areaIds() : []) : $this->leadAreas();
         $kpis = $this->kpis->forAreas($areas)->forSites(Scope::siteIds())->overview($year, $site);
+        // M-DSH §7 paso 4 y RN-DSH-06: un año terminado se muestra con los valores cerrados al 31 de diciembre (kpi_snapshots), que
+        // no cambian aunque después se edite un registro, salvo reproceso explícito. El año en curso es provisional (al día de hoy).
+        $periodStatus = $year === $current ? 'provisional' : 'live';
+        if ($year < $current && ! $areas && ! Scope::restricted()) {
+            $closed = collect(DB::select(
+                "select k.code, s.value, s.numerator, s.denominator, s.status_color, s.details from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
+                  where s.period_start = ? and s.site_id is not distinct from ?::uuid and s.area_id is null and s.status = 'closed' and s.deleted_at is null",
+                [$year.'-12-01', $site]))->keyBy('code');
+            if ($closed->isNotEmpty()) {
+                $periodStatus = 'closed';
+                foreach ($kpis as &$k) {
+                    if ($c = $closed->get($k['code'] ?? '')) {
+                        $k['value'] = $c->value === null ? null : (float) $c->value;
+                        $k['numerator'] = $c->numerator === null ? null : (float) $c->numerator;
+                        $k['denominator'] = $c->denominator === null ? null : (float) $c->denominator;
+                        $k['color'] = $c->status_color;
+                        $det = json_decode((string) $c->details, true) ?: [];
+                        $k['label'] = $det['label'] ?? $k['label'] ?? null;
+                        $k['basis'] = $det['basis'] ?? $k['basis'] ?? null;
+                    }
+                }
+                unset($k);
+            }
+        }
 
         return response()->json(['data' => [
             'year' => $year,
             'site_id' => $site,
             'areas' => $areas ? DB::select('select id, name from areas where id = any(?::uuid[]) order by name', ['{'.implode(',', $areas).'}']) : null,
             'kpis' => $kpis,
+            'period_status' => $periodStatus,
             'alerts' => $year === $current ? $this->kpis->alerts() : [],
             'counts' => $this->kpis->counts(),
             'sites' => DB::select("select id, name from sites s where deleted_at is null and status = 'active'".Scope::andSql('s.id', null, true).' order by is_main desc, name'),
@@ -177,7 +203,8 @@ class DashboardController extends Controller
             $area = $mine[0];
         }
         $rows = DB::select(
-            "select k.code, k.name, k.unit, extract(month from s.period_start)::int as month, s.value, s.numerator, s.denominator, s.status_color, s.period_end
+            "select k.code, k.name, k.unit, extract(month from s.period_start)::int as month, s.value, s.numerator, s.denominator, s.status_color, s.period_end,
+                    s.status, s.reprocessed_at, s.reprocess_reason
                from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
               where s.deleted_at is null and extract(year from s.period_start) = ?".($area ? ' and s.area_id = ?::uuid' : ' and s.site_id is not distinct from ?::uuid and s.area_id is null').($code ? ' and k.code = ?' : '').'
               order by k.name, month', array_merge([$year, $area ?? $site], $code ? [$code] : []));
@@ -185,7 +212,7 @@ class DashboardController extends Controller
         foreach ($rows as $r) {
             $series[$r->code] ??= ['code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'points' => []];
             $series[$r->code]['points'][] = ['month' => $r->month, 'value' => $r->value === null ? null : (float) $r->value, 'numerator' => $r->numerator, 'denominator' => $r->denominator,
-                'color' => $r->status_color, 'as_of' => $r->period_end];
+                'color' => $r->status_color, 'as_of' => $r->period_end, 'status' => $r->status, 'reprocessed_at' => $r->reprocessed_at, 'reprocess_reason' => $r->reprocess_reason];
         }
         if (str_ends_with($request->path(), '.xlsx')) {
             $months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
@@ -204,8 +231,30 @@ class DashboardController extends Controller
         }
 
         return response()->json(['data' => ['year' => $year, 'site_id' => $site, 'area_id' => $area, 'series' => array_values($series),
+            'can_reprocess' => in_array('dsh.kpi_snapshots.generate', \App\Core\Auth\Permissions::effective(), true),
             'areas' => DB::select("select a.id, a.name, s.name as site from areas a left join sites s on s.id = a.site_id where a.deleted_at is null".($mine ? " and a.id = any(?::uuid[])" : '')." order by s.name nulls last, a.name",
                 $mine ? ['{'.implode(',', $mine).'}'] : [])]]);
+    }
+
+    /**
+     * POST /dsh/history/reprocess {year, month, reason} — RN-DSH-06: vuelve a calcular un mes ya cerrado (por ejemplo, tras corregir
+     * un registro de ese mes). Solo meses terminados; queda en la bitácora con el motivo y los valores antes y después.
+     */
+    public function reprocess(Request $request, \App\Modules\DSH\Services\KpiSnapshots $snapshots): JsonResponse
+    {
+        $d = $request->validate([
+            'year' => ['required', 'integer', 'between:2000,2100'],
+            'month' => ['required', 'integer', 'between:1,12'],
+            'reason' => ['required', 'string', 'min:10', 'max:500'],
+        ], ['reason.required' => 'Escribe el motivo del recálculo.', 'reason.min' => 'Explica el motivo en al menos 10 caracteres.']);
+        $today = DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
+        if (date('Y-m-t', strtotime(sprintf('%d-%02d-01', $d['year'], $d['month']))) >= $today) {
+            throw ValidationException::withMessages(['month' => 'Ese mes aún no termina: se actualiza solo cada día.']);
+        }
+        $ctx = app(\App\Core\Tenancy\CompanyContext::class);
+        $n = $snapshots->reprocess($ctx->companyId, (int) $d['year'], (int) $d['month'], trim($d['reason']), (string) $request->user()->id);
+
+        return response()->json(['data' => ['rows' => $n]]);
     }
 
     /**

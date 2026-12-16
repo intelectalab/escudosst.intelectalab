@@ -1045,6 +1045,10 @@ CREATE TABLE IF NOT EXISTS kpi_snapshots (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
+  status text NOT NULL DEFAULT 'provisional' CHECK (status IN ('provisional', 'closed')),
+  closed_at timestamptz,
+  reprocessed_at timestamptz,
+  reprocess_reason text,
   PRIMARY KEY (id),
   CONSTRAINT uq_kpi_snapshots_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_kpi_snapshots_1 CHECK (period_end >= period_start)
