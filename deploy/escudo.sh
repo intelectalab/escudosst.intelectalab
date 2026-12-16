@@ -24,11 +24,90 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 DC=(docker compose -f compose.prod.yml --env-file "$ENV_FILE")
 
+# Servidor compartido (activa): el 443 lo reparte por dominio la «puerta» de nginx stream entre ActivaCRM y EscudoSST.
+PUERTA=/etc/nginx/stream.d/puerta-443.conf
+DOMINIOS_MAP=/etc/nginx/stream.d/escudo-dominios.map
+
+# Con la puerta 443 compartida, certbot --nginx no sirve (agregaría un «listen 443» que choca con la puerta): el certificado
+# se saca por webroot desde el bloque :80, el sitio https escucha en 127.0.0.1:8444 como escudosst.com y el dominio se
+# suma a la lista de la puerta (un archivo aparte que la puerta incluye). Si algo falla, se retira todo lo agregado.
+publish_domain_shared() {
+  local D="$1"
+  local CONF="/etc/nginx/sites-available/escudo-cliente-$D" LINK="/etc/nginx/sites-enabled/escudo-cliente-$D"
+  # Una sola vez: la puerta incluye la lista de dominios de las consultoras.
+  if ! sudo grep -q "include $DOMINIOS_MAP;" "$PUERTA"; then
+    sudo touch "$DOMINIOS_MAP"
+    sudo cp "$PUERTA" "$PUERTA.antes-dominios"
+    sudo sed -i "s|^\(map \$ssl_preread_server_name \$destino_443 {\)$|\1\n    include $DOMINIOS_MAP;|" "$PUERTA"
+    if ! sudo grep -q "include $DOMINIOS_MAP;" "$PUERTA" || ! sudo nginx -t; then
+      sudo mv "$PUERTA.antes-dominios" "$PUERTA"
+      echo "No se pudo preparar la puerta 443 para los dominios de consultoras." >&2
+      return 1
+    fi
+    sudo systemctl reload nginx
+  fi
+  undo() {
+    sudo rm -f "$LINK" "$CONF"
+    sudo sed -i "/^    $D 127.0.0.1:8444;$/d" "$DOMINIOS_MAP"
+    sudo nginx -t && sudo systemctl reload nginx
+  }
+  sudo tee "$CONF" >/dev/null <<NGINX
+# Dominio propio de una consultora (M-CON RN-CON-05), publicado por ./deploy/escudo.sh domain.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $D;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$D\$request_uri; }
+}
+NGINX
+  sudo ln -sf "$CONF" "$LINK"
+  if ! { sudo nginx -t && sudo systemctl reload nginx \
+      && sudo certbot certonly --webroot -w /var/www/certbot -d "$D" --non-interactive --agree-tos --keep-until-expiring; }; then
+    undo
+    return 1
+  fi
+  sudo tee -a "$CONF" >/dev/null <<NGINX
+
+server {
+    listen 127.0.0.1:8444 ssl http2 proxy_protocol;
+    server_name $D;
+    ssl_certificate     /etc/letsencrypt/live/$D/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$D/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+    client_max_body_size 64M;
+    location / {
+        proxy_pass http://127.0.0.1:8096;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-Port 443;
+        proxy_read_timeout 120s;
+    }
+}
+NGINX
+  sudo grep -q "^    $D 127.0.0.1:8444;$" "$DOMINIOS_MAP" || echo "    $D 127.0.0.1:8444;" | sudo tee -a "$DOMINIOS_MAP" >/dev/null
+  if ! { sudo nginx -t && sudo systemctl reload nginx; }; then
+    undo
+    return 1
+  fi
+  echo "Publicado: https://$D"
+}
+
 # M-CON RN-CON-05: publica el dominio propio (ya verificado por DNS) de una consultora, con su certificado.
 publish_domain() {
   local D="$1"
   [[ "$D" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || { echo "Dominio no válido: $D" >&2; return 1; }
   "${DC[@]}" exec -T -u www-data api php artisan escudo:con-domain "$D" || return 1
+  if [ -f "$PUERTA" ]; then
+    publish_domain_shared "$D"
+    return
+  fi
   local CONF="/etc/nginx/sites-available/escudo-cliente-$D"
   sed -e "s/server_name escudosst.intelectalab.com;/server_name $D;/" -e '/Strict-Transport-Security/d'     deploy/nginx-escudosst.intelectalab.com.conf | sudo tee "$CONF" >/dev/null
   sudo ln -sf "$CONF" "/etc/nginx/sites-enabled/escudo-cliente-$D"
