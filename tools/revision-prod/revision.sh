@@ -52,6 +52,11 @@ for c in api worker scheduler web proxy pg-main pg-medical redis; do
   case "\$cfg" in /*|*/) echo "FALLA P4 \$c: registros sin rotación";; *) echo "OK    P4 \$c: registros con rotación (\$cfg)";; esac
 done
 echo
+echo "== Paso 33 · cortes mensuales del tablero y dominios de consultoras en el servidor compartido"
+\$DC exec -T pg-main sh -c 'psql -X -q -U \$POSTGRES_USER -d \$POSTGRES_DB' < /tmp/paso33_cortes.sql
+grep -q '^publish_domain_shared()' deploy/escudo.sh && echo "OK    P33 El comando de dominios sabe publicar sin tocar el 443 compartido" || echo "FALLA P33 El comando de dominios no tiene el modo del servidor compartido"
+if sudo -n nginx -t >/dev/null 2>&1; then echo "OK    P33 nginx del servidor: configuración válida (puerta 443 y sitios)"; else echo "FALLA P33 nginx del servidor: nginx -t no pasa"; fi
+echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
 for u in / /login /planes; do

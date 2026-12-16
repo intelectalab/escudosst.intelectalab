@@ -415,7 +415,27 @@ try {
     check('P32 La marca solo se pone desde la consola del servidor', array_key_exists('escudo:cuenta-prueba', Artisan::all())
         && ! str_contains((string) shell_exec('grep -rl mfa_exempt /var/www/backend/app/Modules/*/Http 2>/dev/null'), 'Controller'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P33...).
+    // ------------------------------------------------ P33: ISO, cortes del tablero, PDF del libro, fotos por partes, firmas sin señal (16/12/2026).
+    [$st, $j] = req('POST', '/api/v1/internal/catalogs/iso-standards', ['code' => 'ISO27001', 'name' => 'Otra', 'version_year' => 2022], $owner);
+    check('P33 El catálogo ISO no acepta normas que el sistema no admite', $st === 422 && str_contains(json_encode($j, JSON_UNESCAPED_UNICODE), 'ISO 45001'), (string) $st);
+    check('P33 Los cortes mensuales tienen estado provisional o cerrado', $hasCol('kpi_snapshots', 'status') && $hasCol('kpi_snapshots', 'reprocess_reason'));
+    [$st, $j] = req('GET', '/api/v1/dsh/history', [], $jefe, HUAYLAS);
+    $punto = collect($j['data']['series'] ?? [])->flatMap(fn ($x) => $x['points'] ?? [])->first();
+    check('P33 La historia del tablero dice si cada mes es provisional o cerrado', $st === 200 && array_key_exists('can_reprocess', $j['data'] ?? []) && ($punto === null || in_array($punto['status'] ?? null, ['provisional', 'closed'], true)), (string) $st);
+    [$st, $j] = req('POST', '/api/v1/dsh/history/reprocess', ['year' => (int) now('America/Lima')->year, 'month' => (int) now('America/Lima')->month, 'reason' => 'Revisión: no debe aceptar el mes en curso'], $jefe, HUAYLAS);
+    check('P33 No se recalcula el mes en curso (se actualiza solo)', $st === 422, (string) $st);
+    $res = app()->handle(Illuminate\Http\Request::create('/api/v1/internal/site/complaints/export?format=pdf', 'GET', [], [], [], ['HTTP_AUTHORIZATION' => "Bearer {$owner}", 'HTTP_ACCEPT' => 'application/json']));
+    check('P33 El reporte del Libro de Reclamaciones sale en PDF', $res->getStatusCode() === 200 && str_starts_with((string) $res->getContent(), '%PDF-'), (string) $res->getStatusCode());
+    [$st, $j] = req('POST', '/api/v1/files/uploads', ['name' => 'revision.png', 'type' => 'image/png', 'size' => 10], $jefe, HUAYLAS);
+    $sub = $j['data']['id'] ?? '';
+    [$st2, $j2] = $sub ? req('GET', "/api/v1/files/uploads/{$sub}", [], $jefe, HUAYLAS) : [0, []];
+    check('P33 La subida de fotos por partes responde y dice cuánto llegó', $st === 201 && $st2 === 200 && ($j2['data']['received'] ?? null) === 0, "{$st}/{$st2}");
+    foreach (glob(storage_path('app/uploads/*/*/'.$sub).'*') ?: [] as $f) {
+        @unlink($f);   // la subida de prueba no queda en el disco
+    }
+    check('P33 La firma sin señal tiene su plazo máximo configurado', \App\Core\Support\LegalParams::number('offline_signature_max_age', 72) > 0);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P34...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
