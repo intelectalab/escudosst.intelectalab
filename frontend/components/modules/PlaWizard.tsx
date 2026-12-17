@@ -22,7 +22,8 @@ type Prefill = {
 };
 type Ind = { items: number; objectives: { total: number; achieved: number }; passt: { title: string; progress_pct: number | null; status: string } | null;
   training_program: { title: string; status: string } | null; version_number: number };
-const STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobado", current: "Vigente", closed: "Cerrado" };
+const STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobado", current: "Vigente", closed: "Cerrado",
+  committee_review: "Revisión del comité", in_execution: "En ejecución", in_progress: "En curso", completed: "Completado", archived: "Archivado", obsolete: "Obsoleto" };
 const fail = (e: unknown) => { const err = e as ApiError; return err.errors ? Object.values(err.errors).flat()[0] : (err.detail ?? err.title); };
 
 export function PlaWizard({ readOnly, onSaved }: { readOnly: boolean; onSaved: () => void }) {

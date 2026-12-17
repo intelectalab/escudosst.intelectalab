@@ -798,6 +798,11 @@ function initial(res: RecordResource, row: RecordRow | null): Values {
 
 /** Campos JSON que se editan como lista (uno por línea); los demás JSON los calcula el sistema. */
 // M-ATS SCR-ATS-02 y M-PET SCR-PET-02: el EPP requerido se escribe uno por línea (no solo al copiar de un PETS o de otro ATS).
+/** Ejemplo (en gris) de cada campo de lista, uno por línea. */
+const LIST_PLACEHOLDER: Record<string, string> = {
+  participants: "Gerente general\nJefe SST\nRepresentante de los trabajadores",
+  required_ppe: "Casco de seguridad\nArnés de cuerpo entero\nGuantes de cuero",
+};
 const LIST_JSON = new Set(["management_reviews.participants", "ats_forms.required_ppe", "procedure_versions.required_ppe"]);
 const isList = (table: string, f: RecordField) => f.type === "json" && (LIST_JSON.has(`${table}.${f.name}`) || `${table}.${f.name}` in JSON_EDITORS);
 function listText(v: unknown): string {
@@ -883,7 +888,7 @@ function Input({
         control = <Editor value={value} onChange={onChange} disabled={!!disabled} />;
         break;
       }
-      control = <textarea {...common} rows={4} value={str} onChange={(e) => onChange(e.target.value)} className="input min-h-[6rem] py-2" placeholder={"Gerente general\nJefe SST\nRepresentante de los trabajadores"} />;
+      control = <textarea {...common} rows={4} value={str} onChange={(e) => onChange(e.target.value)} className="input min-h-[6rem] py-2" placeholder={LIST_PLACEHOLDER[f.name] ?? "Uno por línea"} />;
       break;
     case "longtext":
       // Columnas *_html (política, RISST, documentos, procedimientos, actas, lecciones) y política de reembolso de la

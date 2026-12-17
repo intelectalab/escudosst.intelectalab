@@ -210,7 +210,7 @@ export function InvReportSheet({ id }: { id: string }) {
 
         <Section n={7} title="Firmas del equipo investigador">
           {inv.approved_at && <p className="text-sm">Aprobado el {fmtDateTime(inv.approved_at)}{inv.approved_by ? ` por ${inv.approved_by}` : ""}.</p>}
-          {data.team.some((m) => m.signed_at) && <p className="text-xs text-gray-600">Firmas electrónicas con evidencia (M-FIR, Ley 27269); se verifican con su código en «Verificar firma».</p>}
+          {data.team.some((m) => m.signed_at) && <p className="text-xs text-gray-600">Firmas electrónicas con evidencia (Ley 27269); se verifican con su código en «Verificar firma».</p>}
           <div className="grid grid-cols-2 gap-6 pt-8 sm:grid-cols-3">
             {data.team.map((m) => <SignBox key={m.id} name={m.name} role={ROLE[m.role] ?? m.role} at={m.signed_at} image={m.image} pending={m.pending} />)}
             {extraSignatures.map((s) => <SignBox key={s.signer_name + s.signed_at} name={s.signer_name} at={s.signed_at} image={s.image} />)}

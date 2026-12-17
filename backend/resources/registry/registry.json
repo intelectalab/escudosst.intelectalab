@@ -754,7 +754,7 @@
      "name": "days_pattern",
      "label": "Patrón de días",
      "type": "text",
-     "default": "MON-FRI"
+     "default": "Lun-Vie"
     },
     {
      "name": "is_night",
@@ -2185,7 +2185,7 @@
     },
     {
      "name": "acknowledged_at",
-     "label": "Acknowledged at",
+     "label": "Recibido el",
      "type": "datetime",
      "list": true
     },
@@ -2466,7 +2466,7 @@
    "fields": [
     {
      "name": "notification_id",
-     "label": "Notification id",
+     "label": "Notificación",
      "type": "ref",
      "ref": "notifications",
      "required": true,
@@ -2508,7 +2508,7 @@
     },
     {
      "name": "provider_message_id",
-     "label": "Provider message id",
+     "label": "Identificador del proveedor",
      "type": "text"
     },
     {
@@ -2566,7 +2566,7 @@
     },
     {
      "name": "attempted_at",
-     "label": "Attempted at",
+     "label": "Intentado el",
      "type": "datetime",
      "list": true
     }
@@ -14686,7 +14686,7 @@
     },
     {
      "name": "queried_code",
-     "label": "Queried code",
+     "label": "Código consultado",
      "type": "text",
      "required": true,
      "list": true
@@ -14748,7 +14748,7 @@
     },
     {
      "name": "response_snapshot",
-     "label": "Response snapshot",
+     "label": "Respuesta registrada",
      "type": "json",
      "readonly": true
     },
@@ -17730,7 +17730,7 @@
    "fields": [
     {
      "name": "credential_id",
-     "label": "Credential id",
+     "label": "Fotocheck",
      "type": "ref",
      "ref": "credentials",
      "required": true,
@@ -17765,13 +17765,13 @@
     },
     {
      "name": "access_point_id",
-     "label": "Access point id",
+     "label": "Punto de acceso",
      "type": "ref",
      "ref": "access_points"
     },
     {
      "name": "verifier_user_id",
-     "label": "Verifier user id",
+     "label": "Verificado por",
      "type": "ref",
      "ref": "users"
     },
@@ -17806,7 +17806,7 @@
     },
     {
      "name": "response_snapshot",
-     "label": "Response snapshot",
+     "label": "Respuesta registrada",
      "type": "json",
      "readonly": true
     },
@@ -23745,7 +23745,7 @@
    "fields": [
     {
      "name": "access_point_id",
-     "label": "Access point id",
+     "label": "Punto de acceso",
      "type": "ref",
      "ref": "access_points",
      "required": true,
@@ -23814,19 +23814,19 @@
     },
     {
      "name": "credential_id",
-     "label": "Credential id",
+     "label": "Fotocheck",
      "type": "ref",
      "ref": "credentials"
     },
     {
      "name": "visitor_name",
-     "label": "Visitor name",
+     "label": "Nombre del visitante",
      "type": "text",
      "list": true
     },
     {
      "name": "visitor_document_masked",
-     "label": "Visitor document masked",
+     "label": "Documento del visitante",
      "type": "text"
     },
     {
@@ -23851,20 +23851,20 @@
     },
     {
      "name": "deny_reasons",
-     "label": "Deny reasons",
+     "label": "Motivos del rechazo",
      "readonly": true,
      "type": "json"
     },
     {
      "name": "guard_user_id",
-     "label": "Guard user id",
+     "label": "Registrado por (portería)",
      "readonly": true,
      "type": "ref",
      "ref": "users"
     },
     {
      "name": "override_reason",
-     "label": "Override reason",
+     "label": "Motivo de la excepción",
      "type": "longtext"
     }
    ]

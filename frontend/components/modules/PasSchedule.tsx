@@ -318,7 +318,7 @@ function ExecutionModal({ activity, month, year, canRegister, canReschedule, cur
                 {targets.map((m) => <option key={m} value={m}>{MONTHS_FULL[m - 1]} {year}</option>)}
               </select>
             </FormField>
-            <FormField label="Motivo" hint="Obligatorio. Queda en el historial de la actividad (RN-PAS-02).">
+            <FormField label="Motivo" hint="Obligatorio. Queda en el historial de la actividad.">
               <textarea className="input min-h-[5rem]" maxLength={500} value={resched.reason} onChange={(e) => setResched({ ...resched, reason: e.target.value })} />
             </FormField>
           </div>
@@ -336,7 +336,7 @@ function ExecutionModal({ activity, month, year, canRegister, canReschedule, cur
             <FormField label="Cantidad">
               <input className="input" type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
             </FormField>
-            <FormField label="Evidencia" hint="Acta, informe o registro que lo prueba (RN-PAS-04).">
+            <FormField label="Evidencia" hint="Acta, informe o registro que lo prueba.">
               <input className="input" maxLength={500} placeholder="p. ej. Acta de inspección INS-2026-031" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </FormField>
             <div className="sm:col-span-3">

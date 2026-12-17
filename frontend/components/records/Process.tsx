@@ -1115,7 +1115,7 @@ export function PanelActions({ table, onDone }: { table: string; onDone: () => v
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input className="input !w-40" type="month" aria-label="Mes a calcular" value={period} onChange={(e) => setPeriod(e.target.value)} />
+      <input className="input !w-52" type="month" aria-label="Mes a calcular" value={period} onChange={(e) => setPeriod(e.target.value)} />
       <Button variant="primary" loading={busy} onClick={run}>Calcular mes</Button>
       {msg && <span className="text-sm text-muted">{msg}</span>}
     </div>

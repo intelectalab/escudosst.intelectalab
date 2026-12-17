@@ -1501,7 +1501,7 @@
     "name": "days_pattern",
     "type": "text",
     "not_null": true,
-    "default": "'MON-FRI'",
+    "default": "'Lun-Vie'",
     "values": null,
     "ref": null,
     "encrypted": false,

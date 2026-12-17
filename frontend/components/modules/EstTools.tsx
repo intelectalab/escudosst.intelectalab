@@ -81,7 +81,7 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
   return (
     <Card title="Herramientas de estadísticas">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <input type="month" className="input w-44" aria-label="Mes" value={`${ym.y}-${String(ym.m).padStart(2, "0")}`} onChange={(e) => { const [y, m] = e.target.value.split("-").map(Number); if (y && m) setYm({ y, m }); }} />
+        <input type="month" className="input w-52" aria-label="Mes" value={`${ym.y}-${String(ym.m).padStart(2, "0")}`} onChange={(e) => { const [y, m] = e.target.value.split("-").map(Number); if (y && m) setYm({ y, m }); }} />
         <div role="tablist" className="flex flex-wrap gap-2">
           {([["hours", "Horas-hombre del mes"], ["close", "Cierre del mes"], ["params", "Fórmulas y parámetros"]] as const).map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)} className={`rounded-full px-3 py-1 text-sm font-semibold ${tab === k ? "bg-brand-soft text-brand-strong" : "bg-bg text-muted"}`}>{l}</button>

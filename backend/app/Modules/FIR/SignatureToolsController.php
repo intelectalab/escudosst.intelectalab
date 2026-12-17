@@ -185,8 +185,19 @@ class SignatureToolsController extends Controller
             return 'Registro';
         }
         $v = DB::selectOne("select \"{$col}\"::text as l from \"{$table}\" where id = ?", [$id])?->l;
+        if ($v === null || $v === '') {
+            return 'Registro';
+        }
+        // Si el nombre del registro es una opción de una lista, se muestra su texto en español (no el valor interno).
+        $res = Registry::data()['resources'][$table] ?? null;
+        $field = $res ? Registry::field($res, $col) : null;
+        foreach ($field['options'] ?? [] as $o) {
+            if (($o['value'] ?? null) === $v) {
+                return (string) $o['label'];
+            }
+        }
 
-        return $v !== null && $v !== '' ? mb_substr($v, 0, 120) : 'Registro';
+        return mb_substr($v, 0, 120);
     }
 
     private static function maskIp(?string $ip): ?string

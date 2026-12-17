@@ -44,7 +44,7 @@ export function MagLimits() {
                 <td className="whitespace-nowrap pr-2 text-right font-semibold">{l.value} {l.unit}</td>
                 <td className="pr-2 text-xs">{l.legal_source ?? <span className="text-muted">Sin fuente registrada</span>}{l.global && <span className="text-muted"> (general)</span>}</td>
                 <td className="whitespace-nowrap pr-2 text-xs">{l.valid_from ? `Desde ${dmy(l.valid_from)}` : "Sin fecha de inicio"}{l.valid_to ? ` hasta ${dmy(l.valid_to)}` : ""}</td>
-                <td className="text-right">{l.to_confirm && <span className="rounded bg-amber-soft px-1.5 py-0.5 text-xs font-semibold text-amber-ink">A confirmar</span>}</td>
+                <td className="text-right">{l.to_confirm && <span className="whitespace-nowrap rounded bg-amber-soft px-1.5 py-0.5 text-xs font-semibold text-amber-ink">A confirmar</span>}</td>
               </tr>
             ))}</tbody>
           </table>

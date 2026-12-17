@@ -275,7 +275,7 @@ CREATE TABLE IF NOT EXISTS work_shifts (
   start_time time NOT NULL,
   end_time time NOT NULL,
   hours_per_day numeric(4,2) NOT NULL,
-  days_pattern text NOT NULL DEFAULT 'MON-FRI',
+  days_pattern text NOT NULL DEFAULT 'Lun-Vie',
   is_night boolean NOT NULL DEFAULT false,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
   created_at timestamptz NOT NULL DEFAULT now(),
