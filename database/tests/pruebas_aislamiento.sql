@@ -510,7 +510,7 @@ INSERT INTO site_menus (location, name, items) VALUES ('header', 'Cabecera',
   '[{"label":"Inicio","page_slug":"inicio"},{"label":"Construcción","page_slug":"sectores/construccion"},{"label":"Blog","url":"https://blog.example.org"}]');
 INSERT INTO site_products (name, url, is_visible, sort_order) VALUES ('Producto visible', 'https://example.org', true, 1), ('Producto oculto', NULL, false, 2);
 INSERT INTO site_testimonials (author_name, quote, publication_consent, status, approved_at) VALUES ('J. P.', 'Muy útil', true, 'approved', now());
-INSERT INTO site_testimonials (author_name, quote, publication_consent, status) VALUES ('Pendiente', 'No sale', true, 'pending');
+INSERT INTO site_testimonials (author_name, quote, publication_consent, status) VALUES ('Pendiente', 'No sale', true, 'pending_approval');
 INSERT INTO site_testimonials (author_name, quote, is_example, status, approved_at) VALUES ('Ejemplo', 'Texto de demostración', true, 'approved', now());
 SELECT pg_temp.expect_error($$INSERT INTO site_testimonials (author_name, quote, status, approved_at) VALUES ('Sin', 'consentimiento', 'approved', now())$$, '23514',
                             'testimonio aprobado exige consentimiento de publicación (o ser de ejemplo)');

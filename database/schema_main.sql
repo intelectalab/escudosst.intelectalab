@@ -18443,3 +18443,7 @@ comment on table refund_requests is '[VTA] Reembolso registrado que espera la co
 
 -- M-PCA RN-PCA-01: el tema dice si se dicta en horario de trabajo (2026_12_16_000300).
 alter table training_program_items add column if not exists during_working_hours boolean not null default true;
+
+-- 2026_12_16_000100 y 2026_12_16_000200: comentarios de las columnas nuevas.
+comment on column users.mfa_exempt is 'Cuenta de prueba: no pide verificación en dos pasos. Solo se marca desde la consola del servidor (escudo:cuenta-prueba).';
+comment on column kpi_snapshots.status is 'provisional: mes en curso (se actualiza cada día) · closed: mes terminado (no se recalcula salvo reproceso explícito)';

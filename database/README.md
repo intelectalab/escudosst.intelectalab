@@ -17,7 +17,7 @@ Documento explicativo: [`docs/04-modelo-de-datos.md`](../docs/04-modelo-de-datos
 > | `spec/catalogo.json`, `docs/05-roles-y-permisos.md` §3–4, datos en el script | `python3 tools/db/generar_semillas.py` | `seeds/*.sql`, `catalogs/permissions.json`, `catalogs/roles.json`, `catalogs/role_permissions.json` |
 > | `catalogs/model.json` | `python3 tools/db/generar_doc.py` | anexo por módulo de `docs/04-modelo-de-datos.md` |
 >
-> `tools/db/verificar_esquema.sh` ejecuta los tres generadores antes de verificar.
+> `tools/verificar/verificar.sh esquema` (o `make verify-esquema`) levanta un PostgreSQL desechable con Docker y verifica sobre él.
 
 ## Contenido
 
@@ -74,12 +74,12 @@ En cada petición, el middleware `SetTenantContext` fija `SET LOCAL app.company_
 ## Verificación
 
 ```bash
-bash tools/db/verificar_esquema.sh            # o: make verify (lo invoca tools/verificar_kit.py)
-PG_BIN=/usr/lib/postgresql/17/bin bash tools/db/verificar_esquema.sh   # con PostgreSQL 17 si está instalado
-KEEP_CLUSTER=1 bash tools/db/verificar_esquema.sh                       # deja el servidor corriendo para inspección
+make verify-esquema                                   # o: bash tools/verificar/verificar.sh esquema
+PG=16 bash tools/verificar/verificar.sh esquema       # lo mismo en PostgreSQL 16
+make verify                                           # esquema + backend (Larastan y Pest) + frontend (TypeScript y ESLint)
 ```
 
-El script regenera todo, levanta un cluster temporal (`initdb` en el directorio de trabajo, puerto alto, socket local, sin sudo; si corre como root ejecuta el servidor con un usuario no root existente), carga ambas bases y las semillas, vuelve a cargar las semillas para probar idempotencia, comprueba conteos y ejecuta `tests/pruebas_aislamiento.sql`.
+El script levanta un PostgreSQL desechable con Docker (no toca la base de desarrollo), carga ambas bases y las semillas, ejecuta `tests/pruebas_aislamiento.sql` y, en PostgreSQL 17, compara la huella del esquema con la base de desarrollo ya migrada.
 
 **Último resultado (PostgreSQL 16.15, 01/11/2026): todo en verde, 472 comprobaciones de aislamiento e inalterabilidad superadas.**
 
@@ -186,7 +186,7 @@ En un cluster PostgreSQL 16.15 temporal:
 
 ## No verificado
 
-- **PostgreSQL 17**: en este entorno solo están los binarios de 16. El SQL evita lo que cambió en 17/18 (función `uuidv7()` propia en `public`; `NULLS NOT DISTINCT` existe desde 15). Debe correrse `PG_BIN=/usr/lib/postgresql/17/bin bash tools/db/verificar_esquema.sh` en CI.
+- **PostgreSQL 17**: en este entorno solo están los binarios de 16. El SQL evita lo que cambió en 17/18 (función `uuidv7()` propia en `public`; `NULLS NOT DISTINCT` existe desde 15). La revisión de GitHub lo carga y prueba en 16 y 17, y corre las migraciones también en 16.
 - **DigitalOcean Managed PostgreSQL**: no se probó la creación de roles con `doadmin` ni las restricciones del servicio gestionado.
 - El cifrado de campos ocurre en la aplicación (Laravel); aquí solo se documenta en `COMMENT ON COLUMN` y en `docs/04`.
 - Rendimiento con volumen real (particiones de `audit_logs`, índices) no medido.
