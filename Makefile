@@ -15,3 +15,8 @@ verify-backend:
 
 verify-frontend:
 	bash tools/verificar/verificar.sh frontend
+
+# docs/12 §7: carga en endpoints públicos con k6 en Docker (tools/carga). BASE=… para otro entorno.
+.PHONY: carga
+carga:
+	bash tools/carga/correr.sh
