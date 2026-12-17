@@ -65,7 +65,7 @@ test.describe.serial("E2E-16 · Venta de cursos en el catálogo público", () =>
       await context.close();
     }
     const o = orderByNumber(orderNumber);
-    expect(o.status).toBe("pending");
+    expect(o.status).toBe("pending_payment");
     expect(o.total).toBe(80);
     expect(o.discount).toBe(20);
     expect(o.coupon).toBe(couponId);
@@ -115,9 +115,10 @@ test.describe.serial("E2E-16 · Venta de cursos en el catálogo público", () =>
       await page.goto("/m/vta", { waitUntil: "domcontentloaded" });
       await settle(page, 180_000);
       await expect(page.getByText("Mis pedidos")).toBeVisible({ timeout: 120_000 });
-      await expect(page.getByText(new RegExp(`${orderNumber}.*Pagado`))).toBeVisible();
+      // Pagado y con la matrícula hecha, el pedido pasa a «Entregado».
+      await expect(page.getByText(new RegExp(`${orderNumber}.*(Pagado|Entregado)`))).toBeVisible();
       await expect(page.getByText("Los comprobantes electrónicos se mostrarán aquí")).toBeVisible();
-      await expect(page.getByText("Mis datos")).toBeVisible();
+      await expect(page.getByText("Mis datos", { exact: true })).toBeVisible();
       await expect(page.getByText(new RegExp(`Lucía Prueba E2E · ${email.replace(/\./g, "\\.")}`))).toBeVisible();
       await expectHealthy(page);
 

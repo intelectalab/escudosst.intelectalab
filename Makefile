@@ -20,3 +20,12 @@ verify-frontend:
 .PHONY: carga
 carga:
 	bash tools/carga/correr.sh
+
+# docs/12 §1, §5 y §8: pruebas de punta a punta (Playwright) y de accesibilidad (axe) en un entorno desechable
+# (compose.e2e.yml + datos de demostración). make e2e-mantener deja el entorno arriba al terminar.
+.PHONY: e2e e2e-mantener
+e2e:
+	bash tools/e2e/correr.sh
+
+e2e-mantener:
+	E2E_KEEP=1 bash tools/e2e/correr.sh

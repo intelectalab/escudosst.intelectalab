@@ -108,7 +108,8 @@ test("E2E-14 · auditor externo temporal: solo sus módulos y periodo, y pierde 
       await test.step("no entra a módulos que no se le dieron", async () => {
         await ap.goto("/m/acc", { waitUntil: "domcontentloaded" });
         await settle(ap);
-        await expect(ap.getByRole("heading", { name: "Página no disponible" })).toBeVisible();
+        // Sin 404: la pantalla dice que su rol no tiene permiso para ese módulo.
+        await expect(ap.getByRole("heading", { name: "No tienes permiso para este módulo" })).toBeVisible();
         const r = await apiRaw(request, auditor, "/records/ACC/sst_events");
         expect(r.status).toBe(403);
         expect(r.body.type).toBe("module_not_allowed");

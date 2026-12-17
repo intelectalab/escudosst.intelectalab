@@ -6,7 +6,7 @@
 import { createHmac } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
-import { API_URL } from "../fixtures";
+import { API_URL, answerOfflinePin } from "../fixtures";
 import { API_CONTAINER, DEMO_COMPANY, psql, sessionFor, type UserKey } from "../support/auth";
 
 export { API_URL, DEMO_COMPANY, psql };
@@ -113,6 +113,7 @@ export async function openAs(browser: Browser, w: Who | null): Promise<{ context
   const context = await browser.newContext({ locale: "es-PE", timezoneId: "America/Lima", viewport: { width: 1366, height: 860 }, serviceWorkers: "block" });
   if (w) await withSession(context, w);
   const page = await context.newPage();
+  await answerOfflinePin(page);
   return { context, page };
 }
 

@@ -3,21 +3,14 @@
 // teléfono) se resuelve desde la cola sin pisar nada sin revisión. Empresa de demostración con el complemento OFF.
 
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
+import { chooseOption, expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
 import { api, apiRaw, psql, uniq, who } from "./helpers";
 
 test.use({ user: "jefe" });
 
 /** Elige la primera opción de un selector con búsqueda (en línea o, sin señal, desde el paquete del equipo). */
 async function pickFirst(dialog: Locator, name: string) {
-  const box = dialog.getByRole("combobox", { name, exact: true });
-  await box.click();
-  const option = box.locator("..").getByRole("option").first();
-  await expect(option).toBeVisible({ timeout: 30_000 });
-  const label = ((await option.textContent()) ?? "").trim();
-  await option.click();
-  await expect(box).toHaveValue(label);
-  return label;
+  return chooseOption(dialog.getByRole("combobox", { name, exact: true }), undefined, 60_000);
 }
 
 /** Abre el formulario «Nuevo» de la pestaña de registros del módulo. */

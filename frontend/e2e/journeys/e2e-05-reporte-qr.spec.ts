@@ -3,7 +3,7 @@
 // reportes, lo revisa y le asigna una acción correctiva; el responsable sube la evidencia y otra persona la verifica: el
 // reporte queda «Atendido y cerrado» y así lo ve quien reportó en su enlace de seguimiento.
 
-import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
+import { chooseOption, expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
 import type { Locator } from "@playwright/test";
 import { api, apiRaw, day, DEMO_COMPANY, openAs, psql, uniq, uploadFile, who } from "./helpers";
 
@@ -11,11 +11,7 @@ test.use({ user: "jefe" });
 
 /** Elige una opción de un campo de búsqueda (RefSelect): escribe, espera la lista y elige la que contiene el texto. */
 async function pickRef(combo: Locator, text: string) {
-  await combo.click();
-  await combo.fill(text);
-  const opt = combo.page().getByRole("option", { name: new RegExp(text) }).first();
-  await expect(opt).toBeVisible({ timeout: 30_000 });
-  await opt.click();
+  await chooseOption(combo, text);
 }
 
 test("E2E-05 · reporte por QR → bandeja → acción → cierre", async ({ page, browser }) => {

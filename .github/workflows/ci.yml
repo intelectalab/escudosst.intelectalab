@@ -3,7 +3,9 @@
 #               semillas y datos ficticios; escudo_main_test para las pruebas), migraciones con el rol dueño, comprobación
 #               de que database/schema_main.sql está al día con las migraciones y todas las pruebas Pest.
 #  - schema:    database/schema_main.sql, las semillas y schema_medical.sql cargan en PostgreSQL 16 y 17.
-#  - frontend:  TypeScript (tsc) y ESLint. (Las pruebas E2E con Playwright necesitan la aplicación levantada: no corren aquí.)
+#  - frontend:  TypeScript (tsc), ESLint y Vitest.
+#  - e2e:       recorridos de punta a punta (Playwright), accesibilidad (axe) y rendimiento del sitio en celular con red
+#               lenta (M-WEB criterio 19), sobre el entorno desechable compose.e2e.yml con datos de demostración (tools/e2e/correr.sh).
 #               Además, Larastan (análisis estático, backend/phpstan.neon) sobre el código PHP.
 #  - schema:    también corre database/tests/pruebas_aislamiento.sql (aislamiento multiempresa, RLS e inalterabilidad).
 #  - security:  composer audit, npm audit (vulnerabilidades altas o críticas) y gitleaks (claves subidas por error en todo
@@ -225,6 +227,32 @@ jobs:
         run: npx eslint .
       - name: Pruebas unitarias (Vitest + Testing Library)
         run: npx vitest run
+
+  e2e:
+    name: Punta a punta (Playwright + axe + rendimiento)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dependencias del frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Entorno desechable, datos de demostración y pruebas (usa el Google Chrome del ejecutor)
+        run: bash tools/e2e/correr.sh
+      - name: Informe de Playwright y capturas de los fallos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-informe
+          path: |
+            frontend/e2e-report
+            frontend/test-results
+          retention-days: 14
 
   security:
     name: Seguridad de dependencias

@@ -6,7 +6,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
-import { api, apiRaw, DEMO_COMPANY, openAs, psql, uniq, who } from "./helpers";
+import { api, apiRaw, artisan, DEMO_COMPANY, openAs, psql, uniq, who } from "./helpers";
 
 test.use({ user: "jefe" });
 
@@ -93,7 +93,7 @@ test("E2E-15 · aula: curso → matrícula por brecha → cursar con permanencia
       await expect(modal).toBeVisible();
       // Con muchos puestos aparece el buscador; con pocos, la lista ya trae el puesto.
       const search = modal.getByLabel("Buscar puesto");
-      await modal.getByRole("combobox", { name: "Puesto", exact: true }).locator("option").nth(1).waitFor({ state: "attached", timeout: 30_000 });
+      await modal.getByRole("combobox", { name: "Puesto", exact: true }).locator("option").nth(1).waitFor({ state: "attached", timeout: 120_000 });
       if (await search.count()) await search.fill(code);
       const select = modal.getByRole("combobox", { name: "Puesto", exact: true });
       await expect(select.locator(`option[value="${ids.position}"]`)).toBeAttached({ timeout: 30_000 });
@@ -135,18 +135,23 @@ Ventana: ${await modal.textContent()}`);
         for (let i = 0; i < 2; i++) await questions.nth(i).getByLabel("Correcta", { exact: true }).check();
         await wp.getByRole("button", { name: "Enviar respuestas" }).click();
         await expect(wp.getByText("¡Aprobaste!")).toBeVisible({ timeout: 60_000 });
-        // Completo (contenido, nota y permanencia): aparece el certificado.
+        // Completo (contenido, nota y permanencia): la plantilla exige validación, así que el certificado queda por validar
+        // (el enlace para descargarlo aparece recién cuando lo valida el responsable de SST).
         await expect(async () => {
           await wp.reload({ waitUntil: "domcontentloaded" });
-          await expect(wp.getByRole("link", { name: "Curso completado: ver mi certificado" })).toBeVisible({ timeout: 15_000 });
+          await expect(wp.getByText(/^Curso completado\. Certificado en validación/)).toBeVisible({ timeout: 15_000 });
         }).toPass({ timeout: 150_000, intervals: [5_000] });
+        await expect(wp.getByRole("link", { name: /ver mi certificado/ })).toHaveCount(0);
         await expectHealthy(wp);
       } finally {
         await context.close();
       }
-      const row = psql(`select id || '|' || status || '|' || verification_code || '|' || certificate_code from training_certificates where course_enrollment_id = '${ids.enrollment}' and deleted_at is null`);
-      const [id, status, verification, certCode] = row.split("|");
+      const row = psql(`select id || '|' || status || '|' || certificate_code from training_certificates where course_enrollment_id = '${ids.enrollment}' and deleted_at is null`);
+      const [id, status, certCode] = row.split("|");
       ids.certificate = id;
+      // RN-CAP-07: el código del QR no se guarda en claro (solo su huella) y un certificado por validar no se imprime;
+      // se calcula con la misma función del sistema.
+      const verification = artisan("tinker", `--execute=echo App\\Modules\\CAP\\CertificateCode::for('${id}');`).trim().split(/\r?\n/).pop()!.trim();
       return { id, status, verification, certCode };
     });
 
@@ -199,7 +204,7 @@ Ventana: ${await modal.textContent()}`);
       await page.getByRole("button", { name: "Emitir fotocheck" }).click();
       await expect(page.getByRole("status").filter({ hasText: /^Fotocheck .* emitido\.$/ })).toBeVisible({ timeout: 60_000 });
       ids.credential = psql(`select id from credentials where worker_id = '${worker}' and credential_type_id = '${ids.ctype}' and deleted_at is null limit 1`);
-      expect(psql(`select status from credentials where id = '${ids.credential}'`)).toBe("active");
+      expect(psql(`select status from credentials where id = '${ids.credential}'`)).toBe("enabled");
     });
   } finally {
     psql(`update workers set current_position_id = ${oldPosition ? `'${oldPosition}'` : "null"} where id = '${worker}'`);

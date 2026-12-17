@@ -22,8 +22,12 @@ export function validRuc(): string {
 const PHP = String.raw`
 \Illuminate\Support\Facades\Mail::fake();
 $server = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'REMOTE_ADDR' => '127.0.0.1'];
-foreach (json_decode(base64_decode(getenv('E2E_HEADERS')), true) ?: [] as $k => $v) { $server['HTTP_'.strtoupper(str_replace('-', '_', $k))] = $v; }
-$req = \Illuminate\Http\Request::create(getenv('E2E_PATH'), 'POST', [], [], [], $server, base64_decode(getenv('E2E_BODY')));
+$cookies = [];
+foreach (json_decode(base64_decode(getenv('E2E_HEADERS')), true) ?: [] as $k => $v) {
+  if (strtolower($k) === 'cookie') { foreach (explode(';', $v) as $c) { [$n, $val] = array_map('trim', explode('=', $c, 2)) + [1 => '']; if ($n !== '') { $cookies[$n] = urldecode($val); } } continue; }
+  $server['HTTP_'.strtoupper(str_replace('-', '_', $k))] = $v;
+}
+$req = \Illuminate\Http\Request::create(getenv('E2E_PATH'), 'POST', [], $cookies, [], $server, base64_decode(getenv('E2E_BODY')));
 $res = app(\Illuminate\Contracts\Http\Kernel::class)->handle($req);
 $urls = [];
 foreach (\Illuminate\Support\Facades\Mail::sent(\App\Modules\USR\Mail\AccountInvitationMail::class) as $m) { if ($m->url) { $urls[] = $m->url; } }
@@ -34,7 +38,7 @@ export type KernelResult = { status: number; body: unknown; urls: string[] };
 
 /**
  * POST a la API dentro del contenedor con el correo simulado; devuelve la respuesta y los enlaces de invitación «enviados».
- * headers: los de la petición original que importan (Authorization, X-Company-Id).
+ * headers: los de la petición original que importan (Authorization o la cookie de sesión con X-XSRF-TOKEN, y X-Company-Id).
  */
 export async function postWithoutMail(path: string, body: unknown, headers: Record<string, string> = {}): Promise<KernelResult> {
   const { stdout: out } = await promisify(execFile)(
@@ -49,9 +53,11 @@ export async function postWithoutMail(path: string, body: unknown, headers: Reco
 
 /** Pasa por postWithoutMail una petición que el navegador hace a la API (para que no salga el correo real). */
 export async function forwardWithoutMail(route: import("@playwright/test").Route, apiPath: string): Promise<KernelResult> {
-  const h = route.request().headers();
+  // Desde el 12/12 la sesión de la web va en la cookie escudo_session con el token CSRF en X-XSRF-TOKEN (SessionCookie):
+  // se reenvían igual que los manda el navegador (allHeaders incluye la cookie; headers() no).
+  const h = await route.request().allHeaders();
   const pick: Record<string, string> = {};
-  for (const k of ["authorization", "x-company-id"]) if (h[k]) pick[k] = h[k];
+  for (const k of ["authorization", "x-company-id", "cookie", "x-xsrf-token"]) if (h[k]) pick[k] = h[k];
   const r = await postWithoutMail(apiPath, route.request().postDataJSON(), pick);
   await route.fulfill({ status: r.status, contentType: "application/json", body: JSON.stringify(r.body) });
   return r;

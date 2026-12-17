@@ -1,0 +1,121 @@
+# Entorno desechable para las pruebas de punta a punta (Playwright) y de accesibilidad (axe): docs/12 §1, §5 y §8.
+# Lo usan la revisión de GitHub y «make e2e» en el equipo de desarrollo. No toca el entorno de desarrollo: tiene su
+# propio nombre de proyecto, contenedores, puertos (API en 8100) y datos, que se borran al terminar (down -v).
+#
+#   docker compose -f compose.e2e.yml up -d            levanta bases, Redis, Mailpit, API y cola
+#   bash tools/e2e/correr.sh                           todo: levanta, prepara datos de demostración, corre y apaga
+#
+# La base carga el esquema, las semillas y los datos de desarrollo (docker/postgres/dev-seed.sql) al arrancar; luego
+# «php artisan db:seed --class=DemoSeeder» agrega las empresas de demostración de docs/12 §8 y los usuarios de las E2E.
+
+name: escudo-e2e
+
+x-php-env: &php-env
+  TZ: America/Lima
+  APP_ENV: local
+  APP_DEBUG: "false"
+  APP_URL: http://localhost:8100
+  FRONTEND_URL: http://localhost:3100
+  # Correo solo a Mailpit (nunca a un servidor real) y sin proveedores externos.
+  MAIL_MAILER: smtp
+  MAIL_SCHEME: "null"
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  MAIL_USERNAME: "null"
+  MAIL_PASSWORD: "null"
+  FILESYSTEM_DISK: local
+
+services:
+  pg-main:
+    image: postgres:17
+    container_name: e2e_pg_main
+    environment:
+      POSTGRES_DB: escudo_main
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev
+      ESCUDO_API_PASSWORD: escudo_api_dev
+      ESCUDO_OWNER_PASSWORD: escudo_owner_dev
+      ESCUDO_PLATFORM_PASSWORD: escudo_platform_dev
+      TZ: America/Lima
+    volumes:
+      - ./database:/database:ro
+      - ./docker/postgres/init-main.sh:/docker-entrypoint-initdb.d/01-init-main.sh:ro
+      - ./docker/postgres/dev-seed.sql:/docker-entrypoint-initdb.d/dev-seed.sql.inc:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d escudo_main"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  pg-medical:
+    image: postgres:17
+    container_name: e2e_pg_medical
+    environment:
+      POSTGRES_DB: escudo_medical
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev
+      ESCUDO_MED_API_PASSWORD: escudo_med_api_dev
+      TZ: America/Lima
+    volumes:
+      - ./database:/database:ro
+      - ./docker/postgres/init-medical.sh:/docker-entrypoint-initdb.d/01-init-medical.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d escudo_medical"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  redis:
+    image: redis:7-alpine
+    container_name: e2e_redis
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: e2e_mailpit
+    ports:
+      - "8126:8025"   # bandeja web de las pruebas: http://localhost:8126
+
+  api:
+    build:
+      context: ./docker/php
+    container_name: e2e_api
+    working_dir: /var/www/backend
+    command: ["sh", "-c", "cd public && exec php -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"]
+    environment:
+      <<: *php-env
+      # El navegador abre varias conexiones por página (y cada una con su consulta previa OPTIONS, porque web y API están
+      # en puertos distintos): con pocos procesos las peticiones esperan en fila durante minutos.
+      PHP_CLI_SERVER_WORKERS: "32"
+    ports:
+      - "8100:8000"
+    volumes:
+      - ./backend:/var/www/backend
+      - e2e_vendor:/var/www/backend/vendor
+      - ./docker/php/dev.ini:/usr/local/etc/php/conf.d/zz-dev.ini:ro
+      - ./api:/var/www/api:ro
+    depends_on:
+      pg-main:
+        condition: service_healthy
+      pg-medical:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  worker:
+    build:
+      context: ./docker/php
+    container_name: e2e_worker
+    working_dir: /var/www/backend
+    command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=3"]
+    restart: unless-stopped   # arranca antes de que «composer install» llene vendor: se reintenta solo
+    environment: *php-env
+    volumes:
+      - ./backend:/var/www/backend
+      - e2e_vendor:/var/www/backend/vendor
+      - ./docker/php/dev.ini:/usr/local/etc/php/conf.d/zz-dev.ini:ro
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  e2e_vendor:

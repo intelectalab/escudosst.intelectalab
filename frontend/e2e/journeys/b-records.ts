@@ -2,7 +2,7 @@
 // «Nuevo» y ficha del registro) y datos de la empresa de demostración que usan varios recorridos.
 
 import { expect, type Locator, type Page } from "@playwright/test";
-import { settle } from "../fixtures";
+import { chooseOption, settle } from "../fixtures";
 import { psql } from "./helpers";
 
 /** Abre /m/<código> y espera a que cargue. */
@@ -61,10 +61,7 @@ export async function fillForm(dialog: Locator, values: Record<string, string>) 
     }
     const combo = field.locator('input[role="combobox"]');
     if (await combo.count()) {
-      await combo.fill(value);
-      const opt = dialog.page().getByRole("option").filter({ hasText: value }).first();
-      await expect(opt).toBeVisible({ timeout: 120_000 });
-      await opt.click();
+      await chooseOption(combo, value);
       continue;
     }
     await field.locator("input:not([type=hidden]), textarea").first().fill(value);

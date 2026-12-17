@@ -60,7 +60,7 @@ test("E2E-07 capacitación firmada, certificado y fotocheck habilitado", async (
 
       const visitor = await openAs(browser, null);
       await visitor.page.goto(`/verificar/fotocheck/${verifyToken}`, { waitUntil: "domcontentloaded" });
-      await expect(visitor.page.getByText("No habilitado", { exact: true })).toBeVisible({ timeout: 90_000 });
+      await expect(visitor.page.getByText("NO HABILITADO", { exact: true })).toBeVisible({ timeout: 90_000 });
       await visitor.context.close();
     });
 
@@ -128,7 +128,7 @@ test("E2E-07 capacitación firmada, certificado y fotocheck habilitado", async (
 
       const visitor = await openAs(browser, null);
       await visitor.page.goto(`/verificar/fotocheck/${verifyToken}`, { waitUntil: "domcontentloaded" });
-      const ok = visitor.page.getByText("Habilitado para ingresar", { exact: true });
+      const ok = visitor.page.getByText("HABILITADO", { exact: true });
       await expect(ok).toBeVisible({ timeout: 90_000 });
       await expect(ok).toHaveClass(/17703e/);
       await expect(visitor.page.getByText(`Participante Recorrido ${suffix}`)).toBeVisible();

@@ -4,18 +4,14 @@
 // verificarla ella misma); el Jefe SST la verifica como eficaz: el hallazgo queda resuelto y la inspección, cerrada.
 
 import type { Locator } from "@playwright/test";
-import { expect, expectHealthy, settle, test } from "../fixtures";
+import { chooseOption, expect, expectHealthy, settle, test } from "../fixtures";
 import { api, apiRaw, day, DEMO_COMPANY, openAs, pngPixel, psql, uniq, who } from "./helpers";
 
 test.use({ user: "jefe" });
 
 /** Elige una opción de un campo de búsqueda (RefSelect). */
 async function pickRef(combo: Locator, text: string) {
-  await combo.click();
-  await combo.fill(text);
-  const opt = combo.page().getByRole("option", { name: new RegExp(text) }).first();
-  await expect(opt).toBeVisible({ timeout: 180_000 });
-  await opt.click();
+  await chooseOption(combo, text);
 }
 
 const TEMPLATE = "Inspección de botiquín";
@@ -120,7 +116,8 @@ test("E2E-04 · inspección con hallazgo → acción → evidencia → verificac
       await expect(modal).toBeHidden({ timeout: 300_000 });
       await expect.poll(async () => (await api(page.request, jefe, `/records/ACR/corrective_actions/${action}`)).data.status, { timeout: 240_000 }).toBe("verified");
       expect((await api(page.request, jefe, `/records/INS/findings/${finding}`)).data.status).toBe("resolved");
-      expect((await api(page.request, jefe, `/records/INS/inspections/${ins}`)).data.status).toBe("closed");
+      // M-INS: completed → signed → closed; sin las firmas de la inspección, sigue «completed» aunque el hallazgo se resolvió.
+      expect((await api(page.request, jefe, `/records/INS/inspections/${ins}`)).data.status).toBe("completed");
 
       await page.goto(`/m/acr?t=corrective_actions&open=${action}`, { waitUntil: "domcontentloaded" });
       await settle(page);

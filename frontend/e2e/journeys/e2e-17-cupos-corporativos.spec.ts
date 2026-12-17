@@ -108,7 +108,7 @@ test.describe.serial("E2E-17 · Cupos corporativos", () => {
       await context.close();
     }
     // La matrícula de Beto quedó cancelada; Ana y Ciro siguen matriculados.
-    expect(one(`select count(*) from license_assignments where course_license_id = ${lit(licenseId)} and status <> 'revoked' and deleted_at is null`)).toBe("2");
+    expect(one(`select count(*) from license_assignments where course_license_id = ${lit(licenseId)} and status <> 'released' and deleted_at is null`)).toBe("2");
   });
 });
 

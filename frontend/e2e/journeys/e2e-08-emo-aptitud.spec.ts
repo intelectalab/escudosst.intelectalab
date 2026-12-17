@@ -86,7 +86,7 @@ test("E2E-08 EMO: programar, resultado con re-autenticación, aptitud para RR. H
       await f.locator("label", { hasText: "Aptitud" }).locator("select").selectOption("fit");
       await f.locator("label", { hasText: "Vigente hasta" }).locator("input").fill(day(365));
       await f.getByRole("button", { name: "Guardar resultado" }).click();
-      await expect.poll(async () => (await api<{ data: { status: string } }>(request, medico, `/records/EMO/medical_exam_orders/${orderId}`)).data.status, { timeout: 60_000 }).toBe("fitness_issued");
+      await expect.poll(async () => (await api<{ data: { status: string } }>(request, medico, `/records/EMO/medical_exam_orders/${orderId}`)).data.status, { timeout: 60_000 }).toBe("closed");
       await expectHealthy(page);
     });
 

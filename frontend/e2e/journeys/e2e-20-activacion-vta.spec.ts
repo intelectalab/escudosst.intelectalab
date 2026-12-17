@@ -8,11 +8,14 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectHealthy, settle, test } from "../fixtures";
 import { apiRaw, openAs, whoByEmail, type Who } from "./helpers";
+import { dropTestUser, ensureTestUser } from "./b-records";
 import { lit, one, psqlRows, slugSuffix } from "./_vta";
 
 const ANDINAS = "01900000-0000-7000-8000-000000000101";
 
 test.use({ user: null });
+
+const ADMIN_EMAIL = "e2e20.admin@escudo.test";
 
 test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", () => {
   const sfx = slugSuffix();
@@ -22,7 +25,10 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
   let offer = "";
 
   test.beforeAll(() => {
-    admin = whoByEmail("profesional@escudo.test", ANDINAS);
+    // RN-SUS-11: solo el administrador de la cuenta activa o desactiva el aula y la venta; la empresa demo no tiene uno,
+    // así que la prueba crea uno temporal y lo retira al final.
+    ensureTestUser(ADMIN_EMAIL, "Administrador E2E-20", "account_admin", ANDINAS);
+    admin = whoByEmail(ADMIN_EMAIL, ANDINAS);
     snapshot = psqlRows(`select module_code, mode, company_enabled, source from feature_flags where company_id = ${lit(ANDINAS)} and module_code in ('AUL', 'VTA') and deleted_at is null order by module_code`);
     // Una oferta de curso que la empresa ya tenía (para comprobar que desactivar no borra datos).
     course = one(`insert into courses (company_id, code, title, hours, status, published_at) values (${lit(ANDINAS)}, ${lit(`E2E20-${sfx}`.slice(0, 20).toUpperCase())}, ${lit(`Curso E2E-20 ${sfx}`)}, 2, 'published', now()) returning id`);
@@ -34,16 +40,17 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
     const req = await playwright.request.newContext();
     try {
       const before = Object.fromEntries(snapshot.map(([code, , enabled]) => [code, enabled === "t"]));
-      await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { vta: false } });
-      await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { aul: before.AUL ?? true } });
-      if (before.VTA) await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { vta: true } });
+      await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { vta: false, reason: "Restaurar tras la prueba E2E-20" } });
+      await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { aul: before.AUL ?? true, reason: "Restaurar tras la prueba E2E-20" } });
+      if (before.VTA) await apiRaw(req, admin, "/aul/settings", { method: "PUT", data: { vta: true, reason: "Restaurar tras la prueba E2E-20" } });
     } finally {
       await req.dispose();
       for (const [code, mode, enabled, source] of snapshot) {
         one(`update feature_flags set mode = ${lit(mode)}, company_enabled = ${enabled === "t"}, source = ${lit(source)} where company_id = ${lit(ANDINAS)} and module_code = ${lit(code)} and deleted_at is null returning id`);
       }
-      one(`update course_offers set deleted_at = now(), status = 'archived' where id = ${lit(offer)} returning id`);
+      one(`update course_offers set deleted_at = now(), status = 'closed' where id = ${lit(offer)} returning id`);
       one(`update courses set deleted_at = now() where id = ${lit(course)} returning id`);
+      dropTestUser(ADMIN_EMAIL);
     }
   });
 
@@ -74,7 +81,7 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
 
       // Sin aula: la venta no se puede activar.
       await toggle(page, aul);
-      await expect(status).toHaveText("Cambio guardado.", { timeout: 60_000 });
+      await expect(status).toHaveText(/^Cambio guardado\./, { timeout: 60_000 });
       await expect(aul).not.toBeChecked();
       await toggle(page, vta);
       await expect(status).toHaveText("Para vender cursos activa primero el aula virtual.", { timeout: 60_000 });
@@ -83,9 +90,9 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
 
       // Aula y luego venta.
       await toggle(page, aul);
-      await expect(status).toHaveText("Cambio guardado.", { timeout: 60_000 });
+      await expect(status).toHaveText(/^Cambio guardado\./, { timeout: 60_000 });
       await toggle(page, vta);
-      await expect(status).toHaveText("Cambio guardado.", { timeout: 60_000 });
+      await expect(status).toHaveText(/^Cambio guardado\./, { timeout: 60_000 });
       await expect(vta).toBeChecked();
       // Con la venta activa, el aula no se puede desactivar.
       await toggle(page, aul);
@@ -114,7 +121,7 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
       const vta = page.getByRole("checkbox", { name: /Venta de cursos activa/ });
       await expect(vta).toBeChecked({ timeout: 120_000 });
       await toggle(page, vta);
-      await expect(page.locator("section p[role=status]")).toHaveText("Cambio guardado.", { timeout: 60_000 });
+      await expect(page.locator("section p[role=status]")).toHaveText(/^Cambio guardado\./, { timeout: 60_000 });
       await expect(vta).not.toBeChecked();
 
       await expectVtaHidden(page);
@@ -135,20 +142,23 @@ test.describe.serial("E2E-20 · Activación de la venta de cursos por empresa", 
   });
 });
 
-/** Toca el interruptor y espera la respuesta del servidor (el estado del control cambia al responder). */
+/** Toca el interruptor y espera la respuesta del servidor (el estado del control cambia al responder). El cambio pide un
+ * motivo (RN-SUS-11), que queda en la bitácora. */
 async function toggle(page: Page, box: Locator) {
+  const reason = page.getByPlaceholder("Ej.: empezamos a capacitar en línea");
+  if ((await reason.inputValue()).trim().length < 5) await reason.fill("Prueba E2E-20 de activación");
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/aul/settings") && r.request().method() === "PUT", { timeout: 60_000 }),
     box.click(),
   ]);
 }
 
-/** VTA no está en el menú y su pantalla dice «Página no disponible». */
+/** VTA no está en el menú y, si se entra por la dirección, queda en solo lectura (lo registrado se conserva y se consulta). */
 async function expectVtaHidden(page: Page) {
   await page.goto("/inicio", { waitUntil: "domcontentloaded" });
   await settle(page, 180_000);
   await expect(page.getByRole("navigation", { name: "Módulos" }).locator('a[href="/m/vta"]')).toHaveCount(0);
   await page.goto("/m/vta", { waitUntil: "domcontentloaded" });
   await settle(page, 180_000);
-  await expect(page.getByRole("heading", { name: "Página no disponible" })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText("Este módulo está en solo lectura. Tus datos se conservan.")).toBeVisible({ timeout: 120_000 });
 }

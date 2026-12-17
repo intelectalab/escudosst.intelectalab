@@ -5,7 +5,7 @@
 // Crea el enlace para el inspector; gerencia (persona de prueba) lo aprueba en su pantalla (RN-SUN-09); el inspector
 // lo abre sin sesión; el Jefe SST lo anula y el enlace deja de funcionar.
 
-import { expect, expectHealthy, test } from "../fixtures";
+import { chooseOption, expect, expectHealthy, test } from "../fixtures";
 import { api, day, minimalPdf, openAs, uniq, uploadFile, who, whoByEmail } from "./helpers";
 import { dropTestUser, ensureTestUser, fillForm, openModule, openNew, openRecord, recordsSection, sqlIn, submitNew } from "./b-records";
 import type { Locator, Page } from "@playwright/test";
@@ -20,11 +20,8 @@ function item(ficha: Locator, code: string): Locator {
 }
 
 async function selectWorker(page: Page, ficha: Locator, name: string) {
-  const combo = ficha.getByRole("combobox", { name: "Trabajador" });
-  await combo.fill(name);
-  const opt = page.getByRole("option").filter({ hasText: name }).first();
-  await expect(opt).toBeVisible({ timeout: 120_000 });
-  await opt.click();
+  void page;
+  await chooseOption(ficha.getByRole("combobox", { name: "Trabajador" }), name);
 }
 
 test("E2E-09 SUNAFIL: expediente con faltantes, corrección, enlace público y revocación", async ({ page, request, browser }) => {
@@ -65,7 +62,7 @@ test("E2E-09 SUNAFIL: expediente con faltantes, corrección, enlace público y r
     });
 
     await test.step("corrige el faltante (entrega del RISST con cargo firmado) y vuelve a armar", async () => {
-      const version = sqlIn(company, `select id from risst_versions where company_id = '${company}' and status = 'current' and deleted_at is null limit 1`);
+      const version = sqlIn(company, `select id from risst_versions where company_id = '${company}' and status = 'effective' and deleted_at is null limit 1`);
       expect(version, "la empresa de demostración tiene un RISST vigente").toMatch(/^[0-9a-f-]{36}$/);
       const file = await uploadFile(request, jefe, "RIS", "cargo-risst.pdf", "application/pdf", minimalPdf("Cargo de entrega del RISST"));
       const del = await api<{ data: { id: string } }>(request, jefe, "/records/RIS/risst_deliveries", {

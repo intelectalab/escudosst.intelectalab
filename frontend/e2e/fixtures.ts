@@ -1,7 +1,7 @@
 // Base de las pruebas: abre el navegador ya con la sesión del usuario elegido (test.use({ user: "jefe" })) y vigila
 // que la página no tenga errores sin capturar en la consola ni llamadas a la API que fallen con 5xx.
 
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { sessionFor, type UserKey } from "./support/auth";
 
 export const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000/api/v1";
@@ -48,6 +48,7 @@ export const test = base.extend<{ user: UserKey | null; problems: Problems; apiT
   ],
 
   page: async ({ page, user }, use) => {
+    await answerOfflinePin(page);
     if (user) {
       const s = sessionFor(user);
       await page.addInitScript(
@@ -73,6 +74,49 @@ export const test = base.extend<{ user: UserKey | null; problems: Problems; apiT
 
 export { expect };
 
+/**
+ * Elige una opción de un buscador (combobox): abre, escribe (si se da texto), espera la opción y la elige; si algo cierra
+ * la lista a mitad de camino (el aviso del PIN, una recarga de la lista), repite todo el gesto. Devuelve el texto elegido.
+ */
+export async function chooseOption(combo: Locator, text?: string, timeout = 180_000): Promise<string> {
+  const page = combo.page();
+  let picked = "";
+  await expect(async () => {
+    await combo.click({ timeout: 10_000 });
+    if (text !== undefined) await combo.fill(text, { timeout: 10_000 });
+    const opt = (text ? page.getByRole("option").filter({ hasText: text }) : combo.locator("..").getByRole("option")).first();
+    await expect(opt).toBeVisible({ timeout: 20_000 });
+    picked = ((await opt.textContent()) ?? "").trim();
+    await opt.click({ timeout: 5_000 });
+    await expect(combo).toHaveValue(picked, { timeout: 5_000 });
+  }).toPass({ timeout, intervals: [1_000, 3_000, 5_000] });
+  return picked;
+}
+
+/** PIN de prueba de la app sin señal (solo vive cifrado en el navegador de la prueba). */
+export const OFFLINE_PIN = "258147";
+
+/**
+ * Con el módulo «sin señal» activo, la primera vez que la página necesita lo guardado en el equipo se pide crear un PIN
+ * (y tras un rato sin usar la app, volver a escribirlo). Las pruebas lo responden como una persona, cuando aparezca.
+ */
+function pinDialog(page: Page) {
+  return page.getByRole("dialog", { name: /^(Crea tu PIN para la app sin señal|Escribe tu PIN)$/ });
+}
+
+async function fillOfflinePin(dialog: ReturnType<typeof pinDialog>) {
+  const inputs = dialog.locator("input");
+  const n = await inputs.count();
+  for (let i = 0; i < n; i++) await inputs.nth(i).fill(OFFLINE_PIN);
+  await dialog.getByRole("button", { name: /^(Crear PIN|Abrir)$/ }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 60_000 });
+}
+
+export async function answerOfflinePin(page: Page) {
+  const dialog = pinDialog(page);
+  await page.addLocatorHandler(dialog, () => fillOfflinePin(dialog));
+}
+
 /** Espera a que la pantalla termine de cargar (sin «Cargando…» a la vista). */
 export async function settle(page: Page, timeout = 120_000) {
   await page.waitForLoadState("domcontentloaded");
@@ -80,6 +124,10 @@ export async function settle(page: Page, timeout = 120_000) {
   // Esqueletos de carga (bloques que «laten»): se espera a que desaparezcan, sin fallar si alguno queda (p. ej. un
   // indicador «en vivo» que late siempre).
   await expect(page.locator("main .animate-pulse").first()).toBeHidden({ timeout: Math.min(timeout, 45_000) }).catch(() => undefined);
+  // Con el módulo sin señal, al cargar la página la app guarda datos cifrados en el equipo y pide el PIN (crearlo o
+  // escribirlo tras recargar). Se responde aquí, antes de tocar la pantalla, para que no aparezca a mitad de una acción.
+  const pin = pinDialog(page);
+  if (await pin.waitFor({ state: "visible", timeout: 2_500 }).then(() => true, () => false)) await fillOfflinePin(pin);
 }
 
 /** Comprueba que no se muestre la pantalla de error de Next.js ni «Página no disponible». */

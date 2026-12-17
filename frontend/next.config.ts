@@ -43,6 +43,9 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // Producción en Docker: Next arma una carpeta mínima con su propio servidor (docs/15 §2.2, «output: standalone»).
   output: "standalone",
+  // Las pruebas de punta a punta compilan en otra carpeta (NEXT_DIST_DIR=.next-e2e, tools/e2e/correr.sh) para no pisar
+  // la del servidor de desarrollo.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // Sin la cabecera «X-Powered-By: Next.js» (no dar pistas de la tecnología).
   poweredByHeader: false,
   async headers() {
