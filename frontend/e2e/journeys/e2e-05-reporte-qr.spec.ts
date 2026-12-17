@@ -43,6 +43,9 @@ test("E2E-05 · reporte por QR → bandeja → acción → cierre", async ({ pag
         await pub.getByText("Condición insegura", { exact: true }).click();
         await pub.getByPlaceholder(/cable pelado/).fill(`Aceite derramado en el pasillo principal ${tag}`);
         await pub.locator("label", { hasText: "Tu nombre" }).locator("input").fill("Rosa Reportante");
+        // Defensa anti-robots (FormShield): un envío antes de 2,5 s desde que se abrió la página se toma como robot y no se
+        // guarda. Una persona tarda más; la prueba espera lo mismo.
+        await pub.waitForFunction(() => performance.now() > 3_000);
         await pub.getByRole("button", { name: "Enviar reporte" }).click();
         await expect(pub.getByRole("heading", { name: "¡Gracias por reportar!" })).toBeVisible({ timeout: 180_000 });
         code = ((await pub.locator("p b").first().textContent()) ?? "").trim();
