@@ -22,7 +22,8 @@ export function SunMedicalApprovals() {
     api<{ data: Pending[] }>("/sun/medical-approvals", { withCompany: true }).then((r) => setRows(r.data)).catch(() => setRows(null));
   }, []);
   useEffect(() => { load(); }, [load]);
-  if (!rows || rows.length === 0) return null;
+  // Aprobada o rechazada la última, la bandeja se vacía: el aviso de lo hecho queda a la vista.
+  if (!rows || rows.length === 0) return msg ? <p role="status" className="rounded-lg bg-bg px-3 py-2 text-sm">{msg}</p> : null;
   const act = (id: string, path: "approve" | "reject", body?: Record<string, unknown>) =>
     api(`/sun/dossier-items/${id}/${path}`, { method: "POST", withCompany: true, body })
       .then(() => { setMsg(path === "approve" ? "Constancia incluida en el expediente." : "La constancia no se incluye; queda el motivo en el índice."); setRejecting(null); setReason(""); load(); })

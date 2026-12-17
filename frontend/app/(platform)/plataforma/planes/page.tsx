@@ -650,7 +650,7 @@ function MiniStat({ label, value, sub, icon }: { label: string; value: string; s
 
 function PageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" aria-label="Cargando planes">
+    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" role="status" aria-label="Cargando planes">
       <div className="h-12 w-72 rounded-xl bg-line/60" />
       <div className="grid gap-5 md:grid-cols-3">
         {[0, 1, 2].map((i) => (

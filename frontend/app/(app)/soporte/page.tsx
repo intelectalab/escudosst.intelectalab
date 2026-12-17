@@ -60,7 +60,7 @@ export default function SoporteClientePage() {
   }
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!grants) return <div className="h-72 animate-pulse rounded-2xl bg-line/40" aria-label="Cargando" />;
+  if (!grants) return <div className="h-72 animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando" />;
 
   return (
     <div className="space-y-6">

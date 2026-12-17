@@ -62,7 +62,7 @@ export function Empty({ text }: { text: string }) {
 }
 
 export function Loading() {
-  return <div className="h-40 animate-pulse rounded-2xl border border-line bg-surface" aria-label="Cargando" />;
+  return <div className="h-40 animate-pulse rounded-2xl border border-line bg-surface" role="status" aria-label="Cargando" />;
 }
 
 export function Alert({ tone = "bad", children }: { tone?: Tone; children: React.ReactNode }) {

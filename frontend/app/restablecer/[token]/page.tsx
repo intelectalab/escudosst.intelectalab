@@ -69,7 +69,7 @@ export default function RestablecerPage() {
           <p>{team ? "Al ingresar configurarás la verificación en dos pasos con una app de autenticación." : "Cerramos las sesiones abiertas. Ingresa con tu contraseña nueva."}</p>
         </AuthNotice>
       ) : !link ? (
-        <div className="h-48 animate-pulse rounded-xl bg-line/40" aria-label="Cargando" />
+        <div className="h-48 animate-pulse rounded-xl bg-line/40" role="status" aria-label="Cargando" />
       ) : (
         <form onSubmit={submit} noValidate className="space-y-5">
           <div>

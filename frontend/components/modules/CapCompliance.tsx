@@ -173,7 +173,8 @@ export function CapToValidate() {
       .catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
-  if (!rows || rows.length === 0) return null;
+  // Validado el último pendiente, la bandeja se vacía: el aviso de lo hecho queda a la vista (antes desaparecía con ella).
+  if (!rows || rows.length === 0) return msg ? <p role="status" className={`rounded-lg bg-bg px-3 py-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p> : null;
 
   const all = picked.size === rows.length;
   const validate = () => {

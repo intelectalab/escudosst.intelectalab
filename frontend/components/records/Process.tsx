@@ -253,8 +253,7 @@ function RecordActionsInner({
   if (res.table === "questions") return <QuestionOptions row={row} canEdit={res.can.update} onChanged={onChanged} />;
   if (res.table === "course_enrollments") return <Link href={`/aula/${row.id}`} className="inline-block rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-brand hover:border-brand">Abrir el curso de esta matrícula</Link>;
   if (res.table === "orders" && row.status === "pending_payment") return <PayOrder id={row.id} label={`Pedido ${String(row.order_number ?? "")}`} onChanged={onChanged} />;
-  if (res.table === "orders" && ["paid", "fulfilled", "partially_refunded"].includes(String(row.status))) return
- <RefundOrder row={row} onChanged={onChanged} />;
+  if (res.table === "orders" && ["paid", "fulfilled", "partially_refunded", "refunded"].includes(String(row.status))) return <RefundOrder row={row} onChanged={onChanged} />;
   if (res.table === "course_licenses") return <LicenseSeats row={row} />;
   if (res.table === "external_learners") return <LearnerExport row={row} />;
   if (res.table === "dossier_share_links") return <ShareLinkRevoke row={row} onChanged={onChanged} />;

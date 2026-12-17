@@ -70,7 +70,7 @@ export default function BitacoraPage() {
   }
 
   if (!res && error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!res) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" aria-label="Cargando bitácora" />;
+  if (!res) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando bitácora" />;
 
   const isToday = f.from === today() && f.to === today() && !f.actor;
   const isWeek = f.from === daysAgo(6) && !f.to && !f.actor;

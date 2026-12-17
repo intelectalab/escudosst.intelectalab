@@ -82,7 +82,7 @@ export default function FacturacionPage() {
   }, [data, f]);
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" aria-label="Cargando facturación" />;
+  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando facturación" />;
 
   const monthPayments = data.payments.filter((p) => monthKey(p.paid_at) === thisMonth);
   const monthTotal = monthPayments.reduce((n, p) => n + p.amount, 0);

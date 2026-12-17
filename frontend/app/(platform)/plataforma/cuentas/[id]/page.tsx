@@ -573,7 +573,7 @@ function Block({ title, icon, count, children }: { title: string; icon: string; 
 
 function Skeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" aria-label="Cargando cuenta">
+    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" role="status" aria-label="Cargando cuenta">
       <div className="h-12 w-80 rounded-xl bg-line/60" />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="h-96 rounded-2xl bg-line/50" />

@@ -156,7 +156,9 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
     api<{ data: PendingRefund | null }>(`/vta/orders/${row.id}/refund-request`, { withCompany: true }).then((r) => setPending(r.data)).catch(() => setPending(null));
   }, [row.id]);
   useEffect(() => { if (left > 0) loadPending(); }, [left, loadPending]);
-  if (left <= 0) return null;
+  // Devuelto todo: ya no hay nada que registrar, pero el aviso de lo que se acaba de hacer queda a la vista
+  // (la ficha se recarga con el pedido «reembolsado» y, sin esto, el mensaje desaparecía al instante).
+  if (left <= 0) return msg ? <p role="status" className={`rounded-lg bg-bg px-3 py-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p> : null;
   const done = (r: RefundResult) => {
     if (r.status === "pending_confirmation") {
       setMsg({ ok: true, text: "Reembolso registrado: queda por confirmar. Otra persona con permiso de ventas debe confirmarlo para que se devuelva el dinero." });

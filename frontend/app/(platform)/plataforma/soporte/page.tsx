@@ -71,7 +71,7 @@ export default function SoportePage() {
   }
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" aria-label="Cargando accesos" />;
+  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando accesos" />;
 
   const n = (s: SupportStatus[]) => data.grants.filter((g) => s.includes(g.status)).length;
   const toggle = (v: View) => setView((cur) => (cur === v ? "all" : v));

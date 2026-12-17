@@ -77,7 +77,7 @@ export default function InvitacionPage() {
             </Button>
           </div>
         ) : !invite ? (
-          <div className="h-48 animate-pulse rounded-xl bg-line/40" aria-label="Cargando invitación" />
+          <div className="h-48 animate-pulse rounded-xl bg-line/40" role="status" aria-label="Cargando invitación" />
         ) : (
           <form onSubmit={submit} noValidate className="space-y-5">
             <div>

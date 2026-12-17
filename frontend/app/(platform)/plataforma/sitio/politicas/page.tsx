@@ -58,7 +58,7 @@ export default function PoliticasPage() {
   useEffect(load, [load]);
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!docs) return <div className="h-96 w-full animate-pulse rounded-2xl bg-line/40" aria-label="Cargando" />;
+  if (!docs) return <div className="h-96 w-full animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando" />;
 
   const open = docs.find((d) => d.id === openId);
   const published = docs.filter((d) => d.versions.some((v) => v.status === "published")).length;

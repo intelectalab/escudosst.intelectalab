@@ -128,7 +128,7 @@ export function StoryShareForm({ token }: { token: string }) {
         <p className="text-sm">El equipo revisará el caso antes de publicarlo. Si tenemos dudas, te escribimos.</p>
       </Done>
     );
-  if (!info) return <div className="site-card h-96 animate-pulse" aria-label="Cargando" />;
+  if (!info) return <div className="site-card h-96 animate-pulse" role="status" aria-label="Cargando" />;
 
   const legend = (icon: string, text: string, sub?: string) => (
     <legend className="mb-1 w-full">
@@ -321,7 +321,7 @@ export function StoryWithdrawForm({ token }: { token: string }) {
         <p>{gone}</p>
       </Done>
     );
-  if (!info) return <div className="site-card h-64 animate-pulse" aria-label="Cargando" />;
+  if (!info) return <div className="site-card h-64 animate-pulse" role="status" aria-label="Cargando" />;
   if (done || info.withdrawn_at)
     return (
       <Done icon="check" title="Autorización retirada">

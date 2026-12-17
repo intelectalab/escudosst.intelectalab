@@ -69,7 +69,7 @@ export default function SitioPage() {
   }, []);
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!form) return <div className="h-96 w-full animate-pulse rounded-2xl bg-line/40" aria-label="Cargando" />;
+  if (!form) return <div className="h-96 w-full animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando" />;
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const val = (k: keyof Settings) => (form[k] as string | null) ?? "";

@@ -12,6 +12,13 @@ const compat = new FlatCompat({
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
+    // Un JSX suelto es casi siempre un «return» cortado por un salto de línea (pasó con el reembolso del pedido el 3/12):
+    // «if (...) return\n <X />;» devuelve nada y el componente no aparece.
+    rules: {
+      "@typescript-eslint/no-unused-expressions": ["error", { enforceForJSX: true, allowShortCircuit: true, allowTernary: true, allowTaggedTemplates: true }],
+    },
+  },
+  {
     // Pruebas de Playwright: sus fixtures llaman a «use», que no es el hook de React.
     files: ["e2e/**/*.ts"],
     rules: { "react-hooks/rules-of-hooks": "off" },

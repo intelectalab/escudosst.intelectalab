@@ -24,7 +24,7 @@ export function SctCoverage() {
         <label className="flex items-center gap-1"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Solo los que les falta</label>
         <input className="input w-56" placeholder="Buscar trabajador o empresa" aria-label="Buscar trabajador o empresa" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      <div className="max-h-96 overflow-y-auto">
+      <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label="Cobertura SCTR por trabajador">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 border-b border-line bg-surface text-xs text-muted"><tr><th className="py-1">Trabajador</th><th>Empresa</th><th>Salud hasta</th><th>Pensión hasta</th></tr></thead>
           <tbody>

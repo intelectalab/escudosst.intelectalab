@@ -63,7 +63,7 @@ export default function CatalogosPage() {
   };
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
-  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" aria-label="Cargando catálogos" />;
+  if (!data) return <div className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando catálogos" />;
 
   const current = data.parameters.filter((p) => p.is_current);
   const toConfirm = current.filter((p) => p.to_confirm && p.kind === "legal").length;

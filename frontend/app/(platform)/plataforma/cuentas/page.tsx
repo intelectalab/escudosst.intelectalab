@@ -273,7 +273,7 @@ function CompanyRow({ accountId, company: c, single }: { accountId: string; comp
 
 function Skeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" aria-label="Cargando cuentas">
+    <div className="mx-auto w-full max-w-[1600px] animate-pulse space-y-6" role="status" aria-label="Cargando cuentas">
       <div className="h-12 w-80 rounded-xl bg-line/60" />
       <div className="h-24 rounded-2xl bg-line/40" />
       {[0, 1].map((i) => (

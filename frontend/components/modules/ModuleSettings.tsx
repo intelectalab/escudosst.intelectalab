@@ -56,7 +56,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
       <p className="font-medium">{s.label}</p>
       <p className="text-xs text-muted">{s.help}</p>
       {s.type === "boolean" && (
-        <select className="input w-auto min-w-40" disabled={ro} title={ro ? "Solo lectura" : undefined} value={bool === null ? "" : bool ? "1" : "0"} onChange={(e) => setBool(e.target.value === "" ? null : e.target.value === "1")}>
+        <select className="input w-auto min-w-40" aria-label={s.label} disabled={ro} title={ro ? "Solo lectura" : undefined} value={bool === null ? "" : bool ? "1" : "0"} onChange={(e) => setBool(e.target.value === "" ? null : e.target.value === "1")}>
           <option value="">Sin definir (lo que dice la ayuda)</option>
           <option value="1">Sí</option>
           <option value="0">No</option>

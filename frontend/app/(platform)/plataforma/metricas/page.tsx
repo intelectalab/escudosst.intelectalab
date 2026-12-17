@@ -115,7 +115,7 @@ export default function MetricasPage() {
     return (
       <div
         className="mx-auto h-96 max-w-7xl animate-pulse rounded-2xl bg-line/40"
-        aria-label="Cargando métricas"
+        role="status" aria-label="Cargando métricas"
       />
     );
 

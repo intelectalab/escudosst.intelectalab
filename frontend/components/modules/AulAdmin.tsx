@@ -235,7 +235,7 @@ function PanelDetail({ data }: { data: Overview }) {
           </select>
         </div>
         {rows.length === 0 ? <p className="text-muted">Aún no hay matrículas.</p> : (
-          <div className="max-h-64 overflow-auto">
+          <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label="Permanencia promedio">
             <table className="w-full text-left">
               <thead className="text-xs text-muted"><tr>{["Grupo", "Matrículas", "Permanencia", "Avance"].map((h) => <th key={h} className="py-1 pr-3 font-semibold">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
@@ -296,7 +296,7 @@ function ProgressReport({ courses }: { courses: CourseCard[] }) {
       </div>
       {err && <p className="text-bad">{err}</p>}
       {rows && (rows.length === 0 ? <p className="text-muted">Aún no hay matrículas.</p> : (
-        <div className="max-h-80 overflow-auto">
+        <div className="max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="Avance de la capacitación">
           <table className="w-full min-w-[640px] text-left">
             <thead className="text-xs text-muted">
               <tr>{["Curso", by === "area" ? "Área" : "Cargo", "Matriculados", "Sin iniciar", "En curso", "Aprobados", "Desaprobados", "Avance", "% aprobados"].map((h) => <th key={h} className="py-1 pr-3 font-semibold">{h}</th>)}</tr>

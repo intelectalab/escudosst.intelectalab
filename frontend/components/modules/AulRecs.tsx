@@ -222,7 +222,7 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
               <p>{run.dry ? "Se crearían" : "Se crearon"} <b>{run.res.created}</b> recomendación(es) de {run.res.reached} persona(s) alcanzada(s); {run.res.skipped} ya matriculada(s), aprobada(s) o con la recomendación vigente.</p>
               <p className="text-muted">{run.res.sent_external} por correo o WhatsApp · {run.res.portal_only} solo en el portal (sin consentimiento de publicidad o con el límite de envíos alcanzado).</p>
               {run.dry && run.res.preview.length > 0 && (
-                <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+                <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line" tabIndex={0} aria-label="Vista previa de las recomendaciones">
                   {run.res.preview.map((x, i) => <li key={i} className="px-3 py-2"><b>{x.name}</b> · {x.course}<span className="block text-xs text-muted">{x.reason} · {CHANNEL[x.channel] ?? x.channel}</span></li>)}
                 </ul>
               )}
