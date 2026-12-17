@@ -166,6 +166,36 @@ it('trae las finalizaciones de Moodle: completa la matrícula con un solo certif
         ->and($hist[2]['sent'])->toBe(1)->and($hist[0]['status'])->toBe('ok')->and(json_encode($hist))->not->toContain('tok-3333');
 });
 
+it('se sincroniza sola cada hora: envía las matrículas nuevas y trae las notas, queda como automática y no corre con la conexión en error', function () {
+    moodleFake();
+    $h = moodleHdrs();
+    $this->putJson('/api/v1/aul/admin/moodle', ['base_url' => 'https://moodle.example.com', 'token' => 'tok-4444'], $h)->assertOk();
+    $course = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Moodle automático', 'hours' => 2], $h)->assertCreated()->json('data.id');
+    $this->putJson("/api/v1/aul/admin/moodle/courses/{$course}", ['external_course_id' => '21'], $h)->assertOk();
+    $w = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => (string) random_int(40000000, 79999999), 'first_name' => 'Ada', 'paternal_last_name' => 'Auto',
+        'personal_email' => 'ada.auto@example.com'], $h)->assertCreated()->json('data.id');
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    DB::insert("insert into course_enrollments (company_id, course_id, worker_id, source, status) values (?, ?, ?, 'manual', 'enrolled')", [HUAYLAS_ID, $course, $w]);
+
+    $this->artisan('escudo:moodle-sync')->assertSuccessful();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $e = DB::selectOne('select external_enrollment_id, final_score from course_enrollments where worker_id = ?', [$w]);
+    expect($e->external_enrollment_id)->toBe('77:21')->and((float) $e->final_score)->toBe(80.0);
+    $hist = $this->getJson('/api/v1/aul/admin/moodle/history', $h)->assertOk()->json('data');
+    expect($hist)->toHaveCount(2)->and($hist[0]['direction'])->toBe('pull')->and($hist[1]['direction'])->toBe('push')->and($hist[0]['actor'])->toBeNull();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    expect(DB::selectOne("select count(*) as n from audit_logs where action = 'lms_sync' and actor_type = 'system' and (changes ->> 'automatic')::boolean")->n)->toBe(2);
+
+    // Otra corrida no reenvía la matrícula; con la conexión en error no se sincroniza sola.
+    $this->artisan('escudo:moodle-sync')->assertSuccessful();
+    $enrols = fn () => Http::recorded(fn (Request $q) => $q['wsfunction'] === 'enrol_manual_enrol_users')->count();
+    expect($enrols())->toBe(1);
+    $calls = Http::recorded()->count();
+    DB::update("update lms_connections set status = 'error' where company_id = ?", [HUAYLAS_ID]);
+    $this->artisan('escudo:moodle-sync')->assertSuccessful();
+    expect(Http::recorded()->count())->toBe($calls);
+});
+
 it('sin el aula en el plan no se puede configurar', function () {
     $h = authHeaders(tokenFor(ESENCIAL_EMAIL), AGRO_ID);
     $code = $this->putJson('/api/v1/aul/admin/moodle', ['base_url' => 'https://moodle.example.com', 'token' => 'x'], $h)->status();

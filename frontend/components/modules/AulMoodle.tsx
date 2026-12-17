@@ -142,7 +142,7 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
           {c && (
             <div className="space-y-2">
               <h3 className="font-semibold">Cursos enlazados</h3>
-              <p className="text-xs text-muted">Escribe el id del curso en Moodle (aparece en su dirección: course/view.php?id=…). Vacío = sin enlazar.</p>
+              <p className="text-xs text-muted">Escribe el id del curso en Moodle (aparece en su dirección: course/view.php?id=…). Vacío = sin enlazar. Cada hora el sistema envía las matrículas nuevas y trae notas y finalizaciones de los cursos enlazados; los botones lo hacen al momento.</p>
               <div className="divide-y divide-line rounded-xl border border-line">
                 {data.courses.length === 0 && <p className="p-3 text-sm text-muted">Aún no hay cursos en el aula.</p>}
                 {data.courses.map((x) => (
@@ -170,7 +170,7 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
             <div className="space-y-2">
               <h3 className="font-semibold">Historial de sincronización</h3>
               {history === null ? <div className="h-16 animate-pulse rounded-xl bg-bg" /> : history.length === 0 ? <p className="text-sm text-muted">Aún no hay sincronizaciones.</p> : (
-                <div className="max-h-64 overflow-auto rounded-xl border border-line">
+                <div className="max-h-64 overflow-auto rounded-xl border border-line" tabIndex={0} role="region" aria-label="Historial de sincronización">
                   <table className="w-full text-left text-sm">
                     <thead className="sticky top-0 bg-bg text-xs text-muted">
                       <tr>{["Fecha", "Curso", "Qué se hizo", "Resultado", "Por"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
@@ -187,7 +187,7 @@ export function MoodleModal({ readOnly, onClose }: { readOnly: boolean; onClose:
                             <td className="px-3 py-2 text-xs">{h.course ?? "—"}</td>
                             <td className="px-3 py-2 text-xs">{what}{h.error && <span className="block text-bad">{h.error}</span>}</td>
                             <td className="px-3 py-2"><Chip tone={tn}>{st}</Chip></td>
-                            <td className="px-3 py-2 text-xs text-muted">{h.actor ?? "—"}</td>
+                            <td className="px-3 py-2 text-xs text-muted">{h.actor ?? "Automática"}</td>
                           </tr>
                         );
                       })}

@@ -459,6 +459,19 @@ Artisan::command('escudo:aul-alerts', function (AulAlerts $alerts) {
 Schedule::command('escudo:aul-alerts')->hourlyAt(15)->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-alerts');
 
 /*
+| Sincronización automática con Moodle (historia AUL-15, M-AUL SCR-AUL-19): cada hora, en cada empresa con la conexión
+| activa, envía las matrículas nuevas y trae notas y finalizaciones de los cursos enlazados, con las mismas reglas que
+| los botones del curso (sin duplicar certificados ni asistencias). Queda en el historial de sincronización como «automática».
+| Uso: php artisan escudo:moodle-sync
+*/
+Artisan::command('escudo:moodle-sync', function (\App\Modules\AUL\MoodleSync $sync) {
+    $r = $sync->run();
+    $this->info("Moodle: {$r['courses']} curso(s) sincronizado(s) en {$r['companies']} empresa(s); {$r['errors']} error(es).");
+})->purpose('Sincroniza solo las matrículas, notas y finalizaciones con el Moodle de cada empresa');
+
+Schedule::command('escudo:moodle-sync')->hourlyAt(40)->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:moodle-sync');
+
+/*
 | Conciliación de la venta de cursos (M-VTA RN-VTA-09): consulta a la pasarela los pedidos pendientes sin webhook pasado
 | vta_reconcile_after_minutes y aplica el resultado con las mismas reglas de idempotencia; además reintenta los
 | comprobantes con error de envío al proveedor cuya espera ya pasó (RN-VTA-17).
