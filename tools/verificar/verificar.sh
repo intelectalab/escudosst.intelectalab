@@ -4,7 +4,7 @@
 #   bash tools/verificar/verificar.sh            todo: esquema, backend y frontend
 #   bash tools/verificar/verificar.sh esquema    solo la base (PG=16 bash … para probar en PostgreSQL 16)
 #   bash tools/verificar/verificar.sh backend    Larastan y Pest (contenedor escudo_api)
-#   bash tools/verificar/verificar.sh frontend   TypeScript y ESLint
+#   bash tools/verificar/verificar.sh frontend   TypeScript, ESLint y pruebas unitarias (Vitest)
 #
 # Esquema: levanta un PostgreSQL desechable (sin tocar la base de desarrollo), carga schema_main.sql, las semillas y
 # schema_medical.sql, corre database/tests/pruebas_aislamiento.sql (toda tabla de empresa con RLS forzado y su política,
@@ -74,6 +74,8 @@ frontend() {
   paso "Frontend"
   (cd frontend && npx tsc --noEmit -p . >/tmp/escudo_tsc.txt 2>&1) && bien "TypeScript sin errores" || mal "TypeScript: ver /tmp/escudo_tsc.txt"
   (cd frontend && npx eslint . >/tmp/escudo_eslint.txt 2>&1) && bien "ESLint sin errores" || mal "ESLint: ver /tmp/escudo_eslint.txt"
+  (cd frontend && npx vitest run >/tmp/escudo_vitest.txt 2>&1) \
+    && bien "Vitest: $(grep -a 'Tests ' /tmp/escudo_vitest.txt | sed 's/\x1b\[[0-9;]*m//g' | xargs)" || mal "Vitest: ver /tmp/escudo_vitest.txt"
 }
 
 case "$QUE" in

@@ -205,7 +205,7 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0
 
   frontend:
-    name: Frontend (TypeScript + ESLint)
+    name: Frontend (TypeScript + ESLint + Vitest)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -223,6 +223,8 @@ jobs:
         run: npx tsc --noEmit -p .
       - name: ESLint
         run: npx eslint .
+      - name: Pruebas unitarias (Vitest + Testing Library)
+        run: npx vitest run
 
   security:
     name: Seguridad de dependencias
