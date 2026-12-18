@@ -115,6 +115,40 @@ Pruebas de restauración». Sale con error si alguna prueba falla.
   `BACKUP_RESTORE_DB_HOST` y `BACKUP_RESTORE_DB_PORT` (ese servidor debe tener los mismos roles `escudo_*`).
 - La restauración temporal ocupa disco y CPU unos minutos: el horario por defecto es de madrugada.
 
+## Respaldo continuo de la base principal (volver a cualquier minuto)
+
+Además de la copia lógica diaria, la base principal tiene una copia física con WAL continuo hecha por **pgBackRest**,
+dentro del contenedor `pg-main` (imagen `docker/postgres/Dockerfile.main`, la misma de PostgreSQL 17 con pgBackRest):
+
+- Cada segmento de WAL se guarda cifrado (AES-256 con `BACKUP_KEY`) en el volumen `pg_main_pitr` en cuanto se llena, o a
+  los 5 minutos como máximo (`archive_timeout`). Así se puede volver la base a cualquier minuto.
+- Copia base diaria a las 03:40 por el cron del servidor (`./deploy/escudo.sh pitr-backup`): completa el domingo,
+  diferencial el resto. Se conservan `PITR_RETENTION_FULL` copias completas (2 = unas dos semanas); al pasar, pgBackRest
+  borra solo las copias y el WAL vencidos. El resultado queda en `deploy/pitr.log`.
+- `./deploy/escudo.sh update` prepara el repositorio la primera vez, comprueba que el WAL llega y hace la primera copia
+  completa. La prueba rápida (`smoke`) avisa si el WAL deja de llegar: si eso pasa, PostgreSQL acumula el WAL en su disco.
+- `./deploy/escudo.sh pitr-info`: copias guardadas y desde/hasta qué WAL se puede volver.
+- `./deploy/escudo.sh pitr-test`: prueba de restauración en un contenedor aparte, sin red y con el repositorio de solo
+  lectura: restaura la última copia, le aplica todo el WAL, arranca PostgreSQL, cuenta tablas y empresas y lo borra todo.
+  La base de producción no se toca. El resultado queda en `deploy/pitr.log`.
+- Por ahora el repositorio está en el mismo disco del servidor: protege contra borrados o errores en los datos, no contra
+  la pérdida del servidor. Para eso falta la cuenta del almacenamiento externo (B2), que es la misma que espera la copia
+  lógica (`BACKUP_S3_*`).
+
+**Volver la base a un minuto dado** (por ejemplo, antes de un borrado por error a las 10:15 del 20/12/2026). Detiene la
+aplicación unos minutos; hacer antes una copia lógica (`./deploy/escudo.sh artisan escudo:backup --target=main`):
+
+```bash
+./deploy/escudo.sh pitr-info                                   # comprobar que hay copia y WAL hasta esa hora
+docker compose -f compose.prod.yml --env-file deploy/backend.env stop api worker scheduler web pg-main
+docker compose -f compose.prod.yml --env-file deploy/backend.env run --rm --no-deps -u postgres pg-main \
+  pgbackrest restore --delta --type=time "--target=2026-12-20 10:14:00-05" --target-action=promote
+docker compose -f compose.prod.yml --env-file deploy/backend.env up -d
+./deploy/escudo.sh smoke
+```
+
+Después de volver atrás, PostgreSQL empieza una línea de tiempo nueva: hacer enseguida `./deploy/escudo.sh pitr-backup`.
+
 ## Cuidados
 
 - **Nunca** `docker compose ... down -v`: borra las bases de datos.

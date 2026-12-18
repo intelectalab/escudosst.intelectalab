@@ -1,0 +1,11 @@
+# Base principal de producción: PostgreSQL 17 + pgBackRest para la copia física con WAL continuo (docs/10 §8, docs/15 §9):
+# permite volver la base a cualquier minuto dentro de la retención. pgBackRest viene del repositorio oficial de
+# PostgreSQL (PGDG) que ya trae la imagen, con paquetes firmados.
+FROM postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pgbackrest \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest \
+ && chown postgres:postgres /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest \
+ && chmod 700 /var/lib/pgbackrest

@@ -63,7 +63,11 @@ x-api: &api-base
 services:
   pg-main:
     <<: *hardening
-    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
+    # PostgreSQL 17 (misma imagen fijada) + pgBackRest: copia física con WAL continuo (docs/10 §8, docs/15 §9).
+    build:
+      context: .
+      dockerfile: docker/postgres/Dockerfile.main
+    image: escudo-pg-main:prod
     environment:
       POSTGRES_DB: escudo_main
       POSTGRES_USER: postgres
@@ -74,10 +78,27 @@ services:
       ESCUDO_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?Falta DB_BACKUP_PASSWORD}
       ESCUDO_LOAD_DEV_DATA: "false"
       TZ: America/Lima
+      # Respaldo continuo (pgBackRest): cada segmento de WAL se guarda cifrado en el volumen pg_main_pitr apenas se llena
+      # (o a los 5 minutos); la copia base es diaria («escudo.sh pitr-backup» en el cron: completa el domingo, diferencial
+      # el resto). Se guardan PITR_RETENTION_FULL copias completas (2 = unas dos semanas para volver a cualquier minuto).
+      # Cifrado con BACKUP_KEY, la llave de copias de la base principal (sin ella no se puede restaurar).
+      PGBACKREST_STANZA: main
+      PGBACKREST_PG1_PATH: /var/lib/postgresql/data
+      PGBACKREST_REPO1_PATH: /var/lib/pgbackrest
+      PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+      PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_KEY:?Falta BACKUP_KEY}
+      PGBACKREST_REPO1_RETENTION_FULL: ${PITR_RETENTION_FULL:-2}
+      PGBACKREST_START_FAST: "y"
+      PGBACKREST_LOG_LEVEL_CONSOLE: warn
+      PGBACKREST_LOG_LEVEL_FILE: "off"
     # docs/15 §2.3 y §10: pg_stat_statements activo (consultas lentas); la extensión la crea «escudo.sh» (main_roles).
-    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top"]
+    # archive_*: WAL continuo a pgBackRest (recuperación a un punto en el tiempo).
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top",
+              "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_command=pgbackrest archive-push %p",
+              "-c", "archive_timeout=300"]
     volumes:
       - pg_main_data:/var/lib/postgresql/data
+      - pg_main_pitr:/var/lib/pgbackrest
       - ./database:/database:ro
       - ./docker/postgres/init-main.sh:/docker-entrypoint-initdb.d/01-init-main.sh:ro
     healthcheck:
@@ -213,6 +234,7 @@ networks:
 
 volumes:
   pg_main_data:
+  pg_main_pitr:
   pg_medical_data:
   redis_data:
   api_storage:

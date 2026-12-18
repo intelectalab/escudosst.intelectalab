@@ -24,8 +24,8 @@ use RuntimeException;
  *   con S3 (Backblaze B2 u otro) y allí se borra al pasar BACKUP_REMOTE_RETENTION_DAYS (RemoteBackupStore).
  * - Cada copia queda en backup_runs (resultado, tamaño, huella sha256 del archivo cifrado).
  *
- * Esto es la copia lógica diaria. La copia física con WAL continuo (recuperación a un punto en el tiempo) se configura
- * en el servidor de producción (pgBackRest o WAL-G), no en la aplicación.
+ * Esto es la copia lógica diaria. La copia física con WAL continuo (recuperación a un punto en el tiempo) la hace
+ * pgBackRest dentro del contenedor pg-main (compose.prod.yml; «escudo.sh pitr-info», «pitr-backup» y «pitr-test»).
  */
 class BackupService
 {

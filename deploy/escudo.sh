@@ -10,6 +10,9 @@
 #   ./deploy/escudo.sh watchdog         reinicia el programador si se trabó (lo corre el cron cada 5 min)
 #   ./deploy/escudo.sh update           copia previa + git pull + build + up + migrate + smoke (sin copia buena no sigue)
 #   ./deploy/escudo.sh restore-test     prueba de restauración de la última copia en una base temporal (queda registrada)
+#   ./deploy/escudo.sh pitr-backup      copia base del respaldo continuo (completa el domingo, diferencial el resto; va en el cron)
+#   ./deploy/escudo.sh pitr-info        copias del respaldo continuo y hasta qué minuto se puede volver
+#   ./deploy/escudo.sh pitr-test        prueba de restauración del respaldo continuo en un contenedor aparte (no toca la base)
 #   ./deploy/escudo.sh domain <dominio> publica el dominio propio (ya verificado) de una consultora, con su certificado
 #   ./deploy/escudo.sh domains-sync     publica solos los dominios verificados en la página (va en el cron, cada 10 min)
 # Nunca usar «down -v»: borra las bases de datos.
@@ -154,11 +157,70 @@ migrate_medical() {
   done
 }
 
+# Respaldo continuo de la base principal (pgBackRest, docs/10 §8 y docs/15 §9). La configuración va en las variables
+# PGBACKREST_* del servicio pg-main (compose.prod.yml), así que cada comando de aquí corre dentro de ese contenedor.
+PGBR=("${DC[@]}" exec -T -u postgres pg-main pgbackrest)
+
+# Crea el «stanza» la primera vez (si ya existe y coincide, no hace nada), comprueba que el WAL llega al repositorio y,
+# si aún no hay ninguna copia base, hace la primera completa. Lo corre «update»; sin esto el WAL se acumularía en el disco.
+pitr_setup() {
+  echo ">> Respaldo continuo (pgBackRest): preparar y comprobar"
+  "${PGBR[@]}" stanza-create
+  "${PGBR[@]}" check
+  if ! "${PGBR[@]}" info --output=json | grep -q '"backup":\[{'; then
+    echo ">> Primera copia base completa del respaldo continuo"
+    "${PGBR[@]}" backup --type=full
+  fi
+}
+
+pitr_backup() {
+  local type=diff
+  [ "$(date +%u)" = "7" ] && type=full
+  if "${PGBR[@]}" backup --type="$type" >> "$ROOT/deploy/pitr.log" 2>&1; then
+    echo "$(date '+%F %T') copia $type del respaldo continuo: bien" >> "$ROOT/deploy/pitr.log"
+  else
+    echo "$(date '+%F %T') copia $type del respaldo continuo: FALLÓ (ver arriba)" >> "$ROOT/deploy/pitr.log"
+    return 1
+  fi
+}
+
+# Prueba de restauración (docs/15 §9): en un contenedor aparte, con el repositorio montado de solo lectura, restaura la
+# última copia y le aplica todo el WAL archivado, arranca PostgreSQL sobre esa copia, cuenta tablas y filas de
+# empresas y borra todo al salir. La base de producción no se toca. El resultado se anota en deploy/pitr.log.
+pitr_test() {
+  local vol img
+  vol="$(docker volume ls -q --filter name=_pg_main_pitr | head -1)"
+  img="$("${DC[@]}" images -q pg-main | head -1)"
+  [ -n "$vol" ] && [ -n "$img" ] || { echo "No se encontró el repositorio o la imagen de pg-main" >&2; return 1; }
+  # La llave sale del entorno del contenedor en marcha (no se escribe en la línea de comandos).
+  if docker run --rm -u postgres --network none -v "$vol":/var/lib/pgbackrest:ro \
+      --env-file <("${DC[@]}" exec -T pg-main env | grep '^PGBACKREST_' | grep -v '^PGBACKREST_PG1_PATH=') \
+      -e PGBACKREST_PG1_PATH=/tmp/prueba -e PGBACKREST_LOCK_PATH=/tmp/pgbr-lock "$img" sh -ec '
+        t0=$(date +%s)
+        pgbackrest restore --archive-mode=off
+        postgres -D /tmp/prueba -c archive_mode=off -c listen_addresses= -c shared_preload_libraries= -k /tmp >/tmp/pg.log 2>&1 &
+        for i in $(seq 1 120); do
+          [ "$(psql -h /tmp -U postgres -d escudo_main -Atc "select pg_is_in_recovery()" 2>/dev/null)" = "f" ] && break
+          sleep 1
+        done
+        tablas=$(psql -h /tmp -U postgres -d escudo_main -Atc "select count(*) from pg_tables where schemaname = '"'"'public'"'"'")
+        empresas=$(psql -h /tmp -U postgres -d escudo_main -Atc "select count(*) from companies")
+        ultimo=$(psql -h /tmp -U postgres -d escudo_main -Atc "select to_char(max(created_at) at time zone '"'"'America/Lima'"'"', '"'"'YYYY-MM-DD HH24:MI'"'"') from audit_logs")
+        [ "$tablas" -gt 100 ] && [ "$empresas" -gt 0 ]
+        echo "Restauración bien: $tablas tablas, $empresas empresas, último registro de la bitácora $ultimo, $(( $(date +%s) - t0 )) s"
+      ' | tee -a "$ROOT/deploy/pitr.log"; then
+    return 0
+  fi
+  echo "$(date '+%F %T') prueba de restauración del respaldo continuo: FALLÓ" | tee -a "$ROOT/deploy/pitr.log" >&2
+  return 1
+}
+
 # Prueba rápida después de levantar una versión: el comando de Laravel revisa bases, migraciones, Redis, archivos y
 # llaves; luego se piden la portada, el login y /up por el proxy local. Si algo falla lo dice claro y sale con 1.
 smoke() {
   local ok=0 u code
   "${DC[@]}" exec -T -u www-data api php artisan escudo:smoke || ok=1
+  if "${PGBR[@]}" check >/dev/null 2>&1; then echo "  OK     respaldo continuo: el WAL llega al repositorio"; else echo "  FALLA  respaldo continuo: el WAL no llega (./deploy/escudo.sh pitr-info)"; ok=1; fi
   for u in /up / /login; do
     code="$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://127.0.0.1:8096$u" || true)"
     if [ "$code" = "200" ]; then echo "  OK     página $u"; else echo "  FALLA  página $u (HTTP $code)"; ok=1; fi
@@ -202,12 +264,15 @@ case "${1:-}" in
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
     main_roles
     migrate_medical
+    pitr_setup
     # Tras reiniciar los contenedores, ninguna tarea programada (p. ej. la copia diaria) queda trabada por un bloqueo viejo.
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
     # Vigilante del programador en el cron del servidor (una sola vez; si ya está, no se duplica).
     CRON_LINE="*/5 * * * * $ROOT/deploy/escudo.sh watchdog >/dev/null 2>&1"
     # «|| true»: con el cron vacío, grep no encuentra líneas y no debe cortar la actualización (pasó en el servidor nuevo).
-    ( crontab -l 2>/dev/null | grep -v 'escudo.sh watchdog' || true; echo "$CRON_LINE" ) | crontab -
+    # Copia base diaria del respaldo continuo, después de la copia lógica de las 02:30.
+    PITR_LINE="40 3 * * * $ROOT/deploy/escudo.sh pitr-backup >/dev/null 2>&1"
+    ( crontab -l 2>/dev/null | grep -v -e 'escudo.sh watchdog' -e 'escudo.sh pitr-backup' || true; echo "$CRON_LINE"; echo "$PITR_LINE" ) | crontab -
     "${DC[@]}" ps
     # Al final, para que el resultado sea lo último que se lee.
     smoke
@@ -224,6 +289,9 @@ case "${1:-}" in
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.
     "${DC[@]}" exec -T -u www-data api php artisan escudo:backup:restore-test "${@:2}"
     ;;
+  pitr-backup) pitr_backup ;;
+  pitr-info)   "${PGBR[@]}" info ;;
+  pitr-test)   pitr_test ;;
   domain)
     publish_domain "${2:?Indica el dominio, por ejemplo: ./deploy/escudo.sh domain sst.miconsultora.pe}"
     ;;
@@ -235,5 +303,5 @@ case "${1:-}" in
       publish_domain "$D" || echo "Aún no se pudo publicar $D (¿el CNAME ya apunta a este servidor?). Se reintenta en la próxima vuelta."
     done
     ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,18p' "$0"; exit 1 ;;
 esac
