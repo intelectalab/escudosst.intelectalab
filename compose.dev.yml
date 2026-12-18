@@ -55,7 +55,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: escudo_redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
