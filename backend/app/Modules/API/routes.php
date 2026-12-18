@@ -15,10 +15,6 @@ Route::middleware(['auth:sanctum', 'company', 'module:API'])->group(function () 
     Route::post('webhooks/{id}/test', [ApiCredentialsController::class, 'testWebhook'])->whereUuid('id')->middleware('throttle:10,1');
 });
 
-// API para integraciones (con clave, secreto y el ID de la empresa). Contrato público: api/openapi.yaml (lo verifica la prueba
-// OpenApiContractTest: toda ruta ext/ debe estar descrita).
-Route::get('ext/v1/{resource}', [ExternalApiController::class, 'index'])->where('resource', '[a-z_]{3,30}');
-// Escrituras (alcance workers.write, con Idempotency-Key) y token OAuth2 «client credentials».
-Route::post('ext/v1/workers', [ExternalApiController::class, 'storeWorker']);
-Route::patch('ext/v1/workers/{id}', [ExternalApiController::class, 'updateWorker']);
+// API pública: /api/public/v1 (routes/api.php) y, por compatibilidad, /api/v1/ext/v1 y el token en /api/v1/ext/oauth/token.
+Route::prefix('ext/v1')->group(__DIR__.'/public_routes.php');
 Route::middleware('throttle:30,1')->post('ext/oauth/token', [ExternalApiController::class, 'token']);

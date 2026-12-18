@@ -154,24 +154,32 @@ it('rechaza con 409 la edición con una versión vieja (If-Match) en la API exte
     $this->patchJson("/api/v1/records/TRB/workers/{$w}", ['employee_code' => 'F-3'], $h + ['If-Match' => '*'])->assertOk();
 });
 
-it('el contrato OpenAPI describe todas las rutas públicas ext/ con sus métodos', function () {
+it('el contrato OpenAPI describe todas las rutas de /api/public/v1 y /api/v1/ext/v1 sigue con las mismas', function () {
     $file = base_path('../api/openapi.yaml');
     expect(is_file($file))->toBeTrue('No se encontró api/openapi.yaml (en Docker se monta en /var/www/api, ver compose.dev.yml).');
     $doc = Yaml::parseFile($file);
-    expect($doc['openapi'])->toStartWith('3.')->and($doc['servers'][0]['url'])->toBe('/api/v1');
-    $routes = collect(Route::getRoutes()->getRoutes())->filter(fn ($r) => str_starts_with($r->uri(), 'api/v1/ext/'));
+    expect($doc['openapi'])->toStartWith('3.')->and($doc['servers'][0]['url'])->toBe('/api/public/v1');
+    $all = collect(Route::getRoutes()->getRoutes());
+    $routes = $all->filter(fn ($r) => str_starts_with($r->uri(), 'api/public/v1/'));
     expect($routes)->not->toBeEmpty();
     foreach ($routes as $r) {
-        $path = '/'.substr($r->uri(), strlen('api/v1/'));
+        $path = '/'.substr($r->uri(), strlen('api/public/v1/'));
         expect(array_key_exists($path, $doc['paths']))->toBeTrue("La ruta {$path} no está en api/openapi.yaml");
         foreach (array_diff($r->methods(), ['HEAD']) as $m) {
             expect(array_key_exists(strtolower($m), $doc['paths'][$path]))->toBeTrue(strtoupper($m)." {$path} no está en api/openapi.yaml");
         }
     }
+    // Compatibilidad: cada ruta pública sigue también en /api/v1/ext/v1, y el token anterior en /api/v1/ext/oauth/token.
+    $legacy = $all->map(fn ($r) => implode('|', array_diff($r->methods(), ['HEAD'])).' '.$r->uri())->all();
+    foreach ($routes as $r) {
+        $twin = implode('|', array_diff($r->methods(), ['HEAD'])).' api/v1/ext/v1/'.substr($r->uri(), strlen('api/public/v1/'));
+        expect(in_array($twin, $legacy, true))->toBeTrue("Falta la ruta de compatibilidad {$twin}");
+    }
+    expect(in_array('POST api/v1/ext/oauth/token', $legacy, true))->toBeTrue();
     // Lo que el YAML promete existe: recursos, alcances y eventos de webhook.
-    $resources = collect($doc['paths']['/ext/v1/{resource}']['get']['parameters'])->firstWhere('name', 'resource')['schema']['enum'];
+    $resources = collect($doc['paths']['/{resource}']['get']['parameters'])->firstWhere('name', 'resource')['schema']['enum'];
     foreach ($resources as $res) {
-        expect($this->getJson("/api/v1/ext/v1/{$res}")->status())->toBe(401, "El recurso {$res} del contrato no existe");
+        expect($this->getJson("/api/public/v1/{$res}")->status())->toBe(401, "El recurso {$res} del contrato no existe");
     }
     expect(array_keys($doc['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']))->toEqualCanonicalizing(ApiRules::SCOPES);
     expect(array_keys($doc['x-webhooks']['events']))->toEqualCanonicalizing([...Webhooks::codes(), Webhooks::TEST_EVENT]);

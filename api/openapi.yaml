@@ -1,19 +1,23 @@
 openapi: 3.0.3
 info:
   title: EscudoSST · API para integraciones
-  version: 1.1.0
+  version: 1.2.0
   description: |
     API pública de EscudoSST para integraciones de la empresa (planillas, ERP, control de acceso, aulas virtuales). Complemento «API e
-    integraciones» (M-API). Este archivo describe solo la API pública `ext/`; las rutas internas de la aplicación no forman parte del
+    integraciones» (M-API). Este archivo describe solo la API pública; las rutas internas de la aplicación no forman parte del
     contrato público.
+
+    **Versión.** Base `/api/public/v1` (docs/09 §7). Un cambio incompatible sale como `/api/public/v2`. Las integraciones conectadas
+    antes de esta versión siguen funcionando en `/api/v1/ext/v1` (y el token en `/api/v1/ext/oauth/token`), con las mismas rutas.
 
     **Autenticación.** Cada cliente se crea en «API e integraciones › Clientes» y opera en una sola empresa (RN-API-02). En todas las
     llamadas se envía `X-Company-Id` (ID de la empresa) y además:
-    - un token Bearer `at_…` obtenido con `POST /ext/oauth/token` (OAuth2 «client credentials»), o
+    - un token Bearer `at_…` obtenido con `POST /oauth/token` (OAuth2 «client credentials»), o
     - `X-Api-Key` (clave pública `esc_…`) y `X-Api-Secret` (secreto `sk_…`, se muestra una sola vez al crear o rotar: RN-API-03).
 
     **Alcances.** `read` o `*` dan lectura de todos los recursos salvo la aptitud; `<recurso>.read` da lectura de uno; `write` o
-    `workers.write` permiten escribir trabajadores. **Ningún alcance entrega datos médicos** (RN-API-01). La aptitud
+    `workers.write` permiten escribir trabajadores y `trainings.write` capacitaciones, sesiones y asistencias (`trainings.read` también
+    lee sesiones y asistencias). **Ningún alcance entrega datos médicos** (RN-API-01). La aptitud
     (`fitness_status`: estado, restricciones en términos laborales y vigencia, nunca diagnósticos) solo se lee con el alcance
     explícito `fitness.read` **y** la aprobación de la empresa (administrador de la cuenta o médico ocupacional); `read` y `*` no la abren.
 
@@ -23,8 +27,8 @@ info:
     **Paginación.** Por cursor (`limit` de 1 a 200, por defecto 100; `cursor` = `meta.next_cursor` de la respuesta anterior). El
     parámetro `page` se mantiene por compatibilidad con integraciones anteriores.
 
-    **Concurrencia.** `PATCH /ext/v1/workers/{id}` acepta `If-Match` con la versión del trabajador (`row_version` de la lista o el
-    `ETag` de la respuesta anterior). Si el trabajador cambió entretanto responde 409 `conflict` y no escribe.
+    **Concurrencia.** Los `PATCH` aceptan `If-Match` con la versión del registro (`row_version` de la lista o de la respuesta, o el
+    `ETag` de la respuesta anterior). Si el registro cambió entretanto responde 409 `conflict` y no escribe.
 
     **Idempotencia.** Las escrituras aceptan `Idempotency-Key` (hasta 100 caracteres): la misma llave con el mismo cuerpo devuelve la
     respuesta original con la cabecera `Idempotent-Replay: true`; con otro cuerpo, 409 (RN-API-06).
@@ -34,12 +38,13 @@ info:
 
     **Webhooks.** Los eventos suscritos se envían por POST a la URL https del webhook, firmados con HMAC-SHA256 (ver `x-webhooks`).
 servers:
-  - url: /api/v1
-    description: Mismo dominio de la aplicación
+  - url: /api/public/v1
+    description: Mismo dominio de la aplicación (compatibilidad anterior en /api/v1/ext/v1)
 tags:
   - name: Autenticación
   - name: Consultas
   - name: Trabajadores
+  - name: Capacitaciones
 security:
   - bearerToken: []
     companyId: []
@@ -47,7 +52,7 @@ security:
     apiSecret: []
     companyId: []
 paths:
-  /ext/oauth/token:
+  /oauth/token:
     post:
       operationId: extOauthToken
       tags: [Autenticación]
@@ -91,7 +96,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
-  /ext/v1/{resource}:
+  /{resource}:
     get:
       operationId: extListResource
       tags: [Consultas]
@@ -108,7 +113,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [workers, events, actions, inspections, trainings, credentials, access_events, fitness_status]
+            enum: [workers, events, actions, inspections, trainings, training_sessions, attendances, credentials, access_events, fitness_status]
         - name: updated_since
           in: query
           description: Instante ISO 8601; solo registros cambiados desde entonces (en access_events, ocurridos desde entonces).
@@ -143,6 +148,8 @@ paths:
                         - $ref: '#/components/schemas/Action'
                         - $ref: '#/components/schemas/Inspection'
                         - $ref: '#/components/schemas/Training'
+                        - $ref: '#/components/schemas/TrainingSession'
+                        - $ref: '#/components/schemas/Attendance'
                         - $ref: '#/components/schemas/Credential'
                         - $ref: '#/components/schemas/AccessEvent'
                         - $ref: '#/components/schemas/FitnessStatus'
@@ -152,7 +159,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-  /ext/v1/workers:
+  /workers:
     post:
       operationId: extCreateWorker
       tags: [Trabajadores]
@@ -183,7 +190,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-  /ext/v1/workers/{id}:
+  /workers/{id}:
     patch:
       operationId: extUpdateWorker
       tags: [Trabajadores]
@@ -224,17 +231,227 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+  /trainings:
+    post:
+      operationId: createTraining
+      tags: [Capacitaciones]
+      summary: Alta de una capacitación
+      description: Alcance `write`, `*` o `trainings.write`. Mismas validaciones que la pantalla de Capacitaciones.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TrainingWrite'
+                - type: object
+                  required: [title, training_type]
+      responses:
+        '201':
+          description: Registro creado
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /trainings/{id}:
+    patch:
+      operationId: updateTraining
+      tags: [Capacitaciones]
+      summary: Cambio parcial de una capacitación
+      description: Alcance `write`, `*` o `trainings.write`. Con `If-Match`, responde 409 si el registro cambió desde que se leyó su versión.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          description: Versión del registro (`row_version` o `ETag` de la respuesta anterior), con o sin comillas.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainingWrite' }
+      responses:
+        '200':
+          description: Registro actualizado
+          headers:
+            ETag:
+              description: Nueva versión del registro (para el siguiente If-Match)
+              schema: { type: string }
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /training_sessions:
+    post:
+      operationId: createTrainingSession
+      tags: [Capacitaciones]
+      summary: Alta de una sesión
+      description: Alcance `write`, `*` o `trainings.write`. Mismas validaciones que la pantalla de Capacitaciones. La capacitación (`training_id`) no se cambia en el PATCH.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TrainingSessionWrite'
+                - type: object
+                  required: [training_id, starts_at]
+      responses:
+        '201':
+          description: Registro creado
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingSessionResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /training_sessions/{id}:
+    patch:
+      operationId: updateTrainingSession
+      tags: [Capacitaciones]
+      summary: Cambio parcial de una sesión
+      description: Alcance `write`, `*` o `trainings.write`. Con `If-Match`, responde 409 si el registro cambió desde que se leyó su versión.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          description: Versión del registro (`row_version` o `ETag` de la respuesta anterior), con o sin comillas.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrainingSessionWrite' }
+      responses:
+        '200':
+          description: Registro actualizado
+          headers:
+            ETag:
+              description: Nueva versión del registro (para el siguiente If-Match)
+              schema: { type: string }
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingSessionResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /attendances:
+    post:
+      operationId: createAttendance
+      tags: [Capacitaciones]
+      summary: Alta de una asistencia
+      description: Alcance `write`, `*` o `trainings.write`. Mismas validaciones que la pantalla de Capacitaciones. El trabajador va por `worker_id` o por su documento (`document_type`, DNI por defecto, y `document_number`); la sesión y la persona no se cambian en el PATCH. Una persona no puede estar en dos sesiones que se cruzan en horario.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AttendanceWrite'
+                - type: object
+                  required: [session_id]
+      responses:
+        '201':
+          description: Registro creado
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /attendances/{id}:
+    patch:
+      operationId: updateAttendance
+      tags: [Capacitaciones]
+      summary: Cambio parcial de una asistencia
+      description: Alcance `write`, `*` o `trainings.write`. Con `If-Match`, responde 409 si el registro cambió desde que se leyó su versión.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          description: Versión del registro (`row_version` o `ETag` de la respuesta anterior), con o sin comillas.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttendanceWrite' }
+      responses:
+        '200':
+          description: Registro actualizado
+          headers:
+            ETag:
+              description: Nueva versión del registro (para el siguiente If-Match)
+              schema: { type: string }
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
     bearerToken:
       type: http
       scheme: bearer
-      description: Token `at_…` de POST /ext/oauth/token.
+      description: Token `at_…` de POST /oauth/token.
     oauth2:
       type: oauth2
       flows:
         clientCredentials:
-          tokenUrl: /api/v1/ext/oauth/token
+          tokenUrl: /api/public/v1/oauth/token
           scopes:
             read: Lectura de todos los recursos (salvo la aptitud)
             '*': Lectura y escritura (salvo la aptitud)
@@ -242,12 +459,13 @@ components:
             events.read: Accidentes, incidentes y enfermedades ocupacionales (sin datos médicos)
             actions.read: Acciones correctivas
             inspections.read: Inspecciones
-            trainings.read: Capacitaciones
+            trainings.read: Capacitaciones, sesiones y asistencias
             credentials.read: Fotochecks
             access_events.read: Ingresos y salidas en garita
             fitness.read: Aptitud (estado, restricciones laborales y vigencia), con aprobación de la empresa
-            write: Escritura de trabajadores
+            write: Escritura de trabajadores, capacitaciones, sesiones y asistencias
             workers.write: Escritura de trabajadores
+            trainings.write: Escritura de capacitaciones, sesiones y asistencias
     apiKey:
       type: apiKey
       in: header
@@ -361,7 +579,7 @@ components:
         area_id: { type: string, format: uuid, nullable: true }
         position_id: { type: string, format: uuid, nullable: true }
         updated_at: { type: string, format: date-time }
-        row_version: { type: string, description: 'Versión para If-Match en PATCH /ext/v1/workers/{id}' }
+        row_version: { type: string, description: 'Versión para If-Match en PATCH /workers/{id}' }
     Event:
       type: object
       properties:
@@ -414,6 +632,107 @@ components:
         duration_minutes: { type: integer, nullable: true }
         status: { type: string }
         updated_at: { type: string, format: date-time }
+    TrainingSession:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        training_id: { type: string, format: uuid }
+        session_number: { type: integer, nullable: true }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, nullable: true }
+        site_id: { type: string, format: uuid, nullable: true }
+        location: { type: string, nullable: true }
+        instructor_name: { type: string, nullable: true }
+        capacity: { type: integer, nullable: true }
+        status: { type: string, enum: [scheduled, held, closed, cancelled] }
+        updated_at: { type: string, format: date-time }
+    Attendance:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        worker_id: { type: string, format: uuid, nullable: true }
+        contractor_worker_id: { type: string, format: uuid, nullable: true }
+        attended: { type: boolean }
+        check_in_at: { type: string, format: date-time, nullable: true }
+        check_in_method: { type: string, enum: [signature, qr, list, virtual], nullable: true }
+        hours: { type: number, nullable: true }
+        source: { type: string, enum: [session, aula, import], nullable: true }
+        updated_at: { type: string, format: date-time }
+    TrainingWrite:
+      type: object
+      description: Campos que se pueden enviar (los demás se ignoran).
+      properties:
+        code: { type: string }
+        title: { type: string }
+        training_type: { type: string, enum: [induction, specific, refresher, drill_training, awareness, legal_mandatory, other] }
+        topic: { type: string }
+        description: { type: string }
+        is_legal_mandatory: { type: boolean }
+        modality: { type: string, enum: [in_person, virtual, blended] }
+        duration_minutes: { type: integer }
+        provider_type: { type: string, enum: [internal, external] }
+        provider_name: { type: string }
+        provider_ruc: { type: string, maxLength: 11 }
+        instructor_name: { type: string }
+        passing_score: { type: number }
+        certificate_validity_months: { type: integer }
+        status: { type: string, enum: [draft, scheduled, in_progress, completed, cancelled] }
+    TrainingSessionWrite:
+      type: object
+      description: Campos que se pueden enviar (los demás se ignoran).
+      properties:
+        training_id: { type: string, format: uuid }
+        session_number: { type: integer }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        site_id: { type: string, format: uuid }
+        location: { type: string }
+        virtual_url: { type: string }
+        instructor_name: { type: string }
+        capacity: { type: integer }
+        status: { type: string, enum: [scheduled, held, closed, cancelled] }
+        out_of_hours_reason: { type: string }
+    AttendanceWrite:
+      type: object
+      description: Campos que se pueden enviar (los demás se ignoran). Sin `attended`, el alta queda como asistió.
+      properties:
+        session_id: { type: string, format: uuid }
+        worker_id: { type: string, format: uuid }
+        contractor_worker_id: { type: string, format: uuid }
+        document_type: { type: string, enum: [DNI, CE, PTP, PASSPORT, OTHER], default: DNI }
+        document_number: { type: string }
+        attended: { type: boolean }
+        check_in_at: { type: string, format: date-time }
+        check_in_method: { type: string, enum: [signature, qr, list, virtual] }
+        hours: { type: number }
+    TrainingResult:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Training'
+            - type: object
+              properties:
+                row_version: { type: string }
+    TrainingSessionResult:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/TrainingSession'
+            - type: object
+              properties:
+                row_version: { type: string }
+    AttendanceResult:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Attendance'
+            - type: object
+              properties:
+                row_version: { type: string }
     Credential:
       type: object
       description: Fotocheck (sin el token del QR)

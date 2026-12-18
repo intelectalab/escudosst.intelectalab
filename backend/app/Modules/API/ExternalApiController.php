@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
+use App\Modules\REC\Rules\WorkerRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,9 +19,11 @@ use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
  * API para integraciones de la empresa (complemento API). Contrato: api/openapi.yaml.
+ * Se sirve en /api/public/v1 (vigente) y en /api/v1/ext/v1 (compatibilidad); las rutas están en public_routes.php.
  *  GET /ext/v1/{resource}?updated_since=AAAA-MM-DDTHH:MM:SS&limit=100&cursor=…   (paginación por cursor, docs/08 §5; «page» se
  *      mantiene por compatibilidad). meta: {limit, has_more, next_cursor} y page (sin cursor).
- *  recursos: workers, events, actions, inspections, trainings, credentials (fotochecks), access_events (ingresos en garita) y
+ *  recursos: workers, events, actions, inspections, trainings, training_sessions, attendances, credentials (fotochecks),
+ *  access_events (ingresos en garita) y
  *  fitness_status (solo la aptitud: estado, restricciones laborales y vigencia; RN-API-01: alcance «fitness.read» explícito y
  *  aprobado por la empresa; «read» o «*» no la abren).
  * Cabeceras: X-Company-Id (ID de la empresa), X-Api-Key (ck_…) y X-Api-Secret (sk_…), que se crean en
@@ -45,6 +48,10 @@ class ExternalApiController extends Controller
         'inspections' => ['select id, code, title, inspection_type, site_id, scheduled_on, completed_at, score_pct, status, updated_at
                              from inspections where deleted_at is null', 'updated_at'],
         'trainings' => ['select id, code, title, training_type, modality, duration_minutes, status, updated_at from trainings where deleted_at is null', 'updated_at'],
+        'training_sessions' => ['select id, training_id, session_number, starts_at, ends_at, site_id, location, instructor_name, capacity, status, updated_at
+                                   from training_sessions where deleted_at is null', 'updated_at'],
+        'attendances' => ['select id, session_id, worker_id, contractor_worker_id, attended, check_in_at, check_in_method, hours, source, updated_at
+                             from training_attendances where deleted_at is null', 'updated_at'],
         // M-FOT: estado del fotocheck (sin el token del QR).
         'credentials' => ['select id, credential_number, credential_type_id, worker_id, contractor_worker_id, valid_from, expires_on, status, blocking_reasons, updated_at
                              from credentials where deleted_at is null', 'updated_at'],
@@ -58,6 +65,21 @@ class ExternalApiController extends Controller
 
     /** Recursos que no se abren con «read» ni «*»: piden su alcance propio y la aprobación de la empresa (RN-API-01). */
     private const EXPLICIT = ['fitness_status' => 'fitness.read'];
+
+    /** Recursos que se leen y escriben con el alcance de otro: sesiones y asistencias van con el de capacitaciones. */
+    private const SCOPE_OF = ['training_sessions' => 'trainings', 'attendances' => 'trainings'];
+
+    /**
+     * docs/09 §7: escrituras de capacitaciones, sesiones y asistencias (alcance trainings.write), con las mismas reglas que las
+     * pantallas de CAP (RecordsService). Campos que acepta cada una; los de solo lectura (origen, minutos en el aula…) no.
+     */
+    private const WRITES = [
+        'trainings' => ['trainings', ['code', 'title', 'training_type', 'topic', 'description', 'is_legal_mandatory', 'modality', 'duration_minutes',
+            'provider_type', 'provider_name', 'provider_ruc', 'instructor_name', 'passing_score', 'certificate_validity_months', 'status']],
+        'training_sessions' => ['training_sessions', ['training_id', 'session_number', 'starts_at', 'ends_at', 'site_id', 'location', 'virtual_url',
+            'instructor_name', 'capacity', 'status', 'out_of_hours_reason']],
+        'attendances' => ['training_attendances', ['session_id', 'worker_id', 'contractor_worker_id', 'attended', 'check_in_at', 'check_in_method', 'hours']],
+    ];
 
     private const MAX_LIMIT = 200;
 
@@ -167,8 +189,9 @@ class ExternalApiController extends Controller
                 throw new ApiProblem(401, 'unauthenticated', 'Cliente inactivo', 'El cliente de la API está revocado o vencido.');
             }
             $scopes = self::scopesOf($c);
+            $scoped = self::SCOPE_OF[$resource] ?? $resource;
             $need = isset(self::EXPLICIT[$resource]) ? [self::EXPLICIT[$resource]]
-                : ($action === 'write' ? ['write', '*', $resource.'.write'] : ['read', '*', $resource.'.read']);
+                : ($action === 'write' ? ['write', '*', $scoped.'.write'] : ['read', '*', $scoped.'.read']);
             if (! array_intersect($need, $scopes)) {
                 // Se registra el intento rechazado (se confirma la transacción) y luego se responde 403.
                 $this->usage($c, $resource, true);
@@ -200,7 +223,7 @@ class ExternalApiController extends Controller
         });
 
         $verb = $action === 'write' ? 'escribir en' : 'leer';
-        $scope = self::EXPLICIT[$resource] ?? "{$resource}.{$action}";
+        $scope = self::EXPLICIT[$resource] ?? (self::SCOPE_OF[$resource] ?? $resource).".{$action}";
 
         return $out ?? throw new ApiProblem(403, 'forbidden', 'Sin permiso', "El cliente no tiene permiso para {$verb} «{$resource}» (alcance {$scope}).");
     }
@@ -297,6 +320,96 @@ class ExternalApiController extends Controller
         $v = $res->getData(true)['data']['row_version'] ?? null;
 
         return $v ? $res->header('ETag', '"'.$v.'"') : $res;
+    }
+
+    public function storeTraining(Request $request): JsonResponse
+    {
+        return $this->storeRecord($request, 'trainings');
+    }
+
+    public function updateTraining(Request $request, string $id): JsonResponse
+    {
+        return $this->updateRecord($request, 'trainings', $id);
+    }
+
+    public function storeSession(Request $request): JsonResponse
+    {
+        return $this->storeRecord($request, 'training_sessions');
+    }
+
+    public function updateSession(Request $request, string $id): JsonResponse
+    {
+        return $this->updateRecord($request, 'training_sessions', $id);
+    }
+
+    public function storeAttendance(Request $request): JsonResponse
+    {
+        return $this->storeRecord($request, 'attendances');
+    }
+
+    public function updateAttendance(Request $request, string $id): JsonResponse
+    {
+        return $this->updateRecord($request, 'attendances', $id);
+    }
+
+    /** POST /public/v1/{trainings|training_sessions|attendances} — alta con las reglas de CAP; devuelve el registro y su versión. */
+    private function storeRecord(Request $request, string $kind): JsonResponse
+    {
+        [$table, $fields] = self::WRITES[$kind];
+
+        return $this->authenticated($request, $kind, fn (object $c) => $this->idempotent($request, $c, function () use ($request, $c, $kind, $table, $fields) {
+            $resource = Registry::resource('CAP', $table);
+            $row = $this->asClient($c, fn () => app(RecordsService::class)->create($resource, $this->recordValues($request, $kind, $fields)));
+
+            return [201, ['data' => $this->recordOut($kind, $resource, $row['id'])]];
+        }), 'write');
+    }
+
+    /** PATCH /public/v1/{trainings|training_sessions|attendances}/{id} — cambio parcial; con If-Match, 409 si cambió entretanto. */
+    private function updateRecord(Request $request, string $kind, string $id): JsonResponse
+    {
+        [$table, $fields] = self::WRITES[$kind];
+        $res = $this->authenticated($request, $kind, fn (object $c) => $this->idempotent($request, $c, function () use ($request, $c, $kind, $id, $table, $fields) {
+            if (! Str::isUuid($id)) {
+                throw ApiProblem::notFound('El registro no existe.');
+            }
+            $resource = Registry::resource('CAP', $table);
+            $this->asClient($c, fn () => app(RecordsService::class)->update($resource, $id,
+                $this->recordValues($request, $kind, array_diff($fields, ['session_id', 'training_id', 'worker_id', 'contractor_worker_id'])),
+                RecordsService::ifMatch($request->header('If-Match'))));
+
+            return [200, ['data' => $this->recordOut($kind, $resource, $id)]];
+        }), 'write');
+        $v = $res->getData(true)['data']['row_version'] ?? null;
+
+        return $v ? $res->header('ETag', '"'.$v.'"') : $res;
+    }
+
+    /**
+     * Campos aceptados. En asistencias, el trabajador también se puede indicar por su documento (document_type, DNI por defecto,
+     * y document_number), la misma clave de coincidencia de la carga de trabajadores (docs/09 §8).
+     */
+    private function recordValues(Request $request, string $kind, array $fields): array
+    {
+        $values = array_intersect_key($request->all(), array_flip($fields));
+        if ($kind === 'attendances' && empty($values['worker_id']) && ($doc = trim((string) $request->input('document_number'))) !== '') {
+            $type = strtoupper((string) $request->input('document_type', 'DNI'));
+            $w = DB::selectOne("select id from workers where document_number_hash = decode(?, 'hex') and deleted_at is null", [WorkerRules::documentHash($type, $doc)]);
+            if (! $w) {
+                $msg = 'No hay un trabajador con ese documento en la empresa.';
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['document_number' => [$msg]]]);
+            }
+            $values['worker_id'] = $w->id;
+        }
+
+        return $values;
+    }
+
+    private function recordOut(string $kind, array $resource, string $id): array
+    {
+        $row = (array) DB::selectOne(self::RESOURCES[$kind][0].' and id = ?', [$id]);
+
+        return $row + ['row_version' => RecordsService::rowVersion($resource, $id)];
     }
 
     /**

@@ -7,7 +7,9 @@ use App\Core\Support\LegalParams;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Idempotency-Key en los POST de la API (docs/08-api.md §8). Si la petición trae la cabecera:
@@ -18,12 +20,13 @@ use Symfony\Component\HttpFoundation\Response;
  *  - misma clave mientras la primera sigue en curso: 409 conflict (se puede reintentar en unos segundos).
  * Sin la cabecera la petición sigue como siempre (la clave es opcional salvo donde el módulo la exige).
  * El alcance es la sesión (token) o, sin sesión, la IP en hash: nadie puede leer la respuesta de otra persona con su clave.
- * Las rutas que ya resuelven su propia idempotencia (API externa, sincronización offline, reserva de demo) no pasan por aquí.
+ * Las rutas que ya resuelven su propia idempotencia (API pública /api/public y su ruta anterior ext/, por cliente de la API;
+ * sincronización offline; reserva de demo) no pasan por aquí.
  */
 class Idempotency
 {
     /** Rutas con idempotencia propia (en su controlador o servicio). */
-    private const OWN = ['api/v1/ext/*', 'api/v1/sync/*', 'api/v1/public/demo/book'];
+    private const OWN = ['api/v1/ext/*', 'api/public/*', 'api/v1/sync/*', 'api/v1/public/demo/book'];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -74,7 +77,7 @@ class Idempotency
         }
 
         $status = $response->getStatusCode();
-        $content = $response instanceof \Symfony\Component\HttpFoundation\StreamedResponse || $response instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse
+        $content = $response instanceof StreamedResponse || $response instanceof BinaryFileResponse
             ? null : $response->getContent();
         if ($status >= 200 && $status < 300 && is_string($content) && strlen($content) <= 1_000_000) {
             $db->update(

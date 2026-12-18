@@ -12,3 +12,6 @@ Route::prefix('v1')->group(function () {
         require $moduleRoutes;
     }
 });
+
+// API pública para integraciones de terceros (docs/08 §1, docs/09 §7): versión en la ruta; un cambio incompatible es /v2.
+Route::prefix('public/v1')->group(app_path('Modules/API/public_routes.php'));
