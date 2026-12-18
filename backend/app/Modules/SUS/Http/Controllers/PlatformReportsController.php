@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Soles;
 use App\Core\Support\Xlsx;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -79,15 +80,15 @@ class PlatformReportsController extends Controller
                from invoices i join accounts a on a.id = i.account_id
               where i.deleted_at is null and coalesce(i.issue_on, (i.created_at at time zone 'America/Lima')::date) between ?::date and ?::date
               order by issued, i.series, i.number", [$from, $to]);
-        $total = 0.0;
+        $total = Soles::zero();
         $data = [];
         foreach ($rows as $r) {
-            $total += $r->status === 'voided' ? 0 : (float) $r->total;
+            $total = $r->status === 'voided' ? $total : $total->plus(Soles::of($r->total));
             $data[] = [self::DOC[$r->document_type] ?? $r->document_type, trim(($r->series ?? '').'-'.($r->number ?? ''), '-'), date('d/m/Y', strtotime($r->issued)),
                 $r->due_on ? date('d/m/Y', strtotime($r->due_on)) : '', $r->account_name, $r->customer_name ?? '', $r->customer_tax_id ?? '', $r->concept ?? '', $r->currency,
                 (float) $r->subtotal, (float) $r->tax, (float) $r->total, self::INV_STATUS[$r->status] ?? $r->status, self::SUNAT[$r->sunat_status] ?? $r->sunat_status];
         }
-        $out = [['Comprobantes emitidos por periodo'], ["Del {$from} al {$to}. ".count($data).' comprobante(s); total sin anulados: '.number_format($total, 2, '.', ',').'.'], [],
+        $out = [['Comprobantes emitidos por periodo'], ["Del {$from} al {$to}. ".count($data).' comprobante(s); total sin anulados: '.Soles::format($total).'.'], [],
             ['Tipo', 'Serie y número', 'Emisión', 'Vencimiento', 'Cuenta', 'Cliente', 'RUC o documento', 'Concepto', 'Moneda', 'Subtotal', 'IGV', 'Total', 'Estado', 'Estado SUNAT'],
             ...$data];
         $accounts->audit((string) auth()->id(), 'export', 'invoices', null, ['report' => 'invoices', 'filters' => ['from' => $from, 'to' => $to], 'rows' => count($data)]);

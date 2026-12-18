@@ -3,6 +3,8 @@
 namespace App\Modules\AUL\Invoicing;
 
 use App\Core\Support\FieldCipher;
+use App\Core\Support\Soles;
+use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -82,20 +84,21 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
         $items = [];
         foreach (json_decode((string) $d->lines, true) ?: [] as $i => $l) {
             $qty = max(1, (int) ($l['quantity'] ?? 1));
-            $total = round((float) ($l['total'] ?? 0), 2);
-            $taxable = round((float) ($l['taxable_amount'] ?? 0), 2);
+            $total = Soles::of($l['total'] ?? 0);
+            $taxable = Soles::of($l['taxable_amount'] ?? 0);
             $items[] = [
                 'unidad_de_medida' => 'ZZ',   // servicio
                 'codigo' => 'CUR'.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT),
                 'descripcion' => mb_substr((string) ($l['description'] ?? 'Curso'), 0, 250),
                 'cantidad' => $qty,
-                'valor_unitario' => round($taxable / $qty, 10),
-                'precio_unitario' => round($total / $qty, 10),
+                // Nubefact pide el unitario con hasta 10 decimales: división exacta, el número solo para el JSON.
+                'valor_unitario' => $taxable->getAmount()->dividedBy($qty, 10, RoundingMode::HALF_UP)->toFloat(),
+                'precio_unitario' => $total->getAmount()->dividedBy($qty, 10, RoundingMode::HALF_UP)->toFloat(),
                 'descuento' => '',
-                'subtotal' => $taxable,
+                'subtotal' => Soles::num($taxable),
                 'tipo_de_igv' => 1,   // gravado, operación onerosa
-                'igv' => round((float) ($l['igv_amount'] ?? 0), 2),
-                'total' => $total,
+                'igv' => Soles::num(Soles::of($l['igv_amount'] ?? 0)),
+                'total' => Soles::num($total),
                 'anticipo_regularizacion' => false,
             ];
         }
@@ -113,16 +116,16 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
             'fecha_de_emision' => date('d-m-Y', strtotime((string) $d->issue_date)),
             'moneda' => 1,   // soles
             'porcentaje_de_igv' => 18.00,
-            'total_gravada' => round((float) $d->taxable_amount, 2),
-            'total_igv' => round((float) $d->igv_amount, 2),
-            'total' => round((float) $d->total, 2),
+            'total_gravada' => Soles::num(Soles::of($d->taxable_amount)),
+            'total_igv' => Soles::num(Soles::of($d->igv_amount)),
+            'total' => Soles::num(Soles::of($d->total)),
             'enviar_automaticamente_a_la_sunat' => true,
             'enviar_automaticamente_al_cliente' => false,
             'items' => $items,
         ];
         if ($related) {
             // 06 devolución total; 09 disminución en el valor (reembolso parcial). Validar con el contador.
-            $full = abs((float) $d->total - (float) $related->total) < 0.005;
+            $full = Soles::of($d->total)->isEqualTo(Soles::of($related->total));
             $p += [
                 'documento_que_se_modifica_tipo' => self::TYPE[$related->document_type],
                 'documento_que_se_modifica_serie' => $related->series,

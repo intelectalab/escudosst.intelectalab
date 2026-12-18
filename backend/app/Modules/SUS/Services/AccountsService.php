@@ -2,6 +2,7 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Ruc;
@@ -170,7 +171,7 @@ class AccountsService
 
             // Sede principal, área General, criterios, tableros y feature flags desde la suscripción.
             $this->db()->select('select seed_company_defaults(?)', [$companyId]);
-            \App\Core\Auth\FeatureFlags::forget($companyId);
+            FeatureFlags::forget($companyId);
 
             $user = $this->db()->selectOne('select id, full_name, status from users where lower(email) = ? and deleted_at is null', [$email]);
             if ($user?->status === 'disabled') {
@@ -305,7 +306,7 @@ class AccountsService
                 [$accountId, $companyId, $plan->id, BillingPeriods::periodFor($months), $months, $start, $start, $end, $actorUserId]
             )->id;
             $this->db()->select('select seed_company_defaults(?)', [$companyId]);
-            \App\Core\Auth\FeatureFlags::forget($companyId);
+            FeatureFlags::forget($companyId);
             if ($account->account_type === 'direct') {
                 $this->db()->update("update accounts set account_type = 'group', updated_by = ? where id = ?", [$actorUserId, $accountId]);
             }
@@ -558,10 +559,10 @@ class AccountsService
                 'cancel_reason' => $r['cancel_reason'],
                 'addons_count' => (int) $r['addons_count'],
                 // Monto de un periodo (plan + complementos activos). Null si algún precio está «por definir».
-                'period_price' => $priced ? BillingPeriods::price((float) $r['plan_price'], (float) ($r['addons_price'] ?? 0), $months, $r['plan_extra_periods'], $this->annualDiscount ??= Pricing::annualDiscountPct('platform')) : null,
+                'period_price' => $priced ? BillingPeriods::price((string) $r['plan_price'], (string) ($r['addons_price'] ?? '0'), $months, $r['plan_extra_periods'], $this->annualDiscount ??= Pricing::annualDiscountPct('platform')) : null,
                 // Periodos que ofrece el plan, con su monto: el registro de pago propone el actual y permite cambiarlo.
-                'period_options' => BillingPeriods::options($this->pgArray($r['plan_billing_periods']), $r['plan_extra_periods'], $priced ? (float) $r['plan_price'] : null,
-                    (float) ($r['addons_price'] ?? 0), $this->annualDiscount ??= Pricing::annualDiscountPct('platform'), $priced),
+                'period_options' => BillingPeriods::options($this->pgArray($r['plan_billing_periods']), $r['plan_extra_periods'], $priced ? (string) $r['plan_price'] : null,
+                    (string) ($r['addons_price'] ?? '0'), $this->annualDiscount ??= Pricing::annualDiscountPct('platform'), $priced),
             ] : null,
         ];
     }

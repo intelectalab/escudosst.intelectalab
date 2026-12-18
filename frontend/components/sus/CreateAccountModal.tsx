@@ -12,6 +12,7 @@ import { formatMoney, isValidRuc, SECTORS } from "@/lib/accounts";
 import type { LegalParameter } from "@/lib/catalogs";
 import { offeredMonths, PLAN_ACCENT, periodLabel } from "@/lib/plans";
 import type { PlanMatrix } from "@/lib/types";
+import { num, percent, sub, times } from "@/lib/money";
 
 
 type Form = {
@@ -81,10 +82,10 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
   const periodAmount = (m: number): number | null => {
     const monthly = selectedPlan?.price_reference;
     if (monthly == null) return null;
-    if (m === 1) return Number(monthly);
-    if (m === 12) return Number(monthly) * 12 * (1 - annualDiscount / 100);
+    if (m === 1) return num(monthly);
+    if (m === 12) { const year = times(monthly, 12); return num(sub(year, percent(year, annualDiscount))); }
     const own = selectedPlan?.extra_periods.find((x) => x.months === m)?.price;
-    return own ?? Number(monthly) * m;
+    return num(own ?? times(monthly, m));
   };
   const err = (k: string) => errors[k]?.[0];
 

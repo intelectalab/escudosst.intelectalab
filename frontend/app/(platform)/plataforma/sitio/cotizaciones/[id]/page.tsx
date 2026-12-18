@@ -18,6 +18,7 @@ import { SECTORS } from "@/lib/accounts";
 import { api, API_URL, ApiError } from "@/lib/api";
 import { day, money, PLAN_NAMES, type QuoteCompany, type QuoteDetail, QUOTE_STATUS, when } from "@/lib/quotes";
 import { session } from "@/lib/session";
+import { num, percent } from "@/lib/money";
 
 type Addon = { code: string; name: string; available: boolean; price: string | null };
 type Plan = { code: string; name: string; price: string | null };
@@ -240,7 +241,7 @@ function Editor({
   const subtotal = preview?.subtotal;
   useEffect(() => {
     if (discountMode !== "pct" || subtotal === undefined) return;
-    const amount = String(Math.round(subtotal * Math.min(100, Number(discountPct) || 0)) / 100);
+    const amount = String(num(percent(subtotal, Math.min(100, Number(discountPct) || 0))));
     if (amount !== form.discount_amount) setForm({ ...form, discount_amount: amount });
   }, [discountMode, discountPct, subtotal, form, setForm]);
 

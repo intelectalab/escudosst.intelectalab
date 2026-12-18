@@ -5,6 +5,7 @@ namespace App\Modules\AUL;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -58,10 +59,10 @@ class VtaController extends Controller
             $left = max(0, (int) $o->seats_total - (int) $o->seats_sold - $reserved);
             $this->fail('seats', $left > 0 ? "Solo quedan {$left} cupos (contando los reservados por pedidos pendientes de pago)." : 'No quedan cupos: los que faltan están vendidos o reservados por pedidos pendientes de pago.');
         }
-        $unit = (float) ($o->sale_price ?? $o->list_price);
-        $gross = round($unit * $qty, 2);
+        $unit = Soles::of($o->sale_price ?? $o->list_price);
+        $gross = $unit->multipliedBy($qty);
         $cp = VtaSales::coupon($d['coupon_code'] ?? null, $o, $gross, $d['email'], $d['document_number']);
-        ['total' => $total, 'subtotal' => $sub, 'igv' => $igv] = VtaSales::amounts($o, $gross - $cp['discount']);
+        ['total' => $total, 'subtotal' => $sub, 'igv' => $igv] = VtaSales::amounts($o, $gross->minus($cp['discount']));
         $n = (int) DB::selectOne('select count(*) + 1 as n from orders')->n;
         do {
             $number = sprintf('PED-%s-%05d', date('Y'), $n++);
@@ -77,18 +78,18 @@ class VtaController extends Controller
                     billing_document_type, coupon_id, discount_total, subtotal, igv_rate, igv_total, total, idempotency_key, source, status, expires_at, created_by, updated_by)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'admin', 'pending_payment', now() + make_interval(mins => ?), ?, ?) returning id",
                 [$ctx, $number, $learner, $d['buyer_type'], $d['document_type'], $d['document_number'], $name, $d['email'], $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null,
-                    $company ? 'invoice' : 'receipt', $cp['coupon_id'], $cp['discount'], $sub, $igv, $total, (string) Str::uuid(), VtaSales::ttlMinutes(), (string) auth()->id(), (string) auth()->id()]
+                    $company ? 'invoice' : 'receipt', $cp['coupon_id'], Soles::str($cp['discount']), Soles::str($sub), Soles::str($igv), Soles::str($total), (string) Str::uuid(), VtaSales::ttlMinutes(), (string) auth()->id(), (string) auth()->id()]
             )->id;
             DB::insert(
                 'insert into order_items (company_id, order_id, course_offer_id, course_id, description, item_type, quantity, unit_price, discount_amount, subtotal, igv_amount, total, created_by, updated_by)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$ctx, $id, $o->id, $o->course_id, mb_substr($o->title, 0, 300), $company ? 'license' : 'individual', $qty, $unit, $cp['discount'], $sub, $igv, $total, (string) auth()->id(), (string) auth()->id()]
+                [$ctx, $id, $o->id, $o->course_id, mb_substr($o->title, 0, 300), $company ? 'license' : 'individual', $qty, Soles::str($unit), Soles::str($cp['discount']), Soles::str($sub), Soles::str($igv), Soles::str($total), (string) auth()->id(), (string) auth()->id()]
             );
 
             return $id;
         });
 
-        return response()->json(['data' => ['id' => $id, 'order_number' => $number, 'total' => $total, 'igv' => $igv, 'discount' => $cp['discount']]], 201);
+        return response()->json(['data' => ['id' => $id, 'order_number' => $number, 'total' => Soles::num($total), 'igv' => Soles::num($igv), 'discount' => Soles::num($cp['discount'])]], 201);
     }
 
     public function pay(Request $request, string $id): JsonResponse

@@ -2,6 +2,8 @@
 
 namespace App\Modules\AUL\Payments;
 
+use App\Core\Support\Soles;
+use Brick\Money\Money;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -35,7 +37,7 @@ final class FakeGateway implements PaymentGateway
         if (! $id) {
             $id = 'chr_fake_'.Str::lower(Str::random(16));
             $status = self::TOKENS[$charge['token']] ?? 'failed';
-            Cache::put($this->k($gateway, $id), ['status' => $status, 'amount' => (float) $charge['amount'], 'order' => $charge['order_id'], 'refunded' => 0.0], now()->addDays(30));
+            Cache::put($this->k($gateway, $id), ['status' => $status, 'amount' => Soles::str($charge['amount']), 'order' => $charge['order_id'], 'refunded' => '0.00'], now()->addDays(30));
             Cache::put($key, $id, now()->addDays(30));
         }
 
@@ -47,15 +49,15 @@ final class FakeGateway implements PaymentGateway
         return $this->result($gateway, $chargeId);
     }
 
-    public function refund(object $gateway, array $secrets, string $chargeId, float $amount, string $idempotencyKey, string $reason): GatewayResult
+    public function refund(object $gateway, array $secrets, string $chargeId, Money $amount, string $idempotencyKey, string $reason): GatewayResult
     {
         $c = Cache::get($this->k($gateway, $chargeId));
-        if (! $c || $c['status'] !== 'succeeded' || $c['refunded'] + $amount > $c['amount'] + 0.001) {
+        if (! $c || $c['status'] !== 'succeeded' || Soles::of($c['refunded'])->plus($amount)->isGreaterThan(Soles::of($c['amount']))) {
             return new GatewayResult('ref_fake_'.substr(hash('sha256', $idempotencyKey), 0, 16), 'failed', $amount, 'refund', $c['order'] ?? null, message: 'El simulador rechazó el reembolso.');
         }
         $refKey = 'vta-fake:refund:'.$gateway->id.':'.$idempotencyKey;
         if (! Cache::has($refKey)) {
-            $c['refunded'] += $amount;
+            $c['refunded'] = Soles::str(Soles::of($c['refunded'])->plus($amount));
             Cache::put($this->k($gateway, $chargeId), $c, now()->addDays(30));
             Cache::put($refKey, 1, now()->addDays(30));
         }
@@ -75,7 +77,7 @@ final class FakeGateway implements PaymentGateway
         $e = json_decode($rawBody, true) ?: [];
         $d = $e['data'] ?? [];
 
-        return new WebhookEvent((string) ($e['id'] ?? ''), new GatewayResult((string) ($d['charge_id'] ?? ''), (string) ($d['status'] ?? 'pending'), (float) ($d['amount'] ?? 0),
+        return new WebhookEvent((string) ($e['id'] ?? ''), new GatewayResult((string) ($d['charge_id'] ?? ''), (string) ($d['status'] ?? 'pending'), Soles::of($d['amount'] ?? 0),
             (string) ($d['kind'] ?? 'charge'), $d['order_id'] ?? null, 'card', raw: ['type' => $e['type'] ?? null]));
     }
 
@@ -113,10 +115,10 @@ final class FakeGateway implements PaymentGateway
     {
         $c = Cache::get($this->k($gateway, $id));
         if (! $c) {
-            return new GatewayResult($id, 'failed', 0, message: 'El simulador no conoce ese cargo.');
+            return new GatewayResult($id, 'failed', Soles::zero(), message: 'El simulador no conoce ese cargo.');
         }
 
-        return new GatewayResult($id, $c['status'], (float) $c['amount'], 'charge', $c['order'], 'card', 'Simulador', '4242',
+        return new GatewayResult($id, $c['status'], Soles::of($c['amount']), 'charge', $c['order'], 'card', 'Simulador', '4242',
             $c['status'] === 'failed' ? 'Pago rechazado por el simulador.' : null, ['simulated' => true, 'status' => $c['status']]);
     }
 }

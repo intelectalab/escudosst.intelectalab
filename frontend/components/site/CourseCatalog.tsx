@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { type CatalogOffer, MODALITY, offerImageUrl, soles } from "@/lib/courseCatalog";
 import { shieldFields } from "@/lib/formShield";
 import { addToCart, CART_EVENT, cartItems, clearCart, removeFromCart, type CartItem } from "@/lib/courseCart";
+import { add, num, times } from "@/lib/money";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 type Errors = Record<string, string[]>;
@@ -332,7 +333,7 @@ export function CoursePurchaseForm({ catalog, company, offer: single, cart }: { 
       </Field>
       <div className="flex items-center justify-between rounded-xl bg-[var(--site-surface)] px-4 py-3 text-sm">
         <span className="text-[var(--site-text-2)]">{cart ? `${cart.length} curso(s)${isCompany ? ` × ${qty} cupos` : ""}` : isCompany ? `${qty} cupos × ${soles(offer.price)}` : "Total"}{f.coupon_code.trim() ? " (antes del cupón)" : ""}</span>
-        <b className="font-display text-lg text-[var(--site-navy-title)]">{soles(lines.reduce((t, l) => t + l.price, 0) * qty)}</b>
+        <b className="font-display text-lg text-[var(--site-navy-title)]">{soles(num(times(add(...lines.map((l) => l.price)), qty)))}</b>
       </div>
       {/* SCR-VTA-16 / RN-VTA-19: aceptación de los términos de la compra (condiciones y política de reembolso de esta ficha). */}
       <Check checked={terms} onChange={setTerms} error={err("terms_accepted")}>

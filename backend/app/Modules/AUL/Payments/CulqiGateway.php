@@ -2,6 +2,9 @@
 
 namespace App\Modules\AUL\Payments;
 
+use App\Core\Support\Soles;
+use Brick\Money\Money;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -24,14 +27,14 @@ final class CulqiGateway implements PaymentGateway
 
     public function checkout(object $gateway, object $order): array
     {
-        return ['provider' => 'culqi', 'public_key' => $gateway->public_key, 'amount' => (int) round((float) $order->total * 100), 'currency' => 'PEN',
+        return ['provider' => 'culqi', 'public_key' => $gateway->public_key, 'amount' => Soles::cents(Soles::of($order->total)), 'currency' => 'PEN',
             'title' => mb_substr((string) ($order->order_number ?? 'Pedido'), 0, 80), 'script' => 'https://checkout.culqi.com/js/v4'];
     }
 
     public function createCharge(object $gateway, array $secrets, array $charge): GatewayResult
     {
         $res = $this->http($secrets)->withHeaders(['Idempotency-Key' => $charge['idempotency_key']])->post(self::API.'/charges', [
-            'amount' => (int) round($charge['amount'] * 100),
+            'amount' => Soles::cents($charge['amount']),
             'currency_code' => $charge['currency'] ?: 'PEN',
             'email' => $charge['email'],
             'source_id' => $charge['token'],
@@ -43,12 +46,12 @@ final class CulqiGateway implements PaymentGateway
             throw new RuntimeException('Culqi: '.($j['merchant_message'] ?? $res->status()));
         }
         if (($j['object'] ?? '') === 'error') {
-            return new GatewayResult((string) ($j['charge_id'] ?? 'err_'.substr(hash('sha256', $charge['idempotency_key']), 0, 16)), 'failed', (float) $charge['amount'],
+            return new GatewayResult((string) ($j['charge_id'] ?? 'err_'.substr(hash('sha256', $charge['idempotency_key']), 0, 16)), 'failed', $charge['amount'],
                 orderRef: $charge['order_id'], message: (string) ($j['user_message'] ?? 'El pago fue rechazado.'), raw: $this->clean($j));
         }
         // 3-D Secure u otra revisión: queda pendiente hasta el webhook o la consulta.
         if (isset($j['action_code']) && ($j['object'] ?? '') !== 'charge') {
-            return new GatewayResult('pending_'.substr(hash('sha256', $charge['idempotency_key']), 0, 16), 'pending', (float) $charge['amount'],
+            return new GatewayResult('pending_'.substr(hash('sha256', $charge['idempotency_key']), 0, 16), 'pending', $charge['amount'],
                 orderRef: $charge['order_id'], message: (string) ($j['user_message'] ?? 'Falta confirmar el pago.'), raw: $this->clean($j));
         }
 
@@ -65,10 +68,10 @@ final class CulqiGateway implements PaymentGateway
         return $this->fromCharge($res->json() ?: []);
     }
 
-    public function refund(object $gateway, array $secrets, string $chargeId, float $amount, string $idempotencyKey, string $reason): GatewayResult
+    public function refund(object $gateway, array $secrets, string $chargeId, Money $amount, string $idempotencyKey, string $reason): GatewayResult
     {
         $res = $this->http($secrets)->withHeaders(['Idempotency-Key' => $idempotencyKey])->post(self::API.'/refunds', [
-            'amount' => (int) round($amount * 100), 'charge_id' => $chargeId, 'reason' => 'solicitud_comprador',
+            'amount' => Soles::cents($amount), 'charge_id' => $chargeId, 'reason' => 'solicitud_comprador',
         ]);
         $j = $res->json() ?: [];
         if ($res->status() >= 500) {
@@ -95,7 +98,7 @@ final class CulqiGateway implements PaymentGateway
         $e = json_decode($rawBody, true) ?: [];
         $data = is_string($e['data'] ?? null) ? (json_decode($e['data'], true) ?: []) : ($e['data'] ?? []);
         $result = ($data['object'] ?? '') === 'refund'
-            ? new GatewayResult((string) ($data['id'] ?? ''), 'succeeded', ((int) ($data['amount'] ?? 0)) / 100, 'refund', raw: ['type' => $e['type'] ?? null])
+            ? new GatewayResult((string) ($data['id'] ?? ''), 'succeeded', Soles::fromCents((int) ($data['amount'] ?? 0)), 'refund', raw: ['type' => $e['type'] ?? null])
             : $this->fromCharge($data, ['type' => $e['type'] ?? null]);
 
         return new WebhookEvent((string) ($e['id'] ?? ''), $result);
@@ -116,12 +119,12 @@ final class CulqiGateway implements PaymentGateway
     /** Cargo de Culqi → estado: con reembolsos, parcial o total; venta exitosa = aprobado; si no, rechazado. */
     private function fromCharge(array $c, array $extra = []): GatewayResult
     {
-        $amount = ((int) ($c['amount'] ?? 0)) / 100;
-        $refunded = ((int) ($c['total_refunded'] ?? $c['amount_refunded'] ?? 0)) / 100;
+        $amount = Soles::fromCents((int) ($c['amount'] ?? 0));
+        $refunded = Soles::fromCents((int) ($c['total_refunded'] ?? $c['amount_refunded'] ?? 0));
         $ok = ($c['outcome']['type'] ?? '') === 'venta_exitosa';
         $status = match (true) {
-            $ok && $refunded > 0 && $refunded + 0.001 >= $amount => 'refunded',
-            $ok && $refunded > 0 => 'partially_refunded',
+            $ok && $refunded->isPositive() && $refunded->isGreaterThanOrEqualTo($amount) => 'refunded',
+            $ok && $refunded->isPositive() => 'partially_refunded',
             $ok => 'succeeded',
             default => 'failed',
         };
@@ -132,7 +135,7 @@ final class CulqiGateway implements PaymentGateway
             $src['iin']['card_brand'] ?? null, $src['last_four'] ?? null, $ok ? null : (string) ($c['outcome']['user_message'] ?? ''), $this->clean($c) + $extra);
     }
 
-    private function http(array $secrets): \Illuminate\Http\Client\PendingRequest
+    private function http(array $secrets): PendingRequest
     {
         return Http::timeout(30)->acceptJson()->withToken((string) ($secrets['secret_key'] ?? ''));
     }

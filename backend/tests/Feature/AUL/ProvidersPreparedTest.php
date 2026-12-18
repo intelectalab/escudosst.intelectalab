@@ -9,6 +9,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Support\LegalParams;
 use App\Core\Support\PanelMail;
 use App\Core\Support\Providers;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\AUL\Invoicing\NubefactInvoiceProvider;
 use App\Modules\AUL\Payments\CulqiGateway;
@@ -147,10 +148,10 @@ it('Culqi (preparada): cobra en céntimos con el token del navegador, traduce re
     $g = new CulqiGateway;
     $gw = (object) ['public_key' => 'pk_test_1'];
     $sec = ['secret_key' => 'sk_test_1', 'webhook_secret' => 'escudo:clave-webhook'];
-    $charge = ['amount' => 118.0, 'currency' => 'PEN', 'token' => 'tkn_x', 'idempotency_key' => 'k1', 'order_id' => 'o-1', 'order_number' => 'P-1', 'email' => 'a@b.pe', 'description' => 'Curso', 'method' => 'card'];
+    $charge = ['amount' => Soles::of('118.00'), 'currency' => 'PEN', 'token' => 'tkn_x', 'idempotency_key' => 'k1', 'order_id' => 'o-1', 'order_number' => 'P-1', 'email' => 'a@b.pe', 'description' => 'Curso', 'method' => 'card'];
 
     $r = $g->createCharge($gw, $sec, $charge);
-    expect([$r->status, $r->amount, $r->orderRef, $r->cardBrand, $r->cardLast4])->toBe(['succeeded', 118.0, 'o-1', 'Visa', '1111'])
+    expect([$r->status, Soles::str($r->amount), $r->orderRef, $r->cardBrand, $r->cardLast4])->toBe(['succeeded', '118.00', 'o-1', 'Visa', '1111'])
         ->and(json_encode($r->raw))->not->toContain('no@guardar.com');
     Http::assertSent(fn (Request $q) => $q->url() === CulqiGateway::API.'/charges' && $q['amount'] === 11800 && $q['source_id'] === 'tkn_x'
         && $q->header('Authorization')[0] === 'Bearer sk_test_1');
@@ -158,7 +159,7 @@ it('Culqi (preparada): cobra en céntimos con el token del navegador, traduce re
     expect([$f->status, $f->message])->toBe(['failed', 'Tu tarjeta no tiene fondos suficientes.']);
 
     expect($g->getCharge($gw, $sec, 'chr_live_1')->status)->toBe('partially_refunded')
-        ->and($g->refund($gw, $sec, 'chr_live_1', 50.0, 'r1', 'pedido')->status)->toBe('succeeded');
+        ->and($g->refund($gw, $sec, 'chr_live_1', Soles::of('50.00'), 'r1', 'pedido')->status)->toBe('succeeded');
 
     $body = json_encode(['object' => 'event', 'id' => 'evt_1', 'type' => 'charge.creation.succeeded',
         'data' => json_encode(['object' => 'charge', 'id' => 'chr_live_1', 'amount' => 11800, 'outcome' => ['type' => 'venta_exitosa'], 'metadata' => ['order_id' => 'o-1']])]);

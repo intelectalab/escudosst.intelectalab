@@ -11,6 +11,7 @@ import { api, ApiError, API_URL } from "@/lib/api";
 import { session } from "@/lib/session";
 import { downloadFile, uploadFile, type RecordRow } from "@/lib/records";
 import { useProviders } from "./TestModeBanner";
+import { cmp, dec, formatSoles, isPositive, sub } from "@/lib/money";
 
 /** Fecha de hoy en Lima (AAAA-MM-DD): con toISOString, desde las 19:00 sería «mañana» y el servidor la rechaza. */
 const limaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date());
@@ -47,7 +48,7 @@ export function SellOffer({ row, onChanged }: { row: RecordRow; onChanged: () =>
         {input("coupon_code", "Cupón (opcional)", "!w-32")}
         <Button variant="primary" onClick={sell}>Crear pedido</Button>
       </div>
-      {order && <PayOrder id={order.id} label={`Pedido ${order.order_number} · S/ ${Number(order.total).toFixed(2)}`} onChanged={onChanged} />}
+      {order && <PayOrder id={order.id} label={`Pedido ${order.order_number} · ${formatSoles(order.total)}`} onChanged={onChanged} />}
       {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
     </section>
   );
@@ -147,18 +148,19 @@ type PendingRefund = { id: string; amount: number; seats: number | null; reason:
 type RefundResult = { status: string; enrollments_cancelled?: number; certificates_voided?: number };
 
 export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () => void }) {
-  const left = Number(row.total ?? 0) - Number(row.refunded_total ?? 0);
-  const [f, setF] = useState({ amount: left.toFixed(2), reason: "" });
+  // Céntimos exactos (docs/02 §9): lo que queda por devolver y la comparación no usan number.
+  const left = sub(row.total as string | number | null, row.refunded_total as string | number | null);
+  const [f, setF] = useState({ amount: left, reason: "" });
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [pending, setPending] = useState<PendingRefund | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const loadPending = useCallback(() => {
     api<{ data: PendingRefund | null }>(`/vta/orders/${row.id}/refund-request`, { withCompany: true }).then((r) => setPending(r.data)).catch(() => setPending(null));
   }, [row.id]);
-  useEffect(() => { if (left > 0) loadPending(); }, [left, loadPending]);
+  useEffect(() => { if (isPositive(left)) loadPending(); }, [left, loadPending]);
   // Devuelto todo: ya no hay nada que registrar, pero el aviso de lo que se acaba de hacer queda a la vista
   // (la ficha se recarga con el pedido «reembolsado» y, sin esto, el mensaje desaparecía al instante).
-  if (left <= 0) return msg ? <p role="status" className={`rounded-lg bg-bg px-3 py-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p> : null;
+  if (!isPositive(left)) return msg ? <p role="status" className={`rounded-lg bg-bg px-3 py-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p> : null;
   const done = (r: RefundResult) => {
     if (r.status === "pending_confirmation") {
       setMsg({ ok: true, text: "Reembolso registrado: queda por confirmar. Otra persona con permiso de ventas debe confirmarlo para que se devuelva el dinero." });
@@ -172,13 +174,13 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
     onChanged();
   };
   const go = () => {
-    if (!window.confirm(`¿Registrar el reembolso de S/ ${Number(f.amount).toFixed(2)}?${Number(f.amount) >= left ? " Se cancelará la matrícula y se anulará el certificado." : ""}`)) return;
-    api<{ data: RefundResult }>(`/vta/orders/${row.id}/refund`, { method: "POST", withCompany: true, body: { amount: Number(f.amount), reason: f.reason } })
+    if (!window.confirm(`¿Registrar el reembolso de ${formatSoles(f.amount)}?${cmp(f.amount, left) >= 0 ? " Se cancelará la matrícula y se anulará el certificado." : ""}`)) return;
+    api<{ data: RefundResult }>(`/vta/orders/${row.id}/refund`, { method: "POST", withCompany: true, body: { amount: dec(f.amount), reason: f.reason } })
       .then((r) => done(r.data))
       .catch((e) => setMsg({ text: errText(e), ok: false }));
   };
   const confirmPending = (p: PendingRefund) => {
-    if (!window.confirm(`¿Confirmar el reembolso de S/ ${p.amount.toFixed(2)}? Se devolverá el dinero${p.amount >= left - 0.004 ? ", se cancelará la matrícula y se anulará el certificado" : ""}.`)) return;
+    if (!window.confirm(`¿Confirmar el reembolso de ${formatSoles(p.amount)}? Se devolverá el dinero${cmp(p.amount, left) >= 0 ? ", se cancelará la matrícula y se anulará el certificado" : ""}.`)) return;
     api<{ data: RefundResult }>(`/vta/refund-requests/${p.id}/confirm`, { method: "POST", withCompany: true })
       .then((r) => done(r.data))
       .catch((e) => setMsg({ text: errText(e), ok: false }));
@@ -193,7 +195,7 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
       {pending ? (
         <div className="space-y-2 rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">
           <p>
-            Reembolso por confirmar: <b>S/ {pending.amount.toFixed(2)}</b> · {pending.reason}. Lo registró {pending.requested_by_name ?? "otra persona"}.
+            Reembolso por confirmar: <b>{formatSoles(pending.amount)}</b> · {pending.reason}. Lo registró {pending.requested_by_name ?? "otra persona"}.
           </p>
           {pending.mine ? (
             <p className="text-xs">Lo debe confirmar otra persona con permiso de ventas.</p>
@@ -212,7 +214,7 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
         </div>
       ) : (
         <>
-          <p className="text-xs text-muted">Queda por devolver S/ {left.toFixed(2)}. Haz la devolución por el mismo medio del pago y regístrala aquí.</p>
+          <p className="text-xs text-muted">Queda por devolver {formatSoles(left)}. Haz la devolución por el mismo medio del pago y regístrala aquí.</p>
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-xs">Importe (S/)<input className="input mt-1 !w-28" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
             <label className="text-xs">Motivo<input className="input mt-1 !w-72" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>

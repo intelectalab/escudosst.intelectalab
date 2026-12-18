@@ -2,6 +2,8 @@
 
 namespace App\Modules\SUS\Support;
 
+use App\Core\Support\Soles;
+use Brick\Money\Money;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,13 +24,26 @@ final class Pricing
         return $v && is_numeric($v->value) ? max(0.0, min(100.0, (float) $v->value)) : 0.0;
     }
 
-    /** Monto de UN periodo de cobro a partir del precio mensual. Null si el precio aún no está definido. */
-    public static function forPeriod(?float $monthly, string $period, float $discountPct): ?float
+    /** Monto de UN periodo de cobro a partir del precio mensual (como número para la respuesta). Null si el precio aún no está definido. */
+    public static function forPeriod(float|string|null $monthly, string $period, float|string $discountPct): ?float
     {
-        if ($monthly === null) {
+        $m = self::money($monthly, $period, $discountPct);
+
+        return $m ? Soles::num($m) : null;
+    }
+
+    /** Lo mismo con Money (docs/02 §9): anual = 12 × mensual − el descuento anual, redondeado a céntimos. */
+    public static function money(float|string|Money|null $monthly, string $period, float|string $discountPct): ?Money
+    {
+        if ($monthly === null || $monthly === '') {
             return null;
         }
+        $m = Soles::of($monthly);
+        if ($period !== 'annual') {
+            return $m;
+        }
+        $year = $m->multipliedBy(12);
 
-        return $period === 'annual' ? round($monthly * 12 * (1 - $discountPct / 100), 2) : round($monthly, 2);
+        return $year->minus(Soles::percent($year, $discountPct));
     }
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import type { BillingPeriod, PublicPlan, SiteSettings } from "@/lib/site";
 import { contactHref, periodPrice, soles } from "@/lib/site";
+import { divide, num } from "@/lib/money";
 
 export function SectionTitle({ eyebrow, title, text, center = true }: { eyebrow?: string; title: string; text?: string; center?: boolean }) {
   return (
@@ -97,7 +98,7 @@ export function PlanCards({
               {p.price ? (
                 <>
                   <p className="font-display text-3xl font-bold text-[var(--site-navy-title)]">
-                    {soles(periodPrice(Number(p.price), period, discount))}
+                    {soles(periodPrice(String(p.price), period, discount))}
                     <span className="text-sm font-normal text-[var(--site-text-2)]">
                       {" "}
                       /{period === "annual" ? "año" : "mes"}
@@ -106,7 +107,7 @@ export function PlanCards({
                   </p>
                   {period === "annual" && (
                     <p className="mt-1 text-sm text-[var(--site-text-2)]">
-                      Equivale a {soles(periodPrice(Number(p.price), "annual", discount) / 12)} al mes
+                      Equivale a {soles(num(divide(periodPrice(String(p.price), "annual", discount), 12)))} al mes
                       {discount > 0 && <span className="ml-1.5 rounded bg-[#22A35A]/12 px-1.5 py-0.5 text-xs font-bold text-[#167A42]">Ahorras {discount}%</span>}
                     </p>
                   )}

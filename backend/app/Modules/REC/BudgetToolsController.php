@@ -3,11 +3,14 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\NOT\Notify;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -34,11 +37,11 @@ class BudgetToolsController extends Controller
 
         return response()->json(['data' => $this->summary($b) + [
             'transfers' => DB::select(
-                "select t.id, t.amount, t.reason, t.status, t.decision_note, t.created_at, t.decided_at, fl.description as from_line, fl.category as from_category,
+                'select t.id, t.amount, t.reason, t.status, t.decision_note, t.created_at, t.decided_at, fl.description as from_line, fl.category as from_category,
                         tl.description as to_line, tl.category as to_category, ru.full_name as requested_by, du.full_name as decided_by
                    from budget_transfers t join budget_lines fl on fl.id = t.from_line_id join budget_lines tl on tl.id = t.to_line_id
                    left join users ru on ru.id = t.requested_by left join users du on du.id = t.decided_by
-                  where t.budget_id = ? and t.deleted_at is null order by t.created_at desc", [$b->id]),
+                  where t.budget_id = ? and t.deleted_at is null order by t.created_at desc', [$b->id]),
             'can_request' => in_array('pre.budgets.update', Permissions::effective(), true),
             'can_approve' => in_array('pre.budgets.approve', Permissions::effective(), true),
         ]]);
@@ -104,9 +107,9 @@ class BudgetToolsController extends Controller
         if (! $from || ! $to) {
             throw ApiProblem::notFound('Las líneas no son de este presupuesto.');
         }
-        $free = (float) $from->planned_amount - (float) $from->executed_amount;
-        if ((float) $d['amount'] > $free + 0.005) {
-            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La línea de origen solo tiene '.number_format($free, 2).' sin ejecutar.', ['errors' => ['amount' => ['La línea de origen solo tiene '.number_format($free, 2).' sin ejecutar.']]]);
+        $free = BigDecimal::of((string) $from->planned_amount)->minus(BigDecimal::of((string) $from->executed_amount));
+        if (BigDecimal::of((string) $d['amount'])->isGreaterThan($free)) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La línea de origen solo tiene '.number_format($free->toFloat(), 2).' sin ejecutar.', ['errors' => ['amount' => ['La línea de origen solo tiene '.number_format($free->toFloat(), 2).' sin ejecutar.']]]);
         }
         $uid = (string) auth()->id();
         $id = DB::selectOne(
@@ -135,10 +138,11 @@ class BudgetToolsController extends Controller
         if ($d['decision'] === 'rejected' && ! trim((string) ($d['note'] ?? ''))) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Indica por qué se rechaza.', ['errors' => ['note' => ['Indica por qué se rechaza.']]]);
         }
+
         return DB::transaction(function () use ($t, $d) {
             if ($d['decision'] === 'approved') {
                 $from = DB::selectOne('select planned_amount, executed_amount from budget_lines where id = ? for update', [$t->from_line_id]);
-                if ((float) $from->planned_amount - (float) $from->executed_amount < (float) $t->amount - 0.005) {
+                if (BigDecimal::of((string) $from->planned_amount)->minus(BigDecimal::of((string) $from->executed_amount))->isLessThan(BigDecimal::of((string) $t->amount))) {
                     throw new ApiProblem(409, 'conflict', 'Saldo insuficiente', 'La línea de origen ya no tiene ese saldo sin ejecutar: rechaza la reasignación y pide una nueva.');
                 }
                 // Mover dinero entre líneas no cambia el total del presupuesto.
@@ -173,31 +177,32 @@ class BudgetToolsController extends Controller
     private function summary(object $b): array
     {
         $lines = DB::select(
-            "select l.id, l.category, l.description, l.cost_center, l.planned_amount, l.executed_amount, s.name as site, a.title as activity
+            'select l.id, l.category, l.description, l.cost_center, l.planned_amount, l.executed_amount, s.name as site, a.title as activity
                from budget_lines l left join sites s on s.id = l.site_id left join program_activities a on a.id = l.program_activity_id
-              where l.budget_id = ? and l.deleted_at is null".\App\Core\Auth\Scope::andTable('budget_lines', 'l').' order by l.category, l.description', [$b->id]);
-        $group = function (callable $key) use ($lines) {
+              where l.budget_id = ? and l.deleted_at is null'.Scope::andTable('budget_lines', 'l').' order by l.category, l.description', [$b->id]);
+        // Las sumas se hacen con decimales exactos (docs/02 §9); a la respuesta van como número con 2 decimales.
+        $sum = fn (array $ls, string $col) => array_reduce($ls, fn (BigDecimal $c, $l) => $c->plus(BigDecimal::of((string) ($l->{$col} ?? '0'))), BigDecimal::zero());
+        $pct = fn (BigDecimal $exec, BigDecimal $plan) => $plan->isPositive() ? $exec->multipliedBy(100)->dividedBy($plan, 1, RoundingMode::HALF_UP)->toFloat() : null;
+        $group = function (callable $key) use ($lines, $sum, $pct) {
             $g = [];
             foreach ($lines as $l) {
-                $k = $key($l);
-                $g[$k] ??= ['name' => $k, 'planned' => 0.0, 'executed' => 0.0];
-                $g[$k]['planned'] += (float) $l->planned_amount;
-                $g[$k]['executed'] += (float) $l->executed_amount;
-            }
-            foreach ($g as &$r) {
-                $r['planned'] = round($r['planned'], 2);
-                $r['executed'] = round($r['executed'], 2);
-                $r['pct'] = $r['planned'] > 0 ? round($r['executed'] * 100 / $r['planned'], 1) : null;
+                $g[$key($l)][] = $l;
             }
 
-            return array_values($g);
+            return array_map(function ($k) use ($g, $sum, $pct) {
+                [$p, $e] = [$sum($g[$k], 'planned_amount'), $sum($g[$k], 'executed_amount')];
+
+                return ['name' => (string) $k, 'planned' => $p->toScale(2)->toFloat(), 'executed' => $e->toScale(2)->toFloat(), 'pct' => $pct($e, $p)];
+            }, array_keys($g));
         };
-        $planned = round(array_sum(array_map(fn ($l) => (float) $l->planned_amount, $lines)), 2);
-        $executed = round(array_sum(array_map(fn ($l) => (float) $l->executed_amount, $lines)), 2);
+        $plannedD = $sum($lines, 'planned_amount');
+        $executedD = $sum($lines, 'executed_amount');
+        $planned = $plannedD->toScale(2)->toFloat();
+        $executed = $executedD->toScale(2)->toFloat();
 
         return [
             'budget' => ['id' => $b->id, 'title' => $b->title, 'year' => $b->year, 'currency' => $b->currency, 'status' => $b->status, 'total_approved' => $b->total_approved !== null ? (float) $b->total_approved : null],
-            'planned' => $planned, 'executed' => $executed, 'pct' => $planned > 0 ? round($executed * 100 / $planned, 1) : null,
+            'planned' => $planned, 'executed' => $executed, 'pct' => $pct($executedD, $plannedD),
             'by_category' => $group(fn ($l) => self::CATEGORY[$l->category] ?? $l->category),
             'by_site' => $group(fn ($l) => $l->site ?? 'Toda la empresa'),
             'by_activity' => $group(fn ($l) => $l->activity ?? 'Sin actividad del programa'),

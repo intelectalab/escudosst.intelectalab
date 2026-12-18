@@ -2,10 +2,13 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\Sectors;
+use App\Core\Support\Soles;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Support\Pricing;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +29,6 @@ use Illuminate\Validation\ValidationException;
  */
 class PublicFormsController extends Controller
 {
-
     public function __construct(private readonly AccountsService $accounts) {}
 
     /** Clave pública del captcha de Cloudflare (null si no se configuró): el sitio la usa para mostrarlo. */
@@ -44,7 +46,7 @@ class PublicFormsController extends Controller
             'ruc' => ['required', 'digits:11'],
             'legal_name' => ['required', 'string', 'min:3', 'max:160'],
             'trade_name' => ['nullable', 'string', 'max:160'],
-            'economic_sector' => ['nullable', 'in:'.\App\Core\Support\Sectors::csv()],
+            'economic_sector' => ['nullable', 'in:'.Sectors::csv()],
             'headcount' => ['required', 'integer', 'min:1', 'max:1000000'],
             'full_name' => ['required', 'string', 'min:3', 'max:120'],
             'email' => ['required', 'email:rfc', 'max:160'],
@@ -96,7 +98,7 @@ class PublicFormsController extends Controller
             'companies_count' => ['nullable', 'integer', 'min:1', 'max:30'],
             'job_title' => ['nullable', 'string', 'max:120'],
             'headcount' => ['nullable', 'integer', 'min:1', 'max:1000000'],
-            'economic_sector' => ['nullable', 'in:'.\App\Core\Support\Sectors::csv()],
+            'economic_sector' => ['nullable', 'in:'.Sectors::csv()],
             'interest_plan_code' => ['nullable', 'in:E,P,C,K'],
             'addon_codes' => ['nullable', 'array', 'max:10'],
             'addon_codes.*' => ['string', 'distinct', 'exists:addons,code'],
@@ -147,21 +149,21 @@ class PublicFormsController extends Controller
         $note = null;
 
         if ($d['request_type'] === 'quote') {
-            $discount = (float) ($pricing['annual_discount_pct'] ?? 0);
+            $discount = (string) ($pricing['annual_discount_pct'] ?? '0');
             $plan = collect($pricing['plans'] ?? [])->firstWhere('code', $d['interest_plan_code'] ?? null);
-            $monthly = 0.0;
+            $monthly = Soles::zero();
             $complete = true;
             if ($plan) {
                 $rows[] = ["Plan {$plan['name']}", $this->money($plan['price'], '/mes')];
-                $plan['price'] === null ? $complete = false : $monthly += (float) $plan['price'];
+                $plan['price'] === null ? $complete = false : $monthly = $monthly->plus(Soles::of($plan['price']));
             }
             foreach ($addons as $a) {
                 $rows[] = [$a['name'].($a['available'] ? '' : ' (próximamente)'), $this->money($a['price'], '/mes')];
-                $a['price'] === null ? $complete = false : $monthly += (float) $a['price'];
+                $a['price'] === null ? $complete = false : $monthly = $monthly->plus(Soles::of($a['price']));
             }
-            if ($rows && $complete && $monthly > 0) {
-                $rows[] = ['Total si pagas mes a mes', $this->money($monthly, '/mes')];
-                $rows[] = ['Total si pagas el año completo', $this->money(Pricing::forPeriod($monthly, 'annual', $discount), '/año')];
+            if ($rows && $complete && $monthly->isPositive()) {
+                $rows[] = ['Total si pagas mes a mes', $this->money(Soles::str($monthly), '/mes')];
+                $rows[] = ['Total si pagas el año completo', $this->money(Soles::str(Pricing::money($monthly, 'annual', $discount)), '/año')];
             }
             $title = 'Tu cotización de EscudoSST';
             $intro = $rows
@@ -196,13 +198,13 @@ class PublicFormsController extends Controller
 
     private function money(string|float|null $amount, string $per): string
     {
-        return $amount === null ? 'A cotizar' : 'S/ '.number_format((float) $amount, 2, '.', ',').' '.$per;
+        return $amount === null ? 'A cotizar' : Soles::format(Soles::of($amount)).' '.$per;
     }
 
     /** Aviso al equipo comercial (correo de ventas o, si no hay, el de contacto). Si falla el correo, la solicitud igual queda guardada. */
     private function notifyTeam(array $d): void
     {
-        if (! \App\Modules\WEB\Services\FormShield::teamAlert('demo-request-'.$d['request_type'], $d['email'] ?? null)) {
+        if (! FormShield::teamAlert('demo-request-'.$d['request_type'], $d['email'] ?? null)) {
             return;
         }
         $s = json_decode(DB::selectOne('select public_site_settings() as s')->s, true);

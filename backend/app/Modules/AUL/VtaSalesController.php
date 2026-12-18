@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\CompanySettings;
+use App\Core\Support\Soles;
 use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
@@ -15,6 +16,8 @@ use App\Modules\AUL\Payments\Gateways;
 use App\Modules\REC\Rules\PeopleRules;
 use App\Modules\TRB\SheetReader;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use Brick\Math\RoundingMode;
+use Brick\Money\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,15 +46,15 @@ class VtaSalesController extends Controller
         if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
             throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
         }
-        $left = round((float) $o->total - (float) $o->refunded_total, 2);
+        $left = Soles::of($o->total)->minus(Soles::of($o->refunded_total));
         $d = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0'],
             'reason' => ['required', 'string', 'min:5', 'max:300'],
             'seats' => ['nullable', 'integer', 'min:1'],
         ], ['amount.required' => 'Escribe el importe a devolver.', 'reason.required' => 'Escribe el motivo del reembolso.']);
-        $amount = round((float) $d['amount'], 2);
-        if ($amount > $left) {
-            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan S/ '.number_format($left, 2).' por devolver.');
+        $amount = Soles::of((string) $d['amount']);
+        if ($amount->isGreaterThan($left)) {
+            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan '.Soles::format($left).' por devolver.');
         }
         $me = (string) auth()->id();
         // docs/05 §4.10: si la empresa lo configuró, el reembolso queda registrado y lo confirma otra persona.
@@ -60,8 +63,8 @@ class VtaSalesController extends Controller
                 throw new ApiProblem(409, 'conflict', 'Reembolso por confirmar', 'Este pedido ya tiene un reembolso esperando la confirmación de otra persona.');
             }
             $rid = DB::selectOne('insert into refund_requests (company_id, order_id, amount, seats, reason, requested_by) values (?, ?, ?, ?, ?, ?) returning id',
-                [$o->company_id, $o->id, $amount, $d['seats'] ?? null, trim($d['reason']), $me])->id;
-            $this->auditRefund($o, $me, ['refund_requested' => $amount, 'reason' => trim($d['reason']), 'request_id' => $rid]);
+                [$o->company_id, $o->id, Soles::str($amount), $d['seats'] ?? null, trim($d['reason']), $me])->id;
+            $this->auditRefund($o, $me, ['refund_requested' => Soles::str($amount), 'reason' => trim($d['reason']), 'request_id' => $rid]);
 
             return response()->json(['data' => ['status' => 'pending_confirmation', 'request_id' => $rid, 'refunded' => 0]], 202);
         }
@@ -93,7 +96,7 @@ class VtaSalesController extends Controller
         if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
             throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
         }
-        $res = $this->executeRefund($o, (float) $r->amount, $r->reason, $r->seats === null ? null : (int) $r->seats);
+        $res = $this->executeRefund($o, Soles::of($r->amount), $r->reason, $r->seats === null ? null : (int) $r->seats);
         DB::update("update refund_requests set status = 'confirmed', decided_by = ?, decided_at = now(), updated_at = now() where id = ?", [(string) auth()->id(), $r->id]);
 
         return $res;
@@ -109,7 +112,7 @@ class VtaSalesController extends Controller
             throw ApiProblem::forbidden('El reembolso lo confirma o rechaza una persona distinta de quien lo registró.');
         }
         DB::update("update refund_requests set status = 'rejected', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() where id = ?", [$me, trim($d['reason']), $r->id]);
-        $this->auditRefund($this->order($r->order_id), $me, ['refund_rejected' => (float) $r->amount, 'reason' => trim($d['reason']), 'request_id' => $r->id]);
+        $this->auditRefund($this->order($r->order_id), $me, ['refund_rejected' => Soles::str(Soles::of($r->amount)), 'reason' => trim($d['reason']), 'request_id' => $r->id]);
 
         return response()->json(['data' => ['status' => 'rejected']]);
     }
@@ -128,14 +131,14 @@ class VtaSalesController extends Controller
             [$o->company_id, $me, app(CompanyContext::class)->roleCode, $o->id, json_encode($changes, JSON_UNESCAPED_UNICODE)]);
     }
 
-    private function executeRefund(object $o, float $amount, string $reason, ?int $seats): JsonResponse
+    private function executeRefund(object $o, Money $amount, string $reason, ?int $seats): JsonResponse
     {
         $d = ['reason' => $reason, 'seats' => $seats];
-        $left = round((float) $o->total - (float) $o->refunded_total, 2);
-        if ($amount > $left + 0.004) {
-            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan S/ '.number_format($left, 2).' por devolver.');
+        $left = Soles::of($o->total)->minus(Soles::of($o->refunded_total));
+        if ($amount->isGreaterThan($left)) {
+            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan '.Soles::format($left).' por devolver.');
         }
-        $full = abs($amount - $left) < 0.005;
+        $full = $amount->isEqualTo($left);
         $me = (string) auth()->id();
         $why = "Reembolso del pedido {$o->order_number}: ".trim($d['reason']);
         // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
@@ -184,11 +187,11 @@ class VtaSalesController extends Controller
             }
             DB::update("update orders set refunded_total = refunded_total + ?, status = ?, refunded_at = case when ? then now() else refunded_at end,
                                refund_reason = concat_ws(' | ', refund_reason, ?::text), updated_at = now(), updated_by = ? where id = ?",
-                [$amount, $full ? 'refunded' : 'partially_refunded', $full ? 'true' : 'false', 'S/ '.number_format($amount, 2).': '.trim($d['reason']), $me, $o->id]);
+                [Soles::str($amount), $full ? 'refunded' : 'partially_refunded', $full ? 'true' : 'false', Soles::format($amount).': '.trim($d['reason']), $me, $o->id]);
 
             return $out;
         });
-        $this->auditRefund($o, $me, ['refund' => $amount, 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out);
+        $this->auditRefund($o, $me, ['refund' => Soles::str($amount), 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out);
         // RN-VTA-17: al confirmarse el reembolso se pide la nota de crédito ligada al comprobante original.
         try {
             $cn = DB::transaction(fn () => Invoicing::creditNote($o->id, $amount, trim($d['reason'])));
@@ -203,10 +206,10 @@ class VtaSalesController extends Controller
                 explode(' ', trim((string) $o->buyer_name))[0] ?: 'Hola',
                 'Reembolso confirmado de tu pedido',
                 "{$seller} confirmó el reembolso de tu pedido. El abono se verá en tu medio de pago según los plazos de tu banco o billetera.",
-                [['Importe reembolsado', ($o->currency ?: 'PEN').' '.number_format($amount, 2)], ['Tipo', $full ? 'Total' : 'Parcial'], ['Motivo', trim($d['reason'])]]));
+                [['Importe reembolsado', Soles::format($amount)], ['Tipo', $full ? 'Total' : 'Parcial'], ['Motivo', trim($d['reason'])]]));
         }
 
-        return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => $amount, 'gateway' => $gw ? 'refunded' : 'manual',
+        return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => Soles::num($amount), 'gateway' => $gw ? 'refunded' : 'manual',
             'credit_note' => $cn['document'] ? ['id' => $cn['document']->id, 'number' => $cn['document']->series.'-'.$cn['document']->number, 'status' => $cn['document']->status] : null,
             'credit_note_note' => $cn['note']]]);
     }
@@ -441,8 +444,9 @@ class VtaSalesController extends Controller
 
         return response()->json(['data' => [
             'from' => $from, 'to' => $to, 'currency' => 'PEN',
-            'sales' => round((float) $k->sales, 2), 'paid' => $paid, 'pending' => (int) $k->pending, 'refunded' => (int) $k->refunded, 'expired' => (int) $k->expired,
-            'refunded_amount' => round((float) $k->refunded_amount, 2), 'average_ticket' => $paid ? round((float) $k->sales / $paid, 2) : 0,
+            'sales' => Soles::num(Soles::of($k->sales)), 'paid' => $paid, 'pending' => (int) $k->pending, 'refunded' => (int) $k->refunded, 'expired' => (int) $k->expired,
+            'refunded_amount' => Soles::num(Soles::of($k->refunded_amount)),
+            'average_ticket' => $paid ? Soles::num(Soles::of($k->sales)->dividedBy($paid, RoundingMode::HALF_UP)) : 0,
             'seats_sold' => (int) $seats->sold, 'seats_assigned' => (int) $seats->used, 'top_courses' => $top, 'coupons' => $coupons,
         ]]);
     }

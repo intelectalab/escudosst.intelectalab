@@ -1,6 +1,8 @@
 // Sitio web público (M-WEB): lectura de datos desde el servidor de Next (sin sesión) y utilidades.
 // Todo sale de la API pública (/public/*), que a su vez lee lo que el dueño edita en el panel.
 
+import { num, percent, sub, times } from "./money";
+
 const API = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type SiteSettings = {
@@ -91,8 +93,11 @@ export const getPricing = () => get<Pricing>("pricing", { annual_discount_pct: 0
 export type BillingPeriod = "monthly" | "annual";
 
 /** Precio de un periodo a partir del precio mensual de referencia: anual = 12 × mensual − descuento anual. */
-export function periodPrice(monthly: number, period: BillingPeriod, discountPct = 0): number {
-  return period === "annual" ? Math.round(monthly * 12 * (1 - discountPct / 100) * 100) / 100 : monthly;
+/** Precio de un periodo: anual = 12 × mensual − el descuento anual, al céntimo (docs/02 §9: cuentas en céntimos). */
+export function periodPrice(monthly: number | string, period: BillingPeriod, discountPct: number | string = 0): number {
+  if (period !== "annual") return num(monthly);
+  const year = times(monthly, 12);
+  return num(sub(year, percent(year, discountPct)));
 }
 
 export const soles = (n: number) => `S/ ${n.toLocaleString("es-PE", { maximumFractionDigits: 2 })}`;

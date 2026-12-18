@@ -7,6 +7,7 @@
 // y reportes de conciliación y reembolsos (SCR-VTA-10, 11, 16, 17 y 20).
 
 use App\Core\Auth\Permissions;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\DbContext;
 use App\Modules\AUL\Invoicing\ElectronicInvoiceProvider;
 use App\Modules\AUL\Invoicing\InvoiceResult;
@@ -17,6 +18,7 @@ use App\Modules\AUL\Payments\Gateways;
 use App\Modules\AUL\Payments\PaymentGateway;
 use App\Modules\AUL\Payments\WebhookEvent;
 use App\Modules\AUL\VtaSales;
+use Brick\Money\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -78,10 +80,10 @@ final class GiTestGateway implements PaymentGateway
 
     public function getCharge(object $gateway, array $secrets, string $chargeId): GatewayResult
     {
-        return new GatewayResult($chargeId, 'pending', 0);
+        return new GatewayResult($chargeId, 'pending', Soles::zero());
     }
 
-    public function refund(object $gateway, array $secrets, string $chargeId, float $amount, string $idempotencyKey, string $reason): GatewayResult
+    public function refund(object $gateway, array $secrets, string $chargeId, Money $amount, string $idempotencyKey, string $reason): GatewayResult
     {
         return new GatewayResult('rf_1', 'failed', $amount, 'refund', message: 'Fondos insuficientes');
     }
@@ -95,7 +97,7 @@ final class GiTestGateway implements PaymentGateway
     {
         $e = json_decode($rawBody, true);
 
-        return new WebhookEvent($e['id'], new GatewayResult($e['charge'], $e['status'], (float) $e['amount'], orderRef: $e['order'],
+        return new WebhookEvent($e['id'], new GatewayResult($e['charge'], $e['status'], Soles::of($e['amount']), orderRef: $e['order'],
             raw: ['card_number' => '4111111111111111', 'cvv' => '123', 'brand' => 'visa']));
     }
 
@@ -281,7 +283,7 @@ it('el pago pendiente se confirma con el aviso del simulador y la conciliación 
     $done = giIn(function () use ($g, $n2) {
         $o = DB::selectOne('select * from orders where order_number = ?', [$n2]);
         $gw = DB::selectOne('select * from payment_gateways where id = ?', [$g->id]);
-        $r = (new FakeGateway)->createCharge($gw, [], ['amount' => 118.0, 'token' => 'tok_fake_paid', 'idempotency_key' => $o->id.':1', 'order_id' => $o->id]);
+        $r = (new FakeGateway)->createCharge($gw, [], ['amount' => Soles::of('118.00'), 'token' => 'tok_fake_paid', 'idempotency_key' => $o->id.':1', 'order_id' => $o->id]);
         DB::update('update orders set payment_gateway_id = ? where id = ?', [$g->id, $o->id]);
         DB::insert("insert into payment_transactions (company_id, order_id, payment_gateway_id, provider, external_id, provider_reference, kind, status, amount, idempotency_key, payload_sha256, source, received_at)
                     values (?, ?, ?, 'fake', ?, ?, 'charge', 'pending', 118, ?, decode(md5('x'), 'hex'), 'api_response', now() - interval '2 hours')", [HUAYLAS_ID, $o->id, $g->id, $r->id.':created', $r->id, $o->id.':1']);

@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { type CompanyDetail, companyName, formatMoney, PAYMENT_METHODS, PLAN_NAMES } from "@/lib/accounts";
 import { PLAN_ACCENT } from "@/lib/plans";
 import type { Addon, PlanMatrix } from "@/lib/types";
+import { num, times } from "@/lib/money";
 
 type Done = (message: string) => void;
 
@@ -298,7 +299,7 @@ export function RegisterPaymentModal({ company, onClose, onDone }: { company: Co
   // Monto sugerido = precio del periodo × periodos que cubre; se puede corregir (p. ej., un precio pactado).
   const suggested = (months: number, n: number) => {
     const price = priceOf(months);
-    return price == null ? "" : String(Math.round(price * n * 100) / 100);
+    return price == null ? "" : String(num(times(price, n)));
   };
   const [form, setForm] = useState({ amount: suggested(sub.period_months, 1), method: "transfer", paid_at: today, reference: "", periods: "1", months: String(sub.period_months), note: "" });
   const [amountTouched, setAmountTouched] = useState(false);

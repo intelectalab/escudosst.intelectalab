@@ -5,8 +5,10 @@ namespace App\Modules\AUL;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\USR\Services\AccountSecurityService;
+use Brick\Money\Money;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,12 +29,12 @@ final class VtaSales
     /** Pedidos cobrados: pagados, entregados o con reembolso. */
     public const SOLD = ['paid', 'fulfilled', 'partially_refunded', 'refunded'];
 
-    /** @return array{coupon_id: ?string, discount: float} */
-    public static function coupon(?string $code, object $offer, float $gross, string $email, ?string $document): array
+    /** @return array{coupon_id: ?string, discount: Money} */
+    public static function coupon(?string $code, object $offer, Money $gross, string $email, ?string $document): array
     {
         $code = trim((string) $code);
         if ($code === '') {
-            return ['coupon_id' => null, 'discount' => 0.0];
+            return ['coupon_id' => null, 'discount' => Soles::zero()];
         }
         $c = DB::selectOne('select * from coupons where lower(code) = lower(?) and deleted_at is null', [$code]);
         $bad = fn (string $m) => throw new ApiProblem(422, 'validation_failed', 'Revisa el cupón', $m, ['errors' => ['coupon_code' => [$m]]]);
@@ -45,8 +47,8 @@ final class VtaSales
         if ($c->applies_to === 'offers' && ! in_array($offer->id, self::uuids($c->course_offer_ids), true)) {
             $bad('Ese cupón no aplica a este curso.');
         }
-        if ($c->min_order_total !== null && $gross < (float) $c->min_order_total) {
-            $bad('Ese cupón es para compras desde S/ '.number_format((float) $c->min_order_total, 2).'.');
+        if ($c->min_order_total !== null && $gross->isLessThan(Soles::of($c->min_order_total))) {
+            $bad('Ese cupón es para compras desde '.Soles::format(Soles::of($c->min_order_total)).'.');
         }
         if ($c->max_redemptions !== null && (int) $c->redemptions_count >= (int) $c->max_redemptions) {
             $bad('Ese cupón ya se usó el máximo de veces.');
@@ -61,18 +63,17 @@ final class VtaSales
                 $bad('Ya usaste este cupón el máximo de veces permitido.');
             }
         }
-        $discount = $c->discount_type === 'percent' ? round($gross * (float) $c->discount_value / 100, 2) : min((float) $c->discount_value, $gross);
+        $discount = $c->discount_type === 'percent' ? Soles::percent($gross, (string) $c->discount_value) : Soles::min(Soles::of($c->discount_value), $gross);
 
-        return ['coupon_id' => $c->id, 'discount' => max(0.0, round($discount, 2))];
+        return ['coupon_id' => $c->id, 'discount' => Soles::max(Soles::zero(), $discount)];
     }
 
-    /** @return array{total: float, subtotal: float, igv: float} sobre el monto ya descontado */
-    public static function amounts(object $offer, float $net): array
+    /** @return array{total: Money, subtotal: Money, igv: Money} sobre el monto ya descontado */
+    public static function amounts(object $offer, Money $net): array
     {
-        $total = round($net, 2);
-        $sub = $offer->price_includes_igv && $offer->igv_affectation === 'taxed' ? round($total / 1.18, 2) : $total;
+        $sub = $offer->price_includes_igv && $offer->igv_affectation === 'taxed' ? Soles::withoutIgv($net) : $net;
 
-        return ['total' => $total, 'subtotal' => $sub, 'igv' => round($total - $sub, 2)];
+        return ['total' => $net, 'subtotal' => $sub, 'igv' => $net->minus($sub)];
     }
 
     public static function ttlMinutes(): int

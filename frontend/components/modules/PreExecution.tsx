@@ -9,6 +9,7 @@ import { downloadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
 import { cell, type Company, Facts, ReportLoading, Section, Sheet, useReport } from "./FieldReports";
+import { sub } from "@/lib/money";
 
 type Group = { name: string; planned: number; executed: number; pct: number | null };
 type Line = { id: string; category: string; description: string; planned_amount: string; executed_amount: string; site: string | null };
@@ -90,7 +91,7 @@ export function PreExecution({ readOnly }: { readOnly: boolean }) {
             <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_1fr_8rem_1.5fr_auto] sm:items-end">
               <label className="text-xs text-muted">Desde la línea
                 <select className="input mt-1" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="">Elige…</option>
-                  {d.lines.map((l) => <option key={l.id} value={l.id}>{l.description} (saldo {money(Number(l.planned_amount) - Number(l.executed_amount))})</option>)}</select></label>
+                  {d.lines.map((l) => <option key={l.id} value={l.id}>{l.description} (saldo {money(Number(sub(l.planned_amount, l.executed_amount)))})</option>)}</select></label>
               <label className="text-xs text-muted">Hacia la línea
                 <select className="input mt-1" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })}><option value="">Elige…</option>
                   {d.lines.filter((l) => l.id !== f.from).map((l) => <option key={l.id} value={l.id}>{l.description}</option>)}</select></label>

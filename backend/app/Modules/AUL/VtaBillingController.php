@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
+use App\Core\Support\Soles;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -402,7 +403,7 @@ class VtaBillingController extends Controller
             if ($online && $paid && $r->charged === null) {
                 $obs[] = 'Pagado sin cobro confirmado en la pasarela';
             }
-            if ($online && $r->charged !== null && abs((float) $r->charged - (float) $r->total) > 0.005) {
+            if ($online && $r->charged !== null && ! Soles::of($r->charged)->isEqualTo(Soles::of($r->total))) {
                 $obs[] = 'El monto cobrado no coincide';
             }
             if (! $paid && $r->charged !== null) {
@@ -410,7 +411,7 @@ class VtaBillingController extends Controller
             }
             if ($paid && ! $r->doc_status) {
                 $obs[] = 'Pagado sin comprobante';
-            } elseif ($r->doc_total !== null && abs((float) $r->doc_total - (float) $r->total) > 0.005) {
+            } elseif ($r->doc_total !== null && ! Soles::of($r->doc_total)->isEqualTo(Soles::of($r->total))) {
                 $obs[] = 'El total del comprobante no coincide';
             }
             if ($r->doc_status === 'rejected') {
@@ -441,13 +442,13 @@ class VtaBillingController extends Controller
               where d.document_type = 'credit_note' and d.deleted_at is null and d.issue_date between ? and ? order by d.issue_date, d.series, d.number", [$from, $to]);
         $out = [['Reembolsos y notas de crédito'], ["Del {$from} al {$to}. Montos en soles."], [],
             ['Fecha', 'Pedido', 'Comprador', 'Total del pedido', 'Reembolsado', 'Tipo', 'Dónde', 'Motivo']];
-        $sum = 0.0;
+        $sum = Soles::zero();
         foreach ($refunds as $r) {
-            $sum += (float) $r->amount;
+            $sum = $sum->plus(Soles::of($r->amount));
             $out[] = [substr((string) $r->occurred_at, 0, 10), $r->order_number, $r->buyer, (float) $r->total, (float) $r->amount, $r->full === 'true' ? 'Total' : 'Parcial',
                 $r->gateway === 'refunded' ? 'En la pasarela' : 'Manual', (string) $r->reason];
         }
-        $out[] = ['', '', 'Total reembolsado', '', round($sum, 2)];
+        $out[] = ['', '', 'Total reembolsado', '', Soles::num($sum)];
         $out[] = [];
         $out[] = ['Notas de crédito'];
         $out[] = ['Fecha', 'Nota de crédito', 'Pedido', 'Comprobante que modifica', 'Cliente', 'Total', 'Estado'];
@@ -475,18 +476,18 @@ class VtaBillingController extends Controller
             if (! $rel) {
                 $this->fail('related_document_id', 'Elige el comprobante que modifica la nota de crédito.');
             }
-            if (empty($d['total']) || (float) $d['total'] > (float) $rel->total) {
+            if (empty($d['total']) || Soles::of((string) $d['total'])->isGreaterThan(Soles::of($rel->total))) {
                 $this->fail('total', 'Escribe el total de la nota de crédito (no mayor que el del comprobante).');
             }
-            $total = round((float) $d['total'], 2);
-            $taxable = (float) $rel->total > 0 ? round($total * (float) $rel->taxable_amount / (float) $rel->total, 2) : $total;
+            $total = Soles::of((string) $d['total']);
+            $taxable = Soles::proportion($total, Soles::of($rel->taxable_amount), Soles::of($rel->total));
 
             return DB::selectOne(
                 "insert into sales_documents (company_id, order_id, document_type, series, number, issue_date, related_document_id, customer_document_type, customer_document_number,
                     customer_name, customer_address, taxable_amount, igv_amount, total, provider, status, created_by, updated_by)
                  values (?, ?, 'credit_note', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', ?, ?) returning *",
                 [$o->company_id, $o->id, $series, $d['number'], $d['issue_date'], $rel->id, $rel->customer_document_type, $rel->customer_document_number, $rel->customer_name, $rel->customer_address,
-                    $taxable, round($total - $taxable, 2), $total, $me, $me]);
+                    Soles::str($taxable), Soles::str($total->minus($taxable)), Soles::str($total), $me, $me]);
         }
         if ($type === 'invoice' && ! $o->buyer_ruc) {
             $this->fail('document_type', 'Para una factura el comprador debe tener RUC.');

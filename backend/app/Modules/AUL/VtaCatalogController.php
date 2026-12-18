@@ -7,6 +7,7 @@ use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
@@ -171,8 +172,8 @@ class VtaCatalogController extends Controller
             if ($o->seats_total && (int) $o->seats_left < $qty) {
                 $this->fail('seats', (int) $o->seats_left > 0 ? "«{$o->title}»: solo quedan {$o->seats_left} cupos." : "«{$o->title}»: ya no quedan cupos.");
             }
-            $unit = (float) ($o->sale_price ?? $o->list_price);
-            $rows[] = ['offer' => $o, 'qty' => $qty, 'unit' => $unit, 'gross' => round($unit * $qty, 2), 'discount' => 0.0];
+            $unit = Soles::of($o->sale_price ?? $o->list_price);
+            $rows[] = ['offer' => $o, 'qty' => $qty, 'unit' => $unit, 'gross' => $unit->multipliedBy($qty), 'discount' => Soles::zero()];
         }
         // Un cupón por pedido: se aplica a la primera línea donde vale (con una sola línea, igual que antes).
         $couponId = null;
@@ -193,13 +194,13 @@ class VtaCatalogController extends Controller
                 throw $error;
             }
         }
-        $totals = ['total' => 0.0, 'subtotal' => 0.0, 'igv' => 0.0, 'discount' => 0.0];
+        $totals = ['total' => Soles::zero(), 'subtotal' => Soles::zero(), 'igv' => Soles::zero(), 'discount' => Soles::zero()];
         foreach ($rows as $i => $r) {
-            $rows[$i]['amounts'] = VtaSales::amounts($r['offer'], $r['gross'] - $r['discount']);
-            $totals['total'] += $rows[$i]['amounts']['total'];
-            $totals['subtotal'] += $rows[$i]['amounts']['subtotal'];
-            $totals['igv'] += $rows[$i]['amounts']['igv'];
-            $totals['discount'] += $r['discount'];
+            $rows[$i]['amounts'] = VtaSales::amounts($r['offer'], $r['gross']->minus($r['discount']));
+            foreach (['total', 'subtotal', 'igv'] as $k) {
+                $totals[$k] = $totals[$k]->plus($rows[$i]['amounts'][$k]);
+            }
+            $totals['discount'] = $totals['discount']->plus($r['discount']);
         }
         $n = (int) DB::selectOne('select count(*) + 1 as n from orders')->n;
         do {
@@ -216,15 +217,15 @@ class VtaCatalogController extends Controller
              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.18, ?, ?, ?, 'public_catalog', 'pending_payment', now() + make_interval(mins => ?), decode(?, 'hex'), now(), ?, sha256(convert_to(?, 'UTF8'))) returning id",
             [$c->company_id, $number, $learner, $d['buyer_type'], $company ? 'RUC' : $d['document_type'], $company ? $d['ruc'] : $d['document_number'], $name,
                 mb_strtolower($d['email']), $d['phone'] ?? null, $company ? $d['ruc'] : null, $company ? $d['legal_name'] : null, $company ? 'invoice' : 'receipt',
-                $couponId, round($totals['discount'], 2), round($totals['subtotal'], 2), round($totals['igv'], 2), round($totals['total'], 2), $key, VtaSales::ttlMinutes(),
+                $couponId, Soles::str($totals['discount']), Soles::str($totals['subtotal']), Soles::str($totals['igv']), Soles::str($totals['total']), $key, VtaSales::ttlMinutes(),
                 hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')), $terms, $terms]
         )->id;
         foreach ($rows as $r) {
             DB::insert(
                 'insert into order_items (company_id, order_id, course_offer_id, course_id, description, item_type, quantity, unit_price, discount_amount, subtotal, igv_amount, total)
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$c->company_id, $id, $r['offer']->id, $r['offer']->course_id, mb_substr($r['offer']->title, 0, 300), $company ? 'license' : 'individual', $r['qty'], $r['unit'],
-                    $r['discount'], $r['amounts']['subtotal'], $r['amounts']['igv'], $r['amounts']['total']]
+                [$c->company_id, $id, $r['offer']->id, $r['offer']->course_id, mb_substr($r['offer']->title, 0, 300), $company ? 'license' : 'individual', $r['qty'], Soles::str($r['unit']),
+                    Soles::str($r['discount']), Soles::str($r['amounts']['subtotal']), Soles::str($r['amounts']['igv']), Soles::str($r['amounts']['total'])]
             );
         }
 

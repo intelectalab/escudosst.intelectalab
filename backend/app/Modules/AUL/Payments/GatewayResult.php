@@ -2,6 +2,8 @@
 
 namespace App\Modules\AUL\Payments;
 
+use Brick\Money\Money;
+
 /**
  * Respuesta de la pasarela sobre un cargo o reembolso, ya traducida a los estados de payment_transactions (M-VTA §9:
  * created → pending → succeeded / failed; succeeded → refunded / partially_refunded). Un cargo que la pasarela cancela o
@@ -12,11 +14,10 @@ final class GatewayResult
 {
     public const STATUSES = ['created', 'pending', 'succeeded', 'failed', 'refunded', 'partially_refunded'];
 
-
     public function __construct(
         public readonly string $id,
         public readonly string $status,
-        public readonly float $amount,
+        public readonly Money $amount,
         public readonly string $kind = 'charge',
         public readonly ?string $orderRef = null,
         public readonly ?string $method = null,

@@ -5,11 +5,13 @@ namespace App\Modules\WEB\Services;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\Ruc;
+use App\Core\Support\Soles;
 use App\Core\Support\UploadGuard;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\SubscriptionService;
 use App\Modules\SUS\Support\Pricing;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use Brick\Money\Money;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Illuminate\Database\ConnectionInterface;
@@ -153,7 +155,7 @@ class SalesQuotesService
     /** Calcula montos sin guardar (el editor del panel los muestra mientras se escribe). */
     public function preview(array $d): array
     {
-        return $this->price($d['companies'] ?? [], $d['billing_period'] ?? 'monthly', (float) ($d['discount_amount'] ?? 0), false);
+        return $this->price($d['companies'] ?? [], $d['billing_period'] ?? 'monthly', (string) ($d['discount_amount'] ?? '0'), false);
     }
 
     public function save(?string $id, array $d, string $actor): string
@@ -164,7 +166,7 @@ class SalesQuotesService
         }
         $companies = $this->normalizeCompanies($d['companies']);
         $this->checkCompanies($companies);
-        $priced = $this->price($companies, $d['billing_period'], (float) ($d['discount_amount'] ?? 0), false);
+        $priced = $this->price($companies, $d['billing_period'], (string) ($d['discount_amount'] ?? '0'), false);
 
         $row = [
             $d['demo_request_id'] ?? ($q->demo_request_id ?? null), trim($d['contact_name']), Str::lower(trim($d['contact_email'])), ($d['contact_phone'] ?? null) ?: null,
@@ -217,7 +219,7 @@ class SalesQuotesService
         $companies = json_decode($q->companies, true);
         $this->checkCompanies($companies);
         // Se recalcula con los precios vigentes del panel al momento de enviar.
-        $priced = $this->price($companies, $q->billing_period, (float) $q->discount_amount, true);
+        $priced = $this->price($companies, $q->billing_period, (string) $q->discount_amount, true);
         $validUntil = $q->valid_until && $q->valid_until >= now()->toDateString()
             ? $q->valid_until : now()->addDays($this->settings()['quote_validity_days'])->toDateString();
 
@@ -284,8 +286,9 @@ class SalesQuotesService
         }
         $companies = json_decode($q->companies, true);
         $plan = $this->provisionPlan($companies);
-        $amount = round((float) $d['amount'], 2);
-        $shares = $this->shares($companies, $amount);
+        $paid = Soles::of((string) $d['amount']);
+        $amount = Soles::str($paid);
+        $shares = $this->shares($companies, $paid);
         $method = $d['method'];
         $reference = ($d['reference'] ?? null) ?: null;
         $note = "Cotización {$q->number}";
@@ -446,7 +449,7 @@ class SalesQuotesService
             "update sales_quotes set status = 'payment_submitted', evidence_file_id = ?, payment_method = ?, payment_paid_on = ?::date,
                     payment_amount = ?, payment_reference = ?, payment_submitted_at = now(), evidence_rejected_reason = null, updated_at = now()
               where id = ?",
-            [$fileId, $d['method'], $d['paid_on'], round((float) $d['amount'], 2), ($d['reference'] ?? null) ?: null, $q->id]
+            [$fileId, $d['method'], $d['paid_on'], Soles::str(Soles::of((string) $d['amount'])), ($d['reference'] ?? null) ?: null, $q->id]
         );
         $this->accounts->audit(null, 'quote_payment_submitted', 'sales_quotes', $q->id, ['number' => $q->number, 'amount' => (float) $d['amount'], 'method' => $d['method']]);
         $this->notifyTeam($q, "Constancia de pago recibida: {$q->number}", 'El cliente envió su constancia de pago. Revísala y confirma el pago para crear su cuenta.', [
@@ -535,12 +538,13 @@ class SalesQuotesService
      * Precio de cada empresa: plan + complementos (mensual de referencia); anual = 12 × mensual − descuento anual.
      * Al enviar ($strict) todo debe tener precio; en borrador lo que no tiene precio queda como «por definir».
      */
-    private function price(array $companies, string $period, float $discount, bool $strict): array
+    private function price(array $companies, string $period, string $discountAmount, bool $strict): array
     {
         $plans = collect($this->db()->select("select code, name, price_reference from plans where is_active and deleted_at is null and code <> 'K'"))->keyBy(fn ($p) => trim($p->code));
         $addons = collect($this->db()->select('select code, name, price_reference from addons where is_active and deleted_at is null'))->keyBy(fn ($a) => trim($a->code));
         $pct = Pricing::annualDiscountPct('platform');
-        $subtotal = 0.0;
+        $subtotal = Soles::zero();
+        $discount = Soles::of($discountAmount === '' ? '0' : $discountAmount);
         $complete = true;
         $out = [];
         foreach ($companies as $i => $c) {
@@ -560,42 +564,44 @@ class SalesQuotesService
                     throw $this->conflict('Falta el precio de: '.implode(', ', $missing).'. Defínelo en «Planes y precios» antes de enviar.');
                 }
             }
-            $monthly = (float) collect($lines)->sum(fn ($l) => (float) $l['monthly']);
-            $amount = Pricing::forPeriod($monthly, $period, $pct);
+            // Cada línea se calcula por separado y la empresa suma sus líneas: el total cuadra al céntimo con el detalle.
+            $monthly = Soles::zero();
+            $amount = Soles::zero();
             foreach ($lines as &$l) {
-                $l['amount'] = $l['monthly'] === null ? null : Pricing::forPeriod((float) $l['monthly'], $period, $pct);
+                $line = $l['monthly'] === null ? null : Pricing::money((string) $l['monthly'], $period, $pct);
+                $monthly = $l['monthly'] === null ? $monthly : $monthly->plus(Soles::of((string) $l['monthly']));
+                $amount = $line ? $amount->plus($line) : $amount;
+                $l['amount'] = $line ? Soles::num($line) : null;
             }
             unset($l);
-            $subtotal += $amount;
-            $out[] = $c + ['lines' => $lines, 'monthly' => round($monthly, 2), 'amount' => $amount];
+            $subtotal = $subtotal->plus($amount);
+            $out[] = $c + ['lines' => $lines, 'monthly' => Soles::num($monthly), 'amount' => Soles::num($amount)];
         }
-        $subtotal = round($subtotal, 2);
-        if ($discount > $subtotal) {
+        if ($discount->isGreaterThan($subtotal)) {
             throw $this->invalid(['discount_amount' => ['El descuento no puede ser mayor que el subtotal.']]);
         }
-        if ($strict && $subtotal - $discount <= 0) {
+        $total = $subtotal->minus($discount);
+        if ($strict && ! $total->isPositive()) {
             throw $this->conflict('El total de la cotización debe ser mayor que cero.');
         }
 
         return [
-            'companies' => $out, 'annual_discount_pct' => $pct, 'subtotal' => $subtotal, 'discount_amount' => round($discount, 2),
-            'total' => round($subtotal - $discount, 2), 'complete' => $complete,
+            'companies' => $out, 'annual_discount_pct' => $pct, 'subtotal' => Soles::num($subtotal), 'discount_amount' => Soles::num($discount),
+            'total' => Soles::num($total), 'complete' => $complete,
         ];
     }
 
-    /** Reparte el monto pagado entre las empresas según el peso de cada una (la última se lleva el redondeo). */
-    private function shares(array $companies, float $amount): array
+    /**
+     * Reparte el monto pagado entre las empresas según el peso de cada una, sin perder ni sumar céntimos
+     * (la última se lleva el redondeo).
+     *
+     * @return list<string>
+     */
+    private function shares(array $companies, Money $amount): array
     {
-        $sum = array_sum(array_map(fn ($c) => (float) $c['amount'], $companies)) ?: 1.0;
-        $out = [];
-        $left = $amount;
-        $last = count($companies) - 1;
-        foreach (array_values($companies) as $i => $c) {
-            $out[$i] = $i === $last ? round($left, 2) : round($amount * (float) $c['amount'] / $sum, 2);
-            $left -= $out[$i];
-        }
+        $weights = array_map(fn ($c) => Soles::of((string) ($c['amount'] ?? '0')), array_values($companies));
 
-        return $out;
+        return array_map(fn (Money $m) => Soles::str($m), Soles::allocate($amount, $weights));
     }
 
     private function accountAdminIds(string $accountId): array
@@ -738,9 +744,9 @@ class SalesQuotesService
         }
     }
 
-    private function money(float $v): string
+    private function money(float|string $v): string
     {
-        return 'S/ '.number_format($v, 2, '.', ',');
+        return Soles::format(Soles::of($v));
     }
 
     private function date(?string $d): string

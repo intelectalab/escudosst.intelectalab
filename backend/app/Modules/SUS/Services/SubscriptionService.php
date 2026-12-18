@@ -2,7 +2,9 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Soles;
 use App\Modules\SUS\Support\BillingPeriods;
 use App\Modules\WEB\Services\ReferralLifecycle;
 use Illuminate\Database\ConnectionInterface;
@@ -217,7 +219,8 @@ class SubscriptionService
                 [(int) $data['periods'] * $months, $sub->status, $sub->status, $sub->trial_ends_at, $sub->current_period_end, $sub->status, $sub->current_period_end]
             );
 
-            $amount = round((float) $data['amount'], 2);
+            $money = Soles::of((string) $data['amount']);
+            $amount = Soles::str($money);
             $cover = BillingPeriods::coverText($months, (int) $data['periods']);
             $invoiceId = $this->db()->selectOne(
                 "insert into invoices (account_id, subscription_id, document_type, issue_on, due_on, customer_tax_id, customer_name,
@@ -225,7 +228,7 @@ class SubscriptionService
                  values (?, ?, 'invoice', ?::date, ?::date, ?, ?, ?, 0, ?, ?::jsonb, 'paid', 'pending', ?) returning id",
                 [
                     $sub->account_id, $sub->id, $data['paid_at'], $period->base, $sub->ruc, $sub->legal_name, $amount, $amount,
-                    json_encode([['description' => "Plan {$sub->plan_name} · {$cover}", 'amount' => $amount, 'note' => $data['note'] ?? null]], JSON_UNESCAPED_UNICODE),
+                    json_encode([['description' => "Plan {$sub->plan_name} · {$cover}", 'amount' => Soles::num($money), 'note' => $data['note'] ?? null]], JSON_UNESCAPED_UNICODE),
                     $actor,
                 ]
             )->id;
@@ -246,7 +249,7 @@ class SubscriptionService
                 'account_id' => $sub->account_id,
                 'company' => $sub->company_name,
                 'payment_id' => $paymentId,
-                'amount' => $amount,
+                'amount' => Soles::num($money),
                 'method' => $data['method'],
                 'reference' => $data['reference'] ?? null,
                 'periods' => (int) $data['periods'],
@@ -299,7 +302,7 @@ class SubscriptionService
     private function refresh(string $companyId): array
     {
         $this->db()->select('select refresh_feature_flags(?)', [$companyId]);
-        \App\Core\Auth\FeatureFlags::forget($companyId);
+        FeatureFlags::forget($companyId);
         $counts = ['enabled' => 0, 'read_only' => 0, 'locked' => 0, 'disabled_by_company' => 0];
         foreach ($this->db()->select('select mode, count(*) as n from feature_flags where company_id = ? and deleted_at is null group by mode', [$companyId]) as $r) {
             $counts[$r->mode] = (int) $r->n;

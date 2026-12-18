@@ -4,8 +4,10 @@ namespace App\Modules\AUL\Payments;
 
 use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
+use App\Core\Support\Soles;
 use App\Modules\AUL\AulAlerts;
 use App\Modules\AUL\VtaSales;
+use Brick\Money\Money;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -88,7 +90,7 @@ final class Gateways
         }
         DB::update('update orders set payment_gateway_id = ?, updated_at = now() where id = ?', [$gw->id, $order->id]);
         $r = self::driver($gw->provider)->createCharge($gw, self::secrets($gw), [
-            'amount' => (float) $order->total, 'currency' => $order->currency ?: 'PEN', 'token' => $token, 'idempotency_key' => $key, 'order_id' => $order->id,
+            'amount' => Soles::of($order->total), 'currency' => $order->currency ?: 'PEN', 'token' => $token, 'idempotency_key' => $key, 'order_id' => $order->id,
             'order_number' => $order->order_number, 'email' => $order->buyer_email, 'description' => 'Pedido '.$order->order_number, 'method' => $method,
         ]);
         self::record($gw, $order, $r, 'api_response', $r->id.':created:'.$key, false, $key);
@@ -149,7 +151,7 @@ final class Gateways
      * Reembolso en la pasarela contra el cobro en línea del pedido (RN-VTA-18). null = el pedido no se cobró en línea o su
      * pasarela no está integrada (reembolso manual).
      */
-    public static function refund(object $order, float $amount, string $reason): ?GatewayResult
+    public static function refund(object $order, Money $amount, string $reason): ?GatewayResult
     {
         $charge = DB::selectOne("select * from payment_transactions where order_id = ? and kind = 'charge' and status = 'succeeded' order by received_at desc limit 1", [$order->id]);
         $gw = $charge ? DB::selectOne('select * from payment_gateways where id = ?', [$charge->payment_gateway_id]) : null;
@@ -174,11 +176,11 @@ final class Gateways
      */
     private static function chargeRefunded(object $gw, object $order, object $charge): void
     {
-        $refunded = (float) DB::selectOne("select coalesce(sum(amount), 0) as s from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$order->id])->s;
-        $state = $refunded + 0.005 >= (float) $charge->amount ? 'refunded' : 'partially_refunded';
+        $refunded = Soles::of(DB::selectOne("select coalesce(sum(amount), 0) as s from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$order->id])->s);
+        $state = $refunded->isGreaterThanOrEqualTo(Soles::of($charge->amount)) ? 'refunded' : 'partially_refunded';
         $n = (int) DB::selectOne("select count(*) as n from payment_transactions where order_id = ? and kind = 'refund' and status = 'succeeded'", [$order->id])->n;
-        self::record($gw, $order, new GatewayResult((string) $charge->provider_reference, $state, (float) $charge->amount, 'charge', $order->id, $charge->method,
-            raw: ['refunded_total' => round($refunded, 2)]), 'api_response', $charge->provider_reference.':'.$state.':'.$n, false, $charge->idempotency_key);
+        self::record($gw, $order, new GatewayResult((string) $charge->provider_reference, $state, Soles::of($charge->amount), 'charge', $order->id, $charge->method,
+            raw: ['refunded_total' => Soles::str($refunded)]), 'api_response', $charge->provider_reference.':'.$state.':'.$n, false, $charge->idempotency_key);
     }
 
     /** Pedidos pendientes sin webhook pasado vta_reconcile_after_minutes: se consultan a la pasarela (RN-VTA-09). */
@@ -241,7 +243,7 @@ final class Gateways
                 idempotency_key, payload, payload_sha256, signature_verified, source)
              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, decode(?, 'hex'), ?, ?)
              on conflict (payment_gateway_id, external_id) do nothing returning id",
-            [$order->company_id, $order->id, $gw->id, $gw->provider, mb_substr($externalId, 0, 200), $r->id ?: null, $r->kind, $r->status, round($r->amount, 2),
+            [$order->company_id, $order->id, $gw->id, $gw->provider, mb_substr($externalId, 0, 200), $r->id ?: null, $r->kind, $r->status, Soles::str($r->amount),
                 in_array($r->method, self::METHODS, true) ? $r->method : ($r->method ? 'other' : null), $r->cardBrand ? mb_substr($r->cardBrand, 0, 30) : null,
                 $r->cardLast4 && preg_match('/^\d{4}$/', $r->cardLast4) ? $r->cardLast4 : null,
                 $idempotency ?? DB::selectOne('select idempotency_key from payment_transactions where order_id = ? and provider_reference = ? and idempotency_key is not null limit 1', [$order->id, $r->id])?->idempotency_key,

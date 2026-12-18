@@ -3,10 +3,12 @@
 namespace App\Modules\AUL\Invoicing;
 
 use App\Core\Support\FieldCipher;
+use App\Core\Support\Soles;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\AUL\VtaSales;
 use App\Modules\DOC\FilesController;
 use App\Modules\NOT\Notify;
+use Brick\Money\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -96,7 +98,7 @@ final class Invoicing
         $lines = array_map(fn ($i) => ['description' => $i->description, 'quantity' => (int) $i->quantity, 'unit_price' => (float) $i->unit_price, 'discount' => (float) $i->discount_amount,
             'taxable_amount' => (float) $i->subtotal, 'igv_amount' => (float) $i->igv_amount, 'total' => (float) $i->total],
             DB::select('select * from order_items where order_id = ? and deleted_at is null order by created_at', [$o->id]));
-        $doc = self::insert($s, $o, $type, null, $docType, $docNumber, $name, $address, (float) $o->subtotal, (float) $o->igv_total, (float) $o->total, $lines);
+        $doc = self::insert($s, $o, $type, null, $docType, $docNumber, $name, $address, Soles::of($o->subtotal), Soles::of($o->igv_total), Soles::of($o->total), $lines);
 
         return ['document' => self::send($doc), 'note' => null];
     }
@@ -106,7 +108,7 @@ final class Invoicing
      *
      * @return array{document: ?object, note: ?string}
      */
-    public static function creditNote(string $orderId, float $amount, string $reason): array
+    public static function creditNote(string $orderId, Money $amount, string $reason): array
     {
         $o = DB::selectOne('select * from orders where id = ? and deleted_at is null', [$orderId]);
         $rel = $o ? DB::selectOne("select * from sales_documents where order_id = ? and document_type in ('receipt', 'invoice') and status <> 'voided' and deleted_at is null limit 1", [$o->id]) : null;
@@ -117,11 +119,13 @@ final class Invoicing
         if (! $s) {
             return ['document' => null, 'note' => 'Configura la serie de notas de crédito de '.($rel->document_type === 'invoice' ? 'facturas' : 'boletas').' en Comprobantes.'];
         }
-        $amount = round(min($amount, (float) $rel->total), 2);
-        $taxable = (float) $rel->total > 0 ? round($amount * (float) $rel->taxable_amount / (float) $rel->total, 2) : $amount;
-        $igv = round($amount - $taxable, 2);
+        // La parte gravada guarda la proporción del comprobante original; el IGV es la diferencia (cuadra al céntimo).
+        $amount = Soles::min($amount, Soles::of($rel->total));
+        $taxable = Soles::proportion($amount, Soles::of($rel->taxable_amount), Soles::of($rel->total));
+        $igv = $amount->minus($taxable);
         $doc = self::insert($s, $o, 'credit_note', $rel->id, $rel->customer_document_type, null, $rel->customer_name, $rel->customer_address, $taxable, $igv, $amount,
-            [['description' => 'Reembolso: '.mb_substr(trim($reason), 0, 200), 'quantity' => 1, 'unit_price' => $amount, 'taxable_amount' => $taxable, 'igv_amount' => $igv, 'total' => $amount]],
+            [['description' => 'Reembolso: '.mb_substr(trim($reason), 0, 200), 'quantity' => 1, 'unit_price' => Soles::num($amount), 'taxable_amount' => Soles::num($taxable),
+                'igv_amount' => Soles::num($igv), 'total' => Soles::num($amount)]],
             $rel->customer_document_number);
 
         return ['document' => self::send($doc), 'note' => null];
@@ -266,7 +270,7 @@ final class Invoicing
     }
 
     private static function insert(object $s, object $o, string $type, ?string $related, string $custType, ?string $custNumber, string $name, ?string $address,
-        float $taxable, float $igv, float $total, array $lines, ?string $encryptedNumber = null): object
+        Money $taxable, Money $igv, Money $total, array $lines, ?string $encryptedNumber = null): object
     {
         do {
             $n = (int) DB::selectOne('update sales_document_series set next_number = next_number + 1, updated_at = now() where id = ? returning next_number - 1 as n', [$s->id])->n;
@@ -279,7 +283,7 @@ final class Invoicing
              values (?, ?, ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, 'pending', ?, ?) returning *",
 
             [$o->company_id, $o->id, $type, $s->series, $n, $related, $custType, $encryptedNumber ?? FieldCipher::encrypt(strtoupper($custNumber)), mb_substr($name, 0, 200), $address,
-                $taxable, $igv, $total, json_encode($lines, JSON_UNESCAPED_UNICODE), $s->provider, $me, $me]);
+                Soles::str($taxable), Soles::str($igv), Soles::str($total), json_encode($lines, JSON_UNESCAPED_UNICODE), $s->provider, $me, $me]);
     }
 
     private static function company(): string

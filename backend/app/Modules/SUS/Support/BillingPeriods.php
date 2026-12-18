@@ -2,6 +2,8 @@
 
 namespace App\Modules\SUS\Support;
 
+use App\Core\Support\Soles;
+
 /**
  * Periodos de cobro de un plan (SCR-SUS-01 «Precio y suscripción»). Un periodo se identifica por sus meses:
  *  - 1 = mensual y 12 = anual (plans.billing_periods);
@@ -59,7 +61,7 @@ final class BillingPeriods
         foreach (is_array($list) ? $list : [] as $p) {
             $m = (int) ($p['months'] ?? 0);
             if ($m >= self::MIN_MONTHS && $m <= self::MAX_MONTHS && $m !== 12) {
-                $out[$m] = ['months' => $m, 'price' => isset($p['price']) && $p['price'] !== '' && $p['price'] !== null ? round((float) $p['price'], 2) : null];
+                $out[$m] = ['months' => $m, 'price' => isset($p['price']) && $p['price'] !== '' && $p['price'] !== null ? Soles::num(Soles::of(is_numeric($p['price']) ? $p['price'] : (string) $p['price'])) : null];
             }
         }
         ksort($out);
@@ -90,26 +92,28 @@ final class BillingPeriods
      * propio o el mensual × meses. Los complementos (precio mensual) se suman por la cantidad de meses (anual con descuento).
      * Null si el precio del plan aún está «por definir».
      */
-    public static function price(?float $planMonthly, float $addonsMonthly, int $months, mixed $extraPeriods, float $annualDiscountPct): ?float
+    public static function price(float|string|null $planMonthly, float|string $addonsMonthly, int $months, mixed $extraPeriods, float|string $annualDiscountPct): ?float
     {
-        if ($planMonthly === null) {
+        if ($planMonthly === null || $planMonthly === '') {
             return null;
         }
+        $plan = Soles::of($planMonthly);
+        $addons = Soles::of($addonsMonthly);
         if ($months === 1 || $months === 12) {
-            return Pricing::forPeriod($planMonthly + $addonsMonthly, $months === 12 ? 'annual' : 'monthly', $annualDiscountPct);
+            return Pricing::forPeriod(Soles::str($plan->plus($addons)), $months === 12 ? 'annual' : 'monthly', $annualDiscountPct);
         }
         $own = null;
         foreach (self::extras($extraPeriods) as $p) {
-            if ($p['months'] === $months) {
-                $own = $p['price'];
+            if ($p['months'] === $months && $p['price'] !== null) {
+                $own = Soles::of($p['price']);
             }
         }
 
-        return round(($own ?? $planMonthly * $months) + $addonsMonthly * $months, 2);
+        return Soles::num(($own ?? $plan->multipliedBy($months))->plus($addons->multipliedBy($months)));
     }
 
     /** @return list<array{months: int, label: string, price: ?float}> */
-    public static function options(array $billingPeriods, mixed $extraPeriods, ?float $planMonthly, float $addonsMonthly, float $annualDiscountPct, bool $priced = true): array
+    public static function options(array $billingPeriods, mixed $extraPeriods, float|string|null $planMonthly, float|string $addonsMonthly, float|string $annualDiscountPct, bool $priced = true): array
     {
         return array_map(fn (int $m) => [
             'months' => $m,

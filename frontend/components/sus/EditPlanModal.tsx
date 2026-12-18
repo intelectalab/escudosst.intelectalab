@@ -16,6 +16,7 @@ import { api, ApiError } from "@/lib/api";
 import type { LegalParameter } from "@/lib/catalogs";
 import { CATALOG_GROUPS, LIMIT_LABELS, offeredMonths, periodLabel } from "@/lib/plans";
 import type { PlanLimits, PlanMatrix, PlanMatrixModule, PlanSummary } from "@/lib/types";
+import { num, percent, sub, times } from "@/lib/money";
 
 type Props = {
   plan: PlanSummary;
@@ -218,7 +219,7 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
                 <div className="rounded-xl border border-line bg-bg/50 px-4 py-3 text-sm">
                   <p className="font-semibold">Si elige anual</p>
                   <p className="text-muted">
-                    {monthlyPrice == null ? "Paga 12 meses en un solo pago" : `Paga ${formatMoney(monthlyPrice * 12 * (1 - discount / 100))} una vez al año`}
+                    {monthlyPrice == null ? "Paga 12 meses en un solo pago" : `Paga ${formatMoney(num(sub(times(monthlyPrice, 12), percent(times(monthlyPrice, 12), discount))))} una vez al año`}
                     {discount > 0 ? ` (12 meses con ${discount}% de descuento).` : " (12 meses, sin descuento)."}
                   </p>
                   <p className="mt-1 text-xs text-muted">El descuento anual se cambia en esta misma página, en «Descuento por pago anual».</p>
@@ -268,7 +269,7 @@ export function EditPlanModal({ plan, matrix, onClose, onSaved, onToggleModule, 
                           ? `Paga ${formatMoney(Number(price))} cada ${m} meses.`
                           : monthlyPrice == null
                             ? `Paga el precio mensual × ${m} cada ${m} meses.`
-                            : `Paga ${formatMoney(monthlyPrice * m)} cada ${m} meses (mensual × ${m}).`}
+                            : `Paga ${formatMoney(num(times(monthlyPrice, m)))} cada ${m} meses (mensual × ${m}).`}
                       </p>
                     )}
                   </li>
