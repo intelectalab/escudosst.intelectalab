@@ -58,11 +58,16 @@ final class FeatureFlags
         return 'escudo:flags:'.(int) Cache::get(self::GEN, 0).':'.$companyId;
     }
 
-    /** @return array<string, string> */
+    /**
+     * Se lee con la conexión de la petición (la empresa activa, con RLS), como antes del caché: así un cambio hecho dentro
+     * de la misma transacción se ve en el acto.
+     *
+     * @return array<string, string>
+     */
     private static function load(string $companyId): array
     {
         $out = [];
-        foreach (DB::connection('platform')->select('select module_code, mode from feature_flags where company_id = ? and deleted_at is null', [$companyId]) as $r) {
+        foreach (DB::select('select module_code, mode from feature_flags where company_id = ? and deleted_at is null', [$companyId]) as $r) {
             $out[$r->module_code] = $r->mode;
         }
 

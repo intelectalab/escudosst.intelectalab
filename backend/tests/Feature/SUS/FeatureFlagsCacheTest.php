@@ -9,12 +9,14 @@ use Illuminate\Support\Facades\DB;
 beforeEach(function () {
     config(['escudo.flags.cache_seconds' => 300]);
     Cache::flush();
+    // Como en una petición: los flags se leen con la empresa activa (RLS).
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
 });
 
 it('guarda el modo de los módulos por empresa y no vuelve a la base hasta que se borra', function () {
     expect(FeatureFlags::mode(ANDINAS_ID, 'TRB'))->toBe('enabled');
 
-    DB::connection('platform')->listen(fn ($q) => str_contains($q->sql, 'from feature_flags') ? throw new RuntimeException('consultó la base') : null);
+    DB::listen(fn ($q) => str_contains($q->sql, 'from feature_flags') ? throw new RuntimeException('consultó la base') : null);
     expect(FeatureFlags::mode(ANDINAS_ID, 'trb'))->toBe('enabled')
         ->and(FeatureFlags::mode(ANDINAS_ID, 'NOEXISTE'))->toBe('locked');
 });
