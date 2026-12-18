@@ -77,6 +77,9 @@ if \$DC exec -T -u postgres pg-main pgbackrest check </dev/null >/dev/null 2>&1;
 \$DC exec -T -u postgres pg-main pgbackrest info --output=json </dev/null 2>/dev/null | grep -q '"type":"full"' && echo "OK    P39 Respaldo continuo: hay al menos una copia base completa" || echo "FALLA P39 Respaldo continuo: sin copia base completa"
 \$DC exec -T -u postgres pg-main pgbackrest info --output=json </dev/null 2>/dev/null | grep -q '"cipher":"aes-256-cbc"' && echo "OK    P39 Respaldo continuo cifrado (AES-256)" || echo "FALLA P39 Respaldo continuo sin cifrar"
 crontab -l 2>/dev/null | grep -q 'escudo.sh pitr-backup' && echo "OK    P39 Copia base diaria del respaldo continuo en el cron" || echo "FALLA P39 Falta la copia base diaria en el cron"
+docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan schedule:list </dev/null 2>/dev/null | grep -q 'escudo:files-retention' && echo "OK    P40 La conservación de archivos de registros obligatorios está programada" || echo "FALLA P40 Falta programar la conservación de archivos"
+r=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:files-retention --dry-run </dev/null 2>/dev/null | tail -1)
+echo "\$r" | grep -q '"errors":0' && echo "OK    P40 Conservación de archivos (simulada, sin cambiar nada): \$r" || echo "FALLA P40 Conservación de archivos: \$r"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

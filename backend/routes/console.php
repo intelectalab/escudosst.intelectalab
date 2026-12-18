@@ -635,6 +635,18 @@ Artisan::command('escudo:retention', function (RetentionPurge $purge) {
 Schedule::command('escudo:retention')->dailyAt('03:20')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:retention');
 
 /*
+| docs/04 §6 y docs/10 §9: conservación de los archivos de los registros obligatorios. Calcula hasta cuándo se conserva
+| cada archivo de un documento publicado (plazo de su categoría) y borra el que venció, solo si ese plazo está confirmado
+| por el especialista; con un plazo «a confirmar» lo conserva. Deja una línea en la bitácora de cada empresa.
+| Uso: php artisan escudo:files-retention [--dry-run]
+*/
+Artisan::command('escudo:files-retention {--dry-run : solo cuenta, no cambia nada} {--company= : solo esta empresa}', function (App\Core\Support\FileRetention $retention) {
+    $this->line(json_encode($retention->run((bool) $this->option('dry-run'), $this->option('company') ?: null), JSON_UNESCAPED_UNICODE));
+})->purpose('Calcula hasta cuándo se conservan los archivos de los registros obligatorios y borra los vencidos con plazo confirmado');
+
+Schedule::command('escudo:files-retention')->dailyAt('03:30')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:files-retention');
+
+/*
 | M-AUD RN-AUD-06: archiva cifrados los meses de la bitácora que pasaron audit_retention_years (por empresa) en el disco de
 | copias y, si está configurado, en el almacenamiento externo. No borra registros: la purga necesita aprobación.
 | Uso: php artisan escudo:audit-archive [--before=AAAA-MM-01]
