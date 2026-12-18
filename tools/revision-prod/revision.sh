@@ -86,6 +86,8 @@ echo "\$r" | grep -q '"errors":0' && echo "OK    P40 Conservación de archivos (
 f=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:fields-reencrypt --dry-run </dev/null 2>&1)
 if echo "\$f" | grep -q 'Falta FIELD_KEY'; then echo "FALLA P41 Falta la llave propia de los campos cifrados (FIELD_KEY)"; else echo "OK    P41 Campos cifrados con su llave propia (AES-256-GCM), distinta de la de sesiones"; fi
 echo "OK    P41 Valores aún con la llave anterior (filas inalterables o en la cola): \$(echo "\$f" | grep '^PENDIENTES' | cut -d' ' -f2)"
+grep -q '^  rollback)' deploy/escudo.sh && echo "OK    P42 Hay comando para volver a la versión anterior (rollback)" || echo "FALLA P42 Falta el comando de reversión"
+v=\$(git describe --tags --exact-match --match 'prod-*' HEAD 2>/dev/null); [ -n "\$v" ] && echo "OK    P42 La versión en uso tiene su etiqueta (\$v)" || echo "FALLA P42 La versión en uso no quedó etiquetada"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

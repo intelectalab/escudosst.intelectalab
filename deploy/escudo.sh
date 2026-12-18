@@ -8,7 +8,10 @@
 #   ./deploy/escudo.sh logs [servicio]  registros (Ctrl+C para salir)
 #   ./deploy/escudo.sh ps               estado de los contenedores
 #   ./deploy/escudo.sh watchdog         reinicia el programador si se trabó (lo corre el cron cada 5 min)
-#   ./deploy/escudo.sh update           copia previa + git pull + build + up + migrate + smoke (sin copia buena no sigue)
+#   ./deploy/escudo.sh update [versión] copia previa + git pull + build + up + migrate + smoke (sin copia buena no sigue);
+#                                       con una versión (etiqueta prod-… o commit) despliega esa, aprobada, en vez de la última
+#   ./deploy/escudo.sh versions         versiones desplegadas (etiquetas prod-…) y la que está en uso
+#   ./deploy/escudo.sh rollback [vers.] vuelve a la versión anterior (o a la indicada) sin tocar la base (docs/15 §8 paso 7)
 #   ./deploy/escudo.sh restore-test     prueba de restauración de la última copia en una base temporal (queda registrada)
 #   ./deploy/escudo.sh field-key-rotate nueva llave de campos: la actual pasa a anterior y se re-cifra todo por la cola
 #   ./deploy/escudo.sh pitr-backup      copia base del respaldo continuo (completa el domingo, diferencial el resto; va en el cron)
@@ -243,6 +246,30 @@ pitr_test() {
 
 # Prueba rápida después de levantar una versión: el comando de Laravel revisa bases, migraciones, Redis, archivos y
 # llaves; luego se piden la portada, el login y /up por el proxy local. Si algo falla lo dice claro y sale con 1.
+# docs/15 §8: cada versión que pasa la prueba rápida queda con su etiqueta prod-AAAAMMDD-HHMMSS (en el git del servidor) y
+# una línea en deploy/versiones.log; «rollback» vuelve a una de ellas.
+VERSIONS_LOG="$ROOT/deploy/versiones.log"
+current_version() { git describe --tags --exact-match --match 'prod-*' HEAD 2>/dev/null || git rev-parse --short HEAD; }
+mark_version() {
+  local tag
+  tag="prod-$(date +%Y%m%d-%H%M%S)"
+  git tag -f "$tag" HEAD >/dev/null
+  printf '%s | %s | %s | %s | %s\n' "$(date '+%F %T')" "$1" "$tag" "$(git rev-parse --short HEAD)" "$(git log -1 --format=%s | cut -c1-90)" >> "$VERSIONS_LOG"
+  echo ">> Versión en uso: $tag ($(git rev-parse --short HEAD))"
+}
+# Antes de desplegar otra versión: vuelve a la rama main (tras una reversión el código queda en una etiqueta).
+to_main() {
+  if [ "$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then git checkout -q main; fi
+}
+# Migraciones aplicadas en la base que no existen en el código en uso (quedan aplicadas: deben ser compatibles hacia atrás).
+newer_migrations() {
+  local applied
+  applied="$("${DC[@]}" exec -T pg-main sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select migration from migrations order by migration"' 2>/dev/null || true)"
+  for m in $applied; do
+    [ -f "backend/database/migrations/main/$m.php" ] || echo "     $m"
+  done
+}
+
 smoke() {
   local ok=0 u code
   "${DC[@]}" exec -T -u www-data api php artisan escudo:smoke || ok=1
@@ -282,7 +309,13 @@ case "${1:-}" in
         exit 1
       fi
     fi
+    to_main
     git pull --ff-only
+    if [ -n "${2:-}" ]; then
+      # Despliegue de una versión aprobada (etiqueta o commit), no de la última de main.
+      git rev-parse -q --verify "${2}^{commit}" >/dev/null || { echo "No existe la versión ${2} (./deploy/escudo.sh versions)." >&2; exit 1; }
+      git -c advice.detachedHead=false checkout -q "${2}"
+    fi
     ensure_field_key
     "${DC[@]}" build
     "${DC[@]}" up -d --remove-orphans
@@ -292,6 +325,8 @@ case "${1:-}" in
     main_roles
     migrate_medical
     pitr_setup
+    # Una migración pudo cambiar los módulos de una empresa directo en la base: el caché por empresa se recalcula.
+    "${DC[@]}" exec -T -u www-data api php artisan escudo:flags-forget
     # Lo que aún esté cifrado con otra llave pasa a FIELD_KEY por la cola (si no hay nada pendiente, no hace nada).
     fields_reencrypt
     # Tras reiniciar los contenedores, ninguna tarea programada (p. ej. la copia diaria) queda trabada por un bloqueo viejo.
@@ -303,8 +338,41 @@ case "${1:-}" in
     PITR_LINE="40 3 * * * $ROOT/deploy/escudo.sh pitr-backup >/dev/null 2>&1"
     ( crontab -l 2>/dev/null | grep -v -e 'escudo.sh watchdog' -e 'escudo.sh pitr-backup' || true; echo "$CRON_LINE"; echo "$PITR_LINE" ) | crontab -
     "${DC[@]}" ps
-    # Al final, para que el resultado sea lo último que se lee.
+    # Al final, para que el resultado sea lo último que se lee. Solo una versión que pasa queda etiquetada.
     smoke
+    mark_version "actualización"
+    ;;
+  versions)
+    echo "En uso: $(current_version) — $(git log -1 --format='%h %s' | cut -c1-100)"
+    if [ -f "$VERSIONS_LOG" ]; then echo "Últimos despliegues (fecha | tipo | versión | commit | cambio):"; tail -n 15 "$VERSIONS_LOG"; else echo "Aún no hay versiones registradas (se registran desde la próxima actualización)."; fi
+    ;;
+  rollback)
+    # docs/15 §8 paso 7: vuelve el código a la versión anterior. La base no se toca: las migraciones son compatibles con la
+    # versión anterior (no destructivas). Si hiciera falta volver también los datos, ver «Respaldo continuo» en DESPLIEGUE.md.
+    CUR="$(git rev-parse HEAD)"
+    if [ -n "${2:-}" ]; then
+      TARGET="$2"
+    else
+      TARGET="$(git tag -l 'prod-*' --sort=-creatordate | while read -r t; do [ "$(git rev-parse "$t^{commit}")" != "$CUR" ] && { echo "$t"; break; }; done)"
+    fi
+    [ -n "$TARGET" ] || { echo "No hay una versión anterior registrada a la que volver (./deploy/escudo.sh versions)." >&2; exit 1; }
+    git rev-parse -q --verify "${TARGET}^{commit}" >/dev/null || { echo "No existe la versión $TARGET." >&2; exit 1; }
+    echo ">> Reversión: de $(current_version) a $TARGET"
+    echo ">> Copia de seguridad previa (base principal y médica)"
+    "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=all
+    git -c advice.detachedHead=false checkout -q "$TARGET"
+    "${DC[@]}" build
+    "${DC[@]}" up -d --remove-orphans
+    "${DC[@]}" exec -T -u www-data api php artisan escudo:flags-forget
+    "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
+    NEWER="$(newer_migrations)"
+    if [ -n "$NEWER" ]; then
+      echo ">> Quedan aplicadas en la base estas migraciones de la versión que se dejó (compatibles con la anterior):"
+      echo "$NEWER"
+    fi
+    smoke
+    printf '%s | %s | %s | %s | %s\n' "$(date '+%F %T')" "reversión" "$TARGET" "$(git rev-parse --short HEAD)" "$(git log -1 --format=%s | cut -c1-90)" >> "$VERSIONS_LOG"
+    echo ">> En uso: $TARGET. Para volver a la última: ./deploy/escudo.sh update"
     ;;
   watchdog)
     # Vigilante del programador (cada 5 minutos en el cron del servidor, lo instala «update»): si lleva más de 10 minutos
@@ -345,5 +413,5 @@ case "${1:-}" in
       publish_domain "$D" || echo "Aún no se pudo publicar $D (¿el CNAME ya apunta a este servidor?). Se reintenta en la próxima vuelta."
     done
     ;;
-  *) sed -n '2,19p' "$0"; exit 1 ;;
+  *) sed -n '2,22p' "$0"; exit 1 ;;
 esac

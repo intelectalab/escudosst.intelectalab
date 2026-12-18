@@ -3,3 +3,5 @@ deploy/backend.env
 deploy/*.env
 !deploy/*.env.example
 deploy/watchdog.log
+deploy/pitr.log
+deploy/versiones.log

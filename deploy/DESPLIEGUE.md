@@ -79,6 +79,7 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
 2. En el servidor:
    ```
    cd /var/www/escudosst
+   git checkout -q main && git pull -q origin main
    ./deploy/escudo.sh update
    ```
    Primero hace una **copia de seguridad cifrada** de la base principal y la médica (`escudo:backup`). Si la copia
@@ -91,6 +92,19 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    termina con error y lo dice al final.
    Solo en la primera instalación, cuando aún no hay contenedores levantados, se puede saltar la copia con
    `SKIP_BACKUP=1 ./deploy/escudo.sh update`.
+
+## Versiones y reversión
+
+- Cada actualización que pasa la prueba rápida queda con una etiqueta `prod-AAAAMMDD-HHMMSS` en el git del servidor y
+  una línea en `deploy/versiones.log`. `./deploy/escudo.sh versions` muestra la versión en uso y los últimos despliegues.
+- **Desplegar una versión aprobada** (y no la última de main): `./deploy/escudo.sh update <etiqueta o commit>`.
+- **Volver a la versión anterior** si algo salió mal: `./deploy/escudo.sh rollback` (o `rollback <etiqueta>`). Hace una
+  copia de seguridad, pone el código de esa versión, construye, reinicia y corre la prueba rápida. **La base no se
+  toca**: las migraciones se hacen compatibles con la versión anterior (docs/15 §8), y si alguna de la versión que se
+  dejó queda aplicada, el comando la nombra. Si también hubiera que devolver los datos a un minuto anterior, se usa el
+  respaldo continuo (sección de abajo) con la hora de la línea de `versiones.log`.
+- Tras una reversión el código queda en esa etiqueta; la próxima `./deploy/escudo.sh update` vuelve sola a `main` y a la
+  última versión.
 
 ## Contenedores sin root
 
