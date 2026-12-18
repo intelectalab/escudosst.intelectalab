@@ -2,8 +2,8 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Support\FieldCipher;
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -25,7 +25,7 @@ final class CompanyAnonymizer
     /** @return array<string, int> filas por tabla (con $dryRun solo cuenta, sin cambiar nada) */
     public function run(string $companyId, bool $dryRun = false): array
     {
-        $anon = Crypt::encryptString('ANONIMIZADO');
+        $anon = FieldCipher::encrypt('ANONIMIZADO');
         $steps = [
             'workers' => ["company_id = ? and (first_name <> 'Trabajador' or document_last4 is not null or personal_email is not null or phone_e164 is not null)",
                 "first_name = 'Trabajador', paternal_last_name = 'anonimizado', maternal_last_name = null, document_type = 'OTHER', document_number = ?,

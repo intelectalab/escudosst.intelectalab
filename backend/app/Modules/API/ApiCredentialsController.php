@@ -5,6 +5,7 @@ namespace App\Modules\API;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -12,7 +13,6 @@ use App\Modules\REC\Rules\ApiRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -108,7 +108,7 @@ class ApiCredentialsController extends Controller
         $this->webhook($id);
         $secret = ApiRules::newWebhookSecret();
         DB::update('update webhooks set secret = ?, updated_at = now(), updated_by = ? where id = ?',
-            [Crypt::encryptString($secret), (string) auth()->id(), $id]);
+            [FieldCipher::encrypt($secret), (string) auth()->id(), $id]);
         $this->audit('rotate_secret', 'webhooks', $id);
 
         return response()->json(['data' => ['secret' => $secret]]);

@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\ImageClean;
 use App\Core\Support\UploadGuard;
 use App\Modules\SUS\Services\AccountsService;
@@ -10,7 +11,6 @@ use App\Modules\WEB\Http\Controllers\SuccessStoriesController;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -220,7 +220,7 @@ class SuccessStoryInvitesService
                 'signer_name' => $signer['signer_name'],
                 'signer_role' => $signer['signer_role'],
                 'signer_doc_type' => $signer['signer_doc_type'],
-                'signer_doc_number' => Crypt::encryptString($signer['signer_doc_number']),
+                'signer_doc_number' => FieldCipher::encrypt($signer['signer_doc_number']),
                 'signer_email' => mb_strtolower(trim($d['signer_email'])),
                 'authorization_version' => $this->version($s),
                 'authorization_text' => $text,
@@ -543,7 +543,7 @@ class SuccessStoryInvitesService
     private function decrypt(?string $v): ?string
     {
         try {
-            return $v ? Crypt::decryptString($v) : null;
+            return $v ? FieldCipher::decrypt($v) : null;
         } catch (\Throwable) {
             return null;
         }

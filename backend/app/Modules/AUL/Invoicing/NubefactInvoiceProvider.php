@@ -2,7 +2,7 @@
 
 namespace App\Modules\AUL\Invoicing;
 
-use Illuminate\Support\Facades\Crypt;
+use App\Core\Support\FieldCipher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -74,7 +74,7 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
     public function payload(object $d, ?object $related): array
     {
         try {
-            $number = Crypt::decryptString((string) $d->customer_document_number);
+            $number = FieldCipher::decrypt((string) $d->customer_document_number);
         } catch (Throwable) {
             $number = (string) $d->customer_document_number;
         }
@@ -161,7 +161,7 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
             throw new RuntimeException('Falta la ruta o el token de Nubefact en Comprobantes.');
         }
         $res = Http::timeout(30)->acceptJson()
-            ->withHeaders(['Authorization' => 'Token token="'.Crypt::decryptString($acc->token_enc).'"'])
+            ->withHeaders(['Authorization' => 'Token token="'.FieldCipher::decrypt($acc->token_enc).'"'])
             ->post($acc->api_url, $body);
         $json = $res->json() ?: [];
         if (! $res->successful() || isset($json['errors'])) {

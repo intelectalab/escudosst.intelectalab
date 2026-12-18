@@ -2,9 +2,9 @@
 
 namespace App\Modules\API;
 
+use App\Core\Support\FieldCipher;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -178,7 +178,7 @@ final class Webhooks
     public static function secret(string $stored): string
     {
         try {
-            return Crypt::decryptString($stored);
+            return FieldCipher::decrypt($stored);
         } catch (\Throwable) {
             return $stored;
         }

@@ -100,6 +100,13 @@ return [
     ],
 
     // Copias de seguridad lógicas cifradas (docs/15 §9). Las llaves y la contraseña viven solo en backend/.env.
+    // docs/10 §2 y §3: llave propia de los campos cifrados de la base principal (AES-256-GCM), distinta de APP_KEY.
+    // Rotación: la anterior va a FIELD_PREVIOUS_KEYS (coma) y «php artisan escudo:fields-reencrypt» re-cifra por la cola.
+    'fields' => [
+        'key' => env('FIELD_KEY', ''),
+        'previous_keys' => env('FIELD_PREVIOUS_KEYS', ''),
+    ],
+
     'backups' => [
         'disk' => env('BACKUP_DISK', 'backups'),
         'retention_days' => (int) env('BACKUP_RETENTION_DAYS', 30),

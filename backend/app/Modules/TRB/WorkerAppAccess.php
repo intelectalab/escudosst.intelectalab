@@ -4,10 +4,10 @@ namespace App\Modules\TRB;
 
 use App\Core\Auth\Roles;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\DbContext;
 use App\Modules\REC\Rules\WorkerRules;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -122,19 +122,19 @@ final class WorkerAppAccess
     private static function notifyLocked(string $workerId, int $minutes): void
     {
         try {
-            $w = \Illuminate\Support\Facades\DB::selectOne('select company_id, full_name from workers where id = ?', [$workerId]);
+            $w = DB::selectOne('select company_id, full_name from workers where id = ?', [$workerId]);
             if (! $w) {
                 return;
             }
-            foreach (\Illuminate\Support\Facades\DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id
+            foreach (DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id
                                           where m.company_id = ? and m.status = 'active' and m.deleted_at is null
                                             and coalesce(r.base_role_code, r.code) in ('sst_supervisor', 'sst_manager')", [$w->company_id]) as $u) {
-                \Illuminate\Support\Facades\DB::insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
+                DB::insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
                      values (?, 'fir.pin_locked', 'TRB', ?, ?, 'PIN de trabajador bloqueado', ?, ?, 'normal', ?) on conflict do nothing",
                     [$w->company_id, $workerId, $u->user_id, "{$w->full_name} escribió mal su PIN varias veces: quedó bloqueado {$minutes} minuto(s). Si no fue él, revisa su acceso.",
                         '/m/trb?t=workers&open='.$workerId, 'fir.pin_locked:'.$workerId.':'.$u->user_id.':'.date('Y-m-d H')]);
             }
-        } catch (\Throwable) {
+        } catch (Throwable) {
             // El aviso nunca impide responder al trabajador.
         }
     }
@@ -276,7 +276,7 @@ final class WorkerAppAccess
             return null;
         }
         try {
-            return Crypt::decryptString($v);
+            return FieldCipher::decrypt($v);
         } catch (Throwable) {
             return $v;   // dato antiguo sin cifrar
         }

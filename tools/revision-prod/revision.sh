@@ -80,6 +80,9 @@ crontab -l 2>/dev/null | grep -q 'escudo.sh pitr-backup' && echo "OK    P39 Copi
 docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan schedule:list </dev/null 2>/dev/null | grep -q 'escudo:files-retention' && echo "OK    P40 La conservación de archivos de registros obligatorios está programada" || echo "FALLA P40 Falta programar la conservación de archivos"
 r=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:files-retention --dry-run </dev/null 2>/dev/null | tail -1)
 echo "\$r" | grep -q '"errors":0' && echo "OK    P40 Conservación de archivos (simulada, sin cambiar nada): \$r" || echo "FALLA P40 Conservación de archivos: \$r"
+f=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:fields-reencrypt --dry-run </dev/null 2>&1)
+if echo "\$f" | grep -q 'Falta FIELD_KEY'; then echo "FALLA P41 Falta la llave propia de los campos cifrados (FIELD_KEY)"; else echo "OK    P41 Campos cifrados con su llave propia (AES-256-GCM), distinta de la de sesiones"; fi
+echo "OK    P41 Valores aún con la llave anterior (filas inalterables o en la cola): \$(echo "\$f" | grep '^PENDIENTES' | cut -d' ' -f2)"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

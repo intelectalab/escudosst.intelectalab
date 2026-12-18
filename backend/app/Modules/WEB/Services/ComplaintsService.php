@@ -3,11 +3,11 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -61,7 +61,7 @@ class ComplaintsService
         $payload = $data;
         foreach (self::ENCRYPTED as $k) {
             if (isset($payload[$k]) && $payload[$k] !== '') {
-                $payload[$k] = Crypt::encryptString((string) $payload[$k]);
+                $payload[$k] = FieldCipher::encrypt((string) $payload[$k]);
             }
         }
         $trackingKey = Str::upper(Str::random(20));
@@ -419,7 +419,7 @@ class ComplaintsService
             return $v;
         }
         try {
-            return Crypt::decryptString($v);
+            return FieldCipher::decrypt($v);
         } catch (\Throwable) {
             return $v;   // dato antiguo sin cifrar
         }

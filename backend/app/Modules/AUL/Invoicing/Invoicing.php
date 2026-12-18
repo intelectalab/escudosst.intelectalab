@@ -2,11 +2,12 @@
 
 namespace App\Modules\AUL\Invoicing;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\AUL\VtaSales;
 use App\Modules\DOC\FilesController;
 use App\Modules\NOT\Notify;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -72,12 +73,13 @@ final class Invoicing
     /**
      * Pide el comprobante del pedido pagado al proveedor de la serie (boleta o factura según el comprador). Idempotente: si el
      * pedido ya tiene su comprobante (no anulado), lo devuelve.
+     *
      * @return array{document: ?object, note: ?string}
      */
     public static function issueForOrder(string $orderId): array
     {
         $o = DB::selectOne('select * from orders where id = ? and deleted_at is null for update', [$orderId]);
-        if (! $o || ! in_array($o->status, \App\Modules\AUL\VtaSales::SOLD, true)) {
+        if (! $o || ! in_array($o->status, VtaSales::SOLD, true)) {
             return ['document' => null, 'note' => 'El pedido no está pagado.'];
         }
         if ($doc = DB::selectOne("select * from sales_documents where order_id = ? and document_type in ('receipt', 'invoice') and status <> 'voided' and deleted_at is null limit 1", [$o->id])) {
@@ -101,6 +103,7 @@ final class Invoicing
 
     /**
      * Nota de crédito de un reembolso confirmado, ligada al comprobante original del pedido (RN-VTA-17).
+     *
      * @return array{document: ?object, note: ?string}
      */
     public static function creditNote(string $orderId, float $amount, string $reason): array
@@ -275,7 +278,7 @@ final class Invoicing
                 customer_name, customer_address, taxable_amount, igv_amount, total, lines, provider, status, created_by, updated_by)
              values (?, ?, ?, ?, ?, (now() at time zone 'America/Lima')::date, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, 'pending', ?, ?) returning *",
 
-            [$o->company_id, $o->id, $type, $s->series, $n, $related, $custType, $encryptedNumber ?? Crypt::encryptString(strtoupper($custNumber)), mb_substr($name, 0, 200), $address,
+            [$o->company_id, $o->id, $type, $s->series, $n, $related, $custType, $encryptedNumber ?? FieldCipher::encrypt(strtoupper($custNumber)), mb_substr($name, 0, 200), $address,
                 $taxable, $igv, $total, json_encode($lines, JSON_UNESCAPED_UNICODE), $s->provider, $me, $me]);
     }
 

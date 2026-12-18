@@ -2,10 +2,10 @@
 
 namespace App\Modules\AUL\Payments;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
 use App\Modules\AUL\AulAlerts;
 use App\Modules\AUL\VtaSales;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -48,7 +48,7 @@ final class Gateways
     public static function secrets(object $gw): array
     {
         try {
-            return $gw->secrets_enc ? (json_decode(Crypt::decryptString($gw->secrets_enc), true) ?: []) : [];
+            return $gw->secrets_enc ? (json_decode(FieldCipher::decrypt($gw->secrets_enc), true) ?: []) : [];
         } catch (Throwable) {
             return [];
         }
@@ -69,6 +69,7 @@ final class Gateways
     /**
      * Crea (o retoma) el cargo del pedido con el token del navegador. No marca el pedido como pagado: eso llega por webhook
      * o consulta. Si ya hay un intento pendiente, no se crea otro.
+     *
      * @return array{status: string, charge: ?string, message: ?string}
      */
     public static function charge(object $gw, object $order, string $token, ?string $method): array
@@ -243,7 +244,7 @@ final class Gateways
             [$order->company_id, $order->id, $gw->id, $gw->provider, mb_substr($externalId, 0, 200), $r->id ?: null, $r->kind, $r->status, round($r->amount, 2),
                 in_array($r->method, self::METHODS, true) ? $r->method : ($r->method ? 'other' : null), $r->cardBrand ? mb_substr($r->cardBrand, 0, 30) : null,
                 $r->cardLast4 && preg_match('/^\d{4}$/', $r->cardLast4) ? $r->cardLast4 : null,
-                $idempotency ?? DB::selectOne("select idempotency_key from payment_transactions where order_id = ? and provider_reference = ? and idempotency_key is not null limit 1", [$order->id, $r->id])?->idempotency_key,
+                $idempotency ?? DB::selectOne('select idempotency_key from payment_transactions where order_id = ? and provider_reference = ? and idempotency_key is not null limit 1', [$order->id, $r->id])?->idempotency_key,
                 $payload, hash('sha256', $payload), $verified ? 'true' : 'false', $source]);
 
         return $row !== null;

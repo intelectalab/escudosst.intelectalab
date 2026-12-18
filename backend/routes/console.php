@@ -1,5 +1,9 @@
 <?php
 
+use App\Core\Support\FieldCipher;
+use App\Core\Support\FieldReencrypt;
+use App\Core\Support\FileRetention;
+use App\Core\Support\ReencryptColumnJob;
 use App\Core\Support\RetentionPurge;
 use App\Core\Support\SystemPulse;
 use App\Core\Tenancy\DbContext;
@@ -8,6 +12,7 @@ use App\Modules\API\Webhooks;
 use App\Modules\AUD\AuditArchive;
 use App\Modules\AUL\AulAlerts;
 use App\Modules\AUL\Invoicing\Invoicing;
+use App\Modules\AUL\MoodleSync;
 use App\Modules\AUL\Payments\Gateways;
 use App\Modules\AUL\RecommendationDelivery;
 use App\Modules\AUL\RecommendationEngine;
@@ -464,7 +469,7 @@ Schedule::command('escudo:aul-alerts')->hourlyAt(15)->timezone('America/Lima')->
 | los botones del curso (sin duplicar certificados ni asistencias). Queda en el historial de sincronización como «automática».
 | Uso: php artisan escudo:moodle-sync
 */
-Artisan::command('escudo:moodle-sync', function (\App\Modules\AUL\MoodleSync $sync) {
+Artisan::command('escudo:moodle-sync', function (MoodleSync $sync) {
     $r = $sync->run();
     $this->info("Moodle: {$r['courses']} curso(s) sincronizado(s) en {$r['companies']} empresa(s); {$r['errors']} error(es).");
 })->purpose('Sincroniza solo las matrículas, notas y finalizaciones con el Moodle de cada empresa');
@@ -640,11 +645,41 @@ Schedule::command('escudo:retention')->dailyAt('03:20')->timezone('America/Lima'
 | por el especialista; con un plazo «a confirmar» lo conserva. Deja una línea en la bitácora de cada empresa.
 | Uso: php artisan escudo:files-retention [--dry-run]
 */
-Artisan::command('escudo:files-retention {--dry-run : solo cuenta, no cambia nada} {--company= : solo esta empresa}', function (App\Core\Support\FileRetention $retention) {
+Artisan::command('escudo:files-retention {--dry-run : solo cuenta, no cambia nada} {--company= : solo esta empresa}', function (FileRetention $retention) {
     $this->line(json_encode($retention->run((bool) $this->option('dry-run'), $this->option('company') ?: null), JSON_UNESCAPED_UNICODE));
 })->purpose('Calcula hasta cuándo se conservan los archivos de los registros obligatorios y borra los vencidos con plazo confirmado');
 
 Schedule::command('escudo:files-retention')->dailyAt('03:30')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:files-retention');
+
+/*
+| docs/10 §3: rotación de la llave de campos. Muestra qué columnas tienen datos cifrados y cuántos no están con la llave
+| actual (FIELD_KEY), y los re-cifra por la cola (un trabajo por columna). Para rotar: la llave actual pasa a
+| FIELD_PREVIOUS_KEYS, se pone una nueva en FIELD_KEY, se reinicia y se corre esto; cuando todo queda en 0 pendientes,
+| la anterior se quita. Uso: php artisan escudo:fields-reencrypt [--dry-run] [--sync]
+*/
+Artisan::command('escudo:fields-reencrypt {--dry-run : solo muestra lo pendiente} {--sync : sin la cola, aquí mismo}', function (FieldReencrypt $reencrypt) {
+    if (! FieldCipher::configured()) {
+        $this->warn('Falta FIELD_KEY: los campos se siguen cifrando con APP_KEY. Ver deploy/DESPLIEGUE.md («Llave de los campos cifrados»).');
+    }
+    $cols = $reencrypt->scan();
+    $this->table(['Tabla', 'Columna', 'Cifrados', 'Pendientes'], array_map(fn ($c) => [$c['table'], $c['column'], $c['encrypted'], $c['pending']], $cols));
+    $todo = array_filter($cols, fn ($c) => $c['pending'] > 0);
+    $this->line('PENDIENTES '.array_sum(array_column($cols, 'pending')));
+    if ($this->option('dry-run') || ! FieldCipher::configured() || ! $todo) {
+        return;
+    }
+    foreach ($todo as $c) {
+        if ($this->option('sync')) {
+            $r = $reencrypt->column($c['table'], $c['column'], $c['company']);
+            $this->line("{$c['table']}.{$c['column']}: ".json_encode($r));
+        } else {
+            ReencryptColumnJob::dispatch($c['table'], $c['column'], $c['company']);
+        }
+    }
+    if (! $this->option('sync')) {
+        $this->info(count($todo).' columnas enviadas a la cola. Vuelve a correr con --dry-run para ver cuántas quedan.');
+    }
+})->purpose('Re-cifra los campos sensibles con la llave de campos actual (rotación)');
 
 /*
 | M-AUD RN-AUD-06: archiva cifrados los meses de la bitácora que pasaron audit_retention_years (por empresa) en el disco de

@@ -3,11 +3,11 @@
 namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -66,12 +66,12 @@ class MoodleController extends Controller
         $me = (string) auth()->id();
         if ($c) {
             DB::update('update lms_connections set base_url = ?, token_enc = coalesce(?, token_enc), sync_enrollments = ?, sync_grades = ?, status = ?, updated_at = now(), updated_by = ? where id = ?',
-                [$url, $token !== '' ? Crypt::encryptString($token) : null, ($d['sync_enrollments'] ?? true) ? 'true' : 'false', ($d['sync_grades'] ?? true) ? 'true' : 'false', $status, $me, $c->id]);
+                [$url, $token !== '' ? FieldCipher::encrypt($token) : null, ($d['sync_enrollments'] ?? true) ? 'true' : 'false', ($d['sync_grades'] ?? true) ? 'true' : 'false', $status, $me, $c->id]);
         } else {
             DB::insert(
                 "insert into lms_connections (company_id, provider, name, base_url, credentials_secret_ref, token_enc, sync_direction, sync_enrollments, sync_grades, status, created_by, updated_by)
                  values (?, 'moodle', 'Moodle', ?, 'app-encrypted://lms_connections/token_enc', ?, 'both', ?, ?, ?, ?, ?)",
-                [$this->company(), $url, Crypt::encryptString($token), ($d['sync_enrollments'] ?? true) ? 'true' : 'false', ($d['sync_grades'] ?? true) ? 'true' : 'false', $status, $me, $me]);
+                [$this->company(), $url, FieldCipher::encrypt($token), ($d['sync_enrollments'] ?? true) ? 'true' : 'false', ($d['sync_grades'] ?? true) ? 'true' : 'false', $status, $me, $me]);
         }
         // En la bitácora: qué cambió, nunca el token.
         $this->audit('lms_connection_saved', (string) $this->conn()?->id, ['base_url' => $url, 'token_changed' => $token !== '', 'status' => $status]);
@@ -193,7 +193,7 @@ class MoodleController extends Controller
     private function tokenHint(object $c): ?string
     {
         try {
-            $t = $c->token_enc ? Crypt::decryptString($c->token_enc) : '';
+            $t = $c->token_enc ? FieldCipher::decrypt($c->token_enc) : '';
         } catch (Throwable) {
             return null;
         }

@@ -2,10 +2,11 @@
 
 namespace App\Modules\AUL;
 
+use App\Core\Support\FieldCipher;
+use App\Modules\Consultora\MailBrand;
 use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -76,7 +77,7 @@ final class RecommendationDelivery
         if (! $rows) {
             return $out;
         }
-        $this->wa = new WhatsAppCloud();
+        $this->wa = new WhatsAppCloud;
         $front = rtrim((string) config('escudo.frontend_url'), '/');
         $co = $db->selectOne('select coalesce(trade_name, legal_name) as name, coalesce(catalog_slug, id::text) as slug from companies where id = ?', [$company]);
         foreach ($rows as $r) {
@@ -126,7 +127,7 @@ final class RecommendationDelivery
             if (! $who['email']) {
                 return [false, 'Sin correo.'];
             }
-            \App\Modules\Consultora\MailBrand::use($company);
+            MailBrand::use($company);
             Mail::to($who['email'])->send(new RecommendationMail($who['name'], $companyName, (string) $r->course_title, $reason, $courseUrl, $unsubscribe));
 
             return [true, null];
@@ -152,6 +153,7 @@ final class RecommendationDelivery
 
     /**
      * Destinatario con su contacto, o el motivo por el que no se le envía.
+     *
      * @return array{name: string, email: ?string, phone: ?string, baja: bool}|string
      */
     private function recipient(ConnectionInterface $db, string $company, object $r): array|string
@@ -200,7 +202,7 @@ final class RecommendationDelivery
             return null;
         }
         try {
-            $phone = Crypt::decryptString($enc);
+            $phone = FieldCipher::decrypt($enc);
         } catch (Throwable) {
             $phone = $enc;   // dato antiguo sin cifrar
         }

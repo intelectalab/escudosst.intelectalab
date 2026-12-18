@@ -3,9 +3,10 @@
 namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\SUS\Services\AccountsService;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -190,7 +191,7 @@ final class MoodleSync
         DB::insert(
             "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, ip, user_agent)
              values (?, ?, ?, ?, 'lms_sync', 'AUL', 'lms_connections', ?, ?::jsonb, ?::inet, ?)",
-            [$company, $actor, $actor ? app(\App\Core\Tenancy\CompanyContext::class)->roleCode : null, $actor ? 'user' : 'system', $c->id,
+            [$company, $actor, $actor ? app(CompanyContext::class)->roleCode : null, $actor ? 'user' : 'system', $c->id,
                 json_encode($summary, JSON_UNESCAPED_UNICODE), $actor ? request()->ip() : null, $actor ? mb_substr((string) request()->userAgent(), 0, 300) : 'escudo:moodle-sync']
         );
         if ($fails >= $threshold) {
@@ -209,7 +210,7 @@ final class MoodleSync
     public static function client(object $c): MoodleClient
     {
         try {
-            $token = Crypt::decryptString((string) $c->token_enc);
+            $token = FieldCipher::decrypt((string) $c->token_enc);
         } catch (Throwable) {
             throw new ApiProblem(409, 'conflict', 'Falta el token', 'Vuelve a pegar el token del servicio web de Moodle.');
         }
@@ -223,7 +224,7 @@ final class MoodleSync
             return null;
         }
         try {
-            return Crypt::decryptString($v);
+            return FieldCipher::decrypt($v);
         } catch (Throwable) {
             return $v;
         }

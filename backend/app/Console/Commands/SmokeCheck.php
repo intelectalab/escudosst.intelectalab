@@ -59,9 +59,9 @@ class SmokeCheck extends Command
                 return $ok;
             });
         }
-        $this->check('Llaves configuradas (aplicación, datos médicos y copias)', function () {
+        $this->check('Llaves configuradas (aplicación, campos, datos médicos y copias)', function () {
             $missing = array_keys(array_filter([
-                'APP_KEY' => config('app.key'), 'MEDICAL_FIELD_KEY' => config('escudo.medical.field_key'),
+                'APP_KEY' => config('app.key'), 'FIELD_KEY' => config('escudo.fields.key'), 'MEDICAL_FIELD_KEY' => config('escudo.medical.field_key'),
                 'BACKUP_KEY' => config('escudo.backups.key'), 'BACKUP_MEDICAL_KEY' => config('escudo.backups.medical_key'),
             ], fn ($v) => empty($v)));
 

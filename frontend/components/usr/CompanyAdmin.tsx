@@ -320,6 +320,7 @@ const ACTIONS: Record<string, string> = {
   signature_signed: "Firmó",
   signature_declined: "Rechazó la firma",
   signature_reminded: "Reenvió recordatorio de firma",
+  files_retention: "Conservación diaria de archivos de registros",
 };
 
 const fmtAudit = (d: string) => new Date(d).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" });

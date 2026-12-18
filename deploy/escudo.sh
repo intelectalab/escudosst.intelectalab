@@ -10,6 +10,7 @@
 #   ./deploy/escudo.sh watchdog         reinicia el programador si se trabó (lo corre el cron cada 5 min)
 #   ./deploy/escudo.sh update           copia previa + git pull + build + up + migrate + smoke (sin copia buena no sigue)
 #   ./deploy/escudo.sh restore-test     prueba de restauración de la última copia en una base temporal (queda registrada)
+#   ./deploy/escudo.sh field-key-rotate nueva llave de campos: la actual pasa a anterior y se re-cifra todo por la cola
 #   ./deploy/escudo.sh pitr-backup      copia base del respaldo continuo (completa el domingo, diferencial el resto; va en el cron)
 #   ./deploy/escudo.sh pitr-info        copias del respaldo continuo y hasta qué minuto se puede volver
 #   ./deploy/escudo.sh pitr-test        prueba de restauración del respaldo continuo en un contenedor aparte (no toca la base)
@@ -157,6 +158,31 @@ migrate_medical() {
   done
 }
 
+# Llave de los campos cifrados (docs/10 §3): cambia una variable de deploy/backend.env sin tocar las demás.
+set_env() {
+  local tmp
+  tmp="$(mktemp)"
+  grep -v "^$1=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+}
+env_value() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- ; }
+
+# Si no hay FIELD_KEY la crea (los campos se siguen leyendo con APP_KEY y se re-cifran después con «fields_reencrypt»).
+ensure_field_key() {
+  if [ -z "$(env_value FIELD_KEY)" ]; then
+    set_env FIELD_KEY "base64:$(openssl rand -base64 32)"
+    grep -qE '^FIELD_PREVIOUS_KEYS=' "$ENV_FILE" || set_env FIELD_PREVIOUS_KEYS ""
+    echo ">> Se creó FIELD_KEY (llave de los campos cifrados) en $ENV_FILE."
+    echo "   Guárdala también fuera del servidor, junto a BACKUP_KEY: sin ella no se leen esos campos."
+  fi
+}
+
+fields_reencrypt() {
+  "${DC[@]}" exec -T -u www-data api php artisan escudo:fields-reencrypt
+}
+
 # Respaldo continuo de la base principal (pgBackRest, docs/10 §8 y docs/15 §9). La configuración va en las variables
 # PGBACKREST_* del servicio pg-main (compose.prod.yml), así que cada comando de aquí corre dentro de ese contenedor.
 PGBR=("${DC[@]}" exec -T -u postgres pg-main pgbackrest)
@@ -257,6 +283,7 @@ case "${1:-}" in
       fi
     fi
     git pull --ff-only
+    ensure_field_key
     "${DC[@]}" build
     "${DC[@]}" up -d --remove-orphans
     # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
@@ -265,6 +292,8 @@ case "${1:-}" in
     main_roles
     migrate_medical
     pitr_setup
+    # Lo que aún esté cifrado con otra llave pasa a FIELD_KEY por la cola (si no hay nada pendiente, no hace nada).
+    fields_reencrypt
     # Tras reiniciar los contenedores, ninguna tarea programada (p. ej. la copia diaria) queda trabada por un bloqueo viejo.
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
     # Vigilante del programador en el cron del servidor (una sola vez; si ya está, no se duplica).
@@ -289,6 +318,19 @@ case "${1:-}" in
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.
     "${DC[@]}" exec -T -u www-data api php artisan escudo:backup:restore-test "${@:2}"
     ;;
+  field-key-rotate)
+    # docs/10 §3: la llave actual pasa a FIELD_PREVIOUS_KEYS, se crea una nueva, se reinician la API, la cola y el
+    # programador con ella y se re-cifra todo. Cuando «artisan escudo:fields-reencrypt --dry-run» muestre 0 pendientes
+    # (salvo filas inalterables), la anterior se puede quitar de FIELD_PREVIOUS_KEYS.
+    "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=main
+    OLD="$(env_value FIELD_KEY)"; PREV="$(env_value FIELD_PREVIOUS_KEYS)"
+    [ -n "$OLD" ] || { echo "No hay FIELD_KEY: corre primero ./deploy/escudo.sh update" >&2; exit 1; }
+    set_env FIELD_PREVIOUS_KEYS "$OLD${PREV:+,$PREV}"
+    set_env FIELD_KEY "base64:$(openssl rand -base64 32)"
+    "${DC[@]}" up -d --force-recreate api worker scheduler
+    fields_reencrypt
+    echo ">> Nueva FIELD_KEY puesta. Guárdala fuera del servidor (la anterior quedó en FIELD_PREVIOUS_KEYS)."
+    ;;
   pitr-backup) pitr_backup ;;
   pitr-info)   "${PGBR[@]}" info ;;
   pitr-test)   pitr_test ;;
@@ -303,5 +345,5 @@ case "${1:-}" in
       publish_domain "$D" || echo "Aún no se pudo publicar $D (¿el CNAME ya apunta a este servidor?). Se reintenta en la próxima vuelta."
     done
     ;;
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
 esac

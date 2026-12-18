@@ -2,6 +2,7 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Providers;
 use App\Modules\ACT\ReportPointController;
@@ -11,7 +12,6 @@ use App\Modules\SUS\Services\AccountsService;
 use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -330,7 +330,7 @@ final class AlertDelivery
             $r = $db->selectOne('select r.vote_token_enc, r.has_voted, e.title from election_roll r join elections e on e.id = r.election_id where r.id = ?', [$n->subject_id]);
             $token = null;
             try {
-                $token = $r && ! $r->has_voted && $r->vote_token_enc ? Crypt::decryptString($r->vote_token_enc) : null;
+                $token = $r && ! $r->has_voted && $r->vote_token_enc ? FieldCipher::decrypt($r->vote_token_enc) : null;
             } catch (Throwable) {
                 $token = null;
             }
@@ -381,7 +381,7 @@ final class AlertDelivery
             return null;
         }
         try {
-            $phone = Crypt::decryptString($w->phone_e164);
+            $phone = FieldCipher::decrypt($w->phone_e164);
         } catch (Throwable) {
             $phone = $w->phone_e164;   // dato antiguo sin cifrar
         }

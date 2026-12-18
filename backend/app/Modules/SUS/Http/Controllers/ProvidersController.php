@@ -8,6 +8,7 @@ use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\NotFoundException;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\EmailSuppressions;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
 use App\Modules\NOT\WhatsAppCloud;
@@ -16,7 +17,6 @@ use App\Modules\SUS\Services\RemoteBackupStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
@@ -85,7 +85,7 @@ class ProvidersController extends Controller
         }
         DB::connection('platform')->update(
             'update platform_providers set provider = ?, mode = ?, settings = ?::jsonb, secret_enc = ?, secret_hint = ?, updated_at = now(), updated_by = ? where code = ?',
-            [$d['provider'] ?? null, $d['mode'], json_encode((object) $settings), $secrets ? Crypt::encryptString(json_encode($secrets)) : null,
+            [$d['provider'] ?? null, $d['mode'], json_encode((object) $settings), $secrets ? FieldCipher::encrypt(json_encode($secrets)) : null,
                 $secrets ? implode(',', array_keys($secrets)) : null, $request->user()->id, $code]
         );
         if ($code === 'email') {

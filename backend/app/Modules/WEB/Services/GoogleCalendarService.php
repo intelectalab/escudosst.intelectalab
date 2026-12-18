@@ -2,14 +2,16 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Google Calendar para la agenda de demos (RN-WEB-74). Cada anfitrión conecta su cuenta por OAuth; el token se guarda
@@ -43,7 +45,7 @@ class GoogleCalendarService
     /** Enlace para que el anfitrión autorice su calendario. El estado va cifrado y vence en 15 minutos. */
     public function authUrl(string $hostId, string $userId): string
     {
-        $state = Crypt::encryptString(json_encode(['h' => $hostId, 'u' => $userId, 'x' => time() + 900]));
+        $state = FieldCipher::encrypt(json_encode(['h' => $hostId, 'u' => $userId, 'x' => time() + 900]));
 
         return self::AUTH.'?'.http_build_query([
             'client_id' => Providers::value('google', 'client_id', config('escudo.google.client_id')), 'redirect_uri' => config('escudo.google.redirect_uri'), 'response_type' => 'code',
@@ -54,7 +56,7 @@ class GoogleCalendarService
     /** Devuelve el host conectado o lanza una excepción con un mensaje para mostrar. */
     public function handleCallback(string $code, string $state): string
     {
-        $s = json_decode(Crypt::decryptString($state), true);
+        $s = json_decode(FieldCipher::decrypt($state), true);
         if (! is_array($s) || ($s['x'] ?? 0) < time()) {
             throw new \RuntimeException('El enlace para conectar venció. Vuelve a intentarlo desde el panel.');
         }
@@ -72,7 +74,7 @@ class GoogleCalendarService
             $db->delete('delete from demo_calendar_tokens where host_id = ?', [$hostId]);
             $db->insert(
                 "insert into demo_calendar_tokens (host_id, provider, account_email, refresh_token_encrypted, access_token_encrypted, access_expires_at) values (?, 'google', ?, ?, ?, now() + make_interval(secs => ?))",
-                [$hostId, $email, Crypt::encryptString($r->json('refresh_token')), Crypt::encryptString((string) $r->json('access_token')), max(60, (int) $r->json('expires_in', 3600) - 60)]
+                [$hostId, $email, FieldCipher::encrypt($r->json('refresh_token')), FieldCipher::encrypt((string) $r->json('access_token')), max(60, (int) $r->json('expires_in', 3600) - 60)]
             );
             $db->update("update demo_hosts set calendar_provider = 'google', calendar_secret_ref = ?, updated_by = ?, updated_at = now() where id = ?", ['db://demo-calendar/'.$hostId, $s['u'], $hostId]);
         });
@@ -85,7 +87,7 @@ class GoogleCalendarService
         $t = $this->db()->selectOne('select refresh_token_encrypted from demo_calendar_tokens where host_id = ?', [$hostId]);
         if ($t) {
             try {
-                Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/revoke', ['token' => Crypt::decryptString($t->refresh_token_encrypted)]);
+                Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/revoke', ['token' => FieldCipher::decrypt($t->refresh_token_encrypted)]);
             } catch (\Throwable) {
                 // si Google no responde, igual se borra el token aquí
             }
@@ -109,11 +111,11 @@ class GoogleCalendarService
             return null;
         }
         if ($t->access_token_encrypted && $t->access_expires_at && Carbon::parse($t->access_expires_at)->isFuture()) {
-            return Crypt::decryptString($t->access_token_encrypted);
+            return FieldCipher::decrypt($t->access_token_encrypted);
         }
         $r = Http::asForm()->timeout(15)->post(self::TOKEN, [
             'client_id' => Providers::value('google', 'client_id', config('escudo.google.client_id')), 'client_secret' => Providers::value('google', 'client_secret', config('escudo.google.client_secret')),
-            'refresh_token' => Crypt::decryptString($t->refresh_token_encrypted), 'grant_type' => 'refresh_token',
+            'refresh_token' => FieldCipher::decrypt($t->refresh_token_encrypted), 'grant_type' => 'refresh_token',
         ]);
         if (! $r->successful()) {
             $this->fail($hostId, self::REFRESH_FAILED);
@@ -125,7 +127,7 @@ class GoogleCalendarService
         }
         $this->db()->update(
             'update demo_calendar_tokens set access_token_encrypted = ?, access_expires_at = now() + make_interval(secs => ?), last_error = null, updated_at = now() where host_id = ?',
-            [Crypt::encryptString((string) $r->json('access_token')), max(60, (int) $r->json('expires_in', 3600) - 60), $hostId]
+            [FieldCipher::encrypt((string) $r->json('access_token')), max(60, (int) $r->json('expires_in', 3600) - 60), $hostId]
         );
 
         return (string) $r->json('access_token');
@@ -140,7 +142,7 @@ class GoogleCalendarService
             $to = array_filter(array_unique([$h?->email, ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null)]));
             $site = rtrim((string) config('escudo.frontend_url'), '/');
             foreach ($to as $email) {
-                \Illuminate\Support\Facades\Mail::to($email)->send(new \App\Modules\WEB\Mail\SiteRequestMail(
+                Mail::to($email)->send(new SiteRequestMail(
                     $email === $h?->email ? (explode(' ', trim((string) $h->display_name))[0] ?: 'Hola') : 'equipo',
                     'Se desconectó el calendario de Google',
                     'Google ya no acepta el permiso del calendario. Mientras no se vuelva a conectar, las demos no se guardan en el calendario ni se crea el enlace de Meet.',

@@ -5,8 +5,8 @@
 // sin duplicar y trae las notas. Tras varias fallas seguidas la conexión pasa a «error» y se avisa. Http::fake: nada sale.
 
 use App\Core\Auth\Permissions;
+use App\Core\Support\FieldCipher;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -64,7 +64,7 @@ it('guarda la conexión sin devolver el token y la prueba con core_webservice_ge
     expect($r->json('data.connection.token_set'))->toBe('configurado · termina en 4321')->and(json_encode($r->json()))->not->toContain('tokenmoodle-secreto')
         ->and($r->json('data.connection.base_url'))->toBe('https://moodle.example.com');
     $row = DB::selectOne('select token_enc, credentials_secret_ref from lms_connections where company_id = ?', [HUAYLAS_ID]);
-    expect(Crypt::decryptString($row->token_enc))->toBe('tokenmoodle-secreto-4321')->and($row->credentials_secret_ref)->toStartWith('app-encrypted://');
+    expect(FieldCipher::decrypt($row->token_enc))->toBe('tokenmoodle-secreto-4321')->and($row->credentials_secret_ref)->toStartWith('app-encrypted://');
 
     $t = $this->postJson('/api/v1/aul/admin/moodle/test', [], $h)->assertOk()->json('data');
     expect($t['ok'])->toBeTrue()->and($t['message'])->toContain('Moodle Huaylas')->and($t['missing'])->toBe([]);

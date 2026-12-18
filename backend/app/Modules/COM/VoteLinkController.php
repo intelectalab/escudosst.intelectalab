@@ -4,13 +4,14 @@ namespace App\Modules\COM;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\NOT\AlertDelivery;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -49,7 +50,7 @@ class VoteLinkController extends Controller
             $token = null;
             if ($r->vote_token_enc) {
                 try {
-                    $token = Crypt::decryptString($r->vote_token_enc);
+                    $token = FieldCipher::decrypt($r->vote_token_enc);
                 } catch (\Throwable) {
                     $token = null;
                 }
@@ -99,13 +100,13 @@ class VoteLinkController extends Controller
                 }
                 $token = $this->newToken();
                 DB::update("update election_roll set vote_token_hash = decode(?, 'hex'), vote_token_enc = ?, vote_token_issued_at = now(), updated_at = now(), updated_by = ? where id = ?",
-                    [hash('sha256', $token), Crypt::encryptString($token), (string) auth()->id(), $r->id]);
+                    [hash('sha256', $token), FieldCipher::encrypt($token), (string) auth()->id(), $r->id]);
                 $issued++;
                 $issuedIds[] = $r->id;
             }
         });
         // Con WhatsApp en vivo, el enlace personal también llega por WhatsApp a quien lo aceptó (M-COM §10).
-        \App\Modules\NOT\AlertDelivery::queueVoteLinks($this->company(), $issuedIds);
+        AlertDelivery::queueVoteLinks($this->company(), $issuedIds);
         $this->accounts->audit((string) auth()->id(), 'election_vote_credentials_issued', 'elections', $id, ['issued' => $issued, 'reissue' => (bool) $ids]);
 
         return response()->json(['data' => ['issued' => $issued]], 201);

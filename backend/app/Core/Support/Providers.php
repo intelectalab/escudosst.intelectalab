@@ -2,7 +2,6 @@
 
 namespace App\Core\Support;
 
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -173,7 +172,7 @@ final class Providers
         $secrets = [];
         if ($r?->secret_enc) {
             try {
-                $secrets = json_decode(Crypt::decryptString($r->secret_enc), true) ?: [];
+                $secrets = json_decode(FieldCipher::decrypt($r->secret_enc), true) ?: [];
             } catch (\Throwable) {
                 $secrets = [];
             }

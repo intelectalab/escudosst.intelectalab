@@ -5,13 +5,13 @@ namespace App\Modules\AUL;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -410,7 +410,7 @@ class VtaCatalogController extends Controller
             "insert into external_learners (company_id, document_type, document_number, document_number_hash, document_last4, first_name, last_name, email,
                 data_consent_at, consent_text_version, marketing_consent, marketing_consent_at, source)
              values (?, ?, ?, decode(?, 'hex'), ?, ?, ?, ?, now(), 'v1', ?, case when ? then now() end, 'purchase') returning id",
-            [$companyId, $d['document_type'], Crypt::encryptString(strtoupper($d['document_number'])), $hash, substr($d['document_number'], -4),
+            [$companyId, $d['document_type'], FieldCipher::encrypt(strtoupper($d['document_number'])), $hash, substr($d['document_number'], -4),
                 $d['first_name'], $d['last_name'], mb_strtolower($d['email']), $marketing ? 'true' : 'false', $marketing ? 'true' : 'false']
         )->id;
     }

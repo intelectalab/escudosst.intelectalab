@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\API\Webhooks;
@@ -17,7 +18,6 @@ use App\Modules\PSE\SectorPacks;
 use App\Modules\REC\Rules\RecordRules;
 use App\Modules\SUS\Services\PlanLimits;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -94,7 +94,7 @@ final class RecordsService
     /** Cifrado de los campos [CIFRADO EN APLICACIÓN]: el mismo para el motor de registros y las altas directas (QR, WhatsApp). */
     public static function encryptValue(string $v): string
     {
-        return Crypt::encryptString($v);
+        return FieldCipher::encrypt($v);
     }
 
     /** Descifra un campo cifrado; null si no se puede (valor dañado o con otra clave). */
@@ -104,7 +104,7 @@ final class RecordsService
             return null;
         }
         try {
-            return Crypt::decryptString($v);
+            return FieldCipher::decrypt($v);
         } catch (\Throwable) {
             return null;
         }

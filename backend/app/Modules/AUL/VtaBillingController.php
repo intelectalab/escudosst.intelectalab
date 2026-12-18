@@ -5,6 +5,7 @@ namespace App\Modules\AUL;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -13,7 +14,6 @@ use App\Modules\AUL\Invoicing\Invoicing;
 use App\Modules\AUL\Payments\Gateways;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -109,7 +109,7 @@ class VtaBillingController extends Controller
         }
         $me = (string) auth()->id();
         $methods = '{'.implode(',', $d['allowed_methods'] ?? ['card']).'}';
-        $enc = $secrets ? Crypt::encryptString(json_encode($secrets)) : null;
+        $enc = $secrets ? FieldCipher::encrypt(json_encode($secrets)) : null;
         $id = DB::transaction(function () use ($cur, $d, $active, $methods, $enc, $me, $fake) {
             if ($active) {
                 DB::update('update payment_gateways set is_active = false, is_default = false, updated_at = now() where is_active and deleted_at is null and id is distinct from ?', [$cur?->id]);
@@ -204,7 +204,7 @@ class VtaBillingController extends Controller
             'token' => ['nullable', 'string', 'max:300'],
         ], ['api_url.regex' => 'La ruta empieza con https:// (la copias de tu cuenta de Nubefact › API).']);
         $old = DB::selectOne('select token_enc from einvoice_accounts');
-        $token = trim((string) ($d['token'] ?? '')) !== '' ? Crypt::encryptString(trim($d['token'])) : ($old->token_enc ?? null);
+        $token = trim((string) ($d['token'] ?? '')) !== '' ? FieldCipher::encrypt(trim($d['token'])) : ($old->token_enc ?? null);
         DB::statement("insert into einvoice_accounts (company_id, provider, api_url, token_enc, updated_by) values (?, 'nubefact', ?, ?, ?)
                        on conflict (company_id) do update set api_url = excluded.api_url, token_enc = excluded.token_enc, updated_by = excluded.updated_by, updated_at = now()",
             [app(CompanyContext::class)->companyId, ($d['api_url'] ?? '') !== '' ? $d['api_url'] : null, $token, (string) auth()->id()]);
@@ -501,7 +501,7 @@ class VtaBillingController extends Controller
             "insert into sales_documents (company_id, order_id, document_type, series, number, issue_date, customer_document_type, customer_document_number, customer_name, customer_address,
                 taxable_amount, igv_amount, total, provider, status, created_by, updated_by)
              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'pending', ?, ?) returning *",
-            [$o->company_id, $o->id, $type, $series, $d['number'], $d['issue_date'], $ct, Crypt::encryptString(strtoupper($cn)), $name, $type === 'invoice' ? $o->buyer_fiscal_address : null,
+            [$o->company_id, $o->id, $type, $series, $d['number'], $d['issue_date'], $ct, FieldCipher::encrypt(strtoupper($cn)), $name, $type === 'invoice' ? $o->buyer_fiscal_address : null,
                 $o->subtotal, $o->igv_total, $o->total, $me, $me]);
     }
 

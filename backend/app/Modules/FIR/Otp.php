@@ -3,9 +3,11 @@
 namespace App\Modules\FIR;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\NOT\WhatsAppCloud;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
@@ -39,7 +41,7 @@ final class Otp
         Cache::put($key.':sent', 1, now()->addMinute());
         if ($channel === 'email') {
             $u = DB::selectOne('select full_name, email from users where id = ?', [$userId]);
-            Mail::to($u->email)->send(new \App\Modules\WEB\Mail\SiteRequestMail(explode(' ', (string) $u->full_name)[0] ?: 'Hola',
+            Mail::to($u->email)->send(new SiteRequestMail(explode(' ', (string) $u->full_name)[0] ?: 'Hola',
                 'Tu código para '.$purpose.': '.$code, "Usa este código para {$purpose} en EscudoSST. Vale {$minutes} minutos. Si no lo pediste, ignora este correo.",
                 [['Código', $code]]));
             $sentTo = preg_replace('/(?<=.).(?=[^@]*@)/', '•', (string) $u->email);
@@ -51,7 +53,7 @@ final class Otp
     /** Celular de WhatsApp del usuario: el del trabajador vinculado en esta empresa, si aceptó el canal y no lo desactivó. */
     private static function whatsappPhone(string $userId): ?string
     {
-        $company = app()->bound(\App\Core\Tenancy\CompanyContext::class) ? app(\App\Core\Tenancy\CompanyContext::class)->companyId : null;
+        $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
         if (! $company || DB::selectOne("select 1 as ok from user_notification_prefs where company_id = ? and user_id = ? and channel = 'whatsapp' and not enabled
                 and deleted_at is null and event_category in ('*', 'fir')", [$company, $userId])) {
             return null;
@@ -65,7 +67,7 @@ final class Otp
             return null;
         }
         try {
-            $phone = Crypt::decryptString($w->phone_e164);
+            $phone = FieldCipher::decrypt($w->phone_e164);
         } catch (\Throwable) {
             $phone = $w->phone_e164;
         }

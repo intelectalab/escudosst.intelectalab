@@ -2,11 +2,11 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -95,7 +95,7 @@ class PrefsController extends Controller
             return ['verified' => false, 'last4' => null];
         }
         try {
-            $phone = Crypt::decryptString($w->phone_e164);
+            $phone = FieldCipher::decrypt($w->phone_e164);
         } catch (\Throwable) {
             $phone = $w->phone_e164;
         }

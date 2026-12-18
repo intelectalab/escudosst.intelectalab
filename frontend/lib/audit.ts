@@ -26,6 +26,8 @@ export const AUDIT_ACTIONS: Record<string, { label: string; icon: string; tone: 
   account_created: { label: "Cuenta creada", icon: "building", tone: "ok" },
   retention_purged: { label: "Purga diaria de datos vencidos", icon: "history", tone: "na" },
   lead_retention_anonymized: { label: "Contactos de la web anonimizados por plazo", icon: "history", tone: "na" },
+  files_retention: { label: "Conservación de archivos de registros (diaria)", icon: "history", tone: "na" },
+  fields_reencrypted: { label: "Campos cifrados pasados a la llave nueva", icon: "history", tone: "na" },
   payment_registered: { label: "Pago registrado", icon: "check", tone: "ok" },
   subscription_suspended: { label: "Suscripción suspendida", icon: "pause", tone: "bad" },
   subscription_blocked: { label: "Bloqueada por falta de pago", icon: "lock", tone: "bad" },

@@ -3,11 +3,11 @@
 namespace App\Modules\USR\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\DbContext;
 use App\Models\User;
 use App\Modules\USR\Mail\MfaCodeMail;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -176,8 +176,8 @@ class MfaService
 
         DbContext::setUser($user->id);
         DB::update('update users set mfa_secret = ?, mfa_recovery_codes = ?, mfa_enabled = true where id = ?', [
-            Crypt::encryptString($secret),
-            Crypt::encryptString(json_encode(array_map($this->hashCode(...), $codes))),
+            FieldCipher::encrypt($secret),
+            FieldCipher::encrypt(json_encode(array_map($this->hashCode(...), $codes))),
             $user->id,
         ]);
 
@@ -191,7 +191,7 @@ class MfaService
 
         DbContext::setUser($user->id);
         DB::update('update users set mfa_recovery_codes = ? where id = ?', [
-            Crypt::encryptString(json_encode(array_map($this->hashCode(...), $codes))),
+            FieldCipher::encrypt(json_encode(array_map($this->hashCode(...), $codes))),
             $user->id,
         ]);
 
@@ -253,7 +253,7 @@ class MfaService
         $remaining = array_values(array_filter($hashes, fn ($h) => ! hash_equals($h, $hash)));
         DbContext::setUser($user->id);
         DB::update('update users set mfa_recovery_codes = ? where id = ?', [
-            Crypt::encryptString(json_encode($remaining)), $user->id,
+            FieldCipher::encrypt(json_encode($remaining)), $user->id,
         ]);
 
         return true;
@@ -265,7 +265,7 @@ class MfaService
     {
         $raw = DB::selectOne('select mfa_secret from users where id = ?', [$user->id])?->mfa_secret;
 
-        return $raw ? Crypt::decryptString($raw) : null;
+        return $raw ? FieldCipher::decrypt($raw) : null;
     }
 
     /** @return list<string> */
@@ -273,7 +273,7 @@ class MfaService
     {
         $raw = DB::selectOne('select mfa_recovery_codes from users where id = ?', [$user->id])?->mfa_recovery_codes;
 
-        return $raw ? json_decode(Crypt::decryptString($raw), true) : [];
+        return $raw ? json_decode(FieldCipher::decrypt($raw), true) : [];
     }
 
     /** @return list<string> Formato XXXX-XXXX, sin caracteres que se confunden (0/O, 1/I). */

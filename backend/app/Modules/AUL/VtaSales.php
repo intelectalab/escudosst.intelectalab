@@ -3,10 +3,13 @@
 namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
-use Illuminate\Support\Facades\Crypt;
+use App\Modules\USR\Services\AccountSecurityService;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Reglas compartidas de la venta de cursos (M-VTA), dentro del contexto de la empresa vendedora:
@@ -23,7 +26,6 @@ final class VtaSales
 
     /** Pedidos cobrados: pagados, entregados o con reembolso. */
     public const SOLD = ['paid', 'fulfilled', 'partially_refunded', 'refunded'];
-
 
     /** @return array{coupon_id: ?string, discount: float} */
     public static function coupon(?string $code, object $offer, float $gross, string $email, ?string $document): array
@@ -97,7 +99,7 @@ final class VtaSales
             "insert into external_learners (company_id, document_type, document_number, document_number_hash, document_last4, first_name, last_name, email,
                 buyer_company_ruc, buyer_company_name, data_consent_at, consent_text_version, source, created_by, updated_by)
              values (?, ?, ?, decode(?, 'hex'), ?, ?, ?, ?, ?, ?, now(), 'v1', ?, ?, ?) returning id",
-            [$company, in_array($d['document_type'] ?? 'DNI', ['DNI', 'CE', 'PTP', 'PASSPORT'], true) ? ($d['document_type'] ?? 'DNI') : 'OTHER', Crypt::encryptString($doc),
+            [$company, in_array($d['document_type'] ?? 'DNI', ['DNI', 'CE', 'PTP', 'PASSPORT'], true) ? ($d['document_type'] ?? 'DNI') : 'OTHER', FieldCipher::encrypt($doc),
                 $hash, substr($doc, -4), $d['first_name'], $d['last_name'], mb_strtolower((string) $d['email']), $buyerRuc, $buyerName,
                 $buyerRuc ? 'license' : 'purchase', $actor, $actor]
         )->id;
@@ -128,7 +130,7 @@ final class VtaSales
      *  - cupos active → expired al pasar su fecha límite de asignación;
      *  - asignación de cupo assigned → started → completed según la matrícula que generó.
      */
-    public static function expire(\Illuminate\Database\ConnectionInterface $db): int
+    public static function expire(ConnectionInterface $db): int
     {
         $n = $db->update("update orders set status = 'expired', updated_at = now() where status = 'pending_payment' and expires_at is not null and expires_at <= now() and deleted_at is null");
         self::closeOffers($db);
@@ -139,7 +141,7 @@ final class VtaSales
     }
 
     /** Oferta published o paused → closed al vencer sale_ends_at o agotarse el aforo (M-VTA §9). */
-    public static function closeOffers(\Illuminate\Database\ConnectionInterface $db, ?string $offerId = null): int
+    public static function closeOffers(ConnectionInterface $db, ?string $offerId = null): int
     {
         return $db->update("update course_offers set status = 'closed', updated_at = now()
                              where status in ('published', 'paused') and deleted_at is null and (?::uuid is null or id = ?::uuid)
@@ -150,7 +152,7 @@ final class VtaSales
      * Asignación de cupo assigned → started (el asignado inició el curso) → completed (lo terminó), según su matrícula
      * (M-VTA §9). Una asignación liberada no cambia.
      */
-    public static function syncAssignments(\Illuminate\Database\ConnectionInterface $db, ?string $licenseId = null): int
+    public static function syncAssignments(ConnectionInterface $db, ?string $licenseId = null): int
     {
         $n = $db->update("update license_assignments a set status = 'completed', updated_at = now() from course_enrollments e
                            where e.id = a.enrollment_id and a.status in ('assigned', 'started') and a.deleted_at is null and e.completed_at is not null
@@ -180,6 +182,7 @@ final class VtaSales
      * cupón (RN-VTA-11), suma lo vendido a la oferta y crea la matrícula (persona) o los cupos (empresa). Con $tolerant
      * (pago en línea) una línea que no se puede entregar no deshace el pago: el pedido queda pagado y el aviso «Pago
      * confirmado sin matrícula creada» lo detecta.
+     *
      * @return list<array<string, mixed>>
      */
     public static function deliver(object $order, ?string $actor, bool $tolerant = false): array
@@ -193,7 +196,7 @@ final class VtaSales
             $one = function () use ($order, $it, $actor) {
                 DB::update('update course_offers set seats_sold = seats_sold + ? where id = ?', [$it->quantity, $it->course_offer_id]);
                 if ($it->item_type === 'license') {
-                    $code = 'LIC-'.strtoupper(\Illuminate\Support\Str::random(8));
+                    $code = 'LIC-'.strtoupper(Str::random(8));
                     $lic = DB::selectOne(
                         "insert into course_licenses (company_id, order_item_id, course_id, course_offer_id, buyer_ruc, buyer_legal_name, buyer_contact_email, license_code, seats_purchased,
                             access_days, expires_at, status, created_by, updated_by)
@@ -215,6 +218,7 @@ final class VtaSales
             };
             if (! $tolerant) {
                 $out[] = $one();
+
                 continue;
             }
             try {
@@ -235,6 +239,7 @@ final class VtaSales
     /**
      * Después de pagarse el pedido: avisos de matrícula y de pedido pagado, cuenta del portal y comprobante de la empresa
      * vendedora (RN-VTA-17). Nada de esto interrumpe el pago.
+     *
      * @return array{document: ?object, note: ?string}
      */
     public static function afterPaid(object $order): array
@@ -345,7 +350,7 @@ final class VtaSales
             DB::insert("insert into memberships (company_id, user_id, role_id, status, invited_at, accepted_at) values (?, ?, ?, 'active', now(), now())", [$company, $id, $role]);
         }
         $companyName = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? 'EscudoSST';
-        app(\App\Modules\USR\Services\AccountSecurityService::class)->inviteLearner($id, $companyName);
+        app(AccountSecurityService::class)->inviteLearner($id, $companyName);
 
         return $id;
     }

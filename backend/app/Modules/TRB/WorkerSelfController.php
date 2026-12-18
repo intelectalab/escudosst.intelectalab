@@ -4,6 +4,7 @@ namespace App\Modules\TRB;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -21,7 +22,6 @@ use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -109,7 +109,7 @@ class WorkerSelfController extends Controller
                 $v = '+'.(strlen($digits) === 9 && $digits[0] === '9' ? '51'.$digits : $digits);
             }
             $sets[] = "{$col} = ?";
-            $bind[] = $v === '' ? null : Crypt::encryptString($v);
+            $bind[] = $v === '' ? null : FieldCipher::encrypt($v);
         }
         if ($sets) {
             DB::update('update workers set '.implode(', ', $sets).', updated_by = ? where id = ?', [...$bind, (string) auth()->id(), $w->id]);

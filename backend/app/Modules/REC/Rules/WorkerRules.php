@@ -2,12 +2,12 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\API\Webhooks;
 use App\Modules\EMO\ExitExam;
 use App\Modules\VUL\MinorGuard;
 use App\Modules\VUL\VulController;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -214,7 +214,7 @@ class WorkerRules extends RecordRules
     private function currentDocument(object $current): ?string
     {
         try {
-            return $current->document_number ? Crypt::decryptString($current->document_number) : null;
+            return $current->document_number ? FieldCipher::decrypt($current->document_number) : null;
         } catch (\Throwable) {
             return null;
         }

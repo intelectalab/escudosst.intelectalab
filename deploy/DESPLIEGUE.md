@@ -115,6 +115,23 @@ Pruebas de restauración». Sale con error si alguna prueba falla.
   `BACKUP_RESTORE_DB_HOST` y `BACKUP_RESTORE_DB_PORT` (ese servidor debe tener los mismos roles `escudo_*`).
 - La restauración temporal ocupa disco y CPU unos minutos: el horario por defecto es de madrugada.
 
+## Llave de los campos cifrados
+
+Los campos sensibles de la base principal (número de documento, celular y contacto de emergencia del trabajador, datos
+de contacto de contratistas y de reportantes, secretos del doble factor, tokens y secretos de proveedores) se cifran con
+AES-256-GCM y una llave propia, `FIELD_KEY`, distinta de `APP_KEY` (docs/10 §2 y §3).
+
+- Si `FIELD_KEY` está vacía, `./deploy/escudo.sh update` la crea en `deploy/backend.env` y avisa. **Hay que guardarla
+  fuera del servidor junto a `BACKUP_KEY`**: sin ella no se leen esos campos, tampoco en una copia restaurada.
+- Lo que estaba cifrado antes con `APP_KEY` se sigue leyendo; `update` lo pasa a `FIELD_KEY` por la cola
+  (`artisan escudo:fields-reencrypt`). `artisan escudo:fields-reencrypt --dry-run` muestra cada columna cifrada y cuántos
+  valores faltan. Las filas inalterables por diseño (por ejemplo, un consentimiento firmado) conservan su cifrado y se
+  siguen leyendo.
+- **Rotar la llave:** `./deploy/escudo.sh field-key-rotate` hace una copia, pasa la llave actual a `FIELD_PREVIOUS_KEYS`,
+  crea otra, reinicia la API, la cola y el programador y re-cifra todo. Cuando `--dry-run` muestre 0 pendientes (salvo
+  filas inalterables), la anterior se puede quitar de `FIELD_PREVIOUS_KEYS`; si quedan filas inalterables cifradas con
+  ella, se deja.
+
 ## Respaldo continuo de la base principal (volver a cualquier minuto)
 
 Además de la copia lógica diaria, la base principal tiene una copia física con WAL continuo hecha por **pgBackRest**,

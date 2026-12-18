@@ -2,7 +2,7 @@
 
 namespace App\Modules\REC\Rules;
 
-use Illuminate\Support\Facades\Crypt;
+use App\Core\Support\FieldCipher;
 use Illuminate\Support\Str;
 
 /**
@@ -70,7 +70,7 @@ class ApiRules extends RecordRules
             }
             if ($op === 'create') {
                 $secret = self::newWebhookSecret();
-                $extra['secret'] = ['?', [Crypt::encryptString($secret)]];
+                $extra['secret'] = ['?', [FieldCipher::encrypt($secret)]];
                 $values['event_codes'] ??= [];
                 self::$fresh = $secret;
             }
