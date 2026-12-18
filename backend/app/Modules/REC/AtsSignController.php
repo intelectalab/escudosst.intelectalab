@@ -4,9 +4,9 @@ namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
-use App\Modules\FIR\AssistedSignature;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +71,7 @@ class AtsSignController
         }
 
         $sig = DB::transaction(function () use ($request, $p) {
-            $sig = AssistedSignature::sign($request, 'ats_participants', $p->id, $p->worker_id, 'worker');
+            $sig = app(SignatureProvider::class)->signAssisted($request, 'ats_participants', $p->id, $p->worker_id, 'worker');
             // RN-ATS-02: si el ATS ya estaba firmado o en ejecución, o ya pasó la hora de inicio, queda como firma tardía.
             DB::update("update ats_participants p set signature_id = ?, signed_at = now(), updated_by = ?, updated_at = now(),
                     late_signature = exists (select 1 from ats_forms f where f.id = p.ats_form_id and (f.status in ('signed_by_team', 'active') or f.started_at < now()))

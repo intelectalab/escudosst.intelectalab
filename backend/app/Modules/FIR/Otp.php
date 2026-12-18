@@ -2,6 +2,8 @@
 
 namespace App\Modules\FIR;
 
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
@@ -9,7 +11,6 @@ use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Código de un solo uso (M-FIR, método OTP «por correo/WhatsApp», §7.3): 6 dígitos, vale fir_otp_minutes (10 min), se guarda
@@ -30,7 +31,7 @@ final class Otp
         $minutes = max(3, (int) config('escudo.fir_otp_minutes', 10));
         $channel = 'email';
         $sentTo = null;
-        $wa = new WhatsAppCloud;
+        $wa = app(MessagingChannel::class);
         if ($wa->ready() && ($tpl = $wa->template('otp')) && ($phone = self::whatsappPhone($userId))) {
             if ($wa->sendTemplate($phone, $tpl, [$code])['ok']) {
                 $channel = 'whatsapp';
@@ -41,7 +42,7 @@ final class Otp
         Cache::put($key.':sent', 1, now()->addMinute());
         if ($channel === 'email') {
             $u = DB::selectOne('select full_name, email from users where id = ?', [$userId]);
-            Mail::to($u->email)->send(new SiteRequestMail(explode(' ', (string) $u->full_name)[0] ?: 'Hola',
+            app(MailChannel::class)->send($u->email, new SiteRequestMail(explode(' ', (string) $u->full_name)[0] ?: 'Hola',
                 'Tu código para '.$purpose.': '.$code, "Usa este código para {$purpose} en EscudoSST. Vale {$minutes} minutos. Si no lo pediste, ignora este correo.",
                 [['Código', $code]]));
             $sentTo = preg_replace('/(?<=.).(?=[^@]*@)/', '•', (string) $u->email);

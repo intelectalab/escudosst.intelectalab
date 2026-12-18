@@ -2,11 +2,11 @@
 
 namespace App\Modules\IAA;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\NOT\AlertMail;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -61,7 +61,7 @@ final class Usage
             DB::insert("insert into notifications (company_id, event_code, subject_type, recipient_user_id, title, body, link, priority, dedupe_key)
                         values (?, 'iaa.limit_90', 'IAA', ?, ?, ?, '/m/iaa', 'normal', ?)", [$ctx->companyId, $a->id, $title, $body, $key.':'.$a->id]);
             try {
-                Mail::to($a->email)->send(new AlertMail(explode(' ', (string) $a->full_name)[0], $ctx->companyName, $title, $body,
+                app(MailChannel::class)->send($a->email, new AlertMail(explode(' ', (string) $a->full_name)[0], $ctx->companyName, $title, $body,
                     rtrim((string) config('escudo.frontend_url'), '/').'/m/iaa', 'normal'));
             } catch (Throwable) {
                 // el aviso queda en la campana aunque el correo falle

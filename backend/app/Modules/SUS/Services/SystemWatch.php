@@ -2,10 +2,10 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Vigilante del servidor (cada hora): que la copia de seguridad se haga sí o sí y que el disco no se llene sin aviso.
@@ -79,7 +79,7 @@ final class SystemWatch
             $s = json_decode(DB::connection('platform')->selectOne('select public_site_settings() as s')->s, true);
             $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
             if ($to) {
-                Mail::to($to)->send(new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Abrir el panel de Salud', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/salud'));
+                app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Abrir el panel de Salud', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/salud'));
             }
         } catch (\Throwable) {
             // El aviso nunca detiene al vigilante.

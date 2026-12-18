@@ -3,6 +3,7 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Approvers;
 use App\Core\Support\LegalParams;
@@ -230,7 +231,7 @@ class PeopleRules extends RecordRules
         // M-PTR SCR-PTR-04: cada paso aprobado o rechazado queda con la firma electrónica de quien decidió (evidencia en FIR).
         if ($res['table'] === 'permit_approvals' && in_array($values['decision'] ?? null, ['approved', 'rejected'], true) && $current?->decision !== ($values['decision'] ?? null)
             && ! DB::selectOne('select signature_id from permit_approvals where id = ?', [$id])?->signature_id) {
-            [, $sig] = SignatureService::signNow('permit_approvals', $id, 'PTR', 'approver', (string) auth()->id());
+            [, $sig] = app(SignatureProvider::class)->signNow('permit_approvals', $id, 'PTR', 'approver', (string) auth()->id());
             DB::update('update permit_approvals set signature_id = ? where id = ?', [$sig, $id]);
         }
         // M-PTR §10: al aprobar un paso, se avisa a quien tiene el rol del siguiente paso pendiente.

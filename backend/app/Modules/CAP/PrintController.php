@@ -4,6 +4,7 @@ namespace App\Modules\CAP;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
@@ -15,7 +16,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -195,7 +195,7 @@ class PrintController extends Controller
         }
         $f = $extra['photo'];
 
-        return Storage::disk($f->bucket)->response($f->object_key, 'foto', [
+        return app(FileStorage::class)->response($f->bucket, $f->object_key, 'foto', [
             'Content-Type' => $f->mime_type, 'Content-Disposition' => 'inline; filename="foto"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, max-age=600',
         ]);
     }

@@ -2,9 +2,12 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Tenancy\DbContext;
 use App\Models\User;
+use App\Modules\USR\AccountNoticeMail;
 use App\Modules\USR\Http\Resources\UserResource;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,15 +52,15 @@ class SessionIssuer
             $net = str_contains($ip, ':') ? implode(':', array_slice(explode(':', $ip), 0, 4)) : implode('.', array_slice(explode('.', $ip), 0, 3));
             $print = hash('sha256', mb_substr((string) $userAgent, 0, 200).'|'.$net);
             $key = 'usr-devices:'.$user->id;
-            $known = \Illuminate\Support\Facades\Cache::get($key, []);
+            $known = Cache::get($key, []);
             if (! in_array($print, $known, true)) {
                 if ($known !== [] && $user->email) {
-                    \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Modules\USR\AccountNoticeMail(explode(' ', (string) $user->full_name)[0],
+                    app(MailChannel::class)->send($user->email, new AccountNoticeMail(explode(' ', (string) $user->full_name)[0],
                         'Nuevo inicio de sesión en tu cuenta', 'Se inició sesión en tu cuenta de EscudoSST desde un equipo o red que no habías usado, el '
                         .now('America/Lima')->format('d/m/Y \a \l\a\s H:i').'.'));
                 }
                 $known[] = $print;
-                \Illuminate\Support\Facades\Cache::put($key, array_slice($known, -20), now()->addYear());
+                Cache::put($key, array_slice($known, -20), now()->addYear());
             }
         } catch (\Throwable) {
             // El aviso nunca impide iniciar sesión.

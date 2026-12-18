@@ -2,11 +2,11 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Contracts\FileStorage;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PDO;
 use RuntimeException;
@@ -66,7 +66,7 @@ class BackupRestoreTestService
             }
             $this->db()->update('update backup_restore_tests set backup_run_id = ? where id = ?', [$run->id, $id]);
 
-            $in = Storage::disk($run->disk)->readStream($run->path);
+            $in = app(FileStorage::class)->readStream($run->disk, $run->path);
             if (! is_resource($in)) {
                 throw new RuntimeException('No se encontró el archivo de la copia en el almacenamiento.');
             }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Core\Support\ImageClean;
@@ -115,12 +116,9 @@ class ComplaintsController extends Controller
                 'late' => count(array_filter($body, fn ($r) => $r[$last] === 'No')),
                 'pending' => count(array_filter($body, fn ($r) => $r[$last] === 'Pendiente')),
             ])->render();
-            $pdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-            $pdf->loadHtml($html, 'UTF-8');
-            $pdf->setPaper('A4', 'landscape');
-            $pdf->render();
+            $pdfBytes = app(PdfRenderer::class)->render($html, ['paper' => 'A4', 'orientation' => 'landscape']);
 
-            return response($pdf->output(), 200, ['Content-Type' => 'application/pdf',
+            return response($pdfBytes, 200, ['Content-Type' => 'application/pdf',
                 'Content-Disposition' => 'attachment; filename="libro-de-reclamaciones-'.now('America/Lima')->format('Y-m-d').'.pdf"']);
         }
         if (($data['format'] ?? 'csv') === 'xlsx') {

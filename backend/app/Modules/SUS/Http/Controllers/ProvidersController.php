@@ -6,6 +6,7 @@ use Anthropic\Client;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\NotFoundException;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\EmailSuppressions;
 use App\Core\Support\FieldCipher;
@@ -128,7 +129,7 @@ class ProvidersController extends Controller
     /** @return array{0: bool, 1: string} */
     private function testWhatsApp(array $p, ?string $to): array
     {
-        $wa = new WhatsAppCloud($p);
+        $wa = app(MessagingChannel::class, ['provider' => $p]);
         if (trim((string) $to) === '') {
             return $wa->check();
         }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
@@ -12,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -70,7 +70,7 @@ class SiteAssetsController extends Controller
         $disk = config('escudo.site_assets_disk', 'local');
         $id = (string) Str::uuid7();
         $path = "site/{$kind}-{$id}.{$ext}";
-        Storage::disk($disk)->put($path, file_get_contents($file->getRealPath()));
+        app(FileStorage::class)->put($disk, $path, file_get_contents($file->getRealPath()));
 
         $db = DB::connection('platform');
         $actor = $request->user()->id;
@@ -100,11 +100,11 @@ class SiteAssetsController extends Controller
         // Las autorizaciones y firmas de casos de éxito son privadas: no salen por aquí.
         $a = DB::connection('platform')->selectOne("select disk, path, mime_type from site_assets where id = ? and kind not in ('story_consent', 'story_signature', 'report')
               and not exists (select 1 from resource_items r where r.file_id = site_assets.id and r.is_gated and r.deleted_at is null)", [$id]);
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('El archivo no existe.');
         }
 
-        return Storage::disk($a->disk)->response($a->path, null, [
+        return app(FileStorage::class)->response($a->disk, $a->path, null, [
             'Content-Type' => $a->mime_type,
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\RichText;
 use App\Modules\SUS\Services\AccountsService;
@@ -10,7 +11,6 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -241,7 +241,7 @@ class LegalDocumentsService
             $when = Carbon::parse($v->effective_from)->timezone('America/Lima')->locale('es')->isoFormat('D [de] MMMM [de] YYYY');
             foreach ($users as $u) {
                 try {
-                    Mail::to($u->email)->send(new SiteRequestMail(
+                    app(MailChannel::class)->send($u->email, new SiteRequestMail(
                         explode(' ', trim((string) $u->full_name))[0] ?: 'Hola', "Cambia el documento: {$v->title}",
                         "Publicamos una versión nueva de «{$v->title}». Al entrar al sistema te pediremos que la leas y la aceptes para seguir.",
                         array_values(array_filter([['Versión', $v->version_label], ['Vigente desde', $when], $v->summary_of_changes ? ['Qué cambia', $v->summary_of_changes] : null])),

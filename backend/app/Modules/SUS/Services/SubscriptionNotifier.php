@@ -2,13 +2,13 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Support\SystemPulse;
 use App\Modules\SUS\Mail\SubscriptionNoticeMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -74,7 +74,7 @@ class SubscriptionNotifier
         $url = rtrim(config('escudo.frontend_url'), '/').'/login';
         foreach ($emails as $email => $name) {
             try {
-                Mail::to($email)->send(new SubscriptionNoticeMail($name, $title, $body, $tone, $url));
+                app(MailChannel::class)->send($email, new SubscriptionNoticeMail($name, $title, $body, $tone, $url));
             } catch (Throwable $e) {
                 Log::warning('No se pudo enviar el aviso de suscripción', ['to' => $email, 'kind' => $kind, 'error' => $e->getMessage()]);
                 SystemPulse::mailFailed($e->getMessage());
@@ -100,7 +100,7 @@ class SubscriptionNotifier
             .' y no hay pago registrado. La cuenta pasó a pago pendiente.';
         foreach ($owners as $o) {
             try {
-                Mail::to($o->email)->send(new SubscriptionNoticeMail(explode(' ', (string) $o->full_name)[0], $title, $body, 'warning', $url));
+                app(MailChannel::class)->send($o->email, new SubscriptionNoticeMail(explode(' ', (string) $o->full_name)[0], $title, $body, 'warning', $url));
             } catch (Throwable $e) {
                 Log::warning('No se pudo avisar al dueño el pago vencido', ['to' => $o->email, 'error' => $e->getMessage()]);
                 SystemPulse::mailFailed($e->getMessage());

@@ -4,13 +4,13 @@ namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\FIR\SignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -200,7 +200,7 @@ class FieldReportsController extends Controller
                 return null;
             }
 
-            return 'data:'.$f->mime_type.';base64,'.base64_encode((string) Storage::disk($f->bucket)->get($f->object_key));
+            return 'data:'.$f->mime_type.';base64,'.base64_encode((string) app(FileStorage::class)->get($f->bucket, $f->object_key));
         } catch (\Throwable) {
             return null;
         }

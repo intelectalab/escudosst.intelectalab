@@ -5,6 +5,7 @@ namespace App\Modules\REG;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Watermark;
@@ -21,7 +22,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -181,7 +181,7 @@ class RegistersController extends Controller
         Xlsx::$watermark = Watermark::text((string) (auth()->user()->full_name ?? 'Médico'), 'Confidencial: dato médico');
         $bytes = Xlsx::build('EMO completo', $rows, 4);
         $disk = (string) config('escudo.medical.files_disk', 'local');
-        Storage::disk($disk)->put('medical/'.app(CompanyContext::class)->companyId.'/registros/emo-completo-'.$from.'-'.$to.'-'.now()->format('YmdHis').'.bin',
+        app(FileStorage::class)->put($disk, 'medical/'.app(CompanyContext::class)->companyId.'/registros/emo-completo-'.$from.'-'.$to.'-'.now()->format('YmdHis').'.bin',
             MedicalCipher::encrypter()->encryptString($bytes));
 
         return response($bytes, 200, [

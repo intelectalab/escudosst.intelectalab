@@ -2,13 +2,14 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
 use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\USR\Mail\AccountInvitationMail;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -41,7 +42,7 @@ class InvitationService
             $url = rtrim(config('escudo.frontend_url'), '/').'/invitacion/'.$token;
         }
 
-        Mail::to($email)->send(new AccountInvitationMail($name, $companyName, $url, $hours, $roleName));
+        app(MailChannel::class)->send($email, new AccountInvitationMail($name, $companyName, $url, $hours, $roleName));
         $this->whatsApp($userId, $companyName, $url ?? rtrim((string) config('escudo.frontend_url'), '/').'/ingresar');
 
         return $url;   // el enlace para crear la contraseña (null si la persona ya tenía cuenta activa)
@@ -54,7 +55,7 @@ class InvitationService
     private function whatsApp(string $userId, string $companyName, string $url): void
     {
         try {
-            $wa = new WhatsAppCloud;
+            $wa = app(MessagingChannel::class);
             $phone = WhatsAppCloud::normalize(DB::connection('platform')->selectOne('select phone_e164 from users where id = ?', [$userId])?->phone_e164);
             if (! $phone || ! $wa->ready()) {
                 return;

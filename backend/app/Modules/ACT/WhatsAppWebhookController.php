@@ -2,9 +2,9 @@
 
 namespace App\Modules\ACT;
 
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
-use App\Modules\NOT\WhatsAppCloud;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -38,7 +38,7 @@ class WhatsAppWebhookController extends Controller
         if ($secret === '' || ! hash_equals('sha256='.hash_hmac('sha256', $request->getContent(), $secret), $sig)) {
             return response()->json(['ok' => false], 403);
         }
-        $wa = new WhatsAppCloud($p);
+        $wa = app(MessagingChannel::class, ['provider' => $p]);
         if (! $wa->ready()) {
             return response()->json(['ok' => true]);   // recibido, pero WhatsApp no está en vivo
         }

@@ -2,13 +2,14 @@
 
 namespace App\Modules\AUL;
 
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Support\FieldCipher;
 use App\Modules\Consultora\MailBrand;
 use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -32,7 +33,7 @@ final class RecommendationDelivery
     /** RN-AUL-30: recomendaciones a trabajadores que son comunicación de capacitación (no de publicidad). */
     public const MANDATORY = ['matrix_gap', 'certificate_expiring'];
 
-    private ?WhatsAppCloud $wa = null;
+    private ?MessagingChannel $wa = null;
 
     public function __construct(private AccountsService $accounts) {}
 
@@ -77,7 +78,7 @@ final class RecommendationDelivery
         if (! $rows) {
             return $out;
         }
-        $this->wa = new WhatsAppCloud;
+        $this->wa = app(MessagingChannel::class);
         $front = rtrim((string) config('escudo.frontend_url'), '/');
         $co = $db->selectOne('select coalesce(trade_name, legal_name) as name, coalesce(catalog_slug, id::text) as slug from companies where id = ?', [$company]);
         foreach ($rows as $r) {
@@ -128,7 +129,7 @@ final class RecommendationDelivery
                 return [false, 'Sin correo.'];
             }
             MailBrand::use($company);
-            Mail::to($who['email'])->send(new RecommendationMail($who['name'], $companyName, (string) $r->course_title, $reason, $courseUrl, $unsubscribe));
+            app(MailChannel::class)->send($who['email'], new RecommendationMail($who['name'], $companyName, (string) $r->course_title, $reason, $courseUrl, $unsubscribe));
 
             return [true, null];
         }

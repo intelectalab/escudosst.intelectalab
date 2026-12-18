@@ -5,9 +5,9 @@ namespace App\Modules\REC;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\ScopeRoutes;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
-use App\Modules\FIR\AssistedSignature;
 use App\Modules\ING\GateController;
 use App\Modules\REC\Rules\PpeCommitteeRules;
 use Illuminate\Http\JsonResponse;
@@ -95,7 +95,7 @@ final class PpeQuickController
                 $row = $records->create($res, ['worker_id' => $d['worker_id'], 'ppe_item_id' => $it['ppe_item_id'], 'quantity' => $it['quantity'] ?? 1,
                     'size' => $it['size'] ?? null, 'delivery_reason' => $d['delivery_reason']]);
                 // RN-EPP-02: la firma del trabajador en el mismo momento deja la entrega «entregada».
-                $sig = AssistedSignature::sign($request, 'ppe_deliveries', $row['id'], $d['worker_id'], 'worker');
+                $sig = app(SignatureProvider::class)->signAssisted($request, 'ppe_deliveries', $row['id'], $d['worker_id'], 'worker');
                 DB::update("update ppe_deliveries set signature_id = ?, status = 'delivered', updated_by = ?, updated_at = now() where id = ?", [$sig, (string) auth()->id(), $row['id']]);
                 $ids[] = $row['id'];
             }

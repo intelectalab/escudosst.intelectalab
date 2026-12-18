@@ -4,6 +4,7 @@ namespace App\Modules\VMD;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
@@ -384,7 +385,7 @@ class VmdController extends Controller
             throw ApiProblem::forbidden('Tu rol no ve los indicadores de vigilancia médica.');
         }
         $min = (int) LegalParams::number('min_group_size', 5);
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
         // Solo conteos: la sesión de lectura es propia de esta consulta y queda registrada como acceso agregado.
         $rows = $db->transaction(function () use ($db, $reason) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)",
@@ -534,7 +535,7 @@ class VmdController extends Controller
 
     private function med(string $reauth, callable $fn): mixed
     {
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
 
         return $db->transaction(function () use ($db, $fn, $reauth) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)",

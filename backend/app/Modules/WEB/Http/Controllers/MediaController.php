@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\UploadGuard;
@@ -13,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -233,7 +233,7 @@ class MediaController extends Controller
         $id = (string) Str::uuid7();
         $path = "site/media-{$id}.{$ext}";
         $stream = fopen($file->getRealPath(), 'rb');
-        Storage::disk($disk)->writeStream($path, $stream);
+        app(FileStorage::class)->writeStream($disk, $path, $stream);
         is_resource($stream) && fclose($stream);
         $this->db()->insert(
             "insert into site_assets (id, kind, disk, path, mime_type, size_bytes, width, height, original_name, created_by) values (?, 'media', ?, ?, ?, ?, ?, ?, ?, ?)",

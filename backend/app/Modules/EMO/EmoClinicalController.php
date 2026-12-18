@@ -3,6 +3,8 @@
 namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
@@ -17,7 +19,6 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -234,7 +235,7 @@ class EmoClinicalController extends Controller
             if (! $e) {
                 throw ApiProblem::notFound('El resultado no existe: guarda primero el resultado del examen.');
             }
-            Storage::disk($disk)->put($key, MedicalCipher::encrypter()->encryptString($plain));
+            app(FileStorage::class)->put($disk, $key, MedicalCipher::encrypter()->encryptString($plain));
             $db->insert("insert into medical_exam_files (id, company_id, medical_exam_id, worker_id, file_kind, bucket, object_key, original_name, mime_type, size_bytes, sha256, status,
                                 uploaded_by_user_id, created_by, updated_by)
                          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), 'available', ?, ?, ?)",
@@ -306,7 +307,7 @@ class EmoClinicalController extends Controller
         if (! Str::isUuid($company) || ! Str::isUuid($file) || ! $r || $r['user'] !== $u || $r['company'] !== $company) {
             throw ApiProblem::notFound('El enlace venció: vuelve a abrir el archivo desde EscudoSST.');
         }
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
         $f = $db->transaction(function () use ($db, $company, $u, $reauth, $file, $request) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)", [$company, $u, $reauth]);
             $f = $db->selectOne("select * from medical_exam_files where id = ? and deleted_at is null and status = 'available'", [$file]);
@@ -334,7 +335,7 @@ class EmoClinicalController extends Controller
     /** docs/05 §4.1 y docs/08: el archivo médico sale con marca de agua con el nombre de quien lo descarga y la fecha. */
     private static function watermarked(object $f, string $userId): string
     {
-        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $bytes = MedicalCipher::encrypter()->decryptString((string) app(FileStorage::class)->get($f->bucket, $f->object_key));
         $who = (string) (DB::connection('platform')->selectOne('select full_name from users where id = ?', [$userId])->full_name ?? 'Usuario');
 
         return Watermark::apply($bytes, (string) $f->mime_type, Watermark::text($who, 'Confidencial: dato médico'));
@@ -414,7 +415,7 @@ class EmoClinicalController extends Controller
     /** Ejecuta en la base médica dentro de una transacción con el contexto RLS de la empresa, el usuario y la re-autenticación. */
     private function med(string $reauth, callable $fn): mixed
     {
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
 
         return $db->transaction(function () use ($db, $fn, $reauth) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)",

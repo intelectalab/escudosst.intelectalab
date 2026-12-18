@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\UploadGuard;
@@ -11,7 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -94,7 +94,7 @@ class SiteContentController extends Controller
         $disk = config('escudo.site_assets_disk', 'local');
         $assetId = (string) Str::uuid7();
         $path = ($isConsent ? 'private/' : 'site/')."testimonial-{$kind}-{$assetId}.{$ext}";
-        Storage::disk($disk)->put($path, file_get_contents($file->getRealPath()));
+        app(FileStorage::class)->put($disk, $path, file_get_contents($file->getRealPath()));
         $column = ['consent' => 'consent_file_id', 'logo' => 'company_logo_file_id', 'company_consent' => 'company_consent_file_id'][$kind];
         $db = DB::connection('platform');
         $actor = $request->user()->id;
@@ -114,12 +114,12 @@ class SiteContentController extends Controller
         $t = $this->find('testimonials', $id);
         $fid = $kind === 'company_consent' ? $t->company_consent_file_id : $t->consent_file_id;
         $a = $fid ? DB::connection('platform')->selectOne('select disk, path, mime_type, original_name from site_assets where id = ?', [$fid]) : null;
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('Este testimonio no tiene ese consentimiento adjunto.');
         }
         $accounts->audit($request->user()->id, 'site_testimonial_consent_downloaded', 'site_testimonials', $id, ['kind' => $kind]);
 
-        return Storage::disk($a->disk)->download($a->path, $a->original_name ?: 'consentimiento', ['Content-Type' => $a->mime_type, 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return app(FileStorage::class)->download($a->disk, $a->path, $a->original_name ?: 'consentimiento', ['Content-Type' => $a->mime_type, 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function testimonialRemoveLogo(Request $request, string $id, AccountsService $accounts): Response

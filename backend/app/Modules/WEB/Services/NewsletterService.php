@@ -2,12 +2,12 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\NewsletterIssueMail;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -108,7 +108,7 @@ class NewsletterService
                 $error = null;
                 $delivery = (string) Str::uuid7();
                 try {
-                    Mail::to($s->email)->send($this->issueMail($issue, $blocks, $s->email, false, $delivery));
+                    app(MailChannel::class)->send($s->email, $this->issueMail($issue, $blocks, $s->email, false, $delivery));
                     $sent++;
                 } catch (\Throwable $e) {
                     $error = mb_substr($e->getMessage(), 0, 500);
@@ -180,7 +180,7 @@ class NewsletterService
     public function mail(string $to, $mailable): bool
     {
         try {
-            Mail::to($to)->send($mailable);
+            app(MailChannel::class)->send($to, $mailable);
 
             return true;
         } catch (\Throwable $e) {

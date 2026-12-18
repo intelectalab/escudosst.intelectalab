@@ -2,6 +2,7 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Support\Providers;
 use Illuminate\Support\Facades\Http;
 
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Http;
  *  POST https://graph.facebook.com/{versión}/{id-del-número}/messages   {messaging_product: whatsapp, type: template, ...}
  * El token nunca se registra ni se devuelve; los errores se guardan sin él.
  */
-final class WhatsAppCloud
+final class WhatsAppCloud implements MessagingChannel
 {
     public const GRAPH = 'https://graph.facebook.com/v21.0';
 

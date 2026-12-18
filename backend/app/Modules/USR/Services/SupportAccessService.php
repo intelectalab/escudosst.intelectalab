@@ -2,13 +2,13 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Modules\SUS\Mail\SubscriptionNoticeMail;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -322,7 +322,7 @@ class SupportAccessService
         $url = rtrim(config('escudo.frontend_url'), '/').'/login';
         foreach ($admins as $a) {
             try {
-                Mail::to($a->email)->send(new SubscriptionNoticeMail($a->full_name, $title, $body, 'info', $url));
+                app(MailChannel::class)->send($a->email, new SubscriptionNoticeMail($a->full_name, $title, $body, 'info', $url));
             } catch (Throwable $e) {
                 Log::warning('No se pudo enviar el aviso de acceso de soporte', ['error' => $e->getMessage()]);
             }

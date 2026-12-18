@@ -4,6 +4,7 @@ namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\CompanySettings;
 use App\Core\Support\Soles;
@@ -21,7 +22,6 @@ use Brick\Money\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -202,7 +202,7 @@ class VtaSalesController extends Controller
         // M-VTA §10: «Reembolso confirmado» → comprador, por correo, al confirmarse.
         if ($o->buyer_email) {
             $seller = DB::selectOne('select coalesce(trade_name, legal_name) as name from companies where id = ?', [$o->company_id])?->name ?? 'la empresa';
-            Mail::to($o->buyer_email)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($o->buyer_email, new SiteRequestMail(
                 explode(' ', trim((string) $o->buyer_name))[0] ?: 'Hola',
                 'Reembolso confirmado de tu pedido',
                 "{$seller} confirmó el reembolso de tu pedido. El abono se verá en tu medio de pago según los plazos de tu banco o billetera.",

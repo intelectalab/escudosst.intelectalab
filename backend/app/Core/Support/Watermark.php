@@ -2,8 +2,10 @@
 
 namespace App\Core\Support;
 
+use App\Core\Adapters\DompdfRenderer;
+use App\Core\Auth\Roles;
 use App\Core\Http\ApiProblem;
-use Dompdf\Dompdf;
+use App\Core\Tenancy\CompanyContext;
 use Symfony\Component\Process\Process;
 
 /**
@@ -21,8 +23,8 @@ final class Watermark
     /** El auditor externo (docs/05 §4.5) solo lee: todo lo que exporta lleva su nombre y la fecha. Null para los demás roles. */
     public static function forAuditor(): ?string
     {
-        if (! app()->bound(\App\Core\Tenancy\CompanyContext::class)
-            || \App\Core\Auth\Roles::base((string) app(\App\Core\Tenancy\CompanyContext::class)->roleCode) !== 'external_auditor') {
+        if (! app()->bound(CompanyContext::class)
+            || Roles::base((string) app(CompanyContext::class)->roleCode) !== 'external_auditor') {
             return null;
         }
 
@@ -64,14 +66,11 @@ final class Watermark
     {
         $t = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
         $lines = str_repeat("<p>{$t} &#160; · &#160; {$t}</p>", 16);
-        $d = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-        $d->loadHtml('<html><head><style>@page{size:A4;margin:0}html,body{margin:0;background:transparent}
-            .w{position:absolute;top:-90mm;left:-140mm;width:490mm;transform:rotate(-35deg);transform-origin:50% 50%;opacity:.16;color:#334155;font-family:"DejaVu Sans",sans-serif;font-size:14pt;font-weight:bold}
-            .w p{margin:0 0 18mm;white-space:nowrap;text-align:center}</style></head><body><div class="w">'.$lines.'</div></body></html>');
-        $d->setPaper('A4');
-        $d->render();
 
-        return (string) $d->output();
+        // Capa transparente medida para el motor interno: se arma siempre con él (no es un documento, es una marca encima).
+        return app(DompdfRenderer::class)->render('<html><head><style>@page{size:A4;margin:0}html,body{margin:0;background:transparent}
+            .w{position:absolute;top:-90mm;left:-140mm;width:490mm;transform:rotate(-35deg);transform-origin:50% 50%;opacity:.16;color:#334155;font-family:"DejaVu Sans",sans-serif;font-size:14pt;font-weight:bold}
+            .w p{margin:0 0 18mm;white-space:nowrap;text-align:center}</style></head><body><div class="w">'.$lines.'</div></body></html>', ['paper' => 'A4']);
     }
 
     private static function image(string $bytes, string $mime, string $text): string

@@ -2,9 +2,11 @@
 
 namespace App\Modules\REC;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\PdfRenderer;
+use App\Modules\FIR\SignatureService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -30,9 +32,9 @@ final class AnnualPlanDocs
         $p = DB::selectOne('select * from annual_plans where id = ? and deleted_at is null', [$planId]);
         $company = DB::selectOne('select legal_name, trade_name, ruc, sst_model from companies where id = ?', [$p->company_id]);
         $items = DB::select(
-            "select i.*, u.full_name as responsible, o.code as objective_code, o.title as objective_title, o.status as objective_status, o.target_value, o.unit
+            'select i.*, u.full_name as responsible, o.code as objective_code, o.title as objective_title, o.status as objective_status, o.target_value, o.unit
                from annual_plan_items i left join users u on u.id = i.responsible_user_id left join sst_objectives o on o.id = i.objective_id
-              where i.annual_plan_id = ? and i.deleted_at is null order by i.sort_order nulls last, i.code", [$planId]);
+              where i.annual_plan_id = ? and i.deleted_at is null order by i.sort_order nulls last, i.code', [$planId]);
         $programs = [];
         foreach ($items as $i) {
             if ($i->item_type === 'program' && in_array($i->reference_type, ['annual_programs', 'training_programs'], true) && $i->reference_id) {
@@ -58,13 +60,13 @@ final class AnnualPlanDocs
             'meeting' => $p->committee_meeting_id ? DB::selectOne('select number, meeting_type, held_at, scheduled_at from committee_meetings where id = ?', [$p->committee_meeting_id]) : null,
             'approvedBy' => $p->approved_by ? DB::selectOne('select full_name from users where id = ?', [$p->approved_by])?->full_name : null,
             'signatures' => DB::select("select coalesce(u.full_name, s.signer_name) as full_name, s.method, s.signed_at from signatures s left join users u on u.id = s.signer_user_id
-                                         where s.subject_type = 'annual_plans' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at", [$planId]),
+                                         where s.subject_type = 'annual_plans' and s.subject_id = ? and ".SignatureService::valid('s').' order by s.signed_at', [$planId]),
         ];
     }
 
     private static function program(string $table, string $id): ?array
     {
-        $r = DB::selectOne("select id, title, year, status".($table === 'annual_programs' ? ', progress_pct, version_number' : '')." from {$table} where id = ? and deleted_at is null", [$id]);
+        $r = DB::selectOne('select id, title, year, status'.($table === 'annual_programs' ? ', progress_pct, version_number' : '')." from {$table} where id = ? and deleted_at is null", [$id]);
 
         return $r ? ['id' => $r->id, 'kind' => $table === 'annual_programs' ? 'Programa Anual SST (PASST)' : 'Programa anual de capacitación', 'title' => $r->title,
             'year' => $r->year, 'status' => self::PROGRAM_STATUS[$r->status] ?? $r->status, 'progress' => $r->progress_pct ?? null] : null;
@@ -78,13 +80,10 @@ final class AnnualPlanDocs
             'date' => fn ($v) => $v ? Carbon::parse($v)->timezone('America/Lima')->format('d/m/Y') : '—',
             'policyText' => $d['policy'] ? trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(str_replace(['</p>', '<br>', '<br/>', '</li>'], "\n", (string) $d['policy']->content_html))))) : null,
         ])->render();
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-        $dompdf->loadHtml($html, 'UTF-8');
-        $dompdf->setPaper('A4');
-        $dompdf->render();
+        $pdfBytes = app(PdfRenderer::class)->render($html, ['paper' => 'A4']);
         $suffix = $view === 'reports.annual_plan' ? '' : '-informe-de-cumplimiento';
 
-        return ["plan-anual-sst-{$d['plan']->year}-v{$d['plan']->version_number}{$suffix}.pdf", $dompdf->output(), $d['plan']];
+        return ["plan-anual-sst-{$d['plan']->year}-v{$d['plan']->version_number}{$suffix}.pdf", $pdfBytes, $d['plan']];
     }
 
     /** RN-PLA-04: PDF del plan aprobado como archivo y como versión vigente de su documento en DOC. */
@@ -132,7 +131,7 @@ final class AnnualPlanDocs
         $fid = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
         $path = "company/{$company}/".date('Y/m')."/{$fid}.pdf";
-        Storage::disk($disk)->put($path, $bytes);
+        app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                     values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'PLA', 'annual_plans', ?, 'available', false, ?)",
             [$fid, $company, $disk, $path, $name, strlen($bytes), hash('sha256', $bytes), $planId, $by]);

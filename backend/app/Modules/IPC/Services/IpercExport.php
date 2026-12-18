@@ -2,8 +2,11 @@
 
 namespace App\Modules\IPC\Services;
 
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -25,19 +28,16 @@ final class IpercExport
         $d = $this->data($versionId);
         $html = view('reports.iperc', $d + [
             'statusLabel' => self::STATUS[$d['v']->status] ?? $d['v']->status,
-            'approved' => $d['v']->approved_at ? \Illuminate\Support\Carbon::parse($d['v']->approved_at)->timezone('America/Lima')->format('d/m/Y') : null,
+            'approved' => $d['v']->approved_at ? Carbon::parse($d['v']->approved_at)->timezone('America/Lima')->format('d/m/Y') : null,
             'hierarchy' => self::HIERARCHY,
             'isIndex' => $d['criteria']['method'] === 'pxs_index',
             'label' => fn (?string $l) => $l ? $this->eval->label($d['criteria'], $l) : '',
             'color' => fn (?string $l) => $l ? (collect($d['criteria']['bands'])->firstWhere('code', $l)['color'] ?? '') : '',
         ])->render();
 
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-        $dompdf->loadHtml($html, 'UTF-8');
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
+        $pdfBytes = app(PdfRenderer::class)->render($html, ['paper' => 'A4', 'orientation' => 'landscape']);
 
-        return [$this->filename($d, 'pdf'), $dompdf->output()];
+        return [$this->filename($d, 'pdf'), $pdfBytes];
     }
 
     /** Excel (.xlsx) armado a mano: una hoja con la matriz, sin librerías extra. */
@@ -76,7 +76,7 @@ final class IpercExport
             $rows[] = $line;
         }
 
-        return [$this->filename($d, 'xlsx'), \App\Core\Support\Xlsx::build('IPERC', $rows, 5)];
+        return [$this->filename($d, 'xlsx'), Xlsx::build('IPERC', $rows, 5)];
     }
 
     private function data(string $versionId): array

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\IAA\AiProvider;
@@ -14,7 +15,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Chatbot del sitio (SCR-WEB-59 a 62; RN-WEB-75 a 77). Modo guiado: responde con las intenciones publicadas por
@@ -220,7 +220,7 @@ class ChatbotController extends Controller
             return;
         }
         try {
-            Mail::to($to)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($to, new SiteRequestMail(
                 'equipo', 'Nuevo contacto desde el chatbot: '.($d['company_name'] ?? $d['full_name']), 'Dejó sus datos en el chatbot del sitio. Ya está en Interesados.',
                 array_values(array_filter([['Contacto', $d['full_name']], ['Correo', $d['email']], ! empty($d['phone']) ? ['Celular', $d['phone']] : null])),
                 null, 'Ver la conversación', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/sitio/chatbot?c='.$conversationId

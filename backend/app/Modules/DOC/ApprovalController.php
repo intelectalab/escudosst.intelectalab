@@ -3,10 +3,10 @@
 namespace App\Modules\DOC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
-use App\Modules\FIR\SignatureService;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
@@ -84,7 +84,7 @@ class ApprovalController extends Controller
             }
             // Firma de aprobación (M-FIR): evidencia del aprobador sobre la huella del contenido de la versión, que sigue
             // «Íntegra» aunque la versión pase luego a obsoleta (la huella no incluye el estado).
-            [$reqId, $sigId] = SignatureService::signNow('document_versions', $v->id, 'DOC', 'approver', (string) auth()->id());
+            [$reqId, $sigId] = app(SignatureProvider::class)->signNow('document_versions', $v->id, 'DOC', 'approver', (string) auth()->id());
             DB::update('update document_versions set signature_request_id = ? where id = ?', [$reqId, $v->id]);
             $this->audit('approve', $v->id, ['status' => ['from' => 'in_review', 'to' => $row['status']], 'confirmed_with' => 'password', 'signature_id' => $sigId]);
 

@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Auth\FeatureFlags;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Ruc;
@@ -12,7 +13,6 @@ use App\Modules\SUS\Support\Pricing;
 use App\Modules\USR\Services\InvitationService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -279,7 +279,7 @@ class AccountsService
                     $admins = $this->db()->select("select distinct u.email, u.full_name from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
                                                      join companies c on c.id = m.company_id where c.account_id = ? and coalesce(r.base_role_code, r.code) = 'account_admin' and m.status = 'active' and m.deleted_at is null", [$accountId]);
                     foreach ($admins as $a) {
-                        Mail::to($a->email)->send(new SubscriptionNoticeMail($a->full_name, 'Llegas al límite de empresas de tu plan',
+                        app(MailChannel::class)->send($a->email, new SubscriptionNoticeMail($a->full_name, 'Llegas al límite de empresas de tu plan',
                             'Con esta empresa tu cuenta usa '.($active + 1)." de {$limit->m} empresas que permite el plan.", 'info', rtrim((string) config('escudo.frontend_url'), '/').'/cuenta'));
                     }
                 } catch (\Throwable) {

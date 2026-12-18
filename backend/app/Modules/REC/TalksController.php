@@ -5,13 +5,13 @@ namespace App\Modules\REC;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
+use App\Core\Contracts\PdfRenderer;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
-use App\Modules\FIR\AssistedSignature;
 use App\Modules\FIR\SignatureService;
-use Dompdf\Dompdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -275,12 +275,9 @@ class TalksController extends Controller
         $company = DB::selectOne('select legal_name, ruc from companies where id = ?', [app(CompanyContext::class)->companyId]);
         $html = view('reports.safety_talks', ['company' => $company, 'from' => $from, 'to' => $to, 'talks' => $talks, 'att' => $att, 'status' => self::STATUS,
             'date' => fn ($v) => $v ? date('d/m/Y', strtotime($v)) : '—'])->render();
-        $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-        $dompdf->loadHtml($html, 'UTF-8');
-        $dompdf->setPaper('A4');
-        $dompdf->render();
+        $pdfBytes = app(PdfRenderer::class)->render($html, ['paper' => 'A4']);
 
-        return response($dompdf->output(), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "attachment; filename=\"charlas-{$from}-{$to}.pdf\""]);
+        return response($pdfBytes, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "attachment; filename=\"charlas-{$from}-{$to}.pdf\""]);
     }
 
     private function period(Request $request): array
@@ -374,7 +371,7 @@ class TalksController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La firma asistida es para trabajadores de la empresa.', ['errors' => ['worker_id' => ['La firma asistida es para trabajadores de la empresa.']]]);
         }
         $sig = DB::transaction(function () use ($request, $a) {
-            $sig = AssistedSignature::sign($request, 'talk_attendances', $a->id, $a->worker_id, 'attendee');
+            $sig = app(SignatureProvider::class)->signAssisted($request, 'talk_attendances', $a->id, $a->worker_id, 'attendee');
             DB::update("update talk_attendances set signature_id = ?, method = 'signature', updated_by = ?, updated_at = now() where id = ?", [$sig, (string) auth()->id(), $a->id]);
             // RN-CH5-01: con la primera firma de un asistente, la charla en borrador se cierra («realizada»).
             DB::update("update safety_talks set status = 'closed', updated_at = now() where status = 'draft' and id = (select safety_talk_id from talk_attendances where id = ?)", [$a->id]);

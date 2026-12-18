@@ -2,11 +2,11 @@
 
 namespace App\Modules\SUN;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -57,9 +57,9 @@ class DossierZip extends Controller
             // Con varios trabajadores, cada uno tiene su carpeta (W1-xxxxxx) para que sus documentos no se mezclen.
             if ($it->status !== 'excluded') {
                 foreach (DossierBuilder::frozenFiles($it) as $f) {
-                    if (Storage::disk($f->bucket)->exists($f->object_key)) {
+                    if (app(FileStorage::class)->exists($f->bucket, $f->object_key)) {
                         $name = sprintf('%s/%s', $it->section_code.($it->worker_id ? '-'.substr((string) $it->worker_id, -6) : ''), preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name));
-                        $zip->addFromString($name, Storage::disk($f->bucket)->get($f->object_key));
+                        $zip->addFromString($name, app(FileStorage::class)->get($f->bucket, $f->object_key));
                         $attached[] = $name;
                         $files++;
                     }

@@ -2,6 +2,8 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -12,8 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -111,7 +111,7 @@ class ResourcesController extends Controller
     private function mailLink(array $d, string $title, string $url, string $slug): void
     {
         try {
-            Mail::to($d['email'])->send(new SiteRequestMail(
+            app(MailChannel::class)->send($d['email'], new SiteRequestMail(
                 explode(' ', trim((string) $d['full_name']))[0] ?: 'Hola', "Tu recurso: {$title}",
                 'Gracias por registrarte. Aquí tienes el enlace para descargar el recurso que pediste.',
                 [['Recurso', $title]],
@@ -131,12 +131,12 @@ class ResourcesController extends Controller
               where r.slug = ? and r.status = 'published' and r.deleted_at is null",
             [$slug]
         );
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('El archivo no está disponible.');
         }
         $ext = pathinfo($a->path, PATHINFO_EXTENSION);
 
-        return Storage::disk($a->disk)->download($a->path, "escudosst-{$a->slug}.{$ext}", [
+        return app(FileStorage::class)->download($a->disk, $a->path, "escudosst-{$a->slug}.{$ext}", [
             'Content-Type' => $a->mime_type, 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
         ]);
     }

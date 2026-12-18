@@ -4,6 +4,7 @@ namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
@@ -15,7 +16,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -133,11 +133,11 @@ class RisstToolsController extends Controller
         ContractorStatus::requirePortalContractor();
         $cur = DB::selectOne("select v.title, v.version_number, f.bucket, f.object_key, f.original_name, f.mime_type from risst_versions v join files f on f.id = v.file_id and f.deleted_at is null
                                where v.status = 'effective' and v.deleted_at is null limit 1");
-        if (! $cur || ! Storage::disk($cur->bucket)->exists($cur->object_key)) {
+        if (! $cur || ! app(FileStorage::class)->exists($cur->bucket, $cur->object_key)) {
             throw ApiProblem::notFound('El RISST vigente no tiene documento adjunto.');
         }
 
-        return response(Storage::disk($cur->bucket)->get($cur->object_key), 200, [
+        return response(app(FileStorage::class)->get($cur->bucket, $cur->object_key), 200, [
             'Content-Type' => $cur->mime_type ?: 'application/octet-stream',
             'Content-Disposition' => 'attachment; filename="RISST-v'.$cur->version_number.'-'.Str::slug($cur->title).'.'.(pathinfo((string) $cur->original_name, PATHINFO_EXTENSION) ?: 'pdf').'"',
         ]);

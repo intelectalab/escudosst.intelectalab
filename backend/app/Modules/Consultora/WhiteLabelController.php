@@ -4,6 +4,8 @@ namespace App\Modules\Consultora;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Tenancy\CompanyContext;
@@ -14,8 +16,6 @@ use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Marca blanca de la consultora (M-CON, RN-CON-04): la consultora pone su nombre, logo y colores, y sus empresas
@@ -56,7 +56,7 @@ class WhiteLabelController extends Controller
             [$bytes, $mime] = SignatureImages::decode($d['logo']);   // PNG o JPG verificados por contenido
             $bytes = ImageClean::bytes($bytes, $mime) ?? $bytes;   // docs/10 §6: sin EXIF
             $key = 'white-label/'.$account.'.'.($mime === 'image/png' ? 'png' : 'jpg');
-            Storage::disk('local')->put($key, $bytes);
+            app(FileStorage::class)->put('local', $key, $bytes);
         } elseif (! empty($d['remove_logo'])) {
             $key = null;
         }
@@ -124,7 +124,7 @@ class WhiteLabelController extends Controller
             $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
             $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
             if ($to) {
-                Mail::to($to)->send(new SiteRequestMail('equipo',
+                app(MailChannel::class)->send($to, new SiteRequestMail('equipo',
                     'Dominio de consultora verificado: '.$w->custom_domain, 'Una consultora verificó su dominio propio. El publicador automático del servidor lo publica en unos 10 minutos; si no está activo, publícalo con el comando de abajo.',
                     [['Dominio', $w->custom_domain], ['Comando', './deploy/escudo.sh domain '.$w->custom_domain]], null, null, null));
             }
@@ -170,8 +170,8 @@ class WhiteLabelController extends Controller
     private function present(object $w): array
     {
         $logo = null;
-        if ($w->logo_file_key && Storage::disk('local')->exists($w->logo_file_key)) {
-            $logo = 'data:'.(str_ends_with($w->logo_file_key, '.png') ? 'image/png' : 'image/jpeg').';base64,'.base64_encode(Storage::disk('local')->get($w->logo_file_key));
+        if ($w->logo_file_key && app(FileStorage::class)->exists('local', $w->logo_file_key)) {
+            $logo = 'data:'.(str_ends_with($w->logo_file_key, '.png') ? 'image/png' : 'image/jpeg').';base64,'.base64_encode(app(FileStorage::class)->get('local', $w->logo_file_key));
         }
 
         return ['custom_domain' => $w->custom_domain ?? null, 'domain_verified_at' => $w->domain_verified_at ?? null, 'brand_name' => $w->brand_name, 'logo' => $logo, 'primary_color' => $w->primary_color ? trim($w->primary_color) : null, 'secondary_color' => $w->secondary_color ? trim($w->secondary_color) : null,

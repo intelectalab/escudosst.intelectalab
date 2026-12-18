@@ -2,6 +2,7 @@
 
 namespace App\Modules\IPC\Services;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Approvers;
 use App\Core\Tenancy\CompanyContext;
@@ -10,7 +11,6 @@ use App\Modules\NOT\FichaEvents;
 use App\Modules\NOT\Notify;
 use App\Modules\REC\Rules\AcrRules;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -243,7 +243,7 @@ final class IpercWorkflow
         $fid = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
         $path = "company/{$v->company_id}/".date('Y/m')."/{$fid}.pdf";
-        Storage::disk($disk)->put($path, $bytes);
+        app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                         values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'IPC', 'iperc_versions', ?, 'available', false, ?)",
             [$fid, $v->company_id, $disk, $path, $name, strlen($bytes), hash('sha256', $bytes), $versionId, $v->approved_by]);

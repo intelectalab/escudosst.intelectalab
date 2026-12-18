@@ -2,12 +2,12 @@
 
 namespace App\Modules\AUD;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Support\LegalParams;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\RemoteBackupStore;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * M-AUD RN-AUD-06: cada mes de la bitácora que pasó audit_retention_years se exporta por empresa (líneas JSON comprimidas y
@@ -44,12 +44,12 @@ final class AuditArchive
             $ndjson = implode("\n", array_column($rows, 'j'));
             $sealed = self::seal(gzencode($ndjson, 9));
             $key = 'audit/'.$company.'/'.substr($mo->m, 0, 7).'.ndjson.gz.enc';
-            Storage::disk('backups')->put($key, $sealed);
+            app(FileStorage::class)->put('backups', $key, $sealed);
             $sha = hash('sha256', $sealed);
             [$remoteKey, $status] = [null, 'skipped'];
             if ($this->remote->configured()) {
                 try {
-                    $this->remote->put($key, Storage::disk('backups')->path($key));
+                    $this->remote->put($key, app(FileStorage::class)->localPath('backups', $key));
                     [$remoteKey, $status] = [$key, 'ok'];
                 } catch (\Throwable) {
                     $status = 'failed';

@@ -2,6 +2,9 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\Ruc;
@@ -13,13 +16,10 @@ use App\Modules\SUS\Support\Pricing;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Brick\Money\Money;
 use Carbon\Carbon;
-use Dompdf\Dompdf;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -680,12 +680,9 @@ class SalesQuotesService
             'q' => $q, 'companies' => json_decode($q->companies, true), 's' => $s, 'period' => $q->billing_period === 'annual' ? 'anual' : 'mensual',
             'issued' => now()->format('d/m/Y'), 'valid' => $this->date($q->valid_until), 'money' => fn ($v) => $v === null ? 'Por definir' : $this->money((float) $v),
         ])->render();
-        $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-        $dompdf->loadHtml($html, 'UTF-8');
-        $dompdf->setPaper('A4');
-        $dompdf->render();
+        $pdfBytes = app(PdfRenderer::class)->render($html, ['paper' => 'A4']);
 
-        return (string) $dompdf->output();
+        return $pdfBytes;
     }
 
     private function storeFile(string $kind, string $mime, string $content, string $name): string
@@ -694,7 +691,7 @@ class SalesQuotesService
         $id = (string) Str::uuid7();
         $ext = self::EVIDENCE_MIMES[$mime] ?? 'bin';
         $path = "private/{$kind}-{$id}.{$ext}";
-        Storage::disk($disk)->put($path, $content);
+        app(FileStorage::class)->put($disk, $path, $content);
         $this->db()->insert(
             'insert into site_assets (id, kind, disk, path, mime_type, size_bytes, original_name) values (?, ?, ?, ?, ?, ?, ?)',
             [$id, $kind, $disk, $path, $mime, strlen($content), mb_substr($name, 0, 200)]
@@ -707,17 +704,17 @@ class SalesQuotesService
     private function readFile(?string $fileId): array
     {
         $f = $fileId ? $this->db()->selectOne('select disk, path, mime_type, original_name from site_assets where id = ?', [$fileId]) : null;
-        if (! $f || ! Storage::disk($f->disk)->exists($f->path)) {
+        if (! $f || ! app(FileStorage::class)->exists($f->disk, $f->path)) {
             throw ApiProblem::notFound('El archivo no existe.');
         }
 
-        return ['content' => (string) Storage::disk($f->disk)->get($f->path), 'mime' => $f->mime_type, 'name' => $f->original_name];
+        return ['content' => (string) app(FileStorage::class)->get($f->disk, $f->path), 'mime' => $f->mime_type, 'name' => $f->original_name];
     }
 
     private function mailClient(object $q, string $title, string $intro, array $rows, ?string $note, string $btn, string $url, ?array $pdf = null, bool $throw = false): void
     {
         try {
-            Mail::to($q->contact_email)->send(new SiteRequestMail(explode(' ', trim($q->contact_name))[0], $title, $intro, $rows, $note, $btn, $url, attachment: $pdf));
+            app(MailChannel::class)->send($q->contact_email, new SiteRequestMail(explode(' ', trim($q->contact_name))[0], $title, $intro, $rows, $note, $btn, $url, attachment: $pdf));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar el correo de la cotización', ['quote' => $q->number, 'error' => $e->getMessage()]);
             if ($throw) {
@@ -737,7 +734,7 @@ class SalesQuotesService
         $rows = array_merge([['Cliente', $q->contact_name.' · '.$q->contact_email], ['Total', $this->money((float) $q->total)]], $rows);
         foreach ($to as $email) {
             try {
-                Mail::to($email)->send(new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver la cotización', rtrim((string) config('escudo.frontend_url'), '/')."/plataforma/sitio/cotizaciones/{$q->id}"));
+                app(MailChannel::class)->send($email, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver la cotización', rtrim((string) config('escudo.frontend_url'), '/')."/plataforma/sitio/cotizaciones/{$q->id}"));
             } catch (\Throwable $e) {
                 Log::warning('No se pudo avisar al equipo de la cotización', ['quote' => $q->number, 'error' => $e->getMessage()]);
             }

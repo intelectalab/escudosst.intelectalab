@@ -2,6 +2,7 @@
 
 namespace App\Modules\Consultora;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Ruc;
@@ -13,7 +14,6 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -90,7 +90,7 @@ class InvitationsController extends Controller
         app(AccountsService::class)->audit((string) auth()->id(), 'client_invitation_sent', 'client_invitations', $id, ['ruc' => $d['ruc'], 'email' => $email]);
 
         $url = rtrim((string) config('escudo.frontend_url'), '/').'/invitacion-consultora/'.$token;
-        Mail::to($email)->send(new ClientInvitationMail($con->name, $company->name ?? trim($d['legal_name']), $d['ruc'],
+        app(MailChannel::class)->send($email, new ClientInvitationMail($con->name, $company->name ?? trim($d['legal_name']), $d['ruc'],
             self::PLANS[$d['suggested_plan'] ?? ''] ?? null, (bool) $company, $url, $days));
 
         return response()->json(['data' => ['id' => $id, 'status' => 'sent', 'company_exists' => (bool) $company]], 201);

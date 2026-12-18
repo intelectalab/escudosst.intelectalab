@@ -2,10 +2,10 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * M-WEB §10 «Lead asignado» y «Nueva solicitud de demo, contacto o cotización» (responsable asignado): correo al asignar.
@@ -25,7 +25,7 @@ class AssignmentNotice
             return;
         }
         try {
-            Mail::to($u->email)->send(new SiteRequestMail(explode(' ', trim((string) $u->full_name))[0] ?: 'equipo', $title, $intro, $rows, null,
+            app(MailChannel::class)->send($u->email, new SiteRequestMail(explode(' ', trim((string) $u->full_name))[0] ?: 'equipo', $title, $intro, $rows, null,
                 'Ver en el panel', rtrim((string) config('escudo.frontend_url'), '/').$path));
         } catch (\Throwable $e) {
             Log::warning('No se pudo avisar la asignación', ['error' => $e->getMessage()]);

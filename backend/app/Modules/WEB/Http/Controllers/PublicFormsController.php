@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Support\Sectors;
 use App\Core\Support\Soles;
 use App\Http\Controllers\Controller;
@@ -13,7 +14,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -190,7 +190,7 @@ class PublicFormsController extends Controller
         }
 
         try {
-            Mail::to($d['email'])->send(new SiteRequestMail($first, $title, $intro, $rows, $note, $btnText, $btnUrl));
+            app(MailChannel::class)->send($d['email'], new SiteRequestMail($first, $title, $intro, $rows, $note, $btnText, $btnUrl));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar la respuesta automática del sitio', ['error' => $e->getMessage()]);
         }
@@ -223,7 +223,7 @@ class PublicFormsController extends Controller
             ! empty($d['interest_plan_code']) ? ['Plan de interés', $plans[$d['interest_plan_code']]] : null,
         ]));
         try {
-            Mail::to($to)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($to, new SiteRequestMail(
                 'equipo', "{$kind}: {$d['company_name']}", 'Llegó desde el sitio web. Ya le enviamos una respuesta automática; falta contactarla.',
                 $rows, $d['message'] ?? null, 'Ver en el panel', rtrim(config('escudo.frontend_url'), '/').'/plataforma/sitio/solicitudes'
             ));

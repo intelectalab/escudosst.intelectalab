@@ -2,9 +2,10 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
-use App\Core\Support\Providers;
 use App\Modules\ACT\ReportPointController;
 use App\Modules\Consultora\MailBrand;
 use App\Modules\REC\RecordsService;
@@ -72,7 +73,7 @@ final class AlertDelivery
     public const DIGEST_EVENTS = ['acr.overdue', 'acr.due_soon', 'acc.notification', 'ipc.review', 'ins.late', 'emo.expiring', 'epp.expiring', 'fot.expiring',
         'cap.expiring', 'fot.blocked', 'act.untriaged', 'vul.adjustment_expiring', 'vul.adjustment_expired', 'des.return_to_work', 'amb.manifest_missing'];
 
-    private ?WhatsAppCloud $wa = null;
+    private ?MessagingChannel $wa = null;
 
     /** @var array<string, ?object> reglas por evento (de la empresa o globales) */
     private array $rules = [];
@@ -134,7 +135,7 @@ final class AlertDelivery
     /** @return array{email: int, whatsapp: int} */
     public function forCompany(ConnectionInterface $db, string $company): array
     {
-        $this->wa = new WhatsAppCloud;
+        $this->wa = app(MessagingChannel::class);
         $this->reportFeedback($db, $company);
         $front = rtrim((string) config('escudo.frontend_url'), '/');
         $name = $db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? 'tu empresa';
@@ -195,7 +196,7 @@ final class AlertDelivery
             }
             try {
                 MailBrand::use($company);
-                Mail::to($n->email)->send(new AlertMail(explode(' ', (string) $n->full_name)[0], $companyName, $n->title, (string) $n->body,
+                app(MailChannel::class)->send($n->email, new AlertMail(explode(' ', (string) $n->full_name)[0], $companyName, $n->title, (string) $n->body,
                     $front.($n->link ?: '/inicio'), $n->priority));
                 $this->record($db, $company, $n->id, 'email', 'sent', null, null, null, (int) $n->failures + 1);
                 $sent++;
@@ -484,7 +485,7 @@ final class AlertDelivery
                 return;
             }
             foreach (DB::connection('platform')->select("select email, full_name from users where is_platform_staff and platform_role = 'owner' and deleted_at is null and status = 'active'") as $o) {
-                Mail::to($o->email)->send(new AccountNoticeMail(explode(' ', (string) $o->full_name)[0], 'Falla persistente de un proveedor de avisos',
+                app(MailChannel::class)->send($o->email, new AccountNoticeMail(explode(' ', (string) $o->full_name)[0], 'Falla persistente de un proveedor de avisos',
                     "Los últimos {$n} envíos por ".($channel === 'email' ? 'correo' : 'WhatsApp')." ({$provider}) fallaron. Último error: ".mb_substr($error, 0, 200)));
             }
         } catch (Throwable) {
@@ -494,7 +495,7 @@ final class AlertDelivery
     /** Para quien emite credenciales de voto: deja el aviso que lleva el enlace personal por WhatsApp (si está en vivo). */
     public static function queueVoteLinks(string $company, array $rollIds): void
     {
-        if (! $rollIds || ! (new WhatsAppCloud(Providers::get('whatsapp')))->ready()) {
+        if (! $rollIds || ! app(MessagingChannel::class)->ready()) {
             return;
         }
         foreach (DB::select(

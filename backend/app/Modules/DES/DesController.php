@@ -4,6 +4,7 @@ namespace App\Modules\DES;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
@@ -16,7 +17,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -183,7 +183,7 @@ class DesController extends Controller
                 'issuing_doctor_cmp' => $detail->issuing_doctor_cmp,
                 'is_work_related' => (bool) $detail->is_work_related,
                 'validated_at' => $detail->validated_at,
-                'has_certificate' => Storage::disk($this->disk())->exists($this->certKey($detail->id)),
+                'has_certificate' => app(FileStorage::class)->exists($this->disk(), $this->certKey($detail->id)),
             ] : null,
             'can_edit' => MedicalAccess::has($detail ? 'des.medical_leave_details.update' : 'des.medical_leave_details.create'),
         ]]);
@@ -262,7 +262,7 @@ class DesController extends Controller
         ImageClean::uploaded($file, $mime);   // docs/10 §6: fotos sin EXIF
         MedicalAccess::audit('medical_file', $detail->id, $a->worker_id, 'create', $reauth, 'Certificado de descanso');
         $payload = json_encode(['name' => mb_substr($file->getClientOriginalName(), 0, 200), 'mime' => $mime, 'data' => base64_encode((string) file_get_contents($file->getRealPath()))]);
-        Storage::disk($this->disk())->put($this->certKey($detail->id), MedicalCipher::encrypter()->encryptString($payload));
+        app(FileStorage::class)->put($this->disk(), $this->certKey($detail->id), MedicalCipher::encrypter()->encryptString($payload));
         MedicalAccess::med($reauth, fn ($db) => MedicalAccess::log($db, 'medical_file', $detail->id, $a->worker_id, 'create', 'Certificado de descanso'));
         DB::update('update absences set certificate_received = true, updated_by = ? where id = ?', [MedicalAccess::uid(), $a->id]);
 
@@ -275,13 +275,13 @@ class DesController extends Controller
         MedicalAccess::can('des.medical_leave_details.read_sensitive', self::NO_MEDICAL);
         $reauth = MedicalAccess::reauthId($request);
         $detail = MedicalAccess::med($reauth, fn ($db) => $db->selectOne('select id from medical_leave_details where absence_ref = ? and deleted_at is null', [$a->id]));
-        $disk = Storage::disk($this->disk());
-        if (! $detail || ! $disk->exists($this->certKey($detail->id))) {
+        $files = app(FileStorage::class);
+        if (! $detail || ! $files->exists($this->disk(), $this->certKey($detail->id))) {
             throw ApiProblem::notFound('El descanso no tiene certificado.');
         }
         MedicalAccess::audit('medical_file', $detail->id, $a->worker_id, 'download', $reauth, 'Certificado de descanso');
         MedicalAccess::med($reauth, fn ($db) => MedicalAccess::log($db, 'medical_file', $detail->id, $a->worker_id, 'download', 'Certificado de descanso'));
-        $f = json_decode(MedicalCipher::encrypter()->decryptString((string) $disk->get($this->certKey($detail->id))), true);
+        $f = json_decode(MedicalCipher::encrypter()->decryptString((string) $files->get($this->disk(), $this->certKey($detail->id))), true);
         $name = str_replace(['"', "\r", "\n"], '', (string) ($f['name'] ?? 'certificado'));
 
         return response(base64_decode((string) $f['data']), 200, [

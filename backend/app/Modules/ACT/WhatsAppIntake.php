@@ -2,6 +2,7 @@
 
 namespace App\Modules\ACT;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Support\ImageClean;
 use App\Core\Support\Providers;
 use App\Core\Tenancy\DbContext;
@@ -11,7 +12,6 @@ use App\Modules\REC\RecordsService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -227,7 +227,7 @@ final class WhatsAppIntake
             $id = (string) Str::uuid7();
             $disk = config('escudo.files_disk', 'local');
             $path = "company/{$companyId}/".date('Y/m')."/{$id}.{$ext}";
-            Storage::disk($disk)->put($path, $bytes);
+            app(FileStorage::class)->put($disk, $path, $bytes);
             DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, status, exif_stripped)
                         values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', true)",
                 [$id, $companyId, $disk, $path, "whatsapp.{$ext}", $mime, strlen($bytes), hash('sha256', $bytes)]);

@@ -3,10 +3,10 @@
 namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
-use App\Modules\NOT\WhatsAppCloud;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +47,7 @@ class VtaCampaignController extends Controller
             $this->fail('course_offer_id', 'La oferta no existe o no está publicada.');
         }
         $channel = $d['channel'] ?? 'email';
-        $waReady = (new WhatsAppCloud())->ready();
+        $waReady = app(MessagingChannel::class)->ready();
         $max = (int) ($d['max_sends_per_person'] ?? 1);
         $days = (int) ($d['send_period_days'] ?? 30);
 

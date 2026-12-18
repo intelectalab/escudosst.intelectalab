@@ -3,6 +3,7 @@
 namespace App\Modules\SUN;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
@@ -14,7 +15,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -230,13 +230,13 @@ class ShareLinkController extends Controller
                 return $it;
             }
             $f = collect(DossierBuilder::frozenFiles($it))->firstWhere('id', $file);
-            if (! $f || ! Storage::disk($f->bucket)->exists($f->object_key)) {
+            if (! $f || ! app(FileStorage::class)->exists($f->bucket, $f->object_key)) {
                 return ApiProblem::notFound('El documento no está en este punto del expediente.');
             }
             $this->log($l->id, 'document', mb_substr("N.° {$it->number} · {$it->title} · {$f->original_name}", 0, 300), null, $ip, $ua, $company, $it->id);
             $name = preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name);
 
-            return response(Storage::disk($f->bucket)->get($f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
+            return response(app(FileStorage::class)->get($f->bucket, $f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
                 'Content-Disposition' => 'inline; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
         }, 'document');
     }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
 use App\Modules\WEB\Mail\SiteRequestMail;
@@ -11,7 +12,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Google Calendar para la agenda de demos (RN-WEB-74). Cada anfitrión conecta su cuenta por OAuth; el token se guarda
@@ -142,7 +142,7 @@ class GoogleCalendarService
             $to = array_filter(array_unique([$h?->email, ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null)]));
             $site = rtrim((string) config('escudo.frontend_url'), '/');
             foreach ($to as $email) {
-                Mail::to($email)->send(new SiteRequestMail(
+                app(MailChannel::class)->send($email, new SiteRequestMail(
                     $email === $h?->email ? (explode(' ', trim((string) $h->display_name))[0] ?: 'Hola') : 'equipo',
                     'Se desconectó el calendario de Google',
                     'Google ya no acepta el permiso del calendario. Mientras no se vuelva a conectar, las demos no se guardan en el calendario ni se crea el enlace de Meet.',

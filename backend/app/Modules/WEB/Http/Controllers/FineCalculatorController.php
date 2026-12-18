@@ -2,13 +2,16 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\CatalogsService;
+use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -114,14 +117,14 @@ class FineCalculatorController extends Controller
             $rows[] = ["Si subsanas a tiempo (−{$w['pct']} %)", $pen($w['min_pen']).' a '.$pen($w['max_pen'])];
         }
         try {
-            \Illuminate\Support\Facades\Mail::to($d['email'])->send(new \App\Modules\WEB\Mail\SiteRequestMail(
+            app(MailChannel::class)->send($d['email'], new SiteRequestMail(
                 explode(' ', trim($d['full_name'] ?? ''))[0] ?: 'Hola', 'Tu cálculo de multa SUNAFIL',
                 'Este es el detalle del cálculo que hiciste en EscudoSST. Con un sistema de gestión al día, la mayoría de estas multas se evitan.',
                 $rows, 'Resultado referencial calculado con parámetros legales por confirmar; no es asesoría legal.',
                 'Ver cómo evitarlas', rtrim((string) config('escudo.frontend_url'), '/').'/demo'
             ));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('No se pudo enviar el resultado de la calculadora', ['error' => $e->getMessage()]);
+            Log::warning('No se pudo enviar el resultado de la calculadora', ['error' => $e->getMessage()]);
         }
     }
 

@@ -2,12 +2,12 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Carbon\Carbon;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -102,7 +102,7 @@ class WebinarsService
                     : new SiteRequestMail($first, "Ya está la grabación: {$x->title}", 'La grabación del webinar en el que te inscribiste ya está publicada. Puedes verla cuando quieras.',
                         [['Ponente', $x->speaker_name]], null, 'Ver la grabación', "{$this->site()}/webinars/{$w->slug}");
                 try {
-                    Mail::to($x->email)->send($mail);
+                    app(MailChannel::class)->send($x->email, $mail);
                     $n++;
                 } catch (\Throwable $e) {
                     Log::warning('No se pudo enviar el aviso del webinar', ['error' => $e->getMessage()]);
@@ -135,7 +135,7 @@ class WebinarsService
             $x->meeting_url ? 'URL:'.$x->meeting_url : null, 'END:VEVENT', 'END:VCALENDAR',
         ]))."\r\n";
         try {
-            Mail::to($to)->send(new SiteRequestMail(explode(' ', trim((string) $name))[0] ?: 'hola', $title, $intro, $rows, $note,
+            app(MailChannel::class)->send($to, new SiteRequestMail(explode(' ', trim((string) $name))[0] ?: 'hola', $title, $intro, $rows, $note,
                 $x->meeting_url ? 'Entrar al webinar' : 'Ver el webinar', $x->meeting_url ?: "{$this->site()}/webinars", [$ics, 'webinar.ics']));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar el correo del webinar', ['error' => $e->getMessage()]);

@@ -2,14 +2,15 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\DbContext;
 use App\Models\User;
 use App\Modules\USR\Mail\MfaCodeMail;
+use Illuminate\Mail\Mailables\Address;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -133,7 +134,7 @@ class MfaService
         $challenge['email_sent_at'] = now()->timestamp;
         $this->updateChallenge($challengeId, $challenge);
 
-        Mail::to($user->email, $user->full_name)->send(new MfaCodeMail($user->full_name, $code, self::CHALLENGE_TTL_MINUTES));
+        app(MailChannel::class)->send(new Address($user->email, $user->full_name), new MfaCodeMail($user->full_name, $code, self::CHALLENGE_TTL_MINUTES));
     }
 
     public function verifyEmailCode(string $challengeId, array $challenge, string $code): bool

@@ -2,6 +2,7 @@
 
 namespace App\Modules\IAA;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -10,7 +11,7 @@ use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Asistente (M-IAA), con la biblioteca y reglas de EscudoSST:
@@ -42,7 +43,7 @@ class IaaExtrasController extends Controller
         if ($f->is_medical) {
             Sensitive::reject('document_reading', $module, 'file_id', 'El asistente no lee documentos médicos.', 'Revisa el archivo', 'Documento médico.');
         }
-        $raw = Storage::disk($f->bucket)->exists($f->object_key) ? Storage::disk($f->bucket)->get($f->object_key) : '';
+        $raw = app(FileStorage::class)->exists($f->bucket, $f->object_key) ? app(FileStorage::class)->get($f->bucket, $f->object_key) : '';
         if (! str_starts_with((string) $raw, '%PDF')) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', 'El archivo no es un PDF.', ['errors' => ['file_id' => ['No es un PDF.']]]);
         }
@@ -82,7 +83,11 @@ class IaaExtrasController extends Controller
             $appearance = sprintf('%04d-%02d-%02d', $yy, $mm, $dd).($time ? 'T'.str_pad($time, 5, '0', STR_PAD_LEFT).':00' : 'T09:00:00');
         }
         $period = preg_match('/periodo[^\n]{0,40}?(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})[^\n]{0,20}?(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})/iu', $t, $pm)
-            ? array_map(function ($x) { [$d, $m, $y] = preg_split('/[\/\-]/', $x); return sprintf('%04d-%02d-%02d', $y, $m, $d); }, [$pm[1], $pm[2]]) : null;
+            ? array_map(function ($x) {
+                [$d, $m, $y] = preg_split('/[\/\-]/', $x);
+
+                return sprintf('%04d-%02d-%02d', $y, $m, $d);
+            }, [$pm[1], $pm[2]]) : null;
         // Documentos pedidos: líneas numeradas o con viñeta.
         $docs = [];
         foreach (preg_split('/\n/', $t) as $line) {
@@ -248,7 +253,7 @@ class IaaExtrasController extends Controller
                     ], fn ($x) => $x !== null && $x !== ''))['id'];
                 } catch (ApiProblem $e) {
                     $errors[] = ($r['point'] ?? 'Punto').': '.(! empty($e->extra['errors']) ? implode(' ', array_merge(...array_values($e->extra['errors']))) : ($e->detail ?? $e->title));
-                } catch (\Illuminate\Validation\ValidationException $e) {
+                } catch (ValidationException $e) {
                     $errors[] = ($r['point'] ?? 'Punto').': '.implode(' ', array_merge(...array_values($e->errors())));
                 }
             }
@@ -428,8 +433,8 @@ class IaaExtrasController extends Controller
     {
         $bought = DB::select("select distinct c.id, c.title, o.buyer_legal_name as name from orders o join order_items i on i.order_id = o.id and i.deleted_at is null join courses c on c.id = i.course_id
                                where o.buyer_ruc = ? and o.status in ('paid', 'fulfilled', 'partially_refunded') and o.deleted_at is null", [$ruc]);
-        $learned = DB::select("select distinct c.id, c.title, l.buyer_company_name as name from external_learners l join course_enrollments e on e.external_learner_id = l.id and e.deleted_at is null
-                                 join courses c on c.id = e.course_id where l.buyer_company_ruc = ? and l.deleted_at is null", [$ruc]);
+        $learned = DB::select('select distinct c.id, c.title, l.buyer_company_name as name from external_learners l join course_enrollments e on e.external_learner_id = l.id and e.deleted_at is null
+                                 join courses c on c.id = e.course_id where l.buyer_company_ruc = ? and l.deleted_at is null', [$ruc]);
         $known = array_merge($bought, $learned);
         if (! $known) {
             throw ApiProblem::notFound('Esa empresa compradora aún no tiene compras ni participantes en el aula.');

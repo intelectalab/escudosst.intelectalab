@@ -3,10 +3,10 @@
 namespace App\Modules\REC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\SignatureProvider;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\FIR\Otp;
-use App\Modules\FIR\SignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,7 +36,7 @@ class PolicyApprovalController extends Controller
             $request = request();
             $request->attributes->set('pol_otp_verified', $p->id);
             $row = $records->update(Registry::resource('POL', 'sst_policies'), $p->id, ['status' => 'approved']);
-            [$reqId] = SignatureService::signNow('sst_policies', $p->id, 'POL', 'approver', $uid, 'otp');
+            [$reqId] = app(SignatureProvider::class)->signNow('sst_policies', $p->id, 'POL', 'approver', $uid, 'otp');
             DB::update('update sst_policies set signature_request_id = ? where id = ?', [$reqId, $p->id]);
 
             return $row;

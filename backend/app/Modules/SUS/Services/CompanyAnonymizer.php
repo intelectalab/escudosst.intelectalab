@@ -2,11 +2,11 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Support\FieldCipher;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Fin de la conservación de una empresa cancelada (decisión del 15/12/2026: «anonimizar y conservar»; docs/04 §6 y
@@ -92,7 +92,7 @@ final class CompanyAnonymizer
             if (! $dryRun) {
                 foreach ($files as $f) {
                     try {
-                        Storage::disk($f->bucket)->delete($f->object_key);
+                        app(FileStorage::class)->delete($f->bucket, $f->object_key);
                     } catch (\Throwable $e) {
                         Log::warning('No se pudo borrar un archivo al anonimizar la empresa', ['file' => $f->id, 'error' => $e->getMessage()]);
                     }

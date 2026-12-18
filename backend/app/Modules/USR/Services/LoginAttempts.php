@@ -2,11 +2,11 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\DbContext;
 use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Intentos fallidos y bloqueo temporal (RN-USR-06). Cuentan tanto la contraseña
@@ -42,7 +42,7 @@ class LoginAttempts
         // M-USR §10: al quedar bloqueada, se avisa al usuario por correo (una vez por bloqueo).
         if ($u && (int) $u->failed_login_count === $max && $u->email) {
             try {
-                Mail::to($u->email)->send(new AccountNoticeMail(explode(' ', (string) $u->full_name)[0], 'Tu cuenta se bloqueó por unos minutos',
+                app(MailChannel::class)->send($u->email, new AccountNoticeMail(explode(' ', (string) $u->full_name)[0], 'Tu cuenta se bloqueó por unos minutos',
                     'Hubo '.$max.' intentos fallidos de iniciar sesión con tu cuenta. Por seguridad la bloqueamos '.(int) config('escudo.auth.lock_minutes').' minutos.'));
             } catch (\Throwable) {
             }

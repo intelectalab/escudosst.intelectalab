@@ -2,6 +2,8 @@
 
 namespace App\Modules\USR\Services;
 
+use App\Core\Auth\PlatformAccess;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
@@ -9,7 +11,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -186,7 +187,7 @@ class AccountSecurityService
         }
         $token = $this->issue('learner', $row->id, []);
         try {
-            Mail::to($row->email)->send(new SiteRequestMail($row->full_name ?: 'Hola', 'Tu acceso a los cursos de '.$companyName,
+            app(MailChannel::class)->send($row->email, new SiteRequestMail($row->full_name ?: 'Hola', 'Tu acceso a los cursos de '.$companyName,
                 "{$companyName} te dio acceso a su portal de cursos: ahí ves tus cursos, certificados, pedidos y tus datos. Crea tu contraseña con el botón (el enlace vence en 72 horas).",
                 [], null, 'Crear mi contraseña', $this->url("/restablecer/{$token}")));
         } catch (\Throwable $e) {
@@ -377,7 +378,7 @@ class AccountSecurityService
         $name = trim($name);
         $perms = [];
         foreach ($permissions as $section => $level) {
-            if (! isset(\App\Core\Auth\PlatformAccess::SECTIONS[$section])) {
+            if (! isset(PlatformAccess::SECTIONS[$section])) {
                 throw $this->field('permissions', 'Esa sección del panel no existe.');
             }
             if (in_array($level, ['view', 'edit'], true)) {
@@ -395,7 +396,7 @@ class AccountSecurityService
             $base = substr(trim((string) preg_replace('~[^a-z0-9]+~', '_', Str::lower(Str::ascii($name))), '_'), 0, 30) ?: 'rol';
             $base = preg_match('~^[a-z]~', $base) ? $base : 'rol_'.$base;
             $code = $base;
-            for ($i = 2; $this->roleExists($code) || \App\Core\Auth\PlatformAccess::isBase($code); $i++) {
+            for ($i = 2; $this->roleExists($code) || PlatformAccess::isBase($code); $i++) {
                 $code = $base.'_'.$i;
             }
             $this->db()->insert('insert into platform_roles (code, name, description, permissions, created_by, updated_by) values (?, ?, ?, ?::jsonb, ?, ?)',
@@ -410,7 +411,7 @@ class AccountSecurityService
                 [$name, $description, json_encode($perms), $actor, $code]);
             $this->roleAudit($actor, 'platform_role_updated', $code, ['from' => json_decode($row->permissions, true), 'to' => $perms, 'name' => $name]);
         }
-        \App\Core\Auth\PlatformAccess::flush();
+        PlatformAccess::flush();
 
         return $code;
     }
@@ -427,7 +428,7 @@ class AccountSecurityService
         }
         $this->db()->delete('delete from platform_roles where code = ?', [$code]);
         $this->roleAudit($actor, 'platform_role_deleted', $code, ['name' => $row->name]);
-        \App\Core\Auth\PlatformAccess::flush();
+        PlatformAccess::flush();
     }
 
     private function roleAudit(string $actor, string $action, string $code, array $changes): void
@@ -454,7 +455,7 @@ class AccountSecurityService
     private function mail(string $to, string $name, string $title, string $intro, ?string $button = null, ?string $url = null): void
     {
         try {
-            Mail::to($to)->send(new SiteRequestMail($name, $title, $intro, [], null, $button, $url));
+            app(MailChannel::class)->send($to, new SiteRequestMail($name, $title, $intro, [], null, $button, $url));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar un correo de la cuenta', ['title' => $title, 'error' => $e->getMessage()]);
             if ($button) {

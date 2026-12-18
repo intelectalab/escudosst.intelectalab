@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\MailChannel;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Http\Controllers\Concerns\SitePanelHelpers;
@@ -9,7 +10,6 @@ use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Calculadora de ahorro frente a Excel y papel (SCR-WEB-82 /herramientas/calculadora-ahorro y SCR-WEB-83 panel).
@@ -71,7 +71,7 @@ class SavingsCalculatorController extends Controller
                 $rows[] = $a;
             }
             try {
-                Mail::to($d['email'])->send(new SiteRequestMail(explode(' ', trim($d['full_name']))[0], 'Tu estimación de ahorro con EscudoSST',
+                app(MailChannel::class)->send($d['email'], new SiteRequestMail(explode(' ', trim($d['full_name']))[0], 'Tu estimación de ahorro con EscudoSST',
                     "Con los datos que ingresaste ({$d['workers']} trabajadores, {$d['sites']} sedes y {$d['records_per_month']} registros al mes), esta es la estimación:",
                     $rows, (string) ($r['disclaimer'] ?? ''), 'Agenda una demo', rtrim((string) config('escudo.frontend_url'), '/').'/demo'));
             } catch (\Throwable $e) {

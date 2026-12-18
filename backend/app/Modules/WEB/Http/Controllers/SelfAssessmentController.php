@@ -2,18 +2,20 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -100,7 +102,7 @@ class SelfAssessmentController extends Controller
                 "select public_submit_self_assessment(?::jsonb, decode(?, 'hex'), ?) as r",
                 [json_encode($payload, JSON_UNESCAPED_UNICODE), $ipHash, (string) Str::uuid7()]
             )->r, true);
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa tus respuestas', 'El cuestionario cambió o hay respuestas inválidas. Recarga la página.', ['errors' => ['answers' => ['Recarga la página e inténtalo de nuevo.']]]);
         }
 
@@ -136,16 +138,12 @@ class SelfAssessmentController extends Controller
                 'site' => rtrim((string) config('escudo.frontend_url'), '/'),
                 'legal' => ($s['legal_name'] ?? '').(($s['ruc'] ?? null) ? ' · RUC '.$s['ruc'] : ''),
             ])->render();
-            $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-            $dompdf->loadHtml($html, 'UTF-8');
-            $dompdf->setPaper('A4');
-            $dompdf->render();
-            $pdf = $dompdf->output();
+            $pdf = app(PdfRenderer::class)->render($html, ['paper' => 'A4']);
 
             $disk = config('escudo.site_assets_disk', 'local');
             $fileId = (string) Str::uuid7();
             $path = "private/report-{$fileId}.pdf";
-            Storage::disk($disk)->put($path, $pdf);
+            app(FileStorage::class)->put($disk, $path, $pdf);
             $this->db()->insert(
                 "insert into site_assets (id, kind, disk, path, mime_type, size_bytes, original_name) values (?, 'report', ?, ?, 'application/pdf', ?, ?)",
                 [$fileId, $disk, $path, strlen($pdf), 'autodiagnostico-ley-29783.pdf']
@@ -166,11 +164,11 @@ class SelfAssessmentController extends Controller
         $a = $this->db()->selectOne(
             'select a.disk, a.path from assessment_submissions s join site_assets a on a.id = s.report_file_id where s.id = ?', [$id]
         );
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('El informe no está disponible.');
         }
 
-        return Storage::disk($a->disk)->download($a->path, 'autodiagnostico-ley-29783.pdf', [
+        return app(FileStorage::class)->download($a->disk, $a->path, 'autodiagnostico-ley-29783.pdf', [
             'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
         ]);
     }
@@ -190,7 +188,7 @@ class SelfAssessmentController extends Controller
         $note = ($todo ? "Lo que te falta trabajar:\n".implode("\n", array_slice($todo, 0, 15))."\n\n" : '')
             .'Resultado referencial'.(! empty($r['to_validate']) ? '; cuestionario en validación por especialista SST' : '').'. No es una auditoría ni asesoría legal.';
         try {
-            Mail::to($d['email'])->send(new SiteRequestMail(
+            app(MailChannel::class)->send($d['email'], new SiteRequestMail(
                 explode(' ', trim($d['full_name']))[0], 'Tu autodiagnóstico de la Ley 29783',
                 "Gracias por responder el autodiagnóstico para {$d['company_name']}. Este es tu resultado por sección.",
                 $rows, $note.($r['report_url'] ? "\n\nEl enlace del informe en PDF vence en 72 horas." : ''),

@@ -3,12 +3,17 @@
 namespace App\Modules\ACT;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\NOT\Notify;
+use App\Modules\REC\RecordsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -111,7 +116,7 @@ class ReportPointController extends Controller
 
         return $this->inPoint($company, $token, function (object $p) use ($d, $request) {
             // RN-ACT-01: límite de reportes por QR (public_report_rate_limit por hora).
-            $limit = (int) \App\Core\Support\LegalParams::number('public_report_rate_limit', 10);
+            $limit = (int) LegalParams::number('public_report_rate_limit', 10);
             if ($limit > 0 && (int) DB::selectOne("select count(*) as n from substandard_reports where report_point_id = ? and reported_at > now() - interval '1 hour'", [$p->id])->n >= $limit) {
                 throw new ApiProblem(429, 'too_many_requests', 'Demasiados reportes', 'Este código QR recibió muchos reportes en la última hora. Inténtalo más tarde o avisa al área de SST.');
             }
@@ -132,13 +137,13 @@ class ReportPointController extends Controller
                     is_anonymous, reporter_contact, ip_hash, status)
                  values (?, ?, ?, 'qr', ?, ?, ?, ?, ?, now(), ?, ?, decode(?, 'hex'), 'received')",
                 [$p->company_id, $code, $d['report_type'], $p->id, $p->site_id, $p->area_id, $d['description'], $d['location_text'] ?? $p->location_description,
-                    $anonymous ? 'true' : 'false', $contact === null ? null : \App\Modules\REC\RecordsService::encryptValue($contact), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]
+                    $anonymous ? 'true' : 'false', $contact === null ? null : RecordsService::encryptValue($contact), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]
             );
             DB::update('update report_points set report_count = report_count + 1, last_used_at = now() where id = ?', [$p->id]);
             if ($request->hasFile('photo') && ($fid = self::cleanPhoto($p->company_id, $request->file('photo')))) {
                 DB::update('update substandard_reports set photo_file_id = ? where code = ? and company_id = ?', [$fid, $code, $p->company_id]);
             }
-            \App\Modules\NOT\Notify::newReport($p->company_id, $code);
+            Notify::newReport($p->company_id, $code);
 
             return response()->json(['data' => ['code' => $code, 'track_url' => self::trackUrl($p->company_id, $code)]], 201);
         });
@@ -147,7 +152,7 @@ class ReportPointController extends Controller
     /**
      * RN-ACT-04: la foto se vuelve a guardar desde sus píxeles (JPEG), sin los metadatos EXIF del celular (ubicación, equipo, fecha).
      */
-    public static function cleanPhoto(string $companyId, \Illuminate\Http\UploadedFile $file): ?string
+    public static function cleanPhoto(string $companyId, UploadedFile $file): ?string
     {
         $img = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
         if (! $img) {
@@ -167,7 +172,7 @@ class ReportPointController extends Controller
         $id = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
         $path = "company/{$companyId}/".date('Y/m')."/{$id}.jpg";
-        \Illuminate\Support\Facades\Storage::disk($disk)->put($path, $bytes);
+        app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, status, exif_stripped)
                     values (?, ?, ?, ?, 'foto-reporte.jpg', 'image/jpeg', ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', true)",
             [$id, $companyId, $disk, $path, strlen($bytes), hash('sha256', $bytes)]);

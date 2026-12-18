@@ -2,6 +2,7 @@
 
 namespace App\Modules\IAA;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
@@ -10,7 +11,6 @@ use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -126,7 +126,7 @@ class IaaApplyController extends Controller
         $ocr = false;
         if (mb_strlen($text) < 20 && $v->file_id) {
             $f = DB::selectOne('select bucket, object_key, is_medical from files where id = ? and deleted_at is null', [$v->file_id]);
-            $raw = $f && ! $f->is_medical && Storage::disk($f->bucket)->exists($f->object_key) ? (string) Storage::disk($f->bucket)->get($f->object_key) : '';
+            $raw = $f && ! $f->is_medical && app(FileStorage::class)->exists($f->bucket, $f->object_key) ? (string) app(FileStorage::class)->get($f->bucket, $f->object_key) : '';
             if (str_starts_with($raw, '%PDF')) {
                 [$text, $ocr] = PdfText::read($raw);
             }

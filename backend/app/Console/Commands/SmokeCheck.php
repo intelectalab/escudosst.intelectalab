@@ -2,10 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MedicalRepository;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -26,7 +27,7 @@ class SmokeCheck extends Command
     {
         $this->check('Base principal (aplicación)', fn () => DB::connection('pgsql')->selectOne('select 1 as ok')->ok === 1);
         $this->check('Base principal (panel de la plataforma)', fn () => DB::connection('platform')->selectOne('select 1 as ok')->ok === 1);
-        $this->check('Base médica separada', fn () => DB::connection('medical')->selectOne('select 1 as ok')->ok === 1);
+        $this->check('Base médica separada', fn () => app(MedicalRepository::class)->db()->selectOne('select 1 as ok')->ok === 1);
         $this->check('Migraciones de la base principal al día', function () {
             $pending = array_diff($this->files('main', '*.php'), $this->applied('pgsql_owner', 'migrations', 'migration'));
 
@@ -52,9 +53,9 @@ class SmokeCheck extends Command
         foreach (['local' => 'Archivos de las empresas', 'backups' => 'Carpeta de copias de seguridad'] as $disk => $label) {
             $this->check("{$label} (se puede escribir)", function () use ($disk) {
                 $path = '.smoke-'.Str::random(12);
-                Storage::disk($disk)->put($path, 'ok');
-                $ok = Storage::disk($disk)->get($path) === 'ok';
-                Storage::disk($disk)->delete($path);
+                app(FileStorage::class)->put($disk, $path, 'ok');
+                $ok = app(FileStorage::class)->get($disk, $path) === 'ok';
+                app(FileStorage::class)->delete($disk, $path);
 
                 return $ok;
             });

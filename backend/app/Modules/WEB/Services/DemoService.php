@@ -2,12 +2,12 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Agenda de demos (RN-WEB-68 a 73): correos al visitante y al equipo, archivo de calendario (.ics) y recordatorios.
@@ -178,7 +178,7 @@ class DemoService
     private function send(string $to, SiteRequestMail $m): void
     {
         try {
-            Mail::to($to)->send($m);
+            app(MailChannel::class)->send($to, $m);
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar el correo de la agenda de demos', ['error' => $e->getMessage()]);
         }

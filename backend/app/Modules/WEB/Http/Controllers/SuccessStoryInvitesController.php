@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -10,7 +11,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -87,12 +87,12 @@ class SuccessStoryInvitesController extends Controller
               where c.id = ? and c.story_id = ?',
             [$consentId, $id]
         );
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('No se encontró la constancia.');
         }
         $accounts->audit($request->user()->id, 'success_story_consent_downloaded', 'success_stories', $id, ['consent_id' => $consentId]);
 
-        return Storage::disk($a->disk)->download($a->path, $a->original_name ?: 'constancia.html', [
+        return app(FileStorage::class)->download($a->disk, $a->path, $a->original_name ?: 'constancia.html', [
             'Content-Type' => $a->mime_type.'; charset=utf-8',
             'Cache-Control' => 'no-store',
             'X-Content-Type-Options' => 'nosniff',

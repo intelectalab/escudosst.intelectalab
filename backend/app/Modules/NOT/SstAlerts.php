@@ -3,6 +3,7 @@
 namespace App\Modules\NOT;
 
 use App\Core\Auth\Scope;
+use App\Core\Contracts\MailChannel;
 use App\Core\Support\CompanySettings;
 use App\Core\Support\LegalParams;
 use App\Modules\Consultora\MailBrand;
@@ -17,7 +18,6 @@ use App\Modules\USR\Services\InvitationService;
 use Carbon\Carbon;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -1051,7 +1051,7 @@ final class SstAlerts
         try {
             $companyName = (string) ($db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? '');
             MailBrand::use($company);
-            Mail::to($w->personal_email)->send(new AlertMail(explode(' ', (string) $w->full_name)[0], $companyName, $title, $body,
+            app(MailChannel::class)->send($w->personal_email, new AlertMail(explode(' ', (string) $w->full_name)[0], $companyName, $title, $body,
                 rtrim((string) config('escudo.frontend_url'), '/').'/mi', 'normal'));
         } catch (Throwable $e) {
             report($e);
@@ -1098,7 +1098,7 @@ final class SstAlerts
             $error = null;
             try {
                 MailBrand::use($company);
-                Mail::to($user->email)->send(new SstDigestMail(explode(' ', $user->full_name)[0], $companyName,
+                app(MailChannel::class)->send($user->email, new SstDigestMail(explode(' ', $user->full_name)[0], $companyName,
                     array_map(fn ($i) => ['title' => $i['title'], 'body' => $i['body'], 'url' => $front.$i['link'], 'priority' => $i['priority']], $items), $front.'/inicio'));
             } catch (Throwable $e) {
                 $status = 'failed';

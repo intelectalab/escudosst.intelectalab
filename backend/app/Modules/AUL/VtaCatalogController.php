@@ -4,6 +4,7 @@ namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
@@ -14,7 +15,6 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -341,7 +341,7 @@ class VtaCatalogController extends Controller
             $o = $this->findOffer($offer, is_string($preview) ? $preview : null);
             $f = $o->image_file_id ? DB::selectOne("select bucket, object_key, mime_type from files where id = ? and deleted_at is null and status = 'available' and not is_medical
                                                       and mime_type in ('image/png', 'image/jpeg', 'image/webp')", [$o->image_file_id]) : null;
-            $bytes = $f ? Storage::disk($f->bucket)->get($f->object_key) : null;
+            $bytes = $f ? app(FileStorage::class)->get($f->bucket, $f->object_key) : null;
             if ($bytes === null) {
                 throw ApiProblem::notFound('Este curso no tiene imagen.');
             }

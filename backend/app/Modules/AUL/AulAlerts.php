@@ -2,6 +2,7 @@
 
 namespace App\Modules\AUL;
 
+use App\Core\Contracts\MailChannel;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\SUS\Services\AccountsService;
@@ -9,7 +10,6 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -64,7 +64,7 @@ final class AulAlerts
         $n = 0;
         if (in_array('AUL', $enabled, true)) {
             CourseLifecycle::archiveFinished($db);   // M-AUL §9: la versión cerrada se archiva al terminar sus matrículas
-            $recent =fn (string $col, string $status) => array_column($db->select(
+            $recent = fn (string $col, string $status) => array_column($db->select(
                 "select id from course_enrollments where deleted_at is null and {$col} > now() - interval '1 day' and status {$status}"), 'id');
             $n += self::enrolled($recent('coalesce(enrolled_at, created_at)', "<> 'cancelled'"), $db, $company);
             $n += self::completedMany($recent('completed_at', "= 'completed'"), $db, $company);
@@ -165,10 +165,10 @@ final class AulAlerts
                 return $n;
             }
             $rows = $db->select(
-                "select i.description, e.access_until, xl.email, xl.first_name from order_items i
+                'select i.description, e.access_until, xl.email, xl.first_name from order_items i
                    join course_enrollments e on e.order_item_id = i.id and e.deleted_at is null
                    left join external_learners xl on xl.id = e.external_learner_id
-                  where i.order_id = ? and i.deleted_at is null", [$o->id]);
+                  where i.order_id = ? and i.deleted_at is null', [$o->id]);
             foreach ($rows as $r) {
                 $body = "Se registró el pago del pedido {$o->order_number} ({$total}). Ya estás matriculado en el curso «{$r->description}»."
                     .($r->access_until ? ' Tienes acceso hasta el '.self::d($r->access_until).'.' : '');
@@ -391,7 +391,8 @@ final class AulAlerts
     /**
      * Matrículas con su participante: trabajador (campana y su cuenta si tiene), participante externo con cuenta (campana)
      * o sin cuenta (correo). Los trabajadores de contratistas no tienen cuenta ni correo registrado: no se les avisa.
-     * @param list<string> $ids
+     *
+     * @param  list<string>  $ids
      * @return list<object>
      */
     private static function participants(ConnectionInterface $db, array $ids): array
@@ -470,7 +471,7 @@ final class AulAlerts
         }
         try {
             $from = $db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? 'EscudoSST';
-            Mail::to($email)->send(new LearnerMail($name ?: 'Hola', $from, $title, $body));
+            app(MailChannel::class)->send($email, new LearnerMail($name ?: 'Hola', $from, $title, $body));
 
             return 1;
         } catch (Throwable $e) {

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\UploadGuard;
@@ -11,7 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -260,7 +260,7 @@ class SuccessStoriesController extends Controller
         $disk = config('escudo.site_assets_disk', 'local');
         $assetId = (string) Str::uuid7();
         $path = ($isConsent ? 'private/' : 'site/')."{$assetKind}-{$assetId}.{$ext}";
-        Storage::disk($disk)->put($path, file_get_contents($file->getRealPath()));
+        app(FileStorage::class)->put($disk, $path, file_get_contents($file->getRealPath()));
 
         $db = DB::connection('platform');
         $actor = $request->user()->id;
@@ -292,12 +292,12 @@ class SuccessStoriesController extends Controller
         $a = $s->consent_file_id
             ? DB::connection('platform')->selectOne('select disk, path, mime_type, original_name from site_assets where id = ?', [$s->consent_file_id])
             : null;
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('Este caso no tiene autorización adjunta.');
         }
         $accounts->audit($request->user()->id, 'success_story_consent_downloaded', 'success_stories', $id, []);
 
-        return Storage::disk($a->disk)->download($a->path, $a->original_name ?: 'autorizacion', [
+        return app(FileStorage::class)->download($a->disk, $a->path, $a->original_name ?: 'autorizacion', [
             'Content-Type' => $a->mime_type,
             'Cache-Control' => 'no-store',
             'X-Content-Type-Options' => 'nosniff',

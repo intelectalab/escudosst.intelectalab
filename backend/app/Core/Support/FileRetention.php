@@ -2,11 +2,11 @@
 
 namespace App\Core\Support;
 
+use App\Core\Contracts\FileStorage;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Conservación y borrado de los archivos de los registros obligatorios (docs/04 §6, docs/10 §9, RN-DOC-08).
@@ -101,7 +101,7 @@ final class FileRetention
                 continue;
             }
             try {
-                Storage::disk($f->bucket)->delete($f->object_key);
+                app(FileStorage::class)->delete($f->bucket, $f->object_key);
                 $ok[] = $f->id;
             } catch (\Throwable $e) {
                 $out['errors']++;

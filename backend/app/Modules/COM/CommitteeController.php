@@ -4,6 +4,7 @@ namespace App\Modules\COM;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Support\RichText;
@@ -16,7 +17,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -110,7 +110,7 @@ class CommitteeController extends Controller
             $sent++;
             if ($mem->email) {
                 try {
-                    Mail::to($mem->email)->send(new CommitteeNoticeMail(explode(' ', (string) $mem->full_name)[0], $company, $title, $body, $url));
+                    app(MailChannel::class)->send($mem->email, new CommitteeNoticeMail(explode(' ', (string) $mem->full_name)[0], $company, $title, $body, $url));
                     $emailed++;
                 } catch (\Throwable $ex) {
                     Log::warning('No se pudo enviar la convocatoria del comité', ['meeting' => $m->id, 'error' => $ex->getMessage()]);

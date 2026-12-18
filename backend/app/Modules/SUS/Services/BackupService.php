@@ -2,11 +2,11 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Contracts\FileStorage;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
@@ -67,7 +67,7 @@ class BackupService
             $disk = (string) config('escudo.backups.disk');
             $path = sprintf('%s/%s/escudo-%s-%s.%s.enc', $target, now()->format('Y/m'), $target, now()->format('Ymd-His'), isset(self::FILE_TARGETS[$target]) ? 'tar.gz' : 'dump');
             $stream = fopen($enc, 'rb');
-            Storage::disk($disk)->writeStream($path, $stream);
+            app(FileStorage::class)->writeStream($disk, $path, $stream);
             is_resource($stream) && fclose($stream);
             $this->db()->update(
                 "update backup_runs set status = 'ok', finished_at = now(), disk = ?, path = ?, size_bytes = ?, sha256 = ? where id = ?",
@@ -107,7 +107,7 @@ class BackupService
         );
         foreach ($old as $r) {
             try {
-                Storage::disk($r->disk)->delete($r->path);   // con bloqueo de objetos, el bucket lo impide hasta que vence
+                app(FileStorage::class)->delete($r->disk, $r->path);   // con bloqueo de objetos, el bucket lo impide hasta que vence
                 $this->db()->update('update backup_runs set deleted_at = now() where id = ?', [$r->id]);
             } catch (\Throwable $e) {
                 Log::warning('No se pudo borrar una copia vencida', ['run' => $r->id, 'error' => $e->getMessage()]);

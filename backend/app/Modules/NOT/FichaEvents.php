@@ -2,6 +2,7 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\AUL\LearnerMail;
 use App\Modules\CAP\CertificateCode;
 use App\Modules\FIR\SignatureService;
@@ -11,7 +12,6 @@ use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
 use App\Modules\TRB\WorkerRequirements;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Avisos inmediatos (§10 de las fichas) que nacen al guardar un registro desde las pantallas: se llaman después
@@ -282,7 +282,7 @@ final class FichaEvents
         } elseif ($c->learner_email && filter_var($c->learner_email, FILTER_VALIDATE_EMAIL)) {
             try {
                 $from = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$c->company_id])?->n ?? 'EscudoSST';
-                Mail::to($c->learner_email)->send(new LearnerMail($c->learner_name ?: 'Hola', $from, $title, $body));
+                app(MailChannel::class)->send($c->learner_email, new LearnerMail($c->learner_name ?: 'Hola', $from, $title, $body));
             } catch (\Throwable $e) {
                 report($e);
             }

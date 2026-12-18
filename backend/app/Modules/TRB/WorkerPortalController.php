@@ -2,6 +2,7 @@
 
 namespace App\Modules\TRB;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -10,7 +11,6 @@ use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -46,12 +46,12 @@ class WorkerPortalController extends Controller
         $f = Str::isUuid($id) ? DB::selectOne(
             'select f.bucket, f.object_key, f.mime_type, f.original_name from worker_documents d join files f on f.id = d.file_id and f.deleted_at is null
               where d.id = ? and d.worker_id = ? and d.deleted_at is null', [$id, $w->id]) : null;
-        if (! $f || ! Storage::disk($f->bucket)->exists($f->object_key)) {
+        if (! $f || ! app(FileStorage::class)->exists($f->bucket, $f->object_key)) {
             throw ApiProblem::notFound('Ese documento no está en tu legajo.');
         }
         $name = preg_replace('/[^\w.\- ]+/u', '_', (string) $f->original_name);
 
-        return response(Storage::disk($f->bucket)->get($f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
+        return response(app(FileStorage::class)->get($f->bucket, $f->object_key), 200, ['Content-Type' => $f->mime_type ?: 'application/octet-stream',
             'Content-Disposition' => 'inline; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
     }
 

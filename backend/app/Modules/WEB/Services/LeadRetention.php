@@ -2,10 +2,10 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\FileStorage;
 use App\Core\Support\LegalParams;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -122,7 +122,7 @@ final class LeadRetention
         // Los archivos se borran después de confirmar la base: si la transacción se revierte, el PDF sigue donde estaba.
         foreach ($files as $f) {
             try {
-                if (Storage::disk($f->disk)->delete($f->path)) {
+                if (app(FileStorage::class)->delete($f->disk, $f->path)) {
                     $out['report_files']++;
                 }
             } catch (Throwable) {

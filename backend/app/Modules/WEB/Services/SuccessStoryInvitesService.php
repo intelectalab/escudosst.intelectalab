@@ -2,6 +2,8 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\ImageClean;
@@ -13,8 +15,6 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -405,7 +405,7 @@ class SuccessStoryInvitesService
         $id = (string) Str::uuid7();
         $ext = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/avif' => 'avif', 'text/html' => 'html'][$mime] ?? 'bin';
         $path = (in_array($kind, ['story_consent', 'story_signature'], true) ? 'private/' : 'site/')."{$kind}-{$id}.{$ext}";
-        Storage::disk($disk)->put($path, $content);
+        app(FileStorage::class)->put($disk, $path, $content);
         $this->db()->insert(
             'insert into site_assets (id, kind, disk, path, mime_type, size_bytes, original_name) values (?, ?, ?, ?, ?, ?, ?)',
             [$id, $kind, $disk, $path, $mime, $size, mb_substr($name, 0, 200)]
@@ -486,7 +486,7 @@ class SuccessStoryInvitesService
         $intro = "Queremos contar en nuestro sitio cómo {$i->client_name} ordenó su seguridad y salud en el trabajo con EscudoSST. "
             .'En el enlace puedes escribir tu historia en pocos minutos y autorizar su publicación. Nada se publica sin que el equipo lo revise.';
         try {
-            Mail::to($i->contact_email)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($i->contact_email, new SiteRequestMail(
                 $i->contact_name, 'Cuéntanos tu historia con EscudoSST', $intro,
                 [['Empresa', $i->client_name], ['El enlace vence', now()->parse($i->expires_at)->timezone('America/Lima')->format('d/m/Y')]],
                 $i->message, 'Contar mi historia', $this->url("/casos/compartir/{$token}")
@@ -500,7 +500,7 @@ class SuccessStoryInvitesService
     private function mailSigner(string $email, string $name, string $text, string $withdrawToken): void
     {
         try {
-            Mail::to($email)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($email, new SiteRequestMail(
                 $name, 'Recibimos tu historia y tu autorización',
                 'Gracias. El equipo revisará tu caso antes de publicarlo. Abajo está la copia exacta de lo que autorizaste. '
                 .'Guarda este correo: si algún día quieres que dejemos de mostrar el caso, usa el botón y se ocultará de inmediato.',
@@ -514,7 +514,7 @@ class SuccessStoryInvitesService
     private function mailWithdrawn(object $c): void
     {
         try {
-            Mail::to($c->signer_email)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($c->signer_email, new SiteRequestMail(
                 $c->signer_name, 'Retiramos tu autorización',
                 "Listo: el caso de {$c->company_name} ya no se muestra en nuestro sitio. Si fue un error, escríbenos.", []
             ));
@@ -534,7 +534,7 @@ class SuccessStoryInvitesService
             return;   // sin correo del equipo: queda el aviso en la campana del panel
         }
         try {
-            Mail::to($to)->send(new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver en el panel', $this->url($path)));
+            app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver en el panel', $this->url($path)));
         } catch (\Throwable $e) {
             Log::warning('No se pudo avisar al equipo', ['error' => $e->getMessage()]);
         }

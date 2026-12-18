@@ -2,6 +2,8 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
@@ -10,8 +12,6 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -229,7 +229,7 @@ class ComplaintsService
             $assetId = (string) Str::uuid7();
             $disk = config('escudo.site_assets_disk', 'local');
             $path = "private/complaint-answer-{$assetId}.{$file['ext']}";
-            Storage::disk($disk)->put($path, $file['content']);
+            app(FileStorage::class)->put($disk, $path, $file['content']);
             $this->db()->insert('insert into site_assets (id, kind, disk, path, mime_type, size_bytes, original_name, created_by) values (?, ?, ?, ?, ?, ?, ?, ?)',
                 [$assetId, 'report', $disk, $path, $file['mime'], $file['size'], $file['name'], $actor]);
         }
@@ -307,7 +307,7 @@ class ComplaintsService
             $due = date('d/m/Y', strtotime($dueOn));
             try {
                 foreach ($to as $email) {
-                    Mail::to($email)->send(new SiteRequestMail(
+                    app(MailChannel::class)->send($email, new SiteRequestMail(
                         'equipo',
                         $event === 'overdue_notified' ? "{$type} {$r->complaint_code} vencido sin respuesta" : "{$type} {$r->complaint_code} por vencer",
                         $event === 'overdue_notified'
@@ -346,7 +346,7 @@ class ComplaintsService
         ];
         $first = explode(' ', trim($d['consumer_full_name']))[0];
         try {
-            Mail::to($d['consumer_email'])->send(new SiteRequestMail(
+            app(MailChannel::class)->send($d['consumer_email'], new SiteRequestMail(
                 $first, "Constancia de tu {$type} {$code}",
                 'Registramos tu hoja en el Libro de Reclamaciones de EscudoSST. Guarda este correo: es tu constancia. Te responderemos a este correo.',
                 $rows, "Detalle: {$d['detail']}\nPedido: {$d['consumer_request']}",
@@ -355,7 +355,7 @@ class ComplaintsService
             $officer = $this->db()->selectOne('select complaints_officer_email from site_settings where singleton and deleted_at is null')?->complaints_officer_email;
             // Tope por hora contra robots (la hoja igual queda registrada y con su plazo en el panel).
             if ($officer && FormShield::teamAlert('complaint', null)) {
-                Mail::to($officer)->send(new SiteRequestMail(
+                app(MailChannel::class)->send($officer, new SiteRequestMail(
                     'equipo', "Nueva hoja del Libro de Reclamaciones: {$code}",
                     "Llegó un {$type} desde el sitio web. El plazo para responder vence el {$due}.",
                     [['Código', $code], ['Tipo', $type], ['Vence', $due]], null,
@@ -372,7 +372,7 @@ class ComplaintsService
     private function sendExtension(object $c, string $reason, string $until): void
     {
         try {
-            Mail::to($this->decrypt($c->consumer_email))->send(new SiteRequestMail(
+            app(MailChannel::class)->send($this->decrypt($c->consumer_email), new SiteRequestMail(
                 explode(' ', trim((string) $this->decrypt($c->consumer_full_name)))[0],
                 'Necesitamos más tiempo para responder tu '.mb_strtolower(self::TYPES[$c->complaint_type])." {$c->complaint_code}",
                 'Estamos revisando tu caso con cuidado y necesitamos unos días más para darte una respuesta completa.',
@@ -387,7 +387,7 @@ class ComplaintsService
     private function sendResponse(object $c, string $text, ?array $attachment = null): void
     {
         try {
-            Mail::to($this->decrypt($c->consumer_email))->send(new SiteRequestMail(
+            app(MailChannel::class)->send($this->decrypt($c->consumer_email), new SiteRequestMail(
                 explode(' ', trim((string) $this->decrypt($c->consumer_full_name)))[0],
                 'Respuesta a tu '.mb_strtolower(self::TYPES[$c->complaint_type])." {$c->complaint_code}",
                 $text, [], 'Este correo es la respuesta formal a tu hoja del Libro de Reclamaciones de EscudoSST.'.($attachment ? ' Va con un archivo adjunto.' : ''),
@@ -403,11 +403,11 @@ class ComplaintsService
     public function answerFile(string $id, string $actor): StreamedResponse
     {
         $a = $this->db()->selectOne('select a.disk, a.path, a.mime_type, a.original_name, c.complaint_code from consumer_complaints c join site_assets a on a.id = c.answer_file_id where c.id = ?', [$id]);
-        if (! $a || ! Storage::disk($a->disk)->exists($a->path)) {
+        if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('La respuesta de esta hoja no tiene adjunto.');
         }
 
-        return Storage::disk($a->disk)->download($a->path, $a->original_name ?: "respuesta-{$a->complaint_code}", [
+        return app(FileStorage::class)->download($a->disk, $a->path, $a->original_name ?: "respuesta-{$a->complaint_code}", [
             'Content-Type' => $a->mime_type, 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 

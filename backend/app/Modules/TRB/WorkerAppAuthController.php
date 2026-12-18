@@ -5,8 +5,9 @@ namespace App\Modules\TRB;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\PersonalAccessToken;
 use App\Core\Auth\RoleHint;
+use App\Core\Contracts\MailChannel;
+use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
-use App\Core\Support\Providers;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
@@ -17,7 +18,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -94,7 +94,7 @@ class WorkerAppAuthController extends Controller
         $email = WorkerAppAccess::decrypt($w->personal_email);
         if ($email && filter_var($email, FILTER_VALIDATE_EMAIL)) {
             try {
-                Mail::to($email)->send(new AlertMail($first, $ctx->companyName, 'Activa tu app de EscudoSST',
+                app(MailChannel::class)->send($email, new AlertMail($first, $ctx->companyName, 'Activa tu app de EscudoSST',
                     "Tu código de activación es {$a['code']}. Abre el enlace, escribe tu DNI y crea tu PIN. Vence en {$hours} horas. No lo compartas.", $a['link'], 'high'));
                 $sent['email'] = true;
             } catch (Throwable) {
@@ -102,7 +102,7 @@ class WorkerAppAuthController extends Controller
             }
         }
         // WhatsApp: solo con la API en vivo y si el trabajador aceptó el canal (plantilla de aviso general).
-        $wa = new WhatsAppCloud(Providers::get('whatsapp'));
+        $wa = app(MessagingChannel::class);
         $phone = $this->whatsappPhone($w);
         if ($phone && $wa->ready() && ($template = $wa->template('alert'))) {
             try {

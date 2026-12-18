@@ -168,5 +168,13 @@ return [
         'places_api_key' => env('GOOGLE_PLACES_API_KEY'),
     ],
     // Aula virtual (docs/09 §10, AUL-T01): proveedor de video de las lecciones nuevas (hoy solo Vimeo).
+    // docs/01 §1.4: motor de PDF (App\Core\Contracts\PdfRenderer). gotenberg = servicio «pdf» aislado y sin internet
+    // (compose.prod.yml); dompdf = dentro de la API (desarrollo y pruebas). Si el servicio no responde, sale con dompdf.
+    'pdf' => [
+        'driver' => env('PDF_DRIVER', 'dompdf'),
+        'url' => env('PDF_URL', 'http://pdf:3000'),
+        'timeout' => (int) env('PDF_TIMEOUT', 60),
+    ],
+
     'aul' => ['video_provider' => env('AUL_VIDEO_PROVIDER', 'vimeo')],
 ];
