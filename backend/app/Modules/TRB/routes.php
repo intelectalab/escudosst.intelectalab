@@ -45,6 +45,11 @@ Route::middleware(['auth:sanctum', 'company', 'module:TRB'])->prefix('trb/worker
 });
 
 // Lo mío en la app del trabajador: solo los datos del trabajador vinculado a la membresía activa.
+// docs/08 §9 y §2: nombres del contrato para lo mismo que /me/worker/health/results y /me/worker/accesses.
+Route::middleware(['auth:sanctum', 'company'])->group(function () {
+    Route::get('me/medical-results', [WorkerHealthController::class, 'results']);
+    Route::get('me/sensitive-accesses', [WorkerSelfController::class, 'accesses']);
+});
 Route::middleware(['auth:sanctum', 'company'])->prefix('me/worker')->group(function () {
     Route::get('/', [WorkerSelfController::class, 'home']);
     Route::patch('profile', [WorkerSelfController::class, 'profile']);

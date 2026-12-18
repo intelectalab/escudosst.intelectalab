@@ -3,6 +3,7 @@
 namespace App\Modules\DOC;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
@@ -17,7 +18,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,7 +34,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class FilesController extends Controller
 {
-    private const TYPES = [
+    /** Tipos aceptados (por su contenido real) y su extensión. */
+    public const TYPES = [
         'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
@@ -90,7 +91,7 @@ class FilesController extends Controller
         $id = (string) Str::uuid7();
         $path = "company/{$ctx->companyId}/".date('Y/m')."/{$id}.{$ext}";
         $stream = fopen($file->getRealPath(), 'rb');
-        Storage::disk($disk)->writeStream($path, $stream);
+        app(FileStorage::class)->writeStream($disk, $path, $stream);
         is_resource($stream) && fclose($stream);
 
         DB::insert(
@@ -121,7 +122,7 @@ class FilesController extends Controller
             return self::stream($f);
         }
         $w = max(120, min(3000, (int) $request->query('w', 2000)));
-        $png = self::pdfFirstPage(Storage::disk($f->bucket)->get($f->object_key) ?? '', $w);
+        $png = self::pdfFirstPage(app(FileStorage::class)->get($f->bucket, $f->object_key) ?? '', $w);
         if ($png === null) {
             throw new ApiProblem(422, 'validation_failed', 'No se pudo leer el PDF', 'No pudimos dibujar la primera página del PDF. Sube el plano como imagen (PNG o JPG) o como otro PDF.');
         }
@@ -215,7 +216,7 @@ class FilesController extends Controller
     {
         $name = str_replace('"', '', (string) ($f->original_name ?: 'archivo'));
 
-        return Storage::disk($f->bucket)->response($f->object_key, $name, [
+        return app(FileStorage::class)->response($f->bucket, $f->object_key, $name, [
             'Content-Type' => $f->mime_type,
             'Content-Disposition' => (str_starts_with($f->mime_type, 'image/') || $f->mime_type === 'application/pdf' ? 'inline' : 'attachment')."; filename=\"{$name}\"",
             'X-Content-Type-Options' => 'nosniff',

@@ -2,16 +2,19 @@
 
 namespace App\Modules\TRB;
 
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\CompanySettings;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\EMO\MedicalCipher;
+use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -20,7 +23,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  *  GET  /me/worker/health                 sin re-autenticación: aptitud (estado, vigencia, restricción laboral) y próxima cita
  *  POST /me/worker/health/reauth          confirma con su PIN (o su contraseña si tiene) → clave médica por unos minutos
- *  GET  /me/worker/health/results         sus resultados clínicos ya revisados por el médico (cabecera X-Medical-Reauth)
+ *  GET  /me/worker/health/results         sus resultados clínicos ya revisados por el médico (cabecera X-Reauth-Token o
+ *                                         X-Medical-Reauth); también en GET /me/medical-results (docs/08 §9)
  *  GET  /me/worker/health/files/{id}      descarga de su informe (cabecera X-Medical-Reauth)
  *
  * Solo los del propio trabajador; un id de otro responde 404. Cada lectura queda en sensitive_access_logs y en el registro
@@ -107,9 +111,10 @@ class WorkerHealthController extends Controller
         $this->audit($w->id, 'clinical_note', null, 'read', $reauth);
         $rows = $this->med($reauth, function ($db) use ($w) {
             $this->log($db, 'clinical_note', null, $w->id, 'read');
-            return $db->select("select n.id, n.note_type, n.noted_at, n.assessment, n.plan, p.name as program from clinical_notes n
+
+            return $db->select('select n.id, n.note_type, n.noted_at, n.assessment, n.plan, p.name as program from clinical_notes n
                                   join surveillance_cases c on c.id = n.surveillance_case_id join surveillance_programs p on p.id = c.program_id
-                                 where n.worker_id = ? and n.deleted_at is null and not n.is_confidential order by n.noted_at desc", [$w->id]);
+                                 where n.worker_id = ? and n.deleted_at is null and not n.is_confidential order by n.noted_at desc', [$w->id]);
         });
 
         return response()->json(['data' => ['notes' => $rows]]);
@@ -128,7 +133,7 @@ class WorkerHealthController extends Controller
         }
         $this->audit($w->id, 'medical_file', $f->id, 'download', $reauth);
         $this->med($reauth, fn ($db) => $this->log($db, 'medical_file', $f->id, $w->id, 'download'));
-        $bytes = MedicalCipher::encrypter()->decryptString((string) Storage::disk($f->bucket)->get($f->object_key));
+        $bytes = MedicalCipher::encrypter()->decryptString((string) app(FileStorage::class)->get($f->bucket, $f->object_key));
         $name = str_replace(['"', "\r", "\n"], '', MedicalCipher::decrypt($f->original_name) ?? 'mi-informe');
 
         return response($bytes, 200, ['Content-Type' => $f->mime_type, 'Content-Disposition' => "inline; filename=\"{$name}\"",
@@ -139,7 +144,7 @@ class WorkerHealthController extends Controller
 
     private function reauthId(Request $request, string $workerId): string
     {
-        $id = (string) $request->header('X-Medical-Reauth');
+        $id = MedicalAccess::token($request);
         $r = Str::isUuid($id) ? Cache::get(self::PREFIX.$id) : null;
         if (! $r || $r['user'] !== (string) auth()->id() || $r['company'] !== $this->company() || $r['worker'] !== $workerId) {
             throw new ApiProblem(401, 'reauth_required', 'Confirma que eres tú', 'Para ver tus resultados médicos escribe tu PIN (dura '.$this->ttl().' minutos).');
@@ -150,7 +155,7 @@ class WorkerHealthController extends Controller
 
     private function med(string $reauth, callable $fn): mixed
     {
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
 
         return $db->transaction(function () use ($db, $fn, $reauth) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)",
@@ -181,7 +186,7 @@ class WorkerHealthController extends Controller
 
     private function ttl(): int
     {
-        return max(1, (int) (\App\Core\Support\CompanySettings::value('reauth_ttl_minutes') ?? config('escudo.medical.reauth_minutes', 15)));
+        return max(1, (int) (CompanySettings::value('reauth_ttl_minutes') ?? config('escudo.medical.reauth_minutes', 15)));
     }
 
     private function company(): string

@@ -67,7 +67,7 @@ it('la gestión del cambio exige revisión aprobatoria y evaluación de riesgos'
     if ($mod->status() === 403) {
         $this->markTestSkipped('MOC es un complemento no contratado por la empresa de prueba.');
     }
-    $c = $this->postJson('/api/v1/records/MOC/change_requests', ['title' => 'Nueva línea de envasado', 'change_type' => 'process', 'description' => 'Se agrega una línea'], $h)
+    $c = $this->postJson('/api/v1/records/MOC/change_requests', ['title' => 'Nueva línea de envasado', 'change_type' => 'process', 'description' => 'Se agrega una línea', 'impact_level' => 'low'], $h)
         ->assertCreated();
     $id = $c->json('data.id');
     expect($c->json('data.code'))->toStartWith('MOC-');

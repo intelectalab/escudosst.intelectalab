@@ -1,5 +1,7 @@
 <?php
 
+use App\Modules\VUL\MinorJobsController;
+use App\Modules\VUL\ReauthController;
 use App\Modules\VUL\VulController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,7 +17,11 @@ Route::middleware(['auth:sanctum', 'company', 'module:VUL'])->prefix('vul')->gro
     Route::post('records', [VulController::class, 'storeRecord']);
     Route::put('records/{id}', [VulController::class, 'updateRecord'])->whereUuid('id');
     // RN-VUL-03: puestos con trabajos de la lista oficial de trabajos prohibidos para menores (la mantiene la plataforma).
-    Route::get('minor-jobs', [\App\Modules\VUL\MinorJobsController::class, 'index']);
-    Route::post('minor-jobs/marks', [\App\Modules\VUL\MinorJobsController::class, 'store']);
-    Route::delete('minor-jobs/marks/{id}', [\App\Modules\VUL\MinorJobsController::class, 'destroy'])->whereUuid('id');
+    Route::get('minor-jobs', [MinorJobsController::class, 'index']);
+    Route::post('minor-jobs/marks', [MinorJobsController::class, 'store']);
+    Route::delete('minor-jobs/marks/{id}', [MinorJobsController::class, 'destroy'])->whereUuid('id');
 });
+
+// docs/08 §9: re-autenticación médica en una sola ruta (personal: contraseña + segundo factor + motivo; trabajador: su PIN).
+// El token va luego en la cabecera X-Reauth-Token.
+Route::middleware(['auth:sanctum', 'company', 'throttle:10,1'])->post('auth/reauth', ReauthController::class);

@@ -3,9 +3,13 @@
 namespace App\Modules\VUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\SetTenantContext;
+use App\Core\Support\CompanySettings;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\NOT\Notify;
 use App\Modules\USR\Services\MfaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -15,7 +19,7 @@ use Illuminate\Support\Str;
 
 /**
  * Acceso a la base médica para EMO, VMD, VUL, DES y REG (docs/10 §6): clave médica de corta vida tras confirmar la
- * contraseña y el segundo factor, con motivo (cabecera X-Medical-Reauth, compartida por los módulos), contexto RLS en la base médica
+ * contraseña y el segundo factor, con motivo (cabecera X-Reauth-Token o X-Medical-Reauth, compartida por los módulos), contexto RLS en la base médica
  * (empresa, usuario y re-autenticación) y doble registro de cada acceso: sensitive_access_logs en la base principal
  * (antes de leer: si falla, se deniega) y medical_access_logs en la base médica.
  */
@@ -23,7 +27,7 @@ final class MedicalAccess
 {
     public static function ttl(): int
     {
-        return max(1, (int) (\App\Core\Support\CompanySettings::value('reauth_ttl_minutes') ?? config('escudo.medical.reauth_minutes', 15)));
+        return max(1, (int) (CompanySettings::value('reauth_ttl_minutes') ?? config('escudo.medical.reauth_minutes', 15)));
     }
 
     /**
@@ -93,7 +97,7 @@ final class MedicalAccess
      */
     public static function purpose(?string $given): ?string
     {
-        $id = (string) request()->header('X-Medical-Reauth');
+        $id = self::token(request());
         $motivo = Str::isUuid($id) ? (Cache::get("vmd-reauth:{$id}")['purpose'] ?? null) : null;
         $given = $given !== null && trim($given) !== '' ? trim($given) : null;
         $out = ($given !== null && $motivo !== null && $given !== $motivo) ? "{$given} · Motivo: {$motivo}" : ($given ?? $motivo);
@@ -101,10 +105,19 @@ final class MedicalAccess
         return $out !== null ? mb_substr($out, 0, 300) : null;
     }
 
+    /**
+     * Clave de re-autenticación de la petición: cabecera X-Reauth-Token (docs/08 §9) o, por compatibilidad con las pantallas
+     * y apps ya instaladas, X-Medical-Reauth.
+     */
+    public static function token(Request $request): string
+    {
+        return trim((string) ($request->header('X-Reauth-Token') ?: $request->header('X-Medical-Reauth')));
+    }
+
     /** La clave médica si es válida para este usuario y empresa; null si no viene o venció. */
     public static function validReauth(Request $request): ?string
     {
-        $id = (string) $request->header('X-Medical-Reauth');
+        $id = self::token($request);
         $r = Str::isUuid($id) ? Cache::get("vmd-reauth:{$id}") : null;
         if (! $r || $r['user'] !== self::uid() || $r['company'] !== self::company()) {
             return null;
@@ -119,7 +132,7 @@ final class MedicalAccess
     /** Ejecuta en la base médica dentro de una transacción con el contexto RLS de empresa, usuario y re-autenticación. */
     public static function med(string $reauth, callable $fn): mixed
     {
-        $db = DB::connection('medical');
+        $db = app(MedicalRepository::class)->db();
 
         return $db->transaction(function () use ($db, $fn, $reauth) {
             $db->select("select set_config('app.company_id', ?, true), set_config('app.user_id', ?, true), set_config('app.reauth_session_id', ?, true)",
@@ -155,10 +168,10 @@ final class MedicalAccess
                             values (?, ?, ?, 'user', 'access_denied', 'EMO', 'worker_sensitive_data', ?::jsonb, ?::inet, ?)",
                     [$row[0], $row[1], $row[2], json_encode(['reason' => $row[3]], JSON_UNESCAPED_UNICODE), $row[4], $row[5]]);
                 $n = (int) DB::selectOne("select count(*) as n from sensitive_access_logs where user_id = ? and result = 'denied' and created_at > (now() at time zone 'America/Lima')::date at time zone 'America/Lima'", [$uid])->n;
-                $max = max(1, (int) \App\Core\Support\LegalParams::number('denied_access_threshold', 3));
+                $max = max(1, (int) LegalParams::number('denied_access_threshold', 3));
                 if ($n === $max) {
                     $who = DB::selectOne('select full_name from users where id = ?', [$uid])?->full_name ?? 'Un usuario';
-                    \App\Modules\NOT\Notify::users(\App\Modules\NOT\Notify::roles(['occupational_doctor', 'account_admin']), 'aud.medical_denied', 'AUD', $uid, 'Accesos médicos denegados',
+                    Notify::users(Notify::roles(['occupational_doctor', 'account_admin']), 'aud.medical_denied', 'AUD', $uid, 'Accesos médicos denegados',
                         "{$who} intentó {$n} veces hoy entrar a datos médicos sin permiso o con la contraseña o el código incorrectos.", '/configuracion/auditoria', 'high',
                         'aud.medical_denied:'.$uid.':'.now('America/Lima')->format('Ymd'));
                 }

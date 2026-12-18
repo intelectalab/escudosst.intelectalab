@@ -184,6 +184,14 @@ it('muestra los resultados médicos propios solo con re-autenticación por PIN',
 
         // La clave médica de otra persona no sirve.
         $this->getJson('/api/v1/me/worker/health/results', $h + ['X-Medical-Reauth' => (string) Str::uuid()])->assertStatus(401)->assertJsonPath('type', 'reauth_required');
+
+        // Rutas del contrato (docs/08 §9): POST /auth/reauth con el PIN y la clave en X-Reauth-Token para /me/medical-results;
+        // quién accedió a sus datos en /me/sensitive-accesses (lo mismo que /me/worker/accesses).
+        $this->postJson('/api/v1/auth/reauth', ['pin' => '111199'], $h)->assertStatus(422);
+        $t = $this->postJson('/api/v1/auth/reauth', ['pin' => '614285'], $h)->assertOk()->json('data.reauth_token');
+        expect($this->getJson('/api/v1/me/medical-results', $h + ['X-Reauth-Token' => $t])->assertOk()->json('data.exams'))->toHaveCount(1);
+        $this->getJson('/api/v1/me/medical-results', $h)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
+        expect($this->getJson('/api/v1/me/sensitive-accesses', $h)->assertOk()->json('data'))->toBe($this->getJson('/api/v1/me/worker/accesses', $h)->json('data'));
     } finally {
         DB::connection('medical')->rollBack();
     }
