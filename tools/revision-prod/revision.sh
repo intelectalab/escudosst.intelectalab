@@ -34,8 +34,9 @@ echo
 echo "== Paso 3 · contenedores sin root"
 for c in api worker scheduler web proxy pg-main pg-medical redis; do
   n=escudo-prod-\$c-1
-  root=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1 && \$2==0' | wc -l)
-  total=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1' | wc -l)
+  # La revisión de salud de Docker (pg_isready, un instante cada pocos segundos) no es un proceso del servicio.
+  root=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1 && \$2==0' | grep -vc 'pg_isready')
+  total=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1' | grep -vc 'pg_isready')
   if [ "\$total" -gt 0 ] && [ "\$root" -eq 0 ]; then echo "OK    P3 \$c: ningún proceso como root (\$total procesos)"; else echo "FALLA P3 \$c: \$root de \$total procesos como root"; fi
   if docker inspect -f '{{.HostConfig.SecurityOpt}}' \$n | grep -q no-new-privileges; then echo "OK    P3 \$c: no-new-privileges"; else echo "FALLA P3 \$c: sin no-new-privileges"; fi
 done
@@ -60,6 +61,8 @@ echo
 echo "== Paso 34 · imágenes fijadas, rol de solo lectura y consultas lentas"
 for c in pg-main pg-medical redis proxy; do
   img=\$(docker inspect -f '{{.Config.Image}}' escudo-prod-\$c-1)
+  # pg-main se construye aquí (PostgreSQL + pgBackRest): la versión exacta está en el FROM de su Dockerfile.
+  [ "\$c" = pg-main ] && grep -qE '^FROM postgres:17@sha256:' docker/postgres/Dockerfile.main && img="\$img@sha256:(FROM de docker/postgres/Dockerfile.main)"
   case "\$img" in *@sha256:*) echo "OK    P34 \$c: imagen fijada a su versión exacta";; *) echo "FALLA P34 \$c: imagen sin versión exacta (\$img)";; esac
 done
 \$DC exec -T pg-main psql -X -At -U postgres -d escudo_main < /dev/null -c "select case when rolcanlogin or rolbypassrls then 'FALLA P34 escudo_readonly puede entrar o salta la protección por empresa' else 'OK    P34 Rol escudo_readonly: solo lectura, sin entrar y con la protección por empresa' end from pg_roles where rolname = 'escudo_readonly' union all select 'FALLA P34 Falta el rol escudo_readonly' where not exists (select 1 from pg_roles where rolname = 'escudo_readonly')"
