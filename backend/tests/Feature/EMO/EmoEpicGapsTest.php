@@ -99,7 +99,7 @@ it('abre el archivo médico con un enlace firmado de vida medical_signed_url_ttl
     $file = $this->post("/api/v1/emo/exams/{$exam}/files", ['file_kind' => 'full_report', 'file' => $pdf], $m)->assertCreated()->json('data.id');
 
     // Sin clave médica no hay enlace.
-    $this->postJson("/api/v1/emo/files/{$file}/link", [], $doc)->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+    $this->postJson("/api/v1/emo/files/{$file}/link", [], $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     $link = $this->postJson("/api/v1/emo/files/{$file}/link", ['purpose' => 'Revisión del informe'], $m)->assertOk()->json('data');
     expect($link['minutes'])->toBe(10)->and($link['url'])->toContain('signature=');
     $path = parse_url($link['url'], PHP_URL_PATH).'?'.parse_url($link['url'], PHP_URL_QUERY);

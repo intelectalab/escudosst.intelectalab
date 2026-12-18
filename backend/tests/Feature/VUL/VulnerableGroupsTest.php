@@ -57,7 +57,7 @@ it('el médico registra la condición en la base médica, propone la adecuación
     [$w] = vulSetup();
 
     $doc = vulAs(ESENCIAL_EMAIL);
-    $this->getJson('/api/v1/vul/records', $doc)->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+    $this->getJson('/api/v1/vul/records', $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     medReauth('/api/v1/vul/reauth', $doc, ESENCIAL_EMAIL, ['password' => 'otra'])->assertStatus(422);
     $r = medReauth('/api/v1/vul/reauth', $doc, ESENCIAL_EMAIL)->assertOk()->json('data.reauth_id');
     $m = $doc + ['X-Medical-Reauth' => $r];

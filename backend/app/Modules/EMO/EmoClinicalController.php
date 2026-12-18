@@ -424,7 +424,7 @@ class EmoClinicalController extends Controller
         });
     }
 
-    /** Clave médica vigente (la misma de VMD, VUL y DES) o 403 reauth_required. */
+    /** Clave médica vigente (la misma de VMD, VUL y DES) o 401 reauth_required (docs/02 §11 y 08 §7). */
     private function reauthId(Request $request): string
     {
         return MedicalAccess::reauthId($request);

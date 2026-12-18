@@ -75,7 +75,7 @@ it('con contraseña y código de la app emite la clave, guarda el factor usado y
     DB::select("select set_config('app.company_id', '', false)");
 
     $doc = authHeaders(tokenFor(ESENCIAL_EMAIL), HUAYLAS_ID);
-    $this->getJson("/api/v1/emo/orders/{$order}/clinical", $doc)->assertStatus(403)->assertJsonPath('type', 'reauth_required')
+    $this->getJson("/api/v1/emo/orders/{$order}/clinical", $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required')
         ->assertJsonPath('title', 'Confirma tu identidad');
     $r = medReauth('/api/v1/emo/reauth', $doc, ESENCIAL_EMAIL, ['purpose' => 'Revisión de aptitud para trabajo en altura'])->assertOk()
         ->assertJsonPath('data.mfa_method', 'totp')->json('data.reauth_id');

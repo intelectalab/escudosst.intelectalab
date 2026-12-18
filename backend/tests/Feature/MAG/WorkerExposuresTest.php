@@ -109,7 +109,7 @@ it('el programa de vigilancia por exposición cuenta sus expuestos y lista los q
         expect($row['exposed_without_case'])->toBe(0);
         expect($this->getJson("/api/v1/vmd/programs/{$p}/exposed", $med)->json('data.0.has_open_case'))->toBeTrue();
         // Sin clave médica no se ve la lista de expuestos del programa.
-        $this->getJson("/api/v1/vmd/programs/{$p}/exposed", $doc)->assertStatus(403);
+        $this->getJson("/api/v1/vmd/programs/{$p}/exposed", $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     } finally {
         DB::connection('medical')->rollBack();
     }

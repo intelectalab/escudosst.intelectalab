@@ -173,7 +173,7 @@ it('muestra los resultados médicos propios solo con re-autenticación por PIN',
 
         // Sin re-autenticación: solo la aptitud (sin datos clínicos) y los resultados piden el PIN.
         $this->getJson('/api/v1/me/worker/health', $h)->assertOk();
-        $this->getJson('/api/v1/me/worker/health/results', $h)->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+        $this->getJson('/api/v1/me/worker/health/results', $h)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
         $this->postJson('/api/v1/me/worker/health/reauth', ['pin' => '111199'], $h)->assertStatus(422);
         $r = $this->postJson('/api/v1/me/worker/health/reauth', ['pin' => '614285'], $h)->assertOk()->json('data.reauth_id');
 
@@ -183,7 +183,7 @@ it('muestra los resultados médicos propios solo con re-autenticación por PIN',
         expect($log->role_code)->toBe('worker')->and($log->worker_id)->toBe($a);
 
         // La clave médica de otra persona no sirve.
-        $this->getJson('/api/v1/me/worker/health/results', $h + ['X-Medical-Reauth' => (string) Str::uuid()])->assertStatus(403);
+        $this->getJson('/api/v1/me/worker/health/results', $h + ['X-Medical-Reauth' => (string) Str::uuid()])->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     } finally {
         DB::connection('medical')->rollBack();
     }

@@ -75,12 +75,12 @@ final class MedicalAccess
         return ['reauth_id' => $id, 'expires_at' => $expires->toIso8601String(), 'mfa_method' => $method];
     }
 
-    /** Clave médica vigente de la cabecera o 403 reauth_required. */
+    /** Clave médica vigente de la cabecera o 401 reauth_required (docs/02 §11 y 08 §7). */
     public static function reauthId(Request $request): string
     {
         $id = self::validReauth($request);
         if ($id === null) {
-            throw new ApiProblem(403, 'reauth_required', 'Confirma tu identidad',
+            throw new ApiProblem(401, 'reauth_required', 'Confirma tu identidad',
                 'Para ver o registrar datos médicos confirma tu contraseña y el código de tu app de autenticación, e indica el motivo (dura '.self::ttl().' minutos).');
         }
 

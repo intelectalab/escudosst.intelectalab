@@ -41,7 +41,7 @@ it('registra el resultado clínico con re-autenticación, publica solo la aptitu
     $order = emoOrder($w);
 
     $doc = authHeaders(tokenFor(ESENCIAL_EMAIL), HUAYLAS_ID);
-    $this->getJson("/api/v1/emo/orders/{$order}/clinical", $doc)->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+    $this->getJson("/api/v1/emo/orders/{$order}/clinical", $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     medReauth('/api/v1/emo/reauth', $doc, ESENCIAL_EMAIL, ['password' => 'otra'])->assertStatus(422);
     $r = medReauth('/api/v1/emo/reauth', $doc, ESENCIAL_EMAIL)->assertOk()->json('data.reauth_id');
     $m = $doc + ['X-Medical-Reauth' => $r];
@@ -138,7 +138,7 @@ it('la versión completa del registro de EMO solo la descarga el médico con su 
     $this->get('/api/v1/reg/emo/medical.xlsx'.$q, $sst + ['Accept' => 'application/json'])->assertStatus(403);
     app('auth')->forgetGuards();
     Permissions::flush();
-    $this->get('/api/v1/reg/emo/medical.xlsx'.$q, $doc + ['Accept' => 'application/json'])->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+    $this->get('/api/v1/reg/emo/medical.xlsx'.$q, $doc + ['Accept' => 'application/json'])->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     $res = $this->get('/api/v1/reg/emo/medical.xlsx'.$q, $m + ['Accept' => 'application/json'])->assertOk();
     expect($res->headers->get('content-type'))->toContain('spreadsheetml');
     $zip = tempnam(sys_get_temp_dir(), 'x');

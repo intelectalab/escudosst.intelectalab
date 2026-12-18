@@ -59,7 +59,7 @@ export function EmoClinical({ orderId, workerId, readOnly = false, onSaved }: { 
     async <T,>(path: string, opts: { method?: "GET" | "POST" | "PUT"; body?: unknown } = {}): Promise<T> => {
       if (!reauth || reauth.expires < Date.now()) {
         setReauth(null);
-        throw new ApiError(403, "reauth_required", "Confirma tu identidad");
+        throw new ApiError(401, "reauth_required", "Confirma tu identidad");
       }
       try {
         return await api<T>(path, { ...opts, withCompany: true, headers: { "X-Medical-Reauth": reauth.id } });

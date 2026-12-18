@@ -77,7 +77,7 @@ it('el diagnóstico y el certificado solo los ve el personal de salud, en la bas
     $this->postJson('/api/v1/des/reauth', ['password' => DEMO_PASSWORD], $hr)->assertStatus(403);
 
     $doc = desAs(ESENCIAL_EMAIL);
-    $this->getJson("/api/v1/des/absences/{$leave}/medical", $doc)->assertStatus(403)->assertJsonPath('type', 'reauth_required');
+    $this->getJson("/api/v1/des/absences/{$leave}/medical", $doc)->assertStatus(401)->assertJsonPath('type', 'reauth_required');
     $r = medReauth('/api/v1/des/reauth', $doc, ESENCIAL_EMAIL)->assertOk()->json('data.reauth_id');
     $m = $doc + ['X-Medical-Reauth' => $r];
     $this->getJson("/api/v1/des/absences/{$leave}/medical", $m)->assertOk()->assertJsonPath('data.detail', null)->assertJsonPath('data.absence.days', 10);

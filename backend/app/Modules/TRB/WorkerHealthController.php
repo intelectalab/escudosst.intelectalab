@@ -142,7 +142,7 @@ class WorkerHealthController extends Controller
         $id = (string) $request->header('X-Medical-Reauth');
         $r = Str::isUuid($id) ? Cache::get(self::PREFIX.$id) : null;
         if (! $r || $r['user'] !== (string) auth()->id() || $r['company'] !== $this->company() || $r['worker'] !== $workerId) {
-            throw new ApiProblem(403, 'reauth_required', 'Confirma que eres tú', 'Para ver tus resultados médicos escribe tu PIN (dura '.$this->ttl().' minutos).');
+            throw new ApiProblem(401, 'reauth_required', 'Confirma que eres tú', 'Para ver tus resultados médicos escribe tu PIN (dura '.$this->ttl().' minutos).');
         }
 
         return $id;
