@@ -44,6 +44,9 @@ x-api: &api-base
     TZ: America/Lima
     APP_ENV: production
     APP_DEBUG: "false"
+    # PDF con el servicio aislado «pdf» (si no responde, sale con el motor interno y queda en el registro).
+    PDF_DRIVER: ${PDF_DRIVER:-gotenberg}
+    PDF_URL: http://pdf:3000
   volumes:
     - ./deploy/backend.env:/var/www/backend/.env:ro
     - api_storage:/var/www/backend/storage
@@ -51,7 +54,7 @@ x-api: &api-base
     # llave y en un almacenamiento aparte del resto de archivos (M-EMO): volumen propio, que se respalda por separado.
     - medical_files:/var/www/backend/storage/app/private/medical
   restart: unless-stopped
-  networks: [interna]
+  networks: [interna, pdf_red]   # pdf_red: solo para hablar con el servicio de PDF
   depends_on:
     pg-main:
       condition: service_healthy
@@ -160,6 +163,35 @@ services:
     restart: unless-stopped
     networks: [interna]
 
+  # Servicio de PDF aislado (docs/01 §1.4, docs/15 §2.2): Gotenberg (Chromium) en la red «pdf_red», interna y SIN salida
+  # a internet; solo la API y la cola lo alcanzan. JavaScript apagado y solo puede abrir el HTML que se le envía (file://):
+  # ninguna dirección externa ni interna. Corre como el usuario «gotenberg» (no root) y sin capacidades.
+  pdf:
+    <<: *hardening
+    cap_drop: [ALL]
+    image: gotenberg/gotenberg:8@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    command:
+      - gotenberg
+      - --api-timeout=90s
+      - --chromium-start-timeout=60s
+      - --chromium-disable-javascript=true
+      - --chromium-allow-list=^file:///tmp/.*
+      - --chromium-deny-public-ips=true
+      - --chromium-deny-private-ips=true
+      - --libreoffice-disable-routes=true
+      - --webhook-disable=true
+      - --prometheus-disable-collect=true
+      - --log-format=json
+    mem_limit: ${MEM_PDF:-1g}
+    restart: unless-stopped
+    networks: [pdf_red]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   api:
     <<: *api-base
     command: ["php-fpm"]
@@ -240,6 +272,9 @@ services:
 
 networks:
   interna:
+  # Red sin salida a internet (internal: true) para el servicio de PDF.
+  pdf_red:
+    internal: true
 
 volumes:
   pg_main_data:

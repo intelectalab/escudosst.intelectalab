@@ -2,6 +2,9 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use App\Core\Adapters\GotenbergPdfRenderer;
+use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Support\Providers;
 use App\Core\Support\SystemPulse;
 use App\Http\Controllers\Controller;
@@ -14,7 +17,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
-use Illuminate\Support\Facades\Storage;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Throwable;
 
@@ -56,6 +58,7 @@ class HealthController extends Controller
             $this->scheduler(),
             $this->daily(),
             $this->queue(),
+            $this->pdf(),
             $this->failedJobs(),
             $this->mail(),
             $this->whatsapp(),
@@ -160,7 +163,7 @@ class HealthController extends Controller
         }
         $start = microtime(true);
         try {
-            Storage::disk('s3')->exists('.healthcheck');
+            app(FileStorage::class)->exists('s3', '.healthcheck');
 
             return $base + ['status' => 'ok', 'detail' => 'Conectado al bucket «'.config('filesystems.disks.s3.bucket').'».', 'latency_ms' => (int) round((microtime(true) - $start) * 1000)];
         } catch (Throwable $e) {
@@ -274,6 +277,29 @@ class HealthController extends Controller
     }
 
     /** WhatsApp según «Proveedores y claves»: encendido solo con la API Cloud de Meta en vivo. */
+    /** docs/01 §1.4: los PDF salen del servicio «pdf» aislado y sin internet; si no responde, del motor interno. */
+    private function pdf(): array
+    {
+        $base = ['key' => 'pdf', 'name' => 'Generador de PDF', 'group' => 'infra', 'icon' => 'file',
+            'help' => 'Arma los PDF (IPERC, plan anual, charlas, cotizaciones, autodiagnóstico) en un servicio aparte, sin acceso a internet.'];
+        $r = app(PdfRenderer::class);
+        if (! $r instanceof GotenbergPdfRenderer) {
+            return $base + ['status' => app()->environment('production') ? 'warning' : 'ok',
+                'detail' => 'Con el motor interno de la API (sin el servicio aparte).',
+                'fix' => 'En producción va con el servicio «pdf»: PDF_DRIVER=gotenberg en deploy/backend.env y reiniciar la API.'];
+        }
+        $start = microtime(true);
+        $ok = $r->healthy();
+        $ms = (int) round((microtime(true) - $start) * 1000);
+
+        return $base + [
+            'status' => $ok ? 'ok' : 'warning',
+            'detail' => $ok ? 'Servicio «pdf» aislado activo.' : 'El servicio «pdf» no responde: los PDF salen igual con el motor interno, con menos fidelidad.',
+            'fix' => 'Reiniciar el servicio «pdf» en el servidor (docker compose restart pdf) y revisar su registro.',
+            'latency_ms' => $ok ? $ms : null,
+        ];
+    }
+
     private function whatsapp(): array
     {
         $base = ['key' => 'whatsapp', 'name' => 'WhatsApp', 'group' => 'comms', 'icon' => 'mail', 'help' => 'Para enviar avisos y alertas por WhatsApp.'];

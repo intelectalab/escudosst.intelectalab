@@ -103,6 +103,17 @@ services:
       redis:
         condition: service_started
 
+  # Servicio de PDF aislado (docs/01 §1.4), el mismo de producción. Opcional: se enciende con
+  #   docker compose -f compose.dev.yml --profile pdf up -d pdf
+  # y la API lo usa con PDF_DRIVER=gotenberg y PDF_URL=http://pdf:3000 en backend/.env (sin eso, usa el motor interno).
+  pdf:
+    image: gotenberg/gotenberg:8@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    container_name: escudo_pdf
+    profiles: ["pdf"]
+    command: ["gotenberg", "--api-timeout=90s", "--chromium-start-timeout=60s", "--chromium-disable-javascript", "--chromium-allow-list=^file:///tmp/.*",
+              "--libreoffice-disable-routes", "--webhook-disable", "--prometheus-disable-collect"]
+    mem_limit: 1g
+
   # Programador de tareas de Laravel: corre los procesos diarios (vencimientos de suscripciones).
   scheduler:
     build:

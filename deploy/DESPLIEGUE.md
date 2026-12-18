@@ -199,4 +199,12 @@ Después de volver atrás, PostgreSQL empieza una línea de tiempo nueva: hacer 
   `./deploy/escudo.sh artisan horizon:status` y `./deploy/escudo.sh artisan horizon:supervisors`. Si Horizon se detiene
   o queda en pausa, el contenedor queda «unhealthy» y el vigilante (`watchdog`, cada 5 minutos) lo reinicia y lo anota en
   `deploy/watchdog.log`. El tablero web `/horizon` está cerrado a propósito.
+- **Servicio de PDF aislado:** los PDF (IPERC, plan anual, charlas, cotizaciones, autodiagnóstico, libro de
+  reclamaciones) los arma el servicio `pdf` (Gotenberg, imagen fijada por su huella) en la red `pdf_red`, que no tiene
+  salida a internet; además Chromium corre sin JavaScript, solo lee archivos de `/tmp` y bloquea direcciones públicas y
+  privadas. La API lo usa con `PDF_DRIVER=gotenberg` (por defecto en `compose.prod.yml`); si el servicio no responde, el
+  PDF sale igual con el motor interno y queda un aviso en el registro de la API. Memoria máxima: `MEM_PDF` (1g). Se ve en
+  Panel de la plataforma › Salud del sistema › «Generador de PDF». Desde el servidor: `./deploy/escudo.sh logs pdf`;
+  si se queda colgado: `docker compose -f compose.prod.yml restart pdf`. La revisión P44 comprueba que esté activo, que
+  la API llegue a él y que no tenga internet.
 - Para ver los registros de un servicio: `./deploy/escudo.sh logs worker` (o `api`, `web`, `scheduler`, `proxy`).

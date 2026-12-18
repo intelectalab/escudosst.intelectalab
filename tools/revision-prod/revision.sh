@@ -94,6 +94,12 @@ echo "\$sup" | grep -q 'redis:medical (' && echo "OK    P43 La cola médica tien
 for q in default notifications sync ai pdf imports; do echo "\$sup" | grep -q "\$q" || miss="\$miss \$q"; done
 [ -z "\$miss" ] && echo "OK    P43 Horizon atiende las colas default, notifications, sync, ai, pdf e imports" || echo "FALLA P43 Colas sin atender:\$miss"
 echo
+echo "== Paso 44 · servicio de PDF aislado (docs/01 §1.4)"
+\$DC exec -T pdf curl -fsS -m 10 http://localhost:3000/health 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 El servicio pdf está activo" || echo "FALLA P44 El servicio pdf no responde"
+\$DC exec -T -u www-data api php -r 'echo @file_get_contents("http://pdf:3000/health") ?: "";' 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 La API llega al servicio pdf" || echo "FALLA P44 La API no llega al servicio pdf"
+\$DC exec -T pdf curl -s -m 8 -o /dev/null https://www.google.com 2>/dev/null && echo "FALLA P44 El servicio pdf tiene salida a internet" || echo "OK    P44 El servicio pdf no tiene salida a internet"
+[ "\$(\$DC exec -T -u www-data api php -r 'echo getenv("PDF_DRIVER");' 2>/dev/null)" = "gotenberg" ] && echo "OK    P44 Los PDF salen del servicio aislado (PDF_DRIVER=gotenberg)" || echo "FALLA P44 La API no usa el servicio aislado (PDF_DRIVER)"
+echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
 for u in / /login /planes; do
