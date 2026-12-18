@@ -381,6 +381,11 @@ case "${1:-}" in
       echo "$(date '+%F %T') programador sin latido: se reinicia" >> "$ROOT/deploy/watchdog.log"
       "${DC[@]}" restart scheduler >> "$ROOT/deploy/watchdog.log" 2>&1
     fi
+    # Igual con la cola: si Horizon no está corriendo (detenido o en pausa), se reinicia el servicio «worker».
+    if ! "${DC[@]}" exec -T -u www-data worker php artisan horizon:status >/dev/null 2>&1; then
+      echo "$(date '+%F %T') Horizon sin correr: se reinicia el worker" >> "$ROOT/deploy/watchdog.log"
+      "${DC[@]}" restart worker >> "$ROOT/deploy/watchdog.log" 2>&1
+    fi
     ;;
   restore-test)
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.

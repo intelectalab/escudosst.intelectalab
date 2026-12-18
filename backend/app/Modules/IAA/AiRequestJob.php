@@ -31,7 +31,10 @@ class AiRequestJob implements ShouldQueue
     public int $timeout = 180;
 
     /** @param array{meeting_id?: string, quorum_reached?: ?bool} $meta */
-    public function __construct(public string $requestId, public string $companyId, public string $userId, public string $code, public string $input, public array $meta = []) {}
+    public function __construct(public string $requestId, public string $companyId, public string $userId, public string $code, public string $input, public array $meta = [])
+    {
+        $this->onQueue('ai');   // docs/15 §2.2: cola propia de IA
+    }
 
     public function handle(): void
     {

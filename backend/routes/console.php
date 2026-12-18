@@ -406,6 +406,9 @@ Artisan::command('escudo:newsletter:send', function (NewsletterService $newslett
 
 Schedule::command('escudo:newsletter:send')->everyMinute()->withoutOverlapping()->runInBackground()->name('escudo:newsletter:send');
 
+// docs/15 §11: métricas de Horizon (tiempos y volumen por cola) para ver colas atrasadas.
+Schedule::command('horizon:snapshot')->everyFiveMinutes()->name('horizon:snapshot');
+
 Artisan::command('escudo:analytics:daily', function () {
     $this->info(AnalyticsController::dailyMaintenance());
 })->purpose('Resume las métricas del día anterior');

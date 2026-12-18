@@ -165,11 +165,20 @@ services:
     command: ["php-fpm"]
     mem_limit: ${MEM_API:-1g}
 
-  # Cola de trabajos (correos y tareas en segundo plano).
+  # Cola de trabajos en segundo plano con Horizon (docs/15 §2.2): colas separadas default, notifications, sync, pdf,
+  # imports, ai y medical (esta con su propio supervisor). Supervisores y tiempos en backend/config/horizon.php.
   worker:
     <<: *api-base
-    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--max-time=3600"]
+    command: ["php", "artisan", "horizon"]
     mem_limit: ${MEM_WORKER:-768m}
+    stop_grace_period: 60s   # Horizon termina el trabajo en curso antes de salir
+    # «unhealthy» si Horizon no está corriendo o quedó en pausa; el vigilante (./deploy/escudo.sh watchdog) lo reinicia.
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 2m
+      timeout: 30s
+      retries: 3
+      start_period: 1m
 
   # Programador: copias diarias, boletín, recordatorios de demos, CRM, métricas y vencimientos (zona America/Lima).
   scheduler:

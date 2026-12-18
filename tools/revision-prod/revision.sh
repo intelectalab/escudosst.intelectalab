@@ -88,6 +88,11 @@ if echo "\$f" | grep -q 'Falta FIELD_KEY'; then echo "FALLA P41 Falta la llave p
 echo "OK    P41 Valores aún con la llave anterior (filas inalterables o en la cola): \$(echo "\$f" | grep '^PENDIENTES' | cut -d' ' -f2)"
 grep -q '^  rollback)' deploy/escudo.sh && echo "OK    P42 Hay comando para volver a la versión anterior (rollback)" || echo "FALLA P42 Falta el comando de reversión"
 v=\$(git describe --tags --exact-match --match 'prod-*' HEAD 2>/dev/null); [ -n "\$v" ] && echo "OK    P42 La versión en uso tiene su etiqueta (\$v)" || echo "FALLA P42 La versión en uso no quedó etiquetada"
+\$DC exec -T -u www-data worker php artisan horizon:status >/dev/null 2>&1 && echo "OK    P43 La cola corre con Horizon" || echo "FALLA P43 Horizon no está corriendo en el servicio worker"
+sup=\$(\$DC exec -T -u www-data worker php artisan horizon:supervisors 2>/dev/null)
+echo "\$sup" | grep -q 'redis:medical (' && echo "OK    P43 La cola médica tiene su propio supervisor" || echo "FALLA P43 Falta el supervisor de la cola médica"
+for q in default notifications sync ai pdf imports; do echo "\$sup" | grep -q "\$q" || miss="\$miss \$q"; done
+[ -z "\$miss" ] && echo "OK    P43 Horizon atiende las colas default, notifications, sync, ai, pdf e imports" || echo "FALLA P43 Colas sin atender:\$miss"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

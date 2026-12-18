@@ -2,9 +2,11 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use App\Core\Support\Providers;
 use App\Core\Support\SystemPulse;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\SUS\Services\BackupService;
 use App\Modules\SUS\Services\RenewalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Throwable;
 
 /**
@@ -199,24 +202,59 @@ class HealthController extends Controller
         ];
     }
 
+    /** Colas que atiende Horizon (config/horizon.php; docs/15 §2.2). */
+    private const QUEUES = ['default' => 'general', 'notifications' => 'avisos', 'sync' => 'sincronización', 'pdf' => 'PDF', 'imports' => 'importaciones', 'ai' => 'IA', 'medical' => 'médica'];
+
     private function queue(): array
     {
         $base = [
             'key' => 'queue', 'name' => 'Cola de trabajos', 'group' => 'process', 'icon' => 'grid',
-            'help' => 'Fila de tareas que se hacen en segundo plano (correos masivos, PDF, importaciones). En producción la atienden los trabajadores de Horizon.',
-            'fix' => 'Si crece y no baja, los trabajadores (servicio «worker») están detenidos: reiniciarlos.',
+            'help' => 'Tareas que se hacen en segundo plano (expediente en PDF, importaciones, IA y otras), cada tipo en su propia cola. '
+                .'Las atienden los trabajadores de Horizon (servicio «worker»); la cola médica tiene su trabajador aparte.',
+            'fix' => 'Si una cola crece y no baja, o Horizon no está activo, reiniciar el servicio «worker» (docker compose restart worker).',
         ];
         try {
-            $size = Queue::size('default');
+            $sizes = [];
+            foreach (array_keys(self::QUEUES) as $q) {
+                $sizes[$q] = Queue::size($q);
+            }
         } catch (Throwable $e) {
             return $base + ['status' => 'error', 'detail' => 'No se pudo leer la cola: '.$e->getMessage()];
         }
+        $total = array_sum($sizes);
+        $waiting = array_filter($sizes);
+        $list = implode(', ', array_map(fn ($q) => self::QUEUES[$q].': '.$sizes[$q], array_keys($waiting)));
+        $horizon = $this->horizonStatus();
+        $status = match (true) {
+            $horizon === 'inactive' && $total > 0 => 'error',
+            $horizon !== 'running' || max($sizes) > 50 => 'warning',
+            default => 'ok',
+        };
+        $state = ['running' => 'Horizon activo', 'paused' => 'Horizon en pausa', 'inactive' => 'Horizon detenido', 'unknown' => 'Sin datos de Horizon'][$horizon];
 
         return $base + [
-            'status' => $size > 50 ? 'warning' : 'ok',
-            'detail' => $size === 0 ? 'Vacía: no hay tareas esperando.' : "{$size} tareas esperando.",
-            'value' => $size,
+            'status' => $status,
+            'detail' => $state.'. '.($total === 0 ? 'Todas las colas vacías.' : "{$total} tareas esperando ({$list})."),
+            'value' => $total,
         ];
+    }
+
+    /** running, paused, inactive (sin supervisor maestro) o unknown (Horizon no instalado). */
+    private function horizonStatus(): string
+    {
+        if (! interface_exists(MasterSupervisorRepository::class) || ! app()->bound(MasterSupervisorRepository::class)) {
+            return 'unknown';
+        }
+        try {
+            $masters = app(MasterSupervisorRepository::class)->all();
+        } catch (Throwable) {
+            return 'unknown';
+        }
+        if (! $masters) {
+            return 'inactive';
+        }
+
+        return collect($masters)->every(fn ($m) => $m->status === 'paused') ? 'paused' : 'running';
     }
 
     private function failedJobs(): array
@@ -240,8 +278,8 @@ class HealthController extends Controller
     {
         $base = ['key' => 'whatsapp', 'name' => 'WhatsApp', 'group' => 'comms', 'icon' => 'mail', 'help' => 'Para enviar avisos y alertas por WhatsApp.'];
         try {
-            $p = \App\Core\Support\Providers::get('whatsapp');
-        } catch (\Throwable) {
+            $p = Providers::get('whatsapp');
+        } catch (Throwable) {
             $p = ['live' => false, 'provider' => null];
         }
         if ($p['live'] && $p['provider'] === 'meta') {
@@ -287,7 +325,7 @@ class HealthController extends Controller
             'help' => 'Copia diaria y cifrada de las bases de datos (también la médica), para recuperar la información si algo falla.',
         ];
         try {
-            $status = app(\App\Modules\SUS\Services\BackupService::class)->status();
+            $status = app(BackupService::class)->status();
         } catch (Throwable $e) {
             return $base + ['status' => 'error', 'detail' => 'No se pudo leer el estado de las copias.', 'fix' => 'Revisa «Copias de seguridad» en este panel o avisa al equipo técnico.'];
         }

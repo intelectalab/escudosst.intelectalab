@@ -17,7 +17,10 @@ class ReencryptColumnJob implements ShouldQueue
 
     public int $timeout = 900;
 
-    public function __construct(public string $table, public string $column, public bool $company) {}
+    public function __construct(public string $table, public string $column, public bool $company)
+    {
+        $this->onQueue('default');   // docs/15 §2.2: cola general
+    }
 
     public function handle(FieldReencrypt $reencrypt): void
     {

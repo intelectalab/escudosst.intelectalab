@@ -27,7 +27,10 @@ class BuildDossierJob implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct(public string $dossierId, public string $companyId, public string $userId) {}
+    public function __construct(public string $dossierId, public string $companyId, public string $userId)
+    {
+        $this->onQueue('pdf');   // docs/15 §2.2: el expediente arma PDF
+    }
 
     public function handle(): void
     {

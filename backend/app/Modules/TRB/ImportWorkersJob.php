@@ -33,7 +33,10 @@ class ImportWorkersJob implements ShouldBeEncrypted, ShouldQueue
      * @param  array<string, mixed>  $ctx  campos de CompanyContext de quien pidió la carga
      * @param  list<array<string, mixed>>  $rows  filas ya validadas por WorkerImport::parse
      */
-    public function __construct(public string $importId, public string $userId, public array $ctx, public string $mode, public array $rows) {}
+    public function __construct(public string $importId, public string $userId, public array $ctx, public string $mode, public array $rows)
+    {
+        $this->onQueue('imports');   // docs/15 §2.2: carga masiva
+    }
 
     public function handle(): void
     {

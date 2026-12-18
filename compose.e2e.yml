@@ -106,7 +106,7 @@ services:
       context: ./docker/php
     container_name: e2e_worker
     working_dir: /var/www/backend
-    command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=3"]
+    command: ["php", "artisan", "horizon"]   # colas separadas como en producción (backend/config/horizon.php)
     restart: unless-stopped   # arranca antes de que «composer install» llene vendor: se reintenta solo
     environment: *php-env
     volumes:
