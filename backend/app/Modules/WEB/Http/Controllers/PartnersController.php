@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use App\Core\Contracts\MailChannel;
 
 /**
  * Programa de partners y referidos (SCR-WEB-35 pública /partners, SCR-WEB-46 panel; RN-WEB-46 a 48).
@@ -160,12 +161,12 @@ class PartnersController extends Controller
             $a->reward_rule_json = $a->reward_rule_json ? json_decode($a->reward_rule_json, true) : null;
         }
         $refs = $this->db()->select(
-            "select r.id, r.referral_code_id, r.status, r.created_at, r.converted_at, r.cancelled_reason,
+            'select r.id, r.referral_code_id, r.status, r.created_at, r.converted_at, r.cancelled_reason,
                     coalesce(acc.legal_name, l.company_name, l.full_name) as name
                from referrals r
                left join accounts acc on acc.id = r.account_id
                left join marketing_leads l on l.id = r.lead_id
-              where r.deleted_at is null order by r.created_at desc"
+              where r.deleted_at is null order by r.created_at desc'
         );
 
         return response()->json(['data' => ['applications' => $apps, 'referrals' => $refs], 'types' => self::TYPES, 'rewards' => self::REWARDS]);
@@ -271,14 +272,14 @@ class PartnersController extends Controller
     {
         try {
             $r = DB::connection('platform')->selectOne(
-                "select r.status, r.cancelled_reason, c.code, l.email, l.full_name, coalesce(acc.legal_name, rl.company_name, rl.full_name) as name
+                'select r.status, r.cancelled_reason, c.code, l.email, l.full_name, coalesce(acc.legal_name, rl.company_name, rl.full_name) as name
                    from referrals r
                    join referral_codes c on c.id = r.referral_code_id
                    join partner_applications a on a.id = c.partner_application_id
                    join marketing_leads l on l.id = a.lead_id
                    left join accounts acc on acc.id = r.account_id
                    left join marketing_leads rl on rl.id = r.lead_id
-                  where r.id = ? and r.deleted_at is null", [$referralId]
+                  where r.id = ? and r.deleted_at is null', [$referralId]
             );
             $texts = [
                 'trial' => ['Tu referido empezó su prueba gratis', 'Una empresa que llegó con tu código empezó su prueba gratis de EscudoSST.'],
@@ -292,7 +293,7 @@ class PartnersController extends Controller
             if ($r->status === 'cancelled' && $r->cancelled_reason) {
                 $rows[] = ['Motivo', $r->cancelled_reason];
             }
-            Mail::to($r->email)->send(new SiteRequestMail(
+            app(MailChannel::class)->send($r->email, new SiteRequestMail(
                 explode(' ', trim((string) $r->full_name))[0] ?: 'Hola', $texts[$r->status][0], $texts[$r->status][1], $rows
             ));
         } catch (\Throwable $e) {
@@ -303,7 +304,7 @@ class PartnersController extends Controller
     private function mail(string $to, SiteRequestMail $m): void
     {
         try {
-            Mail::to($to)->send($m);
+            app(MailChannel::class)->send($to, $m);
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar el correo del programa de partners', ['error' => $e->getMessage()]);
         }
