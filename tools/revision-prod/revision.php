@@ -484,7 +484,11 @@ try {
     [$st, $j] = req('PATCH', "/api/v1/records/PCA/training_programs/{$prog}", ['status' => 'committee_review'], $jefe, HUAYLAS);
     check('P35 Un tema fuera del horario de trabajo no cuenta para el mínimo', $st === 422 && str_contains(json_encode($j, JSON_UNESCAPED_UNICODE), 'en horario de trabajo'), (string) $st);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P36...).
+    // ------------------------------------------------ P38: textos de pantallas en español (17/12/2026).
+    $ayudas = json_encode(App\Core\Support\CompanySettings::DEFS, JSON_UNESCAPED_UNICODE);
+    check('P38 Las ayudas de Ajustes de la empresa no tienen códigos internos', ! preg_match('/RN-[A-Z]{3}|docs\/\d|SCR-[A-Z]{3}/', (string) $ayudas));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P39...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
