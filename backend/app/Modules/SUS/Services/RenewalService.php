@@ -148,6 +148,7 @@ class RenewalService
             $bindings[] = $sub->id;
             $this->db()->update('update subscriptions set '.implode(', ', $sets).' where id = ?', $bindings);
             $this->db()->select('select refresh_feature_flags(?)', [$sub->company_id]);
+            \App\Core\Auth\FeatureFlags::forget($sub->company_id);
             $this->accounts->audit(null, $action, 'subscriptions', $sub->id, [
                 'account_id' => $sub->account_id,
                 'company' => $sub->company_name,

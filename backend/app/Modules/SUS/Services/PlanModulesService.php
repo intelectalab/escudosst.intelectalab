@@ -137,6 +137,7 @@ class PlanModulesService
 
             foreach ($companies as $c) {
                 $this->db()->select('select refresh_feature_flags(?)', [$c->company_id]);
+                \App\Core\Auth\FeatureFlags::forget($c->company_id);
             }
 
             $this->db()->insert(

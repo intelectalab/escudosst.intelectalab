@@ -102,6 +102,12 @@ return [
     // Copias de seguridad lógicas cifradas (docs/15 §9). Las llaves y la contraseña viven solo en backend/.env.
     // docs/10 §2 y §3: llave propia de los campos cifrados de la base principal (AES-256-GCM), distinta de APP_KEY.
     // Rotación: la anterior va a FIELD_PREVIOUS_KEYS (coma) y «php artisan escudo:fields-reencrypt» re-cifra por la cola.
+    // docs/03 §7: modo de cada módulo por empresa en el caché compartido (Redis). Se borra al cambiar la suscripción;
+    // además vence a los N segundos (red de seguridad). 0 = sin caché (pruebas automáticas).
+    'flags' => [
+        'cache_seconds' => (int) env('FLAGS_CACHE_SECONDS', 300),
+    ],
+
     'fields' => [
         'key' => env('FIELD_KEY', ''),
         'previous_keys' => env('FIELD_PREVIOUS_KEYS', ''),

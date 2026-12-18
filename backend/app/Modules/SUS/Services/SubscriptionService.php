@@ -299,6 +299,7 @@ class SubscriptionService
     private function refresh(string $companyId): array
     {
         $this->db()->select('select refresh_feature_flags(?)', [$companyId]);
+        \App\Core\Auth\FeatureFlags::forget($companyId);
         $counts = ['enabled' => 0, 'read_only' => 0, 'locked' => 0, 'disabled_by_company' => 0];
         foreach ($this->db()->select('select mode, count(*) as n from feature_flags where company_id = ? and deleted_at is null group by mode', [$companyId]) as $r) {
             $counts[$r->mode] = (int) $r->n;

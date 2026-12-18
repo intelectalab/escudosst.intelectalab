@@ -54,6 +54,7 @@ class ModuleSettingsController extends Controller
         }
         $company = app(CompanyContext::class)->companyId;
         DB::connection('platform')->select('select refresh_feature_flags(?)', [$company]);
+        \App\Core\Auth\FeatureFlags::forget($company);
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, changes, reason) values (?, ?, ?, 'user', 'update', 'AUL', 'feature_flags', ?::jsonb, ?)",
             [$company, (string) auth()->id(), app(CompanyContext::class)->roleCode,
                 json_encode(['aul' => ['from' => $st['aul']['company_enabled'], 'to' => $aul], 'vta' => ['from' => $st['vta']['company_enabled'], 'to' => $vta]]), trim($d['reason'])]);

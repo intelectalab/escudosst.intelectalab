@@ -32,6 +32,7 @@ class ModuleOverridesController extends Controller
         $p = DB::connection('platform');
         $p->update("update feature_flags set mode = ?, source = 'override', reason = ?, valid_from = now(), valid_until = ?, set_by = ?, company_enabled = true, updated_at = now()
                      where id = ?", [$d['mode'], $d['reason'], $d['valid_until'] ?? null, (string) auth()->id(), $flag->id]);
+        \App\Core\Auth\FeatureFlags::forget($company);
         $this->accounts->audit((string) auth()->id(), 'module_override_set', 'feature_flags', $flag->id,
             ['company_id' => $company, 'module' => strtoupper($module), 'before' => ['mode' => $flag->mode, 'source' => $flag->source], 'mode' => $d['mode'], 'valid_until' => $d['valid_until'] ?? null], $d['reason']);
 
@@ -49,6 +50,7 @@ class ModuleOverridesController extends Controller
         // Sin la marca de excepción, refresh_feature_flags recalcula el modo desde el plan y los complementos.
         $p->update("update feature_flags set source = 'plan', reason = null, valid_until = null, set_by = ?, updated_at = now() where id = ?", [(string) auth()->id(), $flag->id]);
         $p->select('select refresh_feature_flags(?)', [$company]);
+        \App\Core\Auth\FeatureFlags::forget($company);
         $this->accounts->audit((string) auth()->id(), 'module_override_removed', 'feature_flags', $flag->id,
             ['company_id' => $company, 'module' => strtoupper($module), 'before' => ['mode' => $flag->mode]], $d['reason']);
 

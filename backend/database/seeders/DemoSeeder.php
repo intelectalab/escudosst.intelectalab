@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Tenancy\DbContext;
 use App\Models\User;
 use App\Modules\SUS\Services\AccountsService;
@@ -55,6 +56,8 @@ class DemoSeeder extends Seeder
         if (! app()->environment(['local', 'testing'])) {
             throw new RuntimeException('Los datos de demostración son solo para desarrollo o pruebas (APP_ENV local o testing).');
         }
+        // Los módulos de las empresas de demostración cambian directo en la base: el caché por empresa se recalcula.
+        FeatureFlags::forgetAll();
         $mailer = (string) config('mail.default');
         $host = (string) config("mail.mailers.$mailer.host", '');
         if (! in_array($mailer, ['log', 'array'], true) && ! in_array($host, ['mailpit', 'localhost', '127.0.0.1'], true)) {

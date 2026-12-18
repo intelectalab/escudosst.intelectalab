@@ -2,8 +2,10 @@
 
 namespace App\Core\Http\Middleware;
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Verifica que el módulo esté habilitado para la empresa activa según
- * feature_flags (docs/08-api.md §3 «Plan y feature flags»).
+ * feature_flags (docs/08-api.md §3 «Plan y feature flags»), leídos del caché por empresa (App\Core\Auth\FeatureFlags).
  * Uso en rutas: ->middleware('module:TRB'). Requiere SetTenantContext antes.
  * Rechaza también (403) los módulos fuera de los permitidos a la membresía (App\Core\Auth\Scope::modules()).
  */
@@ -30,18 +32,14 @@ class FeatureGate
         // M-AUI RN-AUI-08 / docs/05 §4.5: la membresía puede estar limitada a algunos módulos (allowed_modules).
         Scope::assertModule($module);
 
-        $flag = DB::selectOne(
-            'select f.mode, m.name, m.plan_code from modules m
-               left join feature_flags f on f.module_code = m.code and f.deleted_at is null
-              where m.code = ?',
-            [$module]
-        );
-
-        $mode = $flag?->mode ?? 'locked';
+        // docs/03 §7: el modo sale del caché por empresa (FeatureFlags); la base solo se consulta para el mensaje de rechazo.
+        $mode = FeatureFlags::mode(app(CompanyContext::class)->companyId, $module);
 
         if ($mode === 'enabled') {
             return $next($request);
         }
+
+        $flag = DB::selectOne('select name, plan_code from modules where code = ?', [$module]);
 
         if ($mode === 'disabled_by_company' && in_array($module, self::READ_ONLY_WHEN_DISABLED, true)) {
             if ($request->isMethodSafe()) {

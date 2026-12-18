@@ -170,6 +170,7 @@ class AccountsService
 
             // Sede principal, área General, criterios, tableros y feature flags desde la suscripción.
             $this->db()->select('select seed_company_defaults(?)', [$companyId]);
+            \App\Core\Auth\FeatureFlags::forget($companyId);
 
             $user = $this->db()->selectOne('select id, full_name, status from users where lower(email) = ? and deleted_at is null', [$email]);
             if ($user?->status === 'disabled') {
@@ -304,6 +305,7 @@ class AccountsService
                 [$accountId, $companyId, $plan->id, BillingPeriods::periodFor($months), $months, $start, $start, $end, $actorUserId]
             )->id;
             $this->db()->select('select seed_company_defaults(?)', [$companyId]);
+            \App\Core\Auth\FeatureFlags::forget($companyId);
             if ($account->account_type === 'direct') {
                 $this->db()->update("update accounts set account_type = 'group', updated_by = ? where id = ?", [$actorUserId, $accountId]);
             }

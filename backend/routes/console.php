@@ -1,5 +1,6 @@
 <?php
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\FieldReencrypt;
 use App\Core\Support\FileRetention;
@@ -735,3 +736,12 @@ Artisan::command('escudo:con-domains', function () {
         $this->line($r->custom_domain);
     }
 })->purpose('Lista los dominios propios de consultoras listos para publicar');
+
+/*
+| docs/03 §7: borra el caché de módulos por plan de todas las empresas (lo corre «escudo.sh update» tras las migraciones,
+| por si una migración cambió feature_flags directo en la base).
+*/
+Artisan::command('escudo:flags-forget', function () {
+    FeatureFlags::forgetAll();
+    $this->info('Caché de módulos por plan borrado.');
+})->purpose('Borra el caché de módulos por plan (feature flags) de todas las empresas');
