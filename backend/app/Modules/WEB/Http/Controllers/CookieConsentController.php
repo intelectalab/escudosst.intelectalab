@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ class CookieConsentController extends Controller
               where d.doc_type = 'cookies' and d.deleted_at is null"
         );
         // Vigencia en meses (parámetro legal); mientras no esté definida, el consentimiento no vence por tiempo.
-        $months = \App\Core\Support\LegalParams::text('web.cookie_consent_validity', '');
+        $months = LegalParams::text('web.cookie_consent_validity', '');
 
         return response()->json(['data' => [
             'policy_version' => $v?->version_label ?? 'sin publicar',

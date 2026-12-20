@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
@@ -186,8 +187,8 @@ class SeoController extends Controller
             $out[] = ['path' => "/casos/{$c->slug}", 'title' => $c->title, 'group' => 'Casos de éxito', 'in_google' => $reason === null, 'reason' => $reason, 'edit' => "/plataforma/sitio/casos/{$c->id}"];
         }
         foreach ($db->select(
-            "select a.slug, a.title, a.status, c.status as cat from help_articles a join help_categories c on c.id = a.category_id and c.deleted_at is null
-              where a.deleted_at is null order by a.title"
+            'select a.slug, a.title, a.status, c.status as cat from help_articles a join help_categories c on c.id = a.category_id and c.deleted_at is null
+              where a.deleted_at is null order by a.title'
         ) as $h) {
             $reason = match (true) {
                 $h->status !== 'published' => $h->status === 'archived' ? 'Quitado del sitio' : 'Borrador: aún no se publica',
@@ -269,7 +270,7 @@ class SeoController extends Controller
             $this->fail('target_url', 'Esto armaría un bucle: el destino termina volviendo a la ruta de origen.');
         }
         // RN-WEB-09: cadena no más larga que web.max_redirect_hops (parámetro de la plataforma; sin valor, solo se impiden bucles).
-        $hops = trim(\App\Core\Support\LegalParams::text('web.max_redirect_hops', ''));
+        $hops = trim(LegalParams::text('web.max_redirect_hops', ''));
         if ($active && preg_match('/^\d{1,3}$/', $hops) && (int) $hops > 0 && ($n = $this->chainLength($source, $target, $id)) > (int) $hops) {
             $this->fail('target_url', "La cadena de redirecciones tendría {$n} saltos y el máximo es {$hops}: apunta directo al destino final.");
         }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -127,7 +128,7 @@ class WebinarsController extends Controller
         $w = $this->row('webinars', $id, 'El webinar no existe.');
         $status = ['publish' => 'published', 'live' => 'live', 'finish' => 'finished', 'cancel' => 'cancelled'][$action];
         if ($action === 'publish') {
-            if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
+            if (! PlatformAccess::canManage($request->user(), 'site')) {
                 throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica webinars.');
             }
             if (strtotime($w->starts_at) <= time()) {

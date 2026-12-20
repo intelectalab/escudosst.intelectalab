@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
@@ -53,7 +54,7 @@ class ProductUpdatesController extends Controller
             throw ApiProblem::notFound('La novedad no existe.');
         }
         unset($r['result']);
-        $r['body'] = \App\Core\Support\RichText::forDisplay($r['body'] ?? null);
+        $r['body'] = RichText::forDisplay($r['body'] ?? null);
 
         return response()->json(['data' => $r])->header('Cache-Control', 'public, max-age=60');
     }
@@ -107,7 +108,7 @@ class ProductUpdatesController extends Controller
 
             return response()->noContent();
         }
-        if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
+        if (! PlatformAccess::canManage($request->user(), 'site')) {
             throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica novedades.');
         }
         $this->assertAllowedText('body', $u->title, $u->body);
@@ -153,7 +154,7 @@ class ProductUpdatesController extends Controller
         $this->assertAllowedText('body', $d['title'], $d['body']);
 
         return [
-            'title' => trim($d['title']), 'slug' => $slug, 'body' => \App\Core\Support\RichText::forSave($d['body'], 20, 5000, fn ($m) => $this->fail('body', $m)), 'category' => $d['category'],
+            'title' => trim($d['title']), 'slug' => $slug, 'body' => RichText::forSave($d['body'], 20, 5000, fn ($m) => $this->fail('body', $m)), 'category' => $d['category'],
             'modules_json' => json_encode($mods), 'notify_subscribers' => (bool) ($d['notify_subscribers'] ?? false),
             'show_in_app' => (bool) ($d['show_in_app'] ?? true),
         ];

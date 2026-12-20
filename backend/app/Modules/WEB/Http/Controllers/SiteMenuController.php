@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -125,7 +126,7 @@ class SiteMenuController extends Controller
             }
         }
         if ($errors) {
-            throw new \App\Core\Http\ApiProblem(422, 'validation_failed', 'Revisa los enlaces', 'Hay enlaces a páginas que no existen.', ['errors' => $errors]);
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los enlaces', 'Hay enlaces a páginas que no existen.', ['errors' => $errors]);
         }
 
         $db = DB::connection('platform');

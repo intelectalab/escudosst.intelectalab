@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -96,7 +97,7 @@ class CampaignsController extends Controller
         $c = $this->row('campaigns', $id, 'La campaña no existe.');
         $status = ['activate' => 'active', 'pause' => 'paused', 'finish' => 'finished'][$action];
         if ($status === 'active') {
-            if (! \App\Core\Auth\PlatformAccess::canManage($request->user(), 'site')) {
+            if (! PlatformAccess::canManage($request->user(), 'site')) {
                 throw ApiProblem::forbidden('Solo el Dueño de la plataforma activa campañas.');
             }
             $page = $c->landing_page_id ? $this->db()->selectOne('select status from site_pages where id = ?', [$c->landing_page_id]) : null;

@@ -2,11 +2,13 @@
 
 namespace App\Modules\SUS\Http\Controllers;
 
+use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\CatalogsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Panel del dueño · Catálogos globales (SCR-SUS-08).
@@ -168,8 +170,8 @@ class CatalogsController extends Controller
 
     public function updatePackItem(Request $request, string $item): JsonResponse
     {
-        $packId = \Illuminate\Support\Facades\DB::connection('platform')->selectOne('select sector_pack_id from sector_pack_items where id = ? and deleted_at is null', [$item])?->sector_pack_id
-            ?? throw \App\Core\Http\ApiProblem::notFound('El ítem no existe.');
+        $packId = DB::connection('platform')->selectOne('select sector_pack_id from sector_pack_items where id = ? and deleted_at is null', [$item])?->sector_pack_id
+            ?? throw ApiProblem::notFound('El ítem no existe.');
 
         return $this->savePackItem($request, $packId, $item);
     }

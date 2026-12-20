@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Support\LegalParams;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -45,7 +46,7 @@ class CrmService
     /** Intentos antes de quedar «fallido» con aviso: parámetro web.crm_max_attempts de la plataforma; sin valor, MAX_ATTEMPTS. */
     public static function maxAttempts(): int
     {
-        $v = trim(\App\Core\Support\LegalParams::text('web.crm_max_attempts', ''));
+        $v = trim(LegalParams::text('web.crm_max_attempts', ''));
 
         return preg_match('/^\d{1,2}$/', $v) && (int) $v > 0 ? (int) $v : self::MAX_ATTEMPTS;
     }

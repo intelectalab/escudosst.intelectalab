@@ -5,6 +5,7 @@ namespace App\Modules\SUS\Http\Controllers;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,7 @@ class SupportTicketsController extends Controller
             [trim($d['reply']), (string) auth()->id(), ! empty($d['close']) ? 'closed' : 'answered', $id]);
 
         // Aviso en la campana de quien escribió; al abrirlo lleva a Ayuda › «Mis consultas».
-        app(\App\Modules\SUS\Services\AccountsService::class)->withCompany($t->company_id, fn ($db) => $db->insert(
+        app(AccountsService::class)->withCompany($t->company_id, fn ($db) => $db->insert(
             "insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key)
              values (?, 'sus.ticket_answered', 'support_tickets', ?, ?, ?, ?, '/inicio?ayuda=consultas', 'normal', ?)",
             [$t->company_id, $id, $t->user_id, "Respondimos tu consulta {$t->code}", mb_strimwidth((string) $t->subject, 0, 120, '…'), "sus.ticket_answered:{$id}:".now()->format('YmdHis')]));

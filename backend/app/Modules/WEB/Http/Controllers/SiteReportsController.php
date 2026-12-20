@@ -127,8 +127,8 @@ class SiteReportsController extends Controller
     {
         $days = in_array((int) $request->query('days', 30), [7, 30, 90, 365], true) ? (int) $request->query('days', 30) : 30;
         // La última elección de cada visitante en el periodo (cada cambio es una fila nueva): se cuentan elecciones, no personas.
-        $last = "select distinct on (visitor_id) visitor_id, action, categories, policy_version_label from cookie_consents
-                  where consented_at >= now() - make_interval(days => ?) order by visitor_id, consented_at desc";
+        $last = 'select distinct on (visitor_id) visitor_id, action, categories, policy_version_label from cookie_consents
+                  where consented_at >= now() - make_interval(days => ?) order by visitor_id, consented_at desc';
         $t = $this->db()->selectOne(
             "select count(*)::int as visitors,
                     count(*) filter (where action = 'accept_all')::int as accept_all,
@@ -149,8 +149,8 @@ class SiteReportsController extends Controller
     public function media(): JsonResponse
     {
         $rows = $this->db()->select(
-            "select m.id, m.kind, m.title, m.alt_text, coalesce(m.size_bytes, a.size_bytes, 0)::bigint as size_bytes, m.folder, m.created_at
-               from site_media m join site_assets a on a.id = m.file_id where m.deleted_at is null order by m.created_at desc"
+            'select m.id, m.kind, m.title, m.alt_text, coalesce(m.size_bytes, a.size_bytes, 0)::bigint as size_bytes, m.folder, m.created_at
+               from site_media m join site_assets a on a.id = m.file_id where m.deleted_at is null order by m.created_at desc'
         );
         $unused = [];
         $noAlt = [];
@@ -187,9 +187,9 @@ class SiteReportsController extends Controller
             $targets[$m] = LegalParams::number($key, self::DEFAULT_TARGETS[$m]);
         }
         $rows = $this->db()->select(
-            "select path, metric, count(*)::int as samples, percentile_cont(0.75) within group (order by value) as p75
+            'select path, metric, count(*)::int as samples, percentile_cont(0.75) within group (order by value) as p75
                from site_web_vitals where occurred_at >= now() - make_interval(days => ?) and device = ?
-              group by path, metric order by path, metric", [$days, $device]
+              group by path, metric order by path, metric', [$days, $device]
         );
         $pages = [];
         foreach ($rows as $r) {

@@ -3,7 +3,9 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Modules\MRL\NormChanges;
+use App\Modules\PSE\PackPublished;
 use App\Modules\VUL\VulController;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
@@ -280,13 +282,14 @@ class CatalogsService
         $this->db()->update('update sector_packs set status = ?, updated_by = ? where id = ?', [$status, $actor, $id]);
         $this->accounts->audit($actor, 'sector_pack_status', 'sector_packs', $id, ['name' => $p->name, 'before' => ['status' => $p->status], 'after' => ['status' => $status]]);
         if ($status === 'published') {
-            \App\Modules\PSE\PackPublished::announce($id);
+            PackPublished::announce($id);
         }
     }
 
     /**
      * M-PSE §7.3: publica una versión nueva del paquete (sube su número). Las empresas que lo tienen instalado quedan con
      * «actualización disponible» y su Jefe SST recibe el aviso en ese momento (app y correo, §10).
+     *
      * @return array{version: int, companies: int}
      */
     public function publishPackVersion(string $id, string $actor): array
@@ -297,7 +300,7 @@ class CatalogsService
         $this->accounts->audit($actor, 'sector_pack_version', 'sector_packs', $id, ['name' => $p->name, 'before' => ['version' => (int) $p->version_number, 'status' => $p->status],
             'after' => ['version' => $version, 'status' => 'published']]);
 
-        return ['version' => $version, 'companies' => \App\Modules\PSE\PackPublished::announce($id)];
+        return ['version' => $version, 'companies' => PackPublished::announce($id)];
     }
 
     /**
@@ -310,11 +313,11 @@ class CatalogsService
         $this->find('sector_packs', $packId, 'El paquete no existe.');
         $payload = match ($d['item_type']) {
             'pets_model' => ['code' => $d['code'], 'title' => $d['name'], 'procedure_type' => $d['procedure_type'] ?? 'pets', 'is_critical_task' => (bool) ($d['is_critical_task'] ?? false),
-                'content_html' => \App\Core\Support\RichText::cleanOrNull($d['content_html'] ?? null), 'steps' => array_values(array_filter($d['steps'] ?? [], fn ($s) => trim((string) ($s['step'] ?? '')) !== '')),
+                'content_html' => RichText::cleanOrNull($d['content_html'] ?? null), 'steps' => array_values(array_filter($d['steps'] ?? [], fn ($s) => trim((string) ($s['step'] ?? '')) !== '')),
                 'required_ppe' => array_values(array_filter(array_map('trim', $d['required_ppe'] ?? [])))],
             'sunafil_obligation' => ['code' => $d['code'], 'name' => $d['name'], 'legal_basis' => $d['legal_basis'] ?? null, 'severity' => $d['severity'] ?? 'serious',
                 'evidence_hint' => $d['evidence_hint'] ?? null],
-            default => ['code' => $d['code'], 'title' => $d['name'], 'description' => $d['description'] ?? null, 'content_html' => \App\Core\Support\RichText::cleanOrNull($d['content_html'] ?? null),
+            default => ['code' => $d['code'], 'title' => $d['name'], 'description' => $d['description'] ?? null, 'content_html' => RichText::cleanOrNull($d['content_html'] ?? null),
                 'category_code' => $d['category_code'] ?? ($d['item_type'] === 'record_format' ? 'REGISTER' : 'OTHER')],
         };
         if ($d['item_type'] === 'pets_model' && empty($payload['content_html']) && $payload['steps'] === []) {
