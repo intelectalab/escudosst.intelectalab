@@ -88,17 +88,18 @@ if echo "\$f" | grep -q 'Falta FIELD_KEY'; then echo "FALLA P41 Falta la llave p
 echo "OK    P41 Valores aún con la llave anterior (filas inalterables o en la cola): \$(echo "\$f" | grep '^PENDIENTES' | cut -d' ' -f2)"
 grep -q '^  rollback)' deploy/escudo.sh && echo "OK    P42 Hay comando para volver a la versión anterior (rollback)" || echo "FALLA P42 Falta el comando de reversión"
 v=\$(git describe --tags --exact-match --match 'prod-*' HEAD 2>/dev/null); [ -n "\$v" ] && echo "OK    P42 La versión en uso tiene su etiqueta (\$v)" || echo "FALLA P42 La versión en uso no quedó etiquetada"
-\$DC exec -T -u www-data worker php artisan horizon:status >/dev/null 2>&1 && echo "OK    P43 La cola corre con Horizon" || echo "FALLA P43 Horizon no está corriendo en el servicio worker"
-sup=\$(\$DC exec -T -u www-data worker php artisan horizon:supervisors 2>/dev/null)
+\$DC exec -T -u www-data worker php artisan horizon:status </dev/null >/dev/null 2>&1 && echo "OK    P43 La cola corre con Horizon" || echo "FALLA P43 Horizon no está corriendo en el servicio worker"
+sup=\$(\$DC exec -T -u www-data worker php artisan horizon:supervisors </dev/null 2>/dev/null)
 echo "\$sup" | grep -q 'redis:medical (' && echo "OK    P43 La cola médica tiene su propio supervisor" || echo "FALLA P43 Falta el supervisor de la cola médica"
+miss=""
 for q in default notifications sync ai pdf imports; do echo "\$sup" | grep -q "\$q" || miss="\$miss \$q"; done
 [ -z "\$miss" ] && echo "OK    P43 Horizon atiende las colas default, notifications, sync, ai, pdf e imports" || echo "FALLA P43 Colas sin atender:\$miss"
 echo
 echo "== Paso 44 · servicio de PDF aislado (docs/01 §1.4)"
-\$DC exec -T pdf curl -fsS -m 10 http://localhost:3000/health 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 El servicio pdf está activo" || echo "FALLA P44 El servicio pdf no responde"
-\$DC exec -T -u www-data api php -r 'echo @file_get_contents("http://pdf:3000/health") ?: "";' 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 La API llega al servicio pdf" || echo "FALLA P44 La API no llega al servicio pdf"
-\$DC exec -T pdf curl -s -m 8 -o /dev/null https://www.google.com 2>/dev/null && echo "FALLA P44 El servicio pdf tiene salida a internet" || echo "OK    P44 El servicio pdf no tiene salida a internet"
-[ "\$(\$DC exec -T -u www-data api php -r 'echo getenv("PDF_DRIVER");' 2>/dev/null)" = "gotenberg" ] && echo "OK    P44 Los PDF salen del servicio aislado (PDF_DRIVER=gotenberg)" || echo "FALLA P44 La API no usa el servicio aislado (PDF_DRIVER)"
+\$DC exec -T pdf curl -fsS -m 10 http://localhost:3000/health </dev/null 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 El servicio pdf está activo" || echo "FALLA P44 El servicio pdf no responde"
+\$DC exec -T -u www-data api php -r 'echo @file_get_contents("http://pdf:3000/health") ?: "";' </dev/null 2>/dev/null | grep -q '"status":"up"' && echo "OK    P44 La API llega al servicio pdf" || echo "FALLA P44 La API no llega al servicio pdf"
+\$DC exec -T pdf curl -s -m 8 -o /dev/null https://www.google.com </dev/null 2>/dev/null && echo "FALLA P44 El servicio pdf tiene salida a internet" || echo "OK    P44 El servicio pdf no tiene salida a internet"
+[ "\$(\$DC exec -T -u www-data api php -r 'echo getenv("PDF_DRIVER");' </dev/null 2>/dev/null)" = "gotenberg" ] && echo "OK    P44 Los PDF salen del servicio aislado (PDF_DRIVER=gotenberg)" || echo "FALLA P44 La API no usa el servicio aislado (PDF_DRIVER)"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
