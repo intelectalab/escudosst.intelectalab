@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -109,6 +110,33 @@ class TrustStatusController extends Controller
     }
 
     // Subencargados
+
+    public const COUNTRIES = ['PE' => 'Perú', 'US' => 'Estados Unidos', 'DE' => 'Alemania', 'CA' => 'Canadá', 'FR' => 'Francia', 'NL' => 'Países Bajos', 'GB' => 'Reino Unido',
+        'IE' => 'Irlanda', 'BR' => 'Brasil', 'CL' => 'Chile', 'MX' => 'México', 'ES' => 'España', 'FI' => 'Finlandia', 'SG' => 'Singapur'];
+
+    /**
+     * SEC-04 (docs/10 §1.1 y §1.3): registro de tratamiento y ficha del flujo transfronterizo en PDF. Los tratamientos
+     * salen de docs/10; los destinos, de la lista de subencargados activos. Lo que el abogado debe confirmar va rotulado.
+     */
+    public function processingRegistry(PdfRenderer $pdf): Response
+    {
+        $db = $this->db();
+        $s = json_decode($db->selectOne('select public_site_settings() as s')->s, true) ?? [];
+        $subs = array_map(function ($r) {
+            $r->country_name = self::COUNTRIES[trim($r->country)] ?? trim($r->country);
+
+            return $r;
+        }, $db->select("select name, purpose, country, data_categories, transfer_basis, website, to_validate from subprocessors
+                         where deleted_at is null and status = 'active' order by sort_order, name"));
+        $html = view('reports.processing_registry', [
+            'provider' => ['legal_name' => $s['legal_name'] ?? null, 'ruc' => isset($s['ruc']) ? trim($s['ruc']) : null, 'legal_address' => $s['legal_address'] ?? null],
+            'subs' => $subs,
+            'generated' => now('America/Lima')->format('d/m/Y H:i'),
+        ])->render();
+
+        return response($pdf->render($html, ['paper' => 'A4', 'orientation' => 'landscape']), 200, ['Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="registro-de-tratamiento-'.now('America/Lima')->format('Y-m-d').'.pdf"']);
+    }
 
     public function saveSubprocessor(Request $request, AccountsService $accounts, ?string $id = null): JsonResponse
     {

@@ -3,6 +3,7 @@
 // Centro de confianza y estado del servicio (SCR-WEB-37/38/48/49, RN-WEB-52 a 54): subencargados activos, estado
 // general = peor componente, incidentes visibles solo al publicarse, actualizaciones inalterables y avisos por correo.
 
+use App\Core\Contracts\PdfRenderer;
 use App\Modules\WEB\Mail\NewsletterIssueMail;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
@@ -74,4 +75,40 @@ it('la suscripción a avisos pide privacidad y no crea un interesado; Soporte no
     app('auth')->forgetGuards();
     $this->postJson("/api/v1/internal/site/status-incidents/{$id}/publish", ['message' => 'Mantenimiento programado.'], $h)->assertForbidden();
     $this->postJson("/api/v1/internal/site/status-incidents/{$id}/updates", ['status' => 'identified', 'message' => 'Preparando el mantenimiento.'], $h)->assertOk();
+});
+
+it('el Dueño genera el registro de tratamiento con los subencargados activos y lo pendiente rotulado (SEC-04)', function () {
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $base = ['purpose' => 'Pruebas internas', 'country' => 'DE', 'data_categories' => 'Datos de prueba', 'transfer_basis' => 'Cláusulas contractuales'];
+    $this->postJson('/api/v1/internal/site/subprocessors', $base + ['name' => 'Proveedor Activo SEC', 'status' => 'active', 'to_validate' => true], $h)->assertCreated();
+    $this->postJson('/api/v1/internal/site/subprocessors', $base + ['name' => 'Proveedor Inactivo SEC', 'status' => 'inactive'], $h)->assertCreated();
+
+    $html = null;
+    app()->instance(PdfRenderer::class, new class($html) implements PdfRenderer
+    {
+        public function __construct(public ?string &$html) {}
+
+        public function render(string $html, array $options = []): string
+        {
+            $this->html = $html;
+
+            return '%PDF-1.4 prueba';
+        }
+
+        public function name(): string
+        {
+            return 'prueba';
+        }
+    });
+    $res = $this->get('/api/v1/internal/site/subprocessors/registry', $h)->assertOk();
+    expect($res->headers->get('Content-Type'))->toContain('application/pdf')
+        ->and($html)->toContain('Proveedor Activo SEC')->toContain('Alemania')->toContain('Encargado del tratamiento')
+        ->toContain('a confirmar')->toContain('Comunicación a la ANPD')
+        ->and($html)->not->toContain('Proveedor Inactivo SEC');
+
+    $admin = DB::connection('platform')->selectOne('select id from users where email = ?', [ADMIN_EMAIL])->id;
+    DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
+    DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
+    app('auth')->forgetGuards();
+    $this->get('/api/v1/internal/site/subprocessors/registry', $h)->assertForbidden();
 });

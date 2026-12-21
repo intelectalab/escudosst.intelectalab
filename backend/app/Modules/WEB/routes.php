@@ -305,6 +305,7 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::get('analytics', [AnalyticsController::class, 'summary']);
     Route::get('analytics/export', [AnalyticsController::class, 'export'])->middleware('platform.owner');
     Route::get('trust-status', [TrustStatusController::class, 'index']);
+    Route::get('subprocessors/registry', [TrustStatusController::class, 'processingRegistry'])->middleware('platform.owner');
     Route::post('subprocessors', [TrustStatusController::class, 'saveSubprocessor'])->middleware('platform.owner');
     Route::patch('subprocessors/{id}', [TrustStatusController::class, 'saveSubprocessor'])->whereUuid('id')->middleware('platform.owner');
     Route::delete('subprocessors/{id}', [TrustStatusController::class, 'deleteSubprocessor'])->whereUuid('id')->middleware('platform.owner');

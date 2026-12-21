@@ -563,7 +563,13 @@ try {
         [trim(App\Core\Validation\StrictValidator::EMAIL_PATTERN, '/')])->n;
     check('P53 Ningún usuario tiene un correo con tildes, espacios o dominio incompleto', $oddEmails === 0, "{$oddEmails} por corregir desde el panel");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P54...).
+    // ------------------------------------------------ P54: registro de tratamiento y flujo transfronterizo (SEC-04).
+    check('P54 Ruta del registro de tratamiento en PDF registrada (solo el Dueño)', ! empty($registered['GET api/v1/internal/site/subprocessors/registry']));
+    $regHtml = view('reports.processing_registry', ['provider' => ['legal_name' => 'Prueba', 'ruc' => null, 'legal_address' => null], 'subs' => [], 'generated' => 'hoy'])->render();
+    check('P54 El registro arma sus tres partes: tratamientos, destinos y comunicación a la ANPD',
+        str_contains($regHtml, 'Actividades de tratamiento') && str_contains($regHtml, 'Flujo transfronterizo') && str_contains($regHtml, 'Comunicación a la ANPD'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P55...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

@@ -11,7 +11,9 @@ import { FormField, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
-import { api, ApiError } from "@/lib/api";
+import { openPdfPreview } from "@/components/DocumentPreview";
+import { api, ApiError, API_URL } from "@/lib/api";
+import { session } from "@/lib/session";
 import { countryName } from "@/lib/trust";
 
 type Sub = { id: string; name: string; purpose: string; country: string; data_categories: string; transfer_basis: string; website: string | null; to_validate: boolean; sort_order: number; status: "active" | "inactive" };
@@ -28,6 +30,16 @@ export default function SubencargadosPage() {
     api<{ data: { subprocessors: Sub[] } }>("/internal/site/trust-status").then((r) => setRows(r.data.subprocessors));
   }, []);
   useEffect(load, [load]);
+
+  // SEC-04: registro de tratamiento y ficha del flujo transfronterizo para la ANPD, con los subencargados activos.
+  async function registry() {
+    const res = await fetch(`${API_URL}/api/v1/internal/site/subprocessors/registry`, { headers: { Authorization: `Bearer ${session.getToken()}` } });
+    if (!res.ok) {
+      setToast({ text: "No se pudo generar el registro.", tone: "bad" });
+      return;
+    }
+    openPdfPreview(await res.blob(), "registro-de-tratamiento.pdf", "Registro de tratamiento y flujo transfronterizo");
+  }
 
   async function remove(s: Sub) {
     if (!window.confirm(`¿Quitar a ${s.name} de la lista?`)) return;
@@ -50,6 +62,9 @@ export default function SubencargadosPage() {
         aside={
           owner && (
             <div className="flex flex-wrap gap-2">
+              <Button icon="file" onClick={registry}>
+                Registro de tratamiento (PDF)
+              </Button>
               <Button icon="mail" onClick={() => setNotify(true)}>
                 Avisar a los clientes
               </Button>
