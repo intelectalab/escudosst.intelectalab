@@ -20,7 +20,7 @@ export function Modal({
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   z?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,7 +39,7 @@ export function Modal({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const width = { sm: "max-w-md", md: "max-w-2xl", lg: "max-w-4xl" }[size];
+  const width = { sm: "max-w-md", md: "max-w-2xl", lg: "max-w-4xl", xl: "max-w-5xl" }[size];
 
   return (
     <div className="fixed inset-0 flex items-end sm:items-center justify-center sm:p-4" style={{ zIndex: z }} role="dialog" aria-modal="true" aria-label={title}>

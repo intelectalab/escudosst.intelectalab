@@ -3,7 +3,7 @@
 // Tablero principal (M-DSH, SCR-DSH-01): indicadores con semáforo, alertas para actuar hoy y accesos.
 // Cada tarjeta explica de dónde sale su valor (numerador / denominador) y lleva al módulo de sus registros.
 
-import { BoardEditor, useBoards } from "./Boards";
+import { BoardEditorModal, useBoards } from "./Boards";
 import { BoardCharts } from "./BoardCharts";
 import { KpiHistory } from "./KpiHistory";
 import Link from "next/link";
@@ -13,6 +13,7 @@ import { useApp } from "@/components/AppContext";
 import { recordsHref } from "@/lib/records";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
+import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { ActionsCard, ActivityCard, HeatCard, ManagementPanel, MonthlyCard, PasstCard, type Home } from "@/components/dsh/HomeBlocks";
 import { Onboarding } from "@/components/modules/Onboarding";
 import { ElectionHomeCard } from "@/components/modules/ComVoteLinks";
@@ -44,12 +45,14 @@ const hrefOf = (l: Link_) => (l.module && l.table ? recordsHref(l.module, l.tabl
 type Overview = {
   year: number;
   site_id: string | null;
+  area_id?: string | null;
   kpis: Kpi[];
   period_status?: "provisional" | "closed" | "live";
   alerts: { module: string; tone: "bad" | "amber"; count: number; text: string; link: Link_ }[];
   counts: { workers: number; sites: number; positions: number };
   sites: { id: string; name: string }[];
   areas?: { id: string; name: string }[] | null;
+  area_options?: { id: string; name: string; site_id: string | null; site_name: string | null }[];
 };
 
 const COLORS = {
@@ -69,9 +72,11 @@ export function Dashboard() {
   const now = new Date().getFullYear();
   const [year, setYear] = useState(now);
   const [site, setSite] = useState("");
+  const [area, setArea] = useState("");
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Kpi | null>(null);
+  const [editBoards, setEditBoards] = useState(false);
   const [colorFilter, setColorFilter] = useState<"red" | "amber" | "green" | "none" | null>(null);
   const { data: boards, reload: reloadBoards } = useBoards();
   const [board, setBoard] = useState("");
@@ -86,15 +91,18 @@ export function Dashboard() {
     setError(null);
     const q = new URLSearchParams({ year: String(year) });
     if (site) q.set("site_id", site);
+    if (area) q.set("area_id", area);
     api<{ data: Overview }>(`/dsh/overview?${q}`, { withCompany: true })
       .then((r) => setData(r.data))
       .catch((e: ApiError) => setError(e.detail ?? e.title));
-    if (isManagement) q.set("view", "management");
+    const qh = new URLSearchParams({ year: String(year) });
+    if (site) qh.set("site_id", site);
+    if (isManagement) qh.set("view", "management");
     setHome(null);
-    api<{ data: Home }>(`/dsh/home?${q}`, { withCompany: true })
+    api<{ data: Home }>(`/dsh/home?${qh}`, { withCompany: true })
       .then((r) => setHome(r.data))
       .catch(() => setHome(null));
-  }, [year, site, canSee, isManagement]);
+  }, [year, site, area, canSee, isManagement]);
 
   const first = user.full_name.split(" ")[0];
   const active = data?.kpis.filter((k) => !k.locked) ?? [];
@@ -131,15 +139,46 @@ export function Dashboard() {
             {companiesCount > 1 && (
               <Link href="/grupo" className="inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:bg-bg">Tablero del grupo ({companiesCount})</Link>
             )}
-            <label className="sr-only" htmlFor="dsh-site">Sede</label>
-            <select id="dsh-site" className="filter-control h-10 !w-auto" value={site} onChange={(e) => setSite(e.target.value)}>
-              <option value="">Todas las sedes</option>
-              {data.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-            <label className="sr-only" htmlFor="dsh-year">Año</label>
-            <select id="dsh-year" className="filter-control h-10 !w-auto" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-              {[now, now - 1, now - 2].map((y) => <option key={y} value={y}>{y}</option>)}
-            </select>
+            <ScrollSelect
+              id="dsh-site"
+              ariaLabel="Sede"
+              value={site}
+              onChange={(v) => { setSite(v); setArea(""); }}
+              options={[
+                { value: "", label: "Todas las sedes" },
+                ...data.sites.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+              className="min-w-[11rem]"
+              align="right"
+            />
+            {data.area_options && data.area_options.length > 0 && (
+              <ScrollSelect
+                id="dsh-area"
+                ariaLabel="Área"
+                value={area}
+                onChange={setArea}
+                options={[
+                  { value: "", label: site ? "Todas las áreas de la sede" : "Todas las áreas" },
+                  ...data.area_options.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sub: !site && a.site_name ? a.site_name : undefined,
+                  })),
+                ]}
+                className="min-w-[11rem]"
+                align="right"
+              />
+            )}
+            <ScrollSelect
+              id="dsh-year"
+              ariaLabel="Año"
+              value={String(year)}
+              onChange={(v) => setYear(Number(v))}
+              options={[now, now - 1, now - 2].map((y) => ({ value: String(y), label: String(y) }))}
+              searchable={false}
+              className="w-24"
+              align="right"
+            />
           </div>
         )}
       </div>
@@ -172,12 +211,31 @@ export function Dashboard() {
                 Indicadores {data.year}
                 <span className="hidden text-xs font-normal text-muted lg:inline">· toca uno para ver sus registros; «?» explica el cálculo</span>
               </h2>
-              {boards && boards.boards.some((b) => b.mine) && (
-                <select className="filter-control h-8 !w-auto text-xs" aria-label="Tablero" value={board} onChange={(e) => setBoard(e.target.value)}>
-                  <option value="">Todos los indicadores</option>
-                  {boards.boards.filter((b) => b.mine).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {boards && boards.boards.some((b) => b.mine) && (
+                  <ScrollSelect
+                    ariaLabel="Tablero"
+                    compact
+                    searchable={false}
+                    value={board}
+                    onChange={setBoard}
+                    options={[
+                      { value: "", label: "Todos los indicadores" },
+                      ...boards.boards.filter((b) => b.mine).map((b) => ({ value: b.id, label: b.name })),
+                    ]}
+                    className="min-w-[10rem]"
+                  />
+                )}
+                {boards?.can_edit && (
+                  <button
+                    type="button"
+                    onClick={() => setEditBoards(true)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-brand hover:border-brand hover:bg-brand-soft/40"
+                  >
+                    <Icon name="cog" size={13} /> Personalizar tableros
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filtrar indicadores">
                 {([[null, `Todos (${active.length})`, "border-line", ""], ["red", `Crítico (${count("red")})`, "border-bad/40 text-bad", "bg-bad"], ["amber", `Atención (${count("amber")})`, "border-amber-ink/40 text-amber-ink", "bg-amber-ink"], ["green", `En meta (${count("green")})`, "border-ok/40 text-ok", "bg-ok"]] as const).map(([v, label, cls, dot]) => (
                   <button key={String(v)} type="button" onClick={() => setColorFilter(v)} aria-pressed={colorFilter === v}
@@ -187,7 +245,7 @@ export function Dashboard() {
                 ))}
               </div>
             </div>
-            {chosen?.widgets && <BoardCharts widgets={chosen.widgets.filter((w) => active.some((k) => k.code === w.code))} year={data.year} site={site} />}
+            {chosen?.widgets && <BoardCharts widgets={chosen.widgets.filter((w) => active.some((k) => k.code === w.code))} year={data.year} site={site} area={area} />}
             <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4">
               {groups.flatMap((g) => filtered.filter((k) => groupOf(k.module) === g)).map((k) => {
                 const c = k.color ? COLORS[k.color] : null;
@@ -232,8 +290,7 @@ export function Dashboard() {
             </div>
             {filtered.length === 0 && !(chosen?.widgets?.some((w) => w.type !== "card")) && <p className="rounded-xl bg-bg px-4 py-3 text-sm text-muted">No hay indicadores con ese estado.</p>}
           </section>
-          <KpiHistory year={data.year} site={site} />
-          {boards?.can_edit && <BoardEditor data={boards} onSaved={() => void reloadBoards()} />}
+          <KpiHistory year={data.year} site={site} areaFromHeader={area} />
           {!isManagement && home?.monthly && <MonthlyCard data={home.monthly} />}
           {home?.actions && <ActionsCard data={home.actions} />}
 
@@ -312,6 +369,14 @@ export function Dashboard() {
             </p>
           </div>
         </Modal>
+      )}
+      {editBoards && boards && (
+        <BoardEditorModal
+          data={boards}
+          liveKpis={active}
+          onClose={() => setEditBoards(false)}
+          onSaved={() => void reloadBoards()}
+        />
       )}
     </div>
   );

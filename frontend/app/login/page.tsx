@@ -14,7 +14,6 @@ import { QrCode } from "@/components/mfa/QrCode";
 import { RecoveryCodes } from "@/components/mfa/RecoveryCodes";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
-import { LOCALE_OPTIONS, type Locale } from "@/lib/i18n";
 import { session } from "@/lib/session";
 import type { LoginResponse, MfaSetup, SessionResponse } from "@/lib/types";
 
@@ -22,7 +21,7 @@ type Step = "password" | "setup" | "verify" | "codes";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { locale, setLocale, t } = useI18n();
+  const { t } = useI18n();
   const [step, setStep] = useState<Step>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -187,22 +186,7 @@ export default function LoginPage() {
         </section>
 
         <section className="relative flex flex-col justify-center px-6 py-8 sm:px-10 sm:py-10">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div className="lg:hidden"><AppBrand /></div>
-          <div className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line bg-bg p-0.5 text-xs" role="group" aria-label={t("common.language")}>
-            {LOCALE_OPTIONS.map(([code, label]) => (
-              <button
-                key={code}
-                type="button"
-                title={label}
-                onClick={() => setLocale(code as Locale)}
-                className={`rounded-md px-2 py-1 font-semibold transition ${locale === code ? "bg-brand text-white" : "text-muted hover:text-fg"}`}
-              >
-                {code === "es-PE" ? "ES-PE" : code.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
+        <div className="mb-4 lg:hidden"><AppBrand /></div>
         <div className="relative w-full space-y-5">
           {expired && !error && step === "password" && (
             <div role="status" className="rounded-lg bg-amber-soft px-4 py-3 text-sm text-amber-ink">

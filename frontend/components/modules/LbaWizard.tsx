@@ -233,18 +233,27 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
       onClose={onClose}
       summary={(d, goTo) => {
         const score = lbaScore(d.items, d.answers);
-        const pending = d.items.filter((i) => !d.answers[i.id]?.result).length;
+        const answered = d.items.filter((i) => !!d.answers[i.id]?.result).length;
+        const pending = d.items.length - answered;
+        const ptsTotal = d.items.reduce((acc, i) => acc + (POINTS[d.answers[i.id]?.result ?? ""] ?? 0), 0);
+        const totalApplicable = d.items.filter((i) => d.answers[i.id]?.result !== "not_applicable").length;
+        const overallPct = totalApplicable ? Math.round((ptsTotal * 1000) / totalApplicable) / 10 : 0;
         const lines = [...new Map(d.items.map((i) => [i.line, i.lineName])).entries()].sort(([a], [b]) => a.localeCompare(b));
         return (
           <>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-xl border border-line p-4">
-                <p className="text-sm text-muted">Puntaje</p>
+                <p className="text-sm text-muted">{pending > 0 ? "Puntaje parcial (respondidos)" : "Puntaje final"}</p>
                 <p className="font-display text-3xl font-bold text-brand">{score === null ? "—" : `${score.toLocaleString("es-PE")}%`}</p>
+                {pending > 0 && answered > 0 && (
+                  <p className="mt-1 text-xs text-muted">
+                    Sobre {answered} respondidos · <b>{overallPct.toLocaleString("es-PE")}%</b> del total de {totalApplicable}
+                  </p>
+                )}
               </div>
               <div className="rounded-xl border border-line p-4">
                 <p className="text-sm text-muted">Ítems respondidos</p>
-                <p className="font-display text-3xl font-bold">{d.items.length - pending} / {d.items.length}</p>
+                <p className="font-display text-3xl font-bold">{answered} / {d.items.length}</p>
               </div>
               <div className="rounded-xl border border-line p-4">
                 <p className="text-sm text-muted">Brechas que se generarán</p>

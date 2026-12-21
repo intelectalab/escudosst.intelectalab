@@ -23,11 +23,12 @@ it('arma un Excel con el título, los encabezados y cada dato en su columna', fu
     $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
     $zip->close();
     @unlink($file);
-    // Encabezados en la fila 4, cada uno en su celda; el avance va como número.
-    expect($sheet)->toContain('<c r="A4" t="inlineStr" s="1"><is><t xml:space="preserve">Año</t>')
-        ->toContain('<c r="D4" t="inlineStr" s="1"><is><t xml:space="preserve">Avance (%)</t>')
+    // Encabezados estilizados en la fila 4, título y subtítulo combinados, anchos automáticos y avance como número.
+    expect($sheet)->toContain('<c r="A4" t="inlineStr" s="3"><is><t xml:space="preserve">Año</t>')
+        ->toContain('<c r="D4" t="inlineStr" s="3"><is><t xml:space="preserve">Avance (%)</t>')
         ->toContain('<t xml:space="preserve">En ejecución</t>')
-        ->toContain('<c r="D5" s="2"><v>59.17</v></c>');
+        ->toContain('<c r="D5" s="6"><v>59.17</v></c>')
+        ->toContain('<mergeCell ref="A1:D1"/>');
 });
 
 it('rechaza más de 2 000 filas y pide sesión con empresa', function () {

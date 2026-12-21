@@ -8,8 +8,7 @@ export type { I18nKey };
 export const DEFAULT_LOCALE: Locale = "es-PE";
 
 export const LOCALE_OPTIONS: [Locale, string][] = [
-  ["es-PE", "Español (Perú)"],
-  ["es", "Español"],
+  ["es-PE", "Español"],
   ["en", "English"],
 ];
 
@@ -20,9 +19,7 @@ const DICTS: Record<Locale, Record<I18nKey, string>> = {
 };
 
 export function normalizeLocale(v: string | null | undefined): Locale {
-  if (v === "es-PE" || v === "es" || v === "en") return v;
-  if (v?.toLowerCase().startsWith("en")) return "en";
-  if (v?.toLowerCase().startsWith("es")) return "es";
+  if (v === "en" || v?.toLowerCase().startsWith("en")) return "en";
   return DEFAULT_LOCALE;
 }
 

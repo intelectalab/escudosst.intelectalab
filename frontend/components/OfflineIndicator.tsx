@@ -76,6 +76,41 @@ function MergeTable({ c, busy, onMerge }: { c: SyncConflict; busy: boolean; onMe
   );
 }
 
+/** Indicador compacto de conexión en la cabecera (solo visible con App móvil offline o sin conexión). */
+export function ConnectionBadge() {
+  const { modules } = useApp();
+  const enabled = modules.some((m) => m.code === "OFF" && m.mode === "enabled");
+  const [s, setS] = useState<OfflineState | null>(null);
+  useEffect(() => subscribeOffline(setS), []);
+  if (!s) return null;
+  if (!enabled && s.online) return null;
+
+  const hasIssues = !s.online || s.rejected > 0 || s.conflicts > 0 || s.storageFull;
+  const label = !s.online
+    ? (s.pending > 0 ? `Sin señal (${s.pending})` : "Sin señal")
+    : s.syncing
+      ? `Sincronizando (${s.pending})`
+      : s.pending > 0
+        ? `${s.pending} por enviar`
+        : "En línea";
+
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new CustomEvent("escudo:toggle-offline-queue"))}
+      title={!s.online ? "Trabajando sin conexión. Clic para ver la cola." : enabled ? "Estado de conexión y cola offline. Clic para ver detalles." : "Sin conexión a internet."}
+      className={`hidden h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition sm:inline-flex ${
+        hasIssues
+          ? "border-amber-ink/40 bg-amber-soft text-amber-ink hover:bg-amber-soft/80"
+          : "border-line bg-surface text-muted hover:border-brand hover:text-fg"
+      }`}
+    >
+      <span className={`h-2 w-2 rounded-full ${!s.online ? "bg-amber-ink" : s.syncing || s.pending > 0 ? "bg-brand animate-pulse" : "bg-ok"}`} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export function OfflineIndicator() {
   const { user, company, modules } = useApp();
   const enabled = modules.some((m) => m.code === "OFF" && m.mode === "enabled");
@@ -122,6 +157,12 @@ export function OfflineIndicator() {
   }, []);
 
   useEffect(() => {
+    const toggle = () => setOpen((o) => !o);
+    window.addEventListener("escudo:toggle-offline-queue", toggle);
+    return () => window.removeEventListener("escudo:toggle-offline-queue", toggle);
+  }, []);
+
+  useEffect(() => {
     if (open) void refresh();
   }, [open, refresh, s?.pending, s?.rejected, s?.conflicts]);
 
@@ -151,9 +192,9 @@ export function OfflineIndicator() {
       </div>
     );
   }
-  // docs/16 §3: aviso si el navegador no concedió el almacenamiento persistente o ya no tiene espacio para guardar.
-  const storageWarn = enabled && (s.storageFull || s.persisted === false);
-  const show = !s.online || s.syncing || s.pending > 0 || s.rejected > 0 || s.conflicts > 0 || storageWarn;
+  // docs/16 §3: aviso de espacio lleno siempre; el aviso de almacenamiento no persistente solo si está sin señal, tiene pendientes o abrió la cola.
+  const storageWarn = enabled && (s.storageFull || (s.persisted === false && (!s.online || s.pending > 0)));
+  const show = open || !s.online || s.syncing || s.pending > 0 || s.rejected > 0 || s.conflicts > 0 || storageWarn;
   if (!show) return null;
 
   let text: string;
@@ -171,7 +212,7 @@ export function OfflineIndicator() {
     text = parts.join(" · ");
   }
   if (enabled && s.storageFull) text = `${text ? `${text} · ` : ""}queda poco espacio en el equipo: sincroniza o libera espacio del navegador para seguir guardando`;
-  else if (enabled && s.persisted === false && !text) text = "El navegador no garantizó guardar los datos de forma permanente";
+  else if (!text) text = "En línea · cola de la app sin conexión";
   // M-OFF §10: aviso local si el dispositivo lleva offline_warning_days sin sincronizar y tiene pendientes.
   const stale = enabled ? unsyncedDays(s.pending) : null;
   if (stale !== null) text = `${text} · llevas ${stale} días sin sincronizar: conéctate para no perder lo registrado`;
@@ -207,8 +248,8 @@ export function OfflineIndicator() {
         </span>
       </div>
       {s.lastError && s.online && <p className="px-3 pb-2 text-xs">{s.lastError}</p>}
-      {enabled && s.persisted === false && (
-        <p className="px-3 pb-2 text-xs">El navegador no concedió el almacenamiento persistente: si le falta espacio podría borrar lo que aún no se sincroniza. Sincroniza seguido o instala la app.</p>
+      {enabled && s.persisted === false && (open || !s.online || s.pending > 0) && (
+        <p className="px-3 pb-2 text-xs">Nota de la app sin señal: si trabajas sin internet, sincroniza seguido o instala la app en tu dispositivo para evitar que el navegador libere espacio automáticamente.</p>
       )}
 
       {open && enabled && (

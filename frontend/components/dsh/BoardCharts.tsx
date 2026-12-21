@@ -14,14 +14,15 @@ const FILL: Record<string, string> = { green: "var(--ok)", amber: "#F4B90F", red
 const DOT: Record<string, string> = { green: "bg-ok", amber: "bg-[#F4B90F]", red: "bg-bad" };
 const WORD: Record<string, string> = { green: "En meta", amber: "Atención", red: "Crítico" };
 
-export function BoardCharts({ widgets, year, site }: { widgets: Widget[]; year: number; site: string }) {
+export function BoardCharts({ widgets, year, site, area = "" }: { widgets: Widget[]; year: number; site: string; area?: string }) {
   const charts = widgets.filter((w) => w.type !== "card");
   const [series, setSeries] = useState<Series[] | null>(null);
   useEffect(() => {
     if (!charts.length) return;
-    api<{ data: { series: Series[] } }>(`/dsh/history?year=${year}${site ? `&site_id=${site}` : ""}`, { withCompany: true })
+    const qs = `year=${year}${area ? `&area_id=${area}` : site ? `&site_id=${site}` : ""}`;
+    api<{ data: { series: Series[] } }>(`/dsh/history?${qs}`, { withCompany: true })
       .then((r) => setSeries(r.data.series)).catch(() => setSeries([]));
-  }, [charts.length, year, site]);
+  }, [charts.length, year, site, area]);
   if (!charts.length) return null;
   if (!series) return <div className="h-40 animate-pulse rounded-xl bg-surface" />;
 

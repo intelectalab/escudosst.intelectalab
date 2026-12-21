@@ -4,13 +4,19 @@ namespace App\Core\Support;
 
 use ZipArchive;
 
-/** Libro de Excel (.xlsx) mínimo, sin librerías: una hoja, texto y números, fila de títulos en negrita, filtros y panel fijo. */
+/**
+ * Libro de Excel (.xlsx) corporativo (Office Open XML) sin librerías externas:
+ *  - Encabezado con franja azul marino combinada (título), subtítulo con fecha/conteo combinado y cabeceras estilizadas.
+ *  - Anchos de columna calculados automáticamente según el contenido real (nunca columnas estrechas de 6 caracteres).
+ *  - Bordes finos, rayado alterno (zebra), texto ajustado, filtros automáticos y fila de títulos fija.
+ *  - Compatible con marca de agua de médico ocupacional / auditor externo (docs/05 §4.1 y §4.5).
+ */
 final class Xlsx
 {
     /** Marca de agua para el próximo libro (p. ej. la exportación médica con el nombre del médico); se limpia al usarse. */
     public static ?string $watermark = null;
 
-    /** Libro .xlsx mínimo (Office Open XML) con texto en línea; la fila $headerRow va en negrita. */
+    /** Libro .xlsx con diseño corporativo; la fila $headerRow (1-based) es la fila de cabeceras de la tabla. */
     public static function build(string $sheet, array $rows, int $headerRow): string
     {
         // docs/05 §4.1 y §4.5: exportación médica y del auditor externo con marca (fila 1 y encabezado y pie de cada página impresa).
@@ -22,6 +28,7 @@ final class Xlsx
         }
         // M-AUD RN-AUD-05: número de filas exportadas (las que siguen a la fila de títulos) para la bitácora.
         \App\Core\Http\Middleware\AuditExports::$rows = max(0, count($rows) - $headerRow);
+
         $esc = fn ($s) => htmlspecialchars((string) $s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
         $col = function (int $i): string {
             $s = '';
@@ -31,41 +38,187 @@ final class Xlsx
 
             return $s;
         };
-        $xmlRows = '';
+
+        $colCount = max(1, ...array_map(fn ($r) => is_array($r) ? count($r) : 1, $rows ?: [[]]));
+        $last = $col($colCount - 1);
+
+        // Calcular anchos de columna automáticamente usando la fila de títulos y las filas de datos (ignorando banners de 1 celda).
+        $widths = array_fill(0, $colCount, 14);
         foreach ($rows as $ri => $row) {
             $n = $ri + 1;
-            $cells = '';
+            if ($n < $headerRow) {
+                continue;
+            }
             foreach (array_values($row) as $ci => $val) {
                 if ($val === null || $val === '') {
                     continue;
                 }
-                $ref = $col($ci).$n;
-                $style = $n === $headerRow || $n === 1 || ($stamp !== null && $n === 2) ?' s="1"' : ' s="2"';
-                $cells .= is_int($val) || is_float($val)
-                    ? "<c r=\"{$ref}\"{$style}><v>{$val}</v></c>"
-                    : "<c r=\"{$ref}\" t=\"inlineStr\"{$style}><is><t xml:space=\"preserve\">{$esc($val)}</t></is></c>";
+                $lines = explode("\n", (string) $val);
+                $maxLine = 0;
+                foreach ($lines as $ln) {
+                    $len = mb_strlen($ln, 'UTF-8');
+                    if ($len > $maxLine) {
+                        $maxLine = $len;
+                    }
+                }
+                $need = (int) ceil($maxLine * 1.15) + 4;
+                if ($n === $headerRow) {
+                    $need += 3; // espacio extra para la flecha del autofiltro
+                }
+                if ($need > ($widths[$ci] ?? 14)) {
+                    $widths[$ci] = min(48, max(14, $need));
+                }
             }
-            $xmlRows .= "<row r=\"{$n}\">{$cells}</row>";
         }
-        $last = $col(max(array_map('count', $rows)) - 1);
+        $colsXml = '';
+        for ($ci = 0; $ci < $colCount; $ci++) {
+            $idx = $ci + 1;
+            $w = $widths[$ci] ?? 18;
+            $colsXml .= "<col min=\"{$idx}\" max=\"{$idx}\" width=\"{$w}\" customWidth=\"1\"/>";
+        }
+
+        // Combinaciones para título, subtítulo y marca de agua (filas de 1 sola celda antes de $headerRow).
+        $merges = [];
+        $titleRow = $stamp !== null ? 2 : 1;
+
+        $xmlRows = '';
+        foreach ($rows as $ri => $row) {
+            $n = $ri + 1;
+            $vals = array_values($row);
+            $isBanner = $n < $headerRow && count($vals) <= 1 && trim((string) ($vals[0] ?? '')) !== '';
+            if ($isBanner && $colCount > 1) {
+                $merges[] = "A{$n}:{$last}{$n}";
+            }
+
+            $rowAttr = '';
+            if ($stamp !== null && $n === 1) {
+                $rowAttr = ' ht="22" customHeight="1"';
+            } elseif ($n === $titleRow && $n < $headerRow) {
+                $rowAttr = ' ht="28" customHeight="1"';
+            } elseif ($n < $headerRow && $isBanner) {
+                $rowAttr = ' ht="20" customHeight="1"';
+            } elseif ($n === $headerRow) {
+                $rowAttr = ' ht="25" customHeight="1"';
+            }
+
+            $cells = '';
+            // Para filas de datos, rellenamos todas las columnas de la tabla para que los bordes y el rayado queden parejos.
+            $limit = ($n >= $headerRow) ? $colCount : count($vals);
+            for ($ci = 0; $ci < $limit; $ci++) {
+                $val = $vals[$ci] ?? null;
+                $ref = $col($ci).$n;
+                $isNum = is_int($val) || is_float($val);
+
+                if ($stamp !== null && $n === 1) {
+                    $styleId = 8; // marca de agua
+                } elseif ($n === $titleRow && $n < $headerRow) {
+                    $styleId = 1; // banner azul marino título
+                } elseif ($n < $headerRow) {
+                    $styleId = 2; // subtítulo/metadatos azul suave
+                } elseif ($n === $headerRow) {
+                    $styleId = 3; // cabecera de tabla
+                } else {
+                    $odd = (($n - $headerRow) % 2) === 0;
+                    $styleId = $isNum ? ($odd ? 7 : 6) : ($odd ? 5 : 4);
+                }
+
+                if ($val === null || $val === '') {
+                    if ($n >= $headerRow) {
+                        $cells .= "<c r=\"{$ref}\" s=\"{$styleId}\"/>";
+                    }
+                    continue;
+                }
+
+                $cells .= $isNum
+                    ? "<c r=\"{$ref}\" s=\"{$styleId}\"><v>{$val}</v></c>"
+                    : "<c r=\"{$ref}\" t=\"inlineStr\" s=\"{$styleId}\"><is><t xml:space=\"preserve\">{$esc($val)}</t></is></c>";
+            }
+
+            // En filas combinadas de banner, pintar el fondo en todas las celdas combinadas para WPS/Excel.
+            if ($isBanner && $colCount > 1) {
+                $bannerStyle = ($stamp !== null && $n === 1) ? 8 : ($n === $titleRow ? 1 : 2);
+                for ($ci = 1; $ci < $colCount; $ci++) {
+                    $ref = $col($ci).$n;
+                    $cells .= "<c r=\"{$ref}\" s=\"{$bannerStyle}\"/>";
+                }
+            }
+
+            $xmlRows .= "<row r=\"{$n}\"{$rowAttr}>{$cells}</row>";
+        }
+
+        $mergeXml = $merges
+            ? '<mergeCells count="'.count($merges).'">'.implode('', array_map(fn ($m) => "<mergeCell ref=\"{$m}\"/>", $merges)).'</mergeCells>'
+            : '';
+
+        $sheetName = mb_substr(preg_replace('/[\\\\\/?*\[\]:]/', ' ', $sheet) ?: 'Datos', 0, 31);
+
         $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             ."<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"{$headerRow}\" topLeftCell=\"A".($headerRow + 1).'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            .'<cols><col min="1" max="1" width="6" customWidth="1"/><col min="2" max="40" width="22" customWidth="1"/></cols>'
+            ."<cols>{$colsXml}</cols>"
             ."<sheetData>{$xmlRows}</sheetData>"
+            .$mergeXml
             ."<autoFilter ref=\"A{$headerRow}:{$last}".count($rows).'"/>'
+            .'<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
             .($stamp !== null ? '<headerFooter><oddHeader>&amp;C'.$esc(str_replace('&', '&&', $stamp)).'</oddHeader><oddFooter>&amp;C'.$esc(str_replace('&', '&&', $stamp)).'</oddFooter></headerFooter>' : '')
             .'</worksheet>';
+
+        // Estilos corporativos EscudoSST:
+        //  0: base
+        //  1: título principal (blanco negrita 13pt, fondo azul marino #0D3B6E)
+        //  2: subtítulo / metadatos (gris azulado 9.5pt itálica, fondo #EEF4FB)
+        //  3: cabecera de tabla (blanco negrita 10pt, fondo #1B4F8A, borde)
+        //  4: dato texto par (blanco, borde fino #CBD5E1, ajuste de texto)
+        //  5: dato texto impar (zebra #F8FAFC, borde fino #CBD5E1, ajuste de texto)
+        //  6: dato número par (alineado derecha, borde fino)
+        //  7: dato número impar (zebra #F8FAFC, alineado derecha, borde fino)
+        //  8: marca de agua (rojo oscuro negrita 9.5pt, fondo #FEF2F2)
+        $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            .'<fonts count="5">'
+                .'<font><sz val="10"/><color rgb="FF1E293B"/><name val="Calibri"/></font>'
+                .'<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+                .'<font><i/><sz val="9.5"/><color rgb="FF475569"/><name val="Calibri"/></font>'
+                .'<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+                .'<font><b/><sz val="9.5"/><color rgb="FF991B1B"/><name val="Calibri"/></font>'
+            .'</fonts>'
+            .'<fills count="7">'
+                .'<fill><patternFill patternType="none"/></fill>'
+                .'<fill><patternFill patternType="gray125"/></fill>'
+                .'<fill><patternFill patternType="solid"><fgColor rgb="FF0D3B6E"/></patternFill></fill>'
+                .'<fill><patternFill patternType="solid"><fgColor rgb="FFEEF4FB"/></patternFill></fill>'
+                .'<fill><patternFill patternType="solid"><fgColor rgb="FF1B4F8A"/></patternFill></fill>'
+                .'<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>'
+                .'<fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/></patternFill></fill>'
+            .'</fills>'
+            .'<borders count="3">'
+                .'<border/>'
+                .'<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border>'
+                .'<border><left style="thin"><color rgb="FF0D3B6E"/></left><right style="thin"><color rgb="FF0D3B6E"/></right><top style="thin"><color rgb="FF0D3B6E"/></top><bottom style="medium"><color rgb="FF0D3B6E"/></bottom></border>'
+            .'</borders>'
+            .'<cellStyleXfs count="1"><xf/></cellStyleXfs>'
+            .'<cellXfs count="9">'
+                .'<xf fontId="0" fillId="0" borderId="0"/>'
+                .'<xf fontId="1" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+                .'<xf fontId="2" fillId="3" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+                .'<xf fontId="3" fillId="4" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>'
+                .'<xf fontId="0" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>'
+                .'<xf fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>'
+                .'<xf fontId="0" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>'
+                .'<xf fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>'
+                .'<xf fontId="4" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            .'</cellXfs>'
+            .'</styleSheet>';
 
         $file = tempnam(sys_get_temp_dir(), 'xlsx');
         $zip = new ZipArchive;
         $zip->open($file, ZipArchive::OVERWRITE);
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
         $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'.$esc($sheet).'" sheetId="1" r:id="rId1"/></sheets>'
-            ."<definedNames><definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">'".$esc($sheet)."'!\$A\${$headerRow}:\${$last}\$".count($rows).'</definedName></definedNames></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-        $zip->addFromString('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/><xf applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'.$esc($sheetName).'" sheetId="1" r:id="rId1"/></sheets>'
+            ."<definedNames><definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">'".$esc($sheetName)."'!\$A\${$headerRow}:\${$last}\$".count($rows).'</definedName></definedNames></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+        $zip->addFromString('xl/styles.xml', $stylesXml);
         $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
         $zip->close();
         $bytes = (string) file_get_contents($file);

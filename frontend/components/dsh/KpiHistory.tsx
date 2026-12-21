@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Icon } from "@/components/ui/Icon";
+import { ScrollSelect } from "@/components/ui/ScrollSelect";
 
 type Point = { month: number; value: number | null; numerator: number | null; denominator: number | null; color: string | null; as_of: string;
   status: "provisional" | "closed"; reprocessed_at: string | null; reprocess_reason: string | null };
@@ -14,11 +15,12 @@ type Series = { code: string; name: string; unit: string | null; points: Point[]
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
 const COLOR: Record<string, string> = { green: "bg-ok", amber: "bg-[#F4B90F]", red: "bg-bad" };
 
-export function KpiHistory({ year, site }: { year: number; site: string }) {
+export function KpiHistory({ year, site, areaFromHeader = "" }: { year: number; site: string; areaFromHeader?: string }) {
   const [series, setSeries] = useState<Series[] | null>(null);
   const [code, setCode] = useState("");
   // M-DSH: historia por área (además de por sede) y su gráfico en barras o en línea.
-  const [area, setArea] = useState("");
+  const [area, setArea] = useState(areaFromHeader);
+  useEffect(() => setArea(areaFromHeader), [areaFromHeader]);
   const [areas, setAreas] = useState<{ id: string; name: string; site: string | null }[]>([]);
   const [kind, setKind] = useState<"bar" | "line">("bar");
   // RN-DSH-06: recalcular un mes cerrado (con motivo, queda en la bitácora).
@@ -57,23 +59,33 @@ export function KpiHistory({ year, site }: { year: number; site: string }) {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-3 text-xs font-semibold hover:border-brand"
             onClick={() => downloadFile(`/dsh/history.xlsx?${qs}`, `indicadores-${year}.xlsx`)}><Icon name="download" size={14} /> Series en Excel</button>
-          <a href={`/imprimir/tablero?year=${year}${site ? `&site_id=${site}` : ""}`} target="_blank" rel="noreferrer"
+          <a href={`/imprimir/tablero?year=${year}${site ? `&site_id=${site}` : ""}${area ? `&area_id=${area}` : ""}${code ? `&kpi=${encodeURIComponent(code)}` : ""}&chart=${kind}`} target="_blank" rel="noreferrer"
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-3 text-xs font-semibold hover:border-brand"><Icon name="file" size={14} /> Tablero en PDF</a>
         </div>
       </div>
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {series.length > 0 && (
-          <select className="input max-w-md" aria-label="Indicador" value={code} onChange={(e) => setCode(e.target.value)}>
-            {series.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
-          </select>
+          <ScrollSelect
+            ariaLabel="Indicador"
+            value={code}
+            onChange={setCode}
+            options={series.map((x) => ({ value: x.code, label: x.name }))}
+            className="min-w-[15rem] max-w-md flex-1"
+          />
         )}
         {areas.length > 0 && (
-          <select className="input max-w-xs" aria-label="Área" value={area} onChange={(e) => setArea(e.target.value)}>
-            <option value="">{site ? "Toda la sede" : "Toda la empresa"}</option>
-            {areas.map((a) => <option key={a.id} value={a.id}>{a.site ? `${a.site} · ` : ""}{a.name}</option>)}
-          </select>
+          <ScrollSelect
+            ariaLabel="Área"
+            value={area}
+            onChange={setArea}
+            options={[
+              { value: "", label: site ? "Toda la sede" : "Toda la empresa" },
+              ...areas.map((a) => ({ value: a.id, label: a.name, sub: a.site ?? undefined })),
+            ]}
+            className="min-w-[12rem] max-w-xs"
+          />
         )}
-        <div className="inline-flex overflow-hidden rounded-lg border border-line text-xs font-semibold" role="group" aria-label="Tipo de gráfico">
+        <div className="inline-flex h-10 overflow-hidden rounded-lg border border-line text-xs font-semibold" role="group" aria-label="Tipo de gráfico">
           {([["bar", "Barras"], ["line", "Línea"]] as const).map(([v, l]) => (
             <button key={v} type="button" aria-pressed={kind === v} onClick={() => setKind(v)} className={`px-3 ${kind === v ? "bg-brand text-white" : "bg-surface hover:bg-bg"}`}>{l}</button>
           ))}

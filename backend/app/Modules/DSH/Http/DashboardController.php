@@ -52,6 +52,23 @@ class DashboardController extends Controller
 
         // M-DSH: el jefe de área ve solo los indicadores de su área (y subáreas) según el alcance de su acceso.
         $areas = Scope::restricted() ? (Scope::areaMode() ? Scope::areaIds() : []) : $this->leadAreas();
+        $areaFilter = $request->query('area_id');
+        if ($areaFilter !== null && $areaFilter !== '') {
+            if (! Str::isUuid($areaFilter) || ! DB::selectOne('select 1 as ok from areas where id = ? and deleted_at is null', [$areaFilter])) {
+                throw ApiProblem::notFound('El área no existe.');
+            }
+            if ($areas && ! in_array($areaFilter, $areas, true)) {
+                throw ApiProblem::forbidden('El área elegida está fuera de tu alcance.');
+            }
+            $selectedAreas = array_column(DB::select(
+                'with recursive t as (select id from areas where id = ?::uuid and deleted_at is null
+                  union select a.id from areas a join t on a.parent_area_id = t.id where a.deleted_at is null) select id from t',
+                [$areaFilter]
+            ), 'id');
+            $areas = $areas ? array_values(array_intersect($areas, $selectedAreas)) : $selectedAreas;
+        } else {
+            $areaFilter = null;
+        }
         $kpis = $this->kpis->forAreas($areas)->forSites(Scope::siteIds())->overview($year, $site);
         // M-DSH §7 paso 4 y RN-DSH-06: un año terminado se muestra con los valores cerrados al 31 de diciembre (kpi_snapshots), que
         // no cambian aunque después se edite un registro, salvo reproceso explícito. El año en curso es provisional (al día de hoy).
@@ -78,10 +95,21 @@ class DashboardController extends Controller
             }
         }
 
+        $areaOptions = DB::select(
+            "select a.id, a.name, a.site_id, s.name as site_name from areas a left join sites s on s.id = a.site_id where a.deleted_at is null and a.status = 'active'"
+            .Scope::andSql('a.site_id', 'a.id', true)
+            .($site ? ' and a.site_id = ?::uuid' : '')
+            .' order by s.name nulls last, a.name',
+            $site ? [$site] : []
+        );
+
         return response()->json(['data' => [
+            'company_name' => app(CompanyContext::class)->companyName,
             'year' => $year,
             'site_id' => $site,
-            'areas' => $areas ? DB::select('select id, name from areas where id = any(?::uuid[]) order by name', ['{'.implode(',', $areas).'}']) : null,
+            'area_id' => $areaFilter,
+            'areas' => $areas && ! $areaFilter ? DB::select('select id, name from areas where id = any(?::uuid[]) order by name', ['{'.implode(',', $areas).'}']) : null,
+            'area_options' => $areaOptions,
             'kpis' => $kpis,
             'period_status' => $periodStatus,
             'alerts' => $year === $current ? $this->kpis->alerts() : [],

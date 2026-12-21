@@ -7,10 +7,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { api, API_URL, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { Toast } from "@/components/ui/Toast";
 
 type Point = { id: string; code: string; name: string; site: string | null; allows_visitors: boolean };
@@ -210,14 +212,16 @@ export function IngGate() {
       ) : (
         <>
           <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
-            <label className="block">
+            <div className="block">
               <span className="mb-1.5 block text-sm font-semibold">Punto de acceso</span>
-              <select className="input !h-12 text-base" value={point} onChange={(e) => choosePoint(e.target.value)}>
-                {points.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}{p.site ? ` · ${p.site}` : ""}</option>
-                ))}
-              </select>
-            </label>
+              <ScrollSelect
+                ariaLabel="Punto de acceso"
+                value={point}
+                onChange={choosePoint}
+                options={points.map((p) => ({ value: p.id, label: p.name, sub: p.site ?? undefined }))}
+                className="w-full"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Movimiento">
               {([["in", "Ingreso"], ["out", "Salida"]] as const).map(([v, l]) => (
                 <button key={v} type="button" role="radio" aria-checked={direction === v} onClick={() => setDirection(v)}
@@ -278,13 +282,14 @@ function Mini({ label, value, color }: { label: string; value: number; color: st
   );
 }
 
-/** Cámara con BarcodeDetector (Chrome/Android/Edge). Si el navegador no lo tiene, se usa el campo manual. */
+/** Cámara universal: usa BarcodeDetector si el navegador lo trae, y si no (p. ej. Chrome en Windows/Firefox/Safari) decodifica el QR con jsQR. */
 export function Scanner({ onCode, paused }: { onCode: (c: string) => void; paused: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const [on, setOn] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const supported = typeof window !== "undefined" && "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia;
+  const supported = typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const cb = useRef(onCode);
@@ -300,29 +305,59 @@ export function Scanner({ onCode, paused }: { onCode: (c: string) => void; pause
 
   useEffect(() => {
     if (!on || !video.current) return;
-    const Ctor = (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
-    const detector = new Ctor({ formats: ["qr_code"] });
+    const hasNative = "BarcodeDetector" in window;
+    let detector: Detector | null = null;
+    if (hasNative) {
+      try {
+        const Ctor = (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
+        detector = new Ctor({ formats: ["qr_code"] });
+      } catch {
+        detector = null;
+      }
+    }
+    if (!detector && !canvas.current) {
+      canvas.current = document.createElement("canvas");
+    }
     let last = "";
     let lastAt = 0;
     let alive = true;
+    const emit = (raw: string | undefined) => {
+      // El mismo QR no se lee dos veces seguidas en 4 s (la persona sigue frente a la cámara).
+      if (raw && (raw !== last || Date.now() - lastAt > 4000)) {
+        last = raw;
+        lastAt = Date.now();
+        cb.current(raw);
+      }
+    };
     const tick = async () => {
       if (!alive) return;
       const v = video.current;
       if (v && v.readyState >= 2 && !pausedRef.current) {
         try {
-          const codes = await detector.detect(v);
-          const raw = codes[0]?.rawValue;
-          // El mismo QR no se lee dos veces seguidas en 4 s (la persona sigue frente a la cámara).
-          if (raw && (raw !== last || Date.now() - lastAt > 4000)) {
-            last = raw;
-            lastAt = Date.now();
-            cb.current(raw);
+          if (detector) {
+            const codes = await detector.detect(v);
+            emit(codes[0]?.rawValue);
+          } else if (canvas.current && v.videoWidth > 0 && v.videoHeight > 0) {
+            const c = canvas.current;
+            const w = Math.min(640, v.videoWidth);
+            const h = Math.round((v.videoHeight / v.videoWidth) * w);
+            if (c.width !== w || c.height !== h) {
+              c.width = w;
+              c.height = h;
+            }
+            const ctx = c.getContext("2d", { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(v, 0, 0, w, h);
+              const img = ctx.getImageData(0, 0, w, h);
+              const decoded = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+              emit(decoded?.data);
+            }
           }
         } catch {
           /* cuadro sin QR */
         }
       }
-      setTimeout(tick, 300);
+      setTimeout(tick, 250);
     };
     tick();
     return () => {
@@ -343,14 +378,14 @@ export function Scanner({ onCode, paused }: { onCode: (c: string) => void; pause
         }
       });
     } catch {
-      setMsg("No se pudo abrir la cámara. Revisa el permiso del navegador o escribe el código.");
+      setMsg("No se pudo abrir la cámara. Revisa el permiso del navegador (o conecta una cámara web) o escribe el código manualmente.");
     }
   }
 
   if (!supported) {
     return (
       <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
-        Este navegador no lee códigos QR con la cámara. Usa Chrome en Android o escribe el número del fotocheck o el DNI.
+        Este equipo o navegador no permite abrir la cámara web (asegúrate de entrar por HTTPS). Puedes escribir el número del fotocheck o el DNI abajo.
       </p>
     );
   }

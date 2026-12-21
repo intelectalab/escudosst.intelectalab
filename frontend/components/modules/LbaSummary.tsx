@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { records, type RecordRow } from "@/lib/records";
 import { useApp } from "@/components/AppContext";
 import { Button } from "@/components/ui/Button";
+import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { LbaWizard } from "./LbaWizard";
 
 const D = (d: unknown) => (d ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeZone: "UTC" }).format(new Date(String(d))) : "—");
@@ -97,12 +98,16 @@ export function LbaSummary() {
     <section className="space-y-4" aria-label="Resultado del diagnóstico">
       {toolbar}
       {list.length > 1 && (
-        <label className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">Diagnóstico</span>
-          <select className="filter-control !w-auto" value={sel} onChange={(e) => setSel(e.target.value)}>
-            {list.map((a) => <option key={a.id} value={a.id}>{String(a.title)} · {D(a.assessment_on)}</option>)}
-          </select>
-        </label>
+          <ScrollSelect
+            ariaLabel="Diagnóstico"
+            value={sel}
+            onChange={setSel}
+            options={list.map((a) => ({ value: a.id, label: String(a.title), sub: D(a.assessment_on) }))}
+            className="min-w-[18rem] max-w-md flex-1 sm:flex-none"
+          />
+        </div>
       )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -120,12 +125,19 @@ export function LbaSummary() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <select className="filter-control !w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Estado">
-          <option value="">Estado: todos</option>
-          <option value="Cumple">Cumple</option>
-          <option value="En proceso">En proceso</option>
-          <option value="No cumple">No cumple</option>
-        </select>
+        <ScrollSelect
+          ariaLabel="Estado"
+          searchable={false}
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "", label: "Estado: todos" },
+            { value: "Cumple", label: "Cumple" },
+            { value: "En proceso", label: "En proceso" },
+            { value: "No cumple", label: "No cumple" },
+          ]}
+          className="min-w-[11rem]"
+        />
         <span className="ml-auto text-sm text-muted">{shown.length} de {rows.length}</span>
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">

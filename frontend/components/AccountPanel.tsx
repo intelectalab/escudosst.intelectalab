@@ -156,146 +156,169 @@ export function AccountPanel({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="space-y-6">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
             <h2 className="flex items-center gap-2.5 text-lg font-semibold">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
-                <Icon name="shield" size={17} />
+                <Icon name="user" size={17} />
               </span>
-              Verificación en dos pasos
+              Tus datos y acceso
             </h2>
-            {status && (
-              <span
-                className={`rounded-full px-3 py-1 text-sm font-bold ${status.mfa_enabled ? "bg-ok-soft text-ok" : "bg-na-soft text-na"}`}
-              >
-                {status.mfa_enabled ? "Activa" : "Desactivada"}
+            <AccountEditor name={user.full_name} email={user.email} roleLabel={roleLabel} roleValue={roleValue} platform={user.is_platform_staff} locale={user.locale} />
+          </section>
+
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
+            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
+                <Icon name="lock" size={17} />
               </span>
-            )}
-          </div>
-
-          {notice && (
-            <div className="rounded-lg bg-ok-soft px-4 py-3 text-sm text-ok">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad"
-            >
-              {error}
-            </div>
-          )}
-
-          {status && mode === "idle" && (
-            <div className="space-y-3 text-sm">
-              <p className="text-muted">
-                Además de tu contraseña, al ingresar te pedimos un código de tu
-                app de autenticación.
-                {status.mfa_required &&
-                  " Tu rol la exige, así que no se puede desactivar."}
-              </p>
-              {status.mfa_enabled && (
-                <p>
-                  Te quedan <b>{status.recovery_codes_left}</b> códigos de
-                  recuperación.
-                  {status.recovery_codes_left <= 2 && (
-                    <span className="text-bad">
-                      {" "}
-                      Genera códigos nuevos pronto.
-                    </span>
-                  )}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {status.mfa_enabled ? (
-                  <>
-                    <button
-                      onClick={() => setMode("regenerate")}
-                      className="rounded-lg border border-line px-4 py-2 hover:bg-bg"
-                    >
-                      Generar códigos de recuperación nuevos
-                    </button>
-                    {!status.mfa_required && (
-                      <button
-                        onClick={() => setMode("disable")}
-                        className="rounded-lg border border-line px-4 py-2 text-bad hover:bg-bad-soft"
-                      >
-                        Desactivar
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button
-                    onClick={startEnable}
-                    disabled={loading}
-                    className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-strong"
-                  >
-                    Activar verificación en dos pasos
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {(mode === "regenerate" ||
-            mode === "disable" ||
-            mode === "enable") && (
-            <form onSubmit={submit} className="space-y-4 max-w-sm">
-              {mode === "enable" && setup && (
-                <>
-                  <p className="text-sm">
-                    Escanea este código con tu app de autenticación (Google
-                    Authenticator, Microsoft Authenticator u otra).
-                  </p>
-                  <QrCode value={setup.otpauth_uri} size={180} />
-                  <p className="break-all rounded bg-bg p-2 font-mono text-xs">
-                    {setup.secret.match(/.{1,4}/g)?.join(" ")}
-                  </p>
-                </>
-              )}
-              {mode === "regenerate" && (
-                <p className="text-sm text-muted">
-                  Los códigos anteriores dejarán de servir. Confirma con el
-                  código de tu app.
-                </p>
-              )}
-              {mode === "disable" && (
-                <p className="text-sm text-muted">
-                  Confirma con el código de tu app para desactivar la
-                  verificación.
-                </p>
-              )}
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold">Código de 6 dígitos</span>
-                <CodeInput value={code} onChange={setCode} />
-              </label>
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex-1 rounded-lg bg-brand py-2.5 font-semibold text-white hover:bg-brand-strong disabled:opacity-60"
-                >
-                  {loading ? "Verificando…" : "Confirmar"}
-                </button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="rounded-lg border border-line px-4 py-2.5 hover:bg-bg"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === "codes" && (
-            <RecoveryCodes codes={codes} onDone={reset} doneLabel="Listo" />
-          )}
-        </section>
+              Sesiones activas
+            </h2>
+            <p className="text-sm text-muted">Equipos donde tu cuenta está abierta. Si no reconoces alguno, ciérralo y cambia tu contraseña.</p>
+            <ActiveSessions />
+          </section>
+        </div>
 
         <div className="space-y-6">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
+                  <Icon name="shield" size={17} />
+                </span>
+                Verificación en dos pasos
+              </h2>
+              {status && (
+                <span
+                  className={`rounded-full px-3 py-1 text-sm font-bold ${status.mfa_enabled ? "bg-ok-soft text-ok" : "bg-na-soft text-na"}`}
+                >
+                  {status.mfa_enabled ? "Activa" : "Desactivada"}
+                </span>
+              )}
+            </div>
+
+            {notice && (
+              <div className="rounded-lg bg-ok-soft px-4 py-3 text-sm text-ok">
+                {notice}
+              </div>
+            )}
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad"
+              >
+                {error}
+              </div>
+            )}
+
+            {status && mode === "idle" && (
+              <div className="space-y-3 text-sm">
+                <p className="text-muted">
+                  Además de tu contraseña, al ingresar te pedimos un código de tu
+                  app de autenticación.
+                  {status.mfa_required &&
+                    " Tu rol la exige, así que no se puede desactivar."}
+                </p>
+                {status.mfa_enabled && (
+                  <p>
+                    Te quedan <b>{status.recovery_codes_left}</b> códigos de
+                    recuperación.
+                    {status.recovery_codes_left <= 2 && (
+                      <span className="text-bad">
+                        {" "}
+                        Genera códigos nuevos pronto.
+                      </span>
+                    )}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {status.mfa_enabled ? (
+                    <>
+                      <button
+                        onClick={() => setMode("regenerate")}
+                        className="rounded-lg border border-line px-4 py-2 hover:bg-bg"
+                      >
+                        Generar códigos de recuperación nuevos
+                      </button>
+                      {!status.mfa_required && (
+                        <button
+                          onClick={() => setMode("disable")}
+                          className="rounded-lg border border-line px-4 py-2 text-bad hover:bg-bad-soft"
+                        >
+                          Desactivar
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      onClick={startEnable}
+                      disabled={loading}
+                      className="rounded-lg bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-strong"
+                    >
+                      Activar verificación en dos pasos
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {(mode === "regenerate" ||
+              mode === "disable" ||
+              mode === "enable") && (
+              <form onSubmit={submit} className="space-y-4 max-w-sm">
+                {mode === "enable" && setup && (
+                  <>
+                    <p className="text-sm">
+                      Escanea este código con tu app de autenticación (Google
+                      Authenticator, Microsoft Authenticator u otra).
+                    </p>
+                    <QrCode value={setup.otpauth_uri} size={180} />
+                    <p className="break-all rounded bg-bg p-2 font-mono text-xs">
+                      {setup.secret.match(/.{1,4}/g)?.join(" ")}
+                    </p>
+                  </>
+                )}
+                {mode === "regenerate" && (
+                  <p className="text-sm text-muted">
+                    Los códigos anteriores dejarán de servir. Confirma con el
+                    código de tu app.
+                  </p>
+                )}
+                {mode === "disable" && (
+                  <p className="text-sm text-muted">
+                    Confirma con el código de tu app para desactivar la
+                    verificación.
+                  </p>
+                )}
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-bold">Código de 6 dígitos</span>
+                  <CodeInput value={code} onChange={setCode} />
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="flex-1 rounded-lg bg-brand py-2.5 font-semibold text-white hover:bg-brand-strong disabled:opacity-60"
+                  >
+                    {loading ? "Verificando…" : "Confirmar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="rounded-lg border border-line px-4 py-2.5 hover:bg-bg"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {mode === "codes" && (
+              <RecoveryCodes codes={codes} onDone={reset} doneLabel="Listo" />
+            )}
+          </section>
+
           <section className="space-y-3 rounded-2xl border border-line bg-surface p-6 shadow-sm">
             <h2 className="flex items-center gap-2.5 text-lg font-semibold">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
@@ -327,27 +350,6 @@ export function AccountPanel({
                 </button>
               ))}
             </div>
-          </section>
-
-          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
-            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
-                <Icon name="user" size={17} />
-              </span>
-              Tus datos y acceso
-            </h2>
-            <AccountEditor name={user.full_name} email={user.email} roleLabel={roleLabel} roleValue={roleValue} platform={user.is_platform_staff} locale={user.locale} />
-          </section>
-
-          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
-            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft text-brand-strong">
-                <Icon name="lock" size={17} />
-              </span>
-              Sesiones activas
-            </h2>
-            <p className="text-sm text-muted">Equipos donde tu cuenta está abierta. Si no reconoces alguno, ciérralo y cambia tu contraseña.</p>
-            <ActiveSessions />
           </section>
         </div>
       </div>

@@ -18,7 +18,7 @@ import { UserMenu } from "@/components/UserMenu";
 import { MobileBar } from "@/components/MobileBar";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { NotificationBell } from "@/components/NotificationBell";
-import { OfflineIndicator } from "@/components/OfflineIndicator";
+import { ConnectionBadge, OfflineIndicator } from "@/components/OfflineIndicator";
 import { OfflinePinGate } from "@/components/OfflinePinGate";
 import { SupportRequestBanner } from "@/components/SupportRequestBanner";
 import { Icon } from "@/components/ui/Icon";
@@ -205,6 +205,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
             <GlobalSearch />
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {!isSupport && <ConnectionBadge />}
               <ProductUpdatesButton />
               <HelpButton screenName={pathname === "/inicio" ? "Inicio" : state.modules.find((m) => pathname.startsWith(`/m/${m.code.toLowerCase()}`))?.name} />
               {!isSupport && <NotificationBell />}
