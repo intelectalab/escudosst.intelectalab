@@ -7,6 +7,7 @@ use App\Core\Support\LegalParams;
 use App\Core\Support\PanelMail;
 use App\Core\Support\SystemPulse;
 use App\Core\Tenancy\CompanyContext;
+use App\Core\Validation\StrictValidator;
 use App\Modules\Consultora\MailBrand;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -14,6 +15,7 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -33,6 +35,8 @@ class AppServiceProvider extends ServiceProvider
         // Migraciones de la base principal (docs/02-convenciones.md §6). Las de la base
         // médica se corren aparte con --database=medical --path=database/migrations/medical.
         $this->loadMigrationsFrom(database_path('migrations/main'));
+        // La regla «email» exige un correo entregable (sin tildes, ñ ni espacios y con dominio completo) en todo el sistema.
+        Validator::resolver(fn ($translator, $data, $rules, $messages, $attributes) => new StrictValidator($translator, $data, $rules, $messages, $attributes));
         // M-CON: los correos llevan la marca blanca de la consultora de la empresa, si tiene (MailBrand::use antes de enviar).
         View::composer('mail.*', fn ($view) => $view->with('brand', MailBrand::current()));
         // RN-CON-04: los PDF que arma el servidor (IPERC, plan anual y su cierre, charlas) llevan el pie de la marca blanca.

@@ -26,7 +26,7 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => $this->dni() !== null ? ['required', 'string'] : ['required', 'email', 'max:254'],
+            'email' => $this->dni() !== null ? ['required', 'string'] : ['required', 'email:existing', 'max:254'],
             'password' => ['required', 'string', 'max:200'],
         ];
     }

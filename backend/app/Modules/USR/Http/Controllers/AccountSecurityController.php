@@ -2,8 +2,10 @@
 
 namespace App\Modules\USR\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Http\Controllers\Controller;
 use App\Modules\USR\Services\AccountSecurityService;
+use App\Modules\USR\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -33,7 +35,7 @@ class AccountSecurityController extends Controller
 
     private function passwordRule(): array
     {
-        return ['required', 'string', 'confirmed', 'max:128', \App\Modules\USR\Support\PasswordPolicy::rule()];
+        return ['required', 'string', 'confirmed', 'max:128', PasswordPolicy::rule()];
     }
 
     // ---------------------------------------------------------------- Mi cuenta
@@ -43,7 +45,7 @@ class AccountSecurityController extends Controller
         // SCR-USR-05: nombre e idioma de la interfaz (es-PE, es, en; docs/02 §7).
         $d = $request->validate([
             'full_name' => ['required_without:locale', 'string', 'min:3', 'max:120'],
-            'locale' => ['sometimes', 'string', 'in:'.implode(',', array_keys(\App\Modules\USR\Services\AccountSecurityService::LOCALES))],
+            'locale' => ['sometimes', 'string', 'in:'.implode(',', array_keys(AccountSecurityService::LOCALES))],
         ], self::MESSAGES + ['full_name.required_without' => 'Completa este campo.', 'locale.in' => 'Ese idioma no está disponible.']);
         if (isset($d['full_name'])) {
             $this->svc->updateName($request->user()->id, $d['full_name']);
@@ -75,7 +77,7 @@ class AccountSecurityController extends Controller
 
     public function forgot(Request $request): JsonResponse
     {
-        $d = $request->validate(['email' => ['required', 'email', 'max:160']], self::MESSAGES);
+        $d = $request->validate(['email' => ['required', 'email:existing', 'max:160']], self::MESSAGES);
         $this->svc->requestReset($d['email']);
 
         // Misma respuesta exista o no el correo.
@@ -130,7 +132,7 @@ class AccountSecurityController extends Controller
 
     public function roles(): JsonResponse
     {
-        $sections = collect(\App\Core\Auth\PlatformAccess::SECTIONS)->map(fn ($s, $code) => ['code' => $code, 'name' => $s[0]])->values();
+        $sections = collect(PlatformAccess::SECTIONS)->map(fn ($s, $code) => ['code' => $code, 'name' => $s[0]])->values();
 
         return response()->json(['data' => $this->svc->roles(), 'sections' => $sections]);
     }

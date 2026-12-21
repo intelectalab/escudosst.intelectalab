@@ -10,7 +10,7 @@ return [
     'before_or_equal' => '«:attribute» debe ser una fecha igual o anterior a :date.',
     'boolean' => '«:attribute» debe ser sí o no.',
     'date' => '«:attribute» no es una fecha válida.',
-    'email' => '«:attribute» no es un correo válido.',
+    'email' => '«:attribute» no es un correo válido: sin tildes, ñ ni espacios y con su dominio completo (por ejemplo, nombre@empresa.com).',
     'exists' => 'No encontramos «:attribute».',
     'in' => 'Elige una opción válida en «:attribute».',
     'integer' => '«:attribute» debe ser un número entero.',

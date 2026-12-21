@@ -62,6 +62,12 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::get('accounts', [AccountsController::class, 'index']);
     Route::post('accounts', [AccountsController::class, 'store'])->middleware('platform.owner');
     Route::get('accounts/{account}', [AccountsController::class, 'show']);
+    // ten.accounts.update (M-TEN §3): el Dueño corrige los datos de la cuenta, de sus empresas y del administrador aún invitado.
+    Route::middleware('platform.owner')->group(function () {
+        Route::patch('accounts/{account}', [AccountsController::class, 'update'])->whereUuid('account');
+        Route::patch('accounts/{account}/companies/{company}', [AccountsController::class, 'updateCompany'])->whereUuid(['account', 'company']);
+        Route::patch('accounts/{account}/companies/{company}/admins/{user}', [AccountsController::class, 'correctAdmin'])->whereUuid(['account', 'company', 'user']);
+    });
     // Conservación de una empresa cancelada: fecha, aviso, vista previa de lo que se borraría y postergar (solo el Dueño).
     Route::get('companies/{company}/retention', [CompanyRetentionController::class, 'show'])->whereUuid('company');
     Route::post('companies/{company}/retention/postpone', [CompanyRetentionController::class, 'postpone'])->whereUuid('company')->middleware('platform.owner');

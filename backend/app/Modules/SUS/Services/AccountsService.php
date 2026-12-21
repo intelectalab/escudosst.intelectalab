@@ -353,6 +353,183 @@ class AccountsService
         $this->audit($actorUserId, 'invitation_resent', 'memberships', $admin['membership_id'], ['account_id' => $accountId, 'company_id' => $companyId, 'admin' => $admin['email']]);
     }
 
+    /**
+     * Corrige los datos de la cuenta (ten.accounts.update del Dueño): nombre, correo y teléfono de facturación y notas.
+     *
+     * @param  array<string, mixed>  $data  validado en el controlador; solo trae los campos que cambian
+     */
+    public function updateAccount(string $accountId, array $data, string $actorUserId): void
+    {
+        $a = $this->findAccount($accountId);
+        if (array_key_exists('billing_email', $data) && $data['billing_email'] !== null) {
+            $data['billing_email'] = Str::lower(trim($data['billing_email']));
+        }
+        $changes = $this->diff((array) $a, $data);
+        if ($changes === []) {
+            return;
+        }
+        $this->db()->transaction(function () use ($accountId, $changes, $actorUserId) {
+            $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId]);
+            $this->updateRow('accounts', $accountId, array_map(fn ($c) => $c['to'], $changes), $actorUserId);
+            $this->audit($actorUserId, 'account_updated', 'accounts', $accountId, ['account_id' => $accountId, 'fields' => $changes]);
+        });
+    }
+
+    /**
+     * Corrige los datos de una empresa de la cuenta: RUC, razón social, nombre comercial, sector y trabajadores declarados.
+     * El RUC se valida como en el alta (dígito verificador, sin repetir) y no cambia si ya hay un comprobante emitido a SUNAT
+     * con el anterior; los comprobantes por emitir toman el nuevo. Si la cuenta llevaba el RUC o la razón social de esta
+     * empresa, se corrigen también en la cuenta.
+     *
+     * @param  array<string, mixed>  $data  validado en el controlador; solo trae los campos que cambian
+     */
+    public function updateCompany(string $accountId, string $companyId, array $data, string $actorUserId): void
+    {
+        $account = $this->findAccount($accountId);
+        $company = $this->findCompany($accountId, $companyId);
+        $ruc = $data['ruc'] ?? null;
+        if ($ruc !== null && $ruc !== trim($company->ruc)) {
+            if (! Ruc::isValid($ruc)) {
+                throw $this->validation('ruc', 'El RUC no es válido: revisa los 11 dígitos.');
+            }
+            if ($this->db()->selectOne('select 1 from companies where ruc = ? and id <> ? and deleted_at is null', [$ruc, $companyId])) {
+                throw $this->validation('ruc', 'Ya existe otra empresa con este RUC.');
+            }
+            if ($this->db()->selectOne("select 1 from invoices i join subscriptions s on s.id = i.subscription_id
+                                         where s.company_id = ? and i.sunat_status not in ('pending', 'draft') and i.deleted_at is null", [$companyId])) {
+                throw $this->validation('ruc', 'Ya hay comprobantes emitidos a SUNAT con el RUC anterior: corrígelos con una nota de crédito antes de cambiarlo.');
+            }
+            if ($account->trial_used_at !== null && $this->db()->selectOne('select 1 from accounts where tax_id = ? and id <> ? and trial_used_at is not null', [$ruc, $accountId])) {
+                throw $this->validation('ruc', 'Ese RUC ya usó su prueba gratuita en otra cuenta.');
+            }
+        }
+
+        $row = (array) $company;
+        $row['ruc'] = trim($company->ruc);
+        $changes = $this->diff($row, $data);
+        if ($changes === []) {
+            return;
+        }
+        $this->db()->transaction(function () use ($account, $accountId, $companyId, $company, $changes, $actorUserId) {
+            $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId]);
+            $this->updateRow('companies', $companyId, array_map(fn ($c) => $c['to'], $changes), $actorUserId);
+
+            // La cuenta nació con el RUC y la razón social de su primera empresa: si los tiene, se corrigen con ella.
+            $accountSet = [];
+            if (isset($changes['ruc']) && trim((string) $account->tax_id) === trim($company->ruc)) {
+                $accountSet['tax_id'] = $changes['ruc']['to'];
+            }
+            if (isset($changes['legal_name']) && $account->legal_name === $company->legal_name) {
+                $accountSet['legal_name'] = $changes['legal_name']['to'];
+                if ($account->name === $company->legal_name) {
+                    $accountSet['name'] = $changes['legal_name']['to'];
+                }
+            }
+            if ($accountSet !== []) {
+                $this->updateRow('accounts', $accountId, $accountSet, $actorUserId);
+            }
+            // Los comprobantes aún no emitidos salen con los datos corregidos.
+            if (isset($changes['ruc']) || isset($changes['legal_name'])) {
+                $this->db()->update(
+                    "update invoices i set customer_tax_id = coalesce(?, i.customer_tax_id), customer_name = coalesce(?, i.customer_name), updated_at = now()
+                       from subscriptions s where s.id = i.subscription_id and s.company_id = ? and i.sunat_status in ('pending', 'draft') and i.deleted_at is null",
+                    [$changes['ruc']['to'] ?? null, $changes['legal_name']['to'] ?? null, $companyId]
+                );
+            }
+            FeatureFlags::forget($companyId);
+            $this->audit($actorUserId, 'company_updated', 'companies', $companyId, [
+                'account_id' => $accountId,
+                'company' => $company->trade_name ?: $company->legal_name,
+                'fields' => $changes,
+            ]);
+        });
+    }
+
+    /**
+     * Corrige el nombre o el correo del administrador que aún no crea su contraseña (por ejemplo, un correo mal escrito)
+     * y le reenvía la invitación: el enlace que salió al correo anterior deja de servir. Si la cuenta tomó ese mismo correo
+     * para la facturación (se deja vacío en el alta), se corrige también.
+     *
+     * @param  array{full_name?: string, email?: string}  $data
+     */
+    public function correctAdmin(string $accountId, string $companyId, string $userId, array $data, string $actorUserId): void
+    {
+        $company = $this->findCompany($accountId, $companyId);
+        $admin = collect($this->companyAdmins($companyId))->firstWhere('user_id', $userId);
+        if (! $admin) {
+            throw ApiProblem::notFound('Esa persona no es administradora de la empresa.');
+        }
+        $user = $this->db()->selectOne('select id, email, full_name, status from users where id = ? and deleted_at is null', [$userId]);
+        if ($admin['status'] !== 'invited' || $user?->status !== 'invited') {
+            throw new ApiProblem(409, 'conflict', 'Acceso ya activado',
+                'Esta persona ya creó su contraseña: el correo y el nombre los cambia ella desde «Mi cuenta».');
+        }
+        if (isset($data['email'])) {
+            $data['email'] = Str::lower(trim($data['email']));
+            if ($this->db()->selectOne('select 1 from users where lower(email) = ? and id <> ? and deleted_at is null', [$data['email'], $userId])) {
+                throw $this->validation('email', 'Ese correo ya pertenece a otro usuario de EscudoSST.');
+            }
+        }
+        if (isset($data['full_name'])) {
+            $data['full_name'] = trim($data['full_name']);
+        }
+        $changes = $this->diff((array) $user, $data);
+        if ($changes === []) {
+            return;
+        }
+        $this->db()->transaction(function () use ($userId, &$changes, $actorUserId, $accountId, $companyId) {
+            $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId]);
+            $this->updateRow('users', $userId, array_map(fn ($c) => $c['to'], $changes), $actorUserId);
+            $billing = $this->findAccount($accountId)->billing_email;
+            if (isset($changes['email']) && $billing !== null && Str::lower($billing) === Str::lower((string) $changes['email']['from'])) {
+                $this->updateRow('accounts', $accountId, ['billing_email' => $changes['email']['to']], $actorUserId);
+                $changes['billing_email'] = ['from' => $billing, 'to' => $changes['email']['to']];
+            }
+            $this->audit($actorUserId, 'admin_corrected', 'users', $userId, ['account_id' => $accountId, 'company_id' => $companyId, 'fields' => $changes]);
+        });
+
+        $this->invitations->send($userId, $changes['email']['to'] ?? $user->email, $changes['full_name']['to'] ?? $user->full_name, $companyId,
+            $company->trade_name ?: $company->legal_name, $admin['membership_id'], true);
+        $this->audit($actorUserId, 'invitation_resent', 'memberships', $admin['membership_id'],
+            ['account_id' => $accountId, 'company_id' => $companyId, 'admin' => $changes['email']['to'] ?? $user->email]);
+    }
+
+    private function findCompany(string $accountId, string $companyId): object
+    {
+        $c = Str::isUuid($companyId)
+            ? $this->db()->selectOne('select id, ruc, legal_name, trade_name, economic_sector, headcount_declared from companies where id = ? and account_id = ? and deleted_at is null', [$companyId, $accountId])
+            : null;
+
+        return $c ?? throw ApiProblem::notFound('La empresa no pertenece a esta cuenta.');
+    }
+
+    /**
+     * Campos que cambian: {campo: {from, to}}.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $data
+     * @return array<string, array{from: mixed, to: mixed}>
+     */
+    private function diff(array $before, array $data): array
+    {
+        $changes = [];
+        foreach ($data as $k => $v) {
+            $from = $before[$k] ?? null;
+            if ((string) $from !== (string) $v || ($from === null) !== ($v === null)) {
+                $changes[$k] = ['from' => $from, 'to' => $v];
+            }
+        }
+
+        return $changes;
+    }
+
+    /** @param  array<string, mixed>  $set  columnas fijas del código (nunca nombres que vengan de la petición sin validar) */
+    private function updateRow(string $table, string $id, array $set, string $actorUserId): void
+    {
+        $cols = implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($set)));
+        $this->db()->update("update {$table} set {$cols}, updated_at = now(), updated_by = ? where id = ?", [...array_values($set), $actorUserId, $id]);
+    }
+
     public function findAccount(string $accountId): object
     {
         $a = Str::isUuid($accountId)
@@ -510,7 +687,7 @@ class AccountsService
 
     private function companySubscriptionsSql(): string
     {
-        return "select c.id as company_id, c.account_id, c.ruc, c.legal_name, c.trade_name, c.headcount_declared, c.sst_model,
+        return "select c.id as company_id, c.account_id, c.ruc, c.legal_name, c.trade_name, c.economic_sector, c.headcount_declared, c.sst_model,
                        c.status as company_status, c.created_at as company_created_at,
                        s.id as subscription_id, s.status, s.billing_period, s.period_months, s.started_at, s.trial_ends_at,
                        s.current_period_end, s.grace_until, s.cancel_reason, p.code as plan_code, p.name as plan_name,
@@ -541,6 +718,7 @@ class AccountsService
             'ruc' => trim($r['ruc']),
             'legal_name' => $r['legal_name'],
             'trade_name' => $r['trade_name'],
+            'economic_sector' => $r['economic_sector'] ?? null,
             'headcount_declared' => $r['headcount_declared'] !== null ? (int) $r['headcount_declared'] : null,
             'sst_model' => $r['sst_model'],
             'status' => $r['company_status'],

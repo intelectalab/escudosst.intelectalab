@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { ChoiceCards, FormField, FormSection } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/lib/api";
+import { emailProblem } from "@/lib/email";
 import { formatMoney, isValidRuc, SECTORS } from "@/lib/accounts";
 import type { LegalParameter } from "@/lib/catalogs";
 import { offeredMonths, PLAN_ACCENT, periodLabel } from "@/lib/plans";
@@ -88,6 +89,8 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
     return num(own ?? times(monthly, m));
   };
   const err = (k: string) => errors[k]?.[0];
+  const adminEmailError = err("admin_email") ?? emailProblem(form.admin_email);
+  const billingEmailError = err("billing_email") ?? emailProblem(form.billing_email);
 
   const rucHint =
     form.ruc.length === 11 ? (isValidRuc(form.ruc) ? "RUC válido." : undefined) : "11 dígitos. Empieza con 10, 15, 17 o 20.";
@@ -102,6 +105,12 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    const local = { ...(emailProblem(form.admin_email) ? { admin_email: [emailProblem(form.admin_email)!] } : {}), ...(emailProblem(form.billing_email) ? { billing_email: [emailProblem(form.billing_email)!] } : {}) };
+    if (Object.keys(local).length) {
+      setErrors(local);
+      setError("Revisa los campos marcados.");
+      return;
+    }
     setSaving(true);
     setErrors({});
     setError(null);
@@ -258,13 +267,13 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
             <FormField label="Nombre completo" error={err("admin_name")}>
               <input className="input" maxLength={120} value={form.admin_name} aria-invalid={!!err("admin_name") || undefined} onChange={(e) => set("admin_name", e.target.value)} />
             </FormField>
-            <FormField label="Correo" error={err("admin_email")}>
+            <FormField label="Correo" hint="Sin tildes ni ñ: nombre@empresa.com" error={adminEmailError}>
               <input
                 className="input"
                 type="email"
                 maxLength={160}
                 value={form.admin_email}
-                aria-invalid={!!err("admin_email") || undefined}
+                aria-invalid={!!adminEmailError || undefined}
                 onChange={(e) => set("admin_email", e.target.value)}
               />
             </FormField>
@@ -282,8 +291,8 @@ export function CreateAccountModal({ onClose, onCreated }: { onClose: () => void
             <FormField label="Nombre de la cuenta" error={err("account_name")}>
               <input className="input" maxLength={120} placeholder={form.legal_name || "Igual a la razón social"} value={form.account_name} onChange={(e) => set("account_name", e.target.value)} />
             </FormField>
-            <FormField label="Correo de facturación" error={err("billing_email")}>
-              <input className="input" type="email" maxLength={160} placeholder={form.admin_email || "Igual al del administrador"} value={form.billing_email} onChange={(e) => set("billing_email", e.target.value)} />
+            <FormField label="Correo de facturación" error={billingEmailError}>
+              <input className="input" type="email" aria-invalid={!!billingEmailError || undefined} maxLength={160} placeholder={form.admin_email || "Igual al del administrador"} value={form.billing_email} onChange={(e) => set("billing_email", e.target.value)} />
             </FormField>
           </div>
         </FormSection>

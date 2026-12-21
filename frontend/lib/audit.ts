@@ -24,6 +24,9 @@ export const AUDIT_ACTIONS: Record<string, { label: string; icon: string; tone: 
   plan_module_removed: { label: "Módulo quitado de un plan", icon: "close", tone: "amber" },
   addon_updated: { label: "Complemento editado", icon: "box", tone: "brand" },
   account_created: { label: "Cuenta creada", icon: "building", tone: "ok" },
+  account_updated: { label: "Datos de la cuenta corregidos", icon: "pen", tone: "brand" },
+  company_updated: { label: "Datos de la empresa corregidos", icon: "pen", tone: "brand" },
+  admin_corrected: { label: "Administrador invitado corregido", icon: "pen", tone: "amber" },
   retention_purged: { label: "Purga diaria de datos vencidos", icon: "history", tone: "na" },
   lead_retention_anonymized: { label: "Contactos de la web anonimizados por plazo", icon: "history", tone: "na" },
   files_retention: { label: "Conservación de archivos de registros (diaria)", icon: "history", tone: "na" },
@@ -188,6 +191,13 @@ export function describe(e: AuditEvent): string {
       return String(c.name ?? c.plan ?? c.addon ?? c.code ?? "");
     case "invitation_resent":
       return String(c.admin ?? "");
+    case "account_updated":
+    case "company_updated":
+    case "admin_corrected": {
+      const names: Record<string, string> = { name: "nombre", billing_email: "correo de facturación", billing_phone: "teléfono", notes: "notas", ruc: "RUC", legal_name: "razón social", trade_name: "nombre comercial", economic_sector: "sector", headcount_declared: "trabajadores", full_name: "nombre", email: "correo" };
+      const fields = Object.keys((c.fields as Record<string, unknown> | undefined) ?? {}).map((k) => names[k] ?? k).join(", ");
+      return company ? `${company}: ${fields}` : fields;
+    }
     default:
       return company;
   }

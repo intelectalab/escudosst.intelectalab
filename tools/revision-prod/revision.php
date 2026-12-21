@@ -552,7 +552,18 @@ try {
     $locs = array_keys(App\Modules\USR\Services\AccountSecurityService::LOCALES);
     check('P52 Selector de idioma soporta es-PE, es y en', ! array_diff(['es-PE', 'es', 'en'], $locs), implode(',', $locs));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P53...).
+    // ------------------------------------------------ P53: el Dueño corrige cuenta, empresa y administrador invitado; correos sin tildes.
+    $editRoutes = ['PATCH api/v1/internal/accounts/{account}', 'PATCH api/v1/internal/accounts/{account}/companies/{company}', 'PATCH api/v1/internal/accounts/{account}/companies/{company}/admins/{user}'];
+    check('P53 Rutas para corregir cuenta, empresa y administrador invitado registradas', ! array_filter($editRoutes, fn ($r) => empty($registered[$r])));
+    check('P53 Un correo con tilde, ñ o sin dominio completo se rechaza y uno normal se acepta',
+        validator(['e' => 'josé@empresa.com'], ['e' => 'email'])->fails() && validator(['e' => 'jose@empresa'], ['e' => 'email:rfc'])->fails()
+        && validator(['e' => 'jose.perez@empresa.com.pe'], ['e' => 'email'])->passes());
+    check('P53 Iniciar sesión y recuperar la contraseña aceptan un correo ya guardado (email:existing)', validator(['e' => 'josé@empresa.com'], ['e' => 'email:existing'])->passes());
+    $oddEmails = (int) DB::connection('platform')->selectOne('select count(*) n from users where deleted_at is null and email !~ ?',
+        [trim(App\Core\Validation\StrictValidator::EMAIL_PATTERN, '/')])->n;
+    check('P53 Ningún usuario tiene un correo con tildes, espacios o dominio incompleto', $oddEmails === 0, "{$oddEmails} por corregir desde el panel");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P54...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

@@ -30,6 +30,7 @@ export type AccountCompany = {
   ruc: string;
   legal_name: string;
   trade_name: string | null;
+  economic_sector?: string | null;
   headcount_declared: number | null;
   sst_model: "committee" | "supervisor";
   status: string;

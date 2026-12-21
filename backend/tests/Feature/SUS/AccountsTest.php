@@ -394,3 +394,121 @@ it('«Prueba gratis» del sitio: la empresa se registra sola con su RUC, una pru
     $this->postJson('/api/v1/public/trial', ['ruc' => $botRuc, 'email' => 'bot@prueba.test', 'website' => 'http://spam'] + $form)->assertCreated();
     expect(DB::connection('platform')->selectOne('select 1 from companies where ruc = ?', [$botRuc]))->toBeNull();
 });
+
+it('el correo con tildes, ñ, espacios o sin dominio completo se rechaza en el alta y en todo el sistema', function () {
+    foreach (['josé@empresa.com', 'jose@empresá.com', 'ñandu@empresa.pe', 'jose perez@empresa.com', 'jose@empresa', '.jose@empresa.com'] as $bad) {
+        internal('POST', 'accounts', newAccountPayload(['admin_email' => $bad]))
+            ->assertStatus(422)->assertJsonPath('errors.admin_email.0', fn ($m) => str_contains($m, 'sin tildes, ñ ni espacios'));
+    }
+    internal('POST', 'accounts', newAccountPayload(['billing_email' => 'facturación@empresa.com']))->assertStatus(422)->assertJsonValidationErrors('billing_email');
+    // La regla vale fuera del panel: la misma validación «email» de cualquier formulario.
+    expect(validator(['e' => 'josé@empresa.com'], ['e' => 'email'])->fails())->toBeTrue()
+        ->and(validator(['e' => 'jose.perez+sst@mi-empresa.com.pe'], ['e' => 'email:rfc'])->passes())->toBeTrue();
+});
+
+it('el Dueño corrige los datos de la cuenta y de la empresa, y queda en la línea de tiempo', function () {
+    Mail::fake();
+    $res = internal('POST', 'accounts', newAccountPayload(['legal_name' => 'Minera Prueba S.A.C.']))->assertCreated();
+    $accountId = $res->json('data.account_id');
+    $companyId = $res->json('data.company_id');
+    $ruc = randomRuc();
+
+    internal('PATCH', "accounts/{$accountId}", ['billing_email' => 'pagós@empresa.com'])->assertStatus(422)->assertJsonValidationErrors('billing_email');
+    internal('PATCH', "accounts/{$accountId}", ['billing_email' => 'Pagos@Minera.pe', 'billing_phone' => '+51 999 888 777', 'notes' => 'Corregido'])
+        ->assertOk()->assertJsonPath('data.billing_email', 'pagos@minera.pe')->assertJsonPath('data.billing_phone', '+51 999 888 777');
+
+    internal('PATCH', "accounts/{$accountId}/companies/{$companyId}", ['ruc' => '20518472631'])
+        ->assertStatus(422)->assertJsonPath('errors.ruc.0', 'El RUC no es válido: revisa los 11 dígitos.');
+    internal('PATCH', "accounts/{$accountId}/companies/{$companyId}", ['ruc' => '20518472632'])
+        ->assertStatus(422)->assertJsonPath('errors.ruc.0', 'Ya existe otra empresa con este RUC.');
+    $detail = internal('PATCH', "accounts/{$accountId}/companies/{$companyId}", [
+        'ruc' => $ruc, 'legal_name' => 'Minera Prueba Perú S.A.C.', 'trade_name' => '  ', 'economic_sector' => 'construction', 'headcount_declared' => 12,
+    ])->assertOk();
+
+    $c = $detail->json('data.companies.0');
+    expect($c['ruc'])->toBe($ruc)->and($c['legal_name'])->toBe('Minera Prueba Perú S.A.C.')->and($c['trade_name'])->toBeNull()
+        ->and($c['headcount_declared'])->toBe(12)
+        // La cuenta nació con el RUC y la razón social de la empresa: se corrigen con ella.
+        ->and($detail->json('data.tax_id'))->toBe($ruc)
+        ->and($detail->json('data.legal_name'))->toBe('Minera Prueba Perú S.A.C.')
+        ->and($detail->json('data.name'))->toBe('Minera Prueba Perú S.A.C.');
+    $event = collect($detail->json('data.timeline'))->firstWhere('action', 'company_updated');
+    expect($event['changes']['fields']['ruc']['to'])->toBe($ruc)
+        ->and($event['changes']['fields']['headcount_declared'])->toEqual(['from' => 35, 'to' => 12]);
+    expect(collect($detail->json('data.timeline'))->pluck('action'))->toContain('account_updated');
+
+    // Sin cambios no deja evento; la empresa de otra cuenta no se toca desde aquí.
+    internal('PATCH', "accounts/{$accountId}/companies/{$companyId}", ['ruc' => $ruc])->assertOk();
+    expect(collect(internal('GET', "accounts/{$accountId}")->json('data.timeline'))->where('action', 'company_updated'))->toHaveCount(1);
+    internal('PATCH', "accounts/{$accountId}/companies/".HUAYLAS_ID, ['legal_name' => 'Otra'])->assertNotFound();
+});
+
+it('con un comprobante ya emitido a SUNAT el RUC no cambia', function () {
+    Mail::fake();
+    $res = internal('POST', 'accounts', newAccountPayload(['start' => 'active', 'plan' => 'E']))->assertCreated();
+    $db = DB::connection('platform');
+    $db->insert("insert into invoices (account_id, subscription_id, series, number, customer_tax_id, customer_name, currency, subtotal, tax, total, sunat_status, lines)
+                 values (?, ?, 'T999', ?, 'x', 'x', 'PEN', 1, 0.18, 1.18, 'accepted', '[]')", [$res->json('data.account_id'), $res->json('data.subscription_id'), random_int(100000, 99999999)]);
+
+    internal('PATCH', 'accounts/'.$res->json('data.account_id').'/companies/'.$res->json('data.company_id'), ['ruc' => randomRuc()])
+        ->assertStatus(422)->assertJsonPath('errors.ruc.0', fn ($m) => str_contains($m, 'nota de crédito'));
+});
+
+it('corrige el correo mal escrito del administrador invitado y le reenvía la invitación; el enlace anterior deja de servir', function () {
+    Mail::fake();
+    $payload = newAccountPayload(['admin_email' => 'mal.escrito.'.bin2hex(random_bytes(3)).'@prueba.test']);
+    $res = internal('POST', 'accounts', $payload)->assertCreated();
+    [$accountId, $companyId, $userId] = [$res->json('data.account_id'), $res->json('data.company_id'), $res->json('data.admin_user_id')];
+    $old = null;
+    Mail::assertSent(AccountInvitationMail::class, function (AccountInvitationMail $m) use (&$old) {
+        $old = basename($m->url);
+
+        return true;
+    });
+
+    $uri = "accounts/{$accountId}/companies/{$companyId}/admins/{$userId}";
+    internal('PATCH', $uri, ['email' => 'lucía@prueba.test'])->assertStatus(422)->assertJsonValidationErrors('email');
+    internal('PATCH', $uri, ['email' => CORPORATIVO_EMAIL])->assertStatus(422)->assertJsonPath('errors.email.0', 'Ese correo ya pertenece a otro usuario de EscudoSST.');
+
+    $good = 'bien.escrito.'.bin2hex(random_bytes(3)).'@prueba.test';
+    $detail = internal('PATCH', $uri, ['email' => strtoupper($good), 'full_name' => 'Lucía Prueba Ramírez'])->assertOk();
+    expect($detail->json('data.companies.0.admins.0.email'))->toBe($good)
+        // En el alta la facturación tomó el mismo correo mal escrito: se corrige con él.
+        ->and($detail->json('data.billing_email'))->toBe($good)
+        ->and($detail->json('data.companies.0.admins.0.full_name'))->toBe('Lucía Prueba Ramírez')
+        ->and(collect($detail->json('data.timeline'))->pluck('action')->take(2)->all())->toBe(['invitation_resent', 'admin_corrected']);
+
+    $new = null;
+    Mail::assertSent(AccountInvitationMail::class, function (AccountInvitationMail $m) use (&$new, $good) {
+        if ($m->hasTo($good)) {
+            $new = basename($m->url);
+        }
+
+        return $m->hasTo($good);
+    });
+    $this->getJson("/api/v1/auth/invitations/{$old}")->assertStatus(410);
+    $this->getJson("/api/v1/auth/invitations/{$new}")->assertOk();
+
+    // Ya activo: el correo lo cambia la persona desde «Mi cuenta».
+    $this->postJson("/api/v1/auth/invitations/{$new}/accept", ['password' => 'ClaveSegura2026', 'password_confirmation' => 'ClaveSegura2026'])->assertOk();
+    internal('PATCH', $uri, ['full_name' => 'Otro Nombre'])->assertStatus(409);
+});
+
+it('Soporte no corrige cuentas, empresas ni administradores', function () {
+    $any = DEMO_ACCOUNT_ID;
+    $admin = DB::selectOne('select id from app_auth_lookup_user(?)', [ADMIN_EMAIL])->id;
+    DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
+    DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
+    app('auth')->forgetGuards();
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $this->patchJson("/api/v1/internal/accounts/{$any}", ['notes' => 'x'], $h)->assertForbidden();
+    $this->patchJson("/api/v1/internal/accounts/{$any}/companies/{$any}", ['legal_name' => 'xxx'], $h)->assertForbidden();
+    $this->patchJson("/api/v1/internal/accounts/{$any}/companies/{$any}/admins/{$any}", ['full_name' => 'xxx'], $h)->assertForbidden();
+});
+
+it('al iniciar sesión o recuperar la contraseña se acepta un correo antiguo fuera de la regla (no deja a nadie afuera)', function () {
+    expect(validator(['e' => 'josé@empresa.com'], ['e' => 'email:existing'])->passes())->toBeTrue()
+        ->and(validator(['e' => 'no-es-correo'], ['e' => 'email:existing'])->fails())->toBeTrue();
+    $this->postJson('/api/v1/auth/login', ['email' => 'josé@empresa.com', 'password' => 'x'])->assertStatus(401);
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => 'josé@empresa.com'])->assertSuccessful();
+});

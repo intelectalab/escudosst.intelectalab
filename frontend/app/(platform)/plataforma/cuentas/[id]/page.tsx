@@ -6,6 +6,7 @@
 import { AUDIT_ACTIONS } from "@/lib/audit";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { CorrectAdminModal, EditAccountModal, EditCompanyModal } from "@/components/sus/EditAccountModals";
 import { AddAddonModal, ChangePlanModal, ReactivateModal, RegisterPaymentModal, RemoveAddonModal, SuspendModal } from "@/components/sus/SubscriptionActions";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -36,7 +37,9 @@ import {
 import { PLAN_ACCENT } from "@/lib/plans";
 
 type Action =
-  | { kind: "plan" | "suspend" | "reactivate" | "addon" | "payment"; company: CompanyDetail }
+  | { kind: "plan" | "suspend" | "reactivate" | "addon" | "payment" | "edit-company"; company: CompanyDetail }
+  | { kind: "edit-account" }
+  | { kind: "correct-admin"; company: CompanyDetail; admin: CompanyDetail["admins"][number] }
   | { kind: "remove"; company: CompanyDetail; addon: CompanyDetail["addons"][number] };
 
 export default function CuentaDetallePage() {
@@ -62,6 +65,12 @@ export default function CuentaDetallePage() {
     setAction(null);
     setToast({ text, tone: "ok" });
     load();
+  }
+
+  function saved(a: AccountDetail, text: string) {
+    setAction(null);
+    setAccount(a);
+    setToast({ text, tone: "ok" });
   }
 
   async function resend(company: CompanyDetail, userId: string, email: string) {
@@ -119,7 +128,7 @@ export default function CuentaDetallePage() {
         </section>
 
         <aside className="grid content-start gap-5 lg:grid-cols-2 xl:grid-cols-1">
-          <AccountInfo account={account} />
+          <AccountInfo account={account} onEdit={() => setAction({ kind: "edit-account" })} />
           <Timeline events={account.timeline} />
         </aside>
       </div>
@@ -129,6 +138,9 @@ export default function CuentaDetallePage() {
       {action?.kind === "reactivate" && <ReactivateModal company={action.company} onClose={() => setAction(null)} onDone={done} />}
       {action?.kind === "addon" && <AddAddonModal company={action.company} onClose={() => setAction(null)} onDone={done} />}
       {action?.kind === "payment" && <RegisterPaymentModal company={action.company} onClose={() => setAction(null)} onDone={done} />}
+      {action?.kind === "edit-account" && <EditAccountModal account={account} onClose={() => setAction(null)} onDone={saved} />}
+      {action?.kind === "edit-company" && <EditCompanyModal accountId={account.id} company={action.company} onClose={() => setAction(null)} onDone={saved} />}
+      {action?.kind === "correct-admin" && <CorrectAdminModal accountId={account.id} company={action.company} admin={action.admin} onClose={() => setAction(null)} onDone={saved} />}
       {action?.kind === "remove" && <RemoveAddonModal company={action.company} addon={action.addon} onClose={() => setAction(null)} onDone={done} />}
       {toast && <Toast message={toast.text} tone={toast.tone} onClose={closeToast} />}
     </div>
@@ -225,13 +237,20 @@ function CompanyCard({
               {c.trade_name && <span className="truncate">{c.legal_name}</span>}
             </p>
           </div>
-          {s ? (
-            <Chip tone={STATUS[s.status].tone} dot>
-              {STATUS[s.status].label}
-            </Chip>
-          ) : (
-            <Chip tone="na">Sin suscripción</Chip>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {owner && (
+              <Button variant="ghost" size="sm" icon="pen" onClick={() => onAction({ kind: "edit-company", company: c })}>
+                Editar datos
+              </Button>
+            )}
+            {s ? (
+              <Chip tone={STATUS[s.status].tone} dot>
+                {STATUS[s.status].label}
+              </Chip>
+            ) : (
+              <Chip tone="na">Sin suscripción</Chip>
+            )}
+          </div>
         </div>
 
         {/* Datos de la suscripción */}
@@ -435,9 +454,14 @@ function CompanyCard({
                     <>
                       <Chip tone="amber">Invitación pendiente</Chip>
                       {owner && (
-                        <Button variant="ghost" size="sm" icon="mail" onClick={() => onResend(c, u.user_id, u.email)}>
-                          Reenviar
-                        </Button>
+                        <>
+                          <Button variant="ghost" size="sm" icon="pen" onClick={() => onAction({ kind: "correct-admin", company: c, admin: u })}>
+                            Corregir
+                          </Button>
+                          <Button variant="ghost" size="sm" icon="mail" onClick={() => onResend(c, u.user_id, u.email)}>
+                            Reenviar
+                          </Button>
+                        </>
                       )}
                     </>
                   ) : (
@@ -458,7 +482,8 @@ function CompanyCard({
   );
 }
 
-function AccountInfo({ account: a }: { account: AccountDetail }) {
+function AccountInfo({ account: a, onEdit }: { account: AccountDetail; onEdit: () => void }) {
+  const owner = canManage(usePlatformUser(), "accounts");
   const rows: [string, React.ReactNode][] = [
     ["Razón social", a.legal_name ?? "—"],
     ["Tipo", ACCOUNT_TYPE[a.account_type] ?? a.account_type],
@@ -468,10 +493,17 @@ function AccountInfo({ account: a }: { account: AccountDetail }) {
   ];
   return (
     <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-5">
-      <h2 className="mb-3 flex items-center gap-2 font-display font-semibold">
-        <Icon name="file" size={17} className="text-muted" />
-        Datos de la cuenta
-      </h2>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-display font-semibold">
+          <Icon name="file" size={17} className="text-muted" />
+          Datos de la cuenta
+        </h2>
+        {owner && (
+          <Button variant="ghost" size="sm" icon="pen" onClick={onEdit}>
+            Editar
+          </Button>
+        )}
+      </div>
       <dl className="space-y-2.5 text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4">
@@ -506,9 +538,25 @@ function eventDetail(e: TimelineEvent): string {
       return `${c.company as string}: plazo de gracia hasta ${formatDate((c.after as Record<string, string> | undefined)?.grace_until)}`;
     case "invitation_resent":
       return c.admin as string;
+    case "account_updated":
+    case "company_updated":
+    case "admin_corrected":
+      return fieldChanges(c.fields as Record<string, { from: unknown; to: unknown }> | undefined, e.action === "company_updated" ? (c.company as string) : undefined);
     default:
       return (c.company as string) ?? "";
   }
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  name: "nombre", billing_email: "correo de facturación", billing_phone: "teléfono", notes: "notas", ruc: "RUC", legal_name: "razón social",
+  trade_name: "nombre comercial", economic_sector: "sector", headcount_declared: "trabajadores", full_name: "nombre", email: "correo",
+};
+
+/** «Empresa: RUC 2010… → 2060…, trabajadores 35 → 12» */
+function fieldChanges(fields: Record<string, { from: unknown; to: unknown }> | undefined, prefix?: string): string {
+  const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
+  const parts = Object.entries(fields ?? {}).map(([k, v]) => (k === "notes" ? "notas" : `${FIELD_LABELS[k] ?? k} ${show(v.from)} → ${show(v.to)}`));
+  return (prefix ? `${prefix}: ` : "") + parts.join(", ");
 }
 
 function Timeline({ events }: { events: TimelineEvent[] }) {
