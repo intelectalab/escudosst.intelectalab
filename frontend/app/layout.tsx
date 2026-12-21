@@ -3,6 +3,7 @@ import { Atkinson_Hyperlegible, Lexend } from "next/font/google";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { DocumentPreviewHost } from "@/components/DocumentPreview";
+import { I18nProvider } from "@/components/I18nProvider";
 
 const body = Atkinson_Hyperlegible({
   variable: "--font-body",
@@ -50,8 +51,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
       </head>
       <body className={`${body.variable} ${title.variable} font-sans antialiased`}>
-        {children}
-        <DocumentPreviewHost />
+        <I18nProvider>
+          {children}
+          <DocumentPreviewHost />
+        </I18nProvider>
       </body>
     </html>
   );

@@ -11,6 +11,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\EmailSuppressions;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
+use App\Core\Support\Ruc;
 use App\Http\Controllers\Controller;
 use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\SUS\Services\AccountsService;
@@ -19,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -44,9 +46,9 @@ class ProvidersController extends Controller
                 'provider' => $p['provider'], 'mode' => $p['mode'], 'settings' => $p['settings'], 'live' => $p['live'],
                 'secrets_set' => array_map(fn ($v) => $v ? '••••'.mb_substr((string) $v, -4) : null, array_intersect_key($p['secrets'], $secretFields)),
                 'required' => $m['required'] ?? [], 'optional_secrets' => $m['optional_secrets'] ?? [], 'hints' => (object) ($m['hints'] ?? []), 'modes' => $m['modes'] ?? null,
-                'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'notice' => $m['notice'] ?? null,
+                'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'setup_steps' => $m['setup_steps'] ?? [], 'notice' => $m['notice'] ?? null,
                 'webhook_url' => $code === 'email' ? EmailSuppressions::url() : (isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null), 'webhook_note' => $m['webhook_note'] ?? null,
-                'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
+                'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email', 'einvoice', 'microsoft'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
                 'last_test' => $r?->last_tested_at ? ['at' => $r->last_tested_at, 'ok' => (bool) $r->last_test_ok, 'message' => $r->last_test_message] : null,
                 'updated_at' => $r?->updated_at,
             ];
@@ -112,6 +114,8 @@ class ProvidersController extends Controller
             $code === 'backups' => app(RemoteBackupStore::class)->using(RemoteBackupStore::fromPanel())->testConnection(),
             $code === 'whatsapp' && $p['provider'] === 'meta' => $this->testWhatsApp($p, $d['to'] ?? null),
             $code === 'whatsapp' => [null, 'El envío automático está integrado con la API Cloud de Meta. Con este proveedor falta integrarlo.'],
+            $code === 'einvoice' => $this->testEinvoice($p),
+            $code === 'microsoft' => $this->testMicrosoft($p),
             default => [null, 'Este servicio aún no está integrado: la prueba estará disponible cuando el equipo defina el proveedor.'],
         };
         if ($ok !== null) {
@@ -167,6 +171,28 @@ class ProvidersController extends Controller
         }
         if ($code === 'google' && ($settings['client_id'] ?? '') !== '' && ! str_ends_with($settings['client_id'], '.apps.googleusercontent.com')) {
             $this->fail('settings.client_id', 'El ID de cliente de Google termina en .apps.googleusercontent.com.');
+        }
+        if ($code === 'microsoft') {
+            if (($settings['client_id'] ?? '') !== '' && ! preg_match('/^[0-9a-f-]{36}$/i', $settings['client_id'])) {
+                $this->fail('settings.client_id', 'El ID de aplicación de Microsoft es un UUID (ej. 11111111-2222-3333-4444-555555555555).');
+            }
+            if (($settings['tenant_id'] ?? '') !== '' && ! preg_match('/^(common|organizations|consumers|[0-9a-f-]{36}|[a-z0-9.-]+\.[a-z]{2,})$/i', $settings['tenant_id'])) {
+                $this->fail('settings.tenant_id', 'Usa «common», un dominio verificado o el UUID de tu inquilino (Tenant ID).');
+            }
+        }
+        if ($code === 'einvoice') {
+            if (($settings['ruc'] ?? '') !== '' && ! Ruc::isValid($settings['ruc'])) {
+                $this->fail('settings.ruc', 'El RUC emisor debe tener 11 dígitos válidos.');
+            }
+            if (($settings['api_url'] ?? '') !== '' && ! str_starts_with($settings['api_url'], 'https://')) {
+                $this->fail('settings.api_url', 'La dirección de la API del OSE debe empezar con https://');
+            }
+            if (($settings['series_invoice'] ?? '') !== '' && ! preg_match('/^F[A-Z0-9]{3}$/i', $settings['series_invoice'])) {
+                $this->fail('settings.series_invoice', 'La serie de factura tiene 4 caracteres y empieza con F (ej. F001).');
+            }
+            if (($settings['series_receipt'] ?? '') !== '' && ! preg_match('/^B[A-Z0-9]{3}$/i', $settings['series_receipt'])) {
+                $this->fail('settings.series_receipt', 'La serie de boleta tiene 4 caracteres y empieza con B (ej. B001).');
+            }
         }
         if ($code === 'whatsapp' && ($settings['phone_id'] ?? '') !== '' && ! ctype_digit($settings['phone_id'])) {
             $this->fail('settings.phone_id', 'El ID del número son solo dígitos (no es el número de teléfono).');
@@ -229,6 +255,57 @@ class ProvidersController extends Controller
     private function fail(string $field, string $msg): never
     {
         throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => [$field => [$msg]]]);
+    }
+
+    /** @return array{0: bool, 1: string} */
+    private function testEinvoice(array $p): array
+    {
+        if ($p['provider'] !== 'nubefact') {
+            return [false, 'La conexión automática hoy está integrada para Nubefact. Selecciona «Nubefact» para probar.'];
+        }
+        $s = $p['settings'];
+        $token = $p['secrets']['token'] ?? '';
+        if (empty($s['ruc']) || empty($s['series_invoice']) || empty($s['api_url']) || $token === '') {
+            return [false, 'Completa primero RUC, serie de factura, dirección de la API y Token de Nubefact, y guarda.'];
+        }
+        try {
+            $res = Http::timeout(10)->acceptJson()
+                ->withHeaders(['Authorization' => 'Token token="'.$token.'"'])
+                ->post((string) $s['api_url'], [
+                    'operacion' => 'consultar_comprobante',
+                    'tipo_de_comprobante' => 1,
+                    'serie' => strtoupper((string) $s['series_invoice']),
+                    'numero' => 0,
+                ]);
+            if ($res->status() === 401 || $res->status() === 403) {
+                return [false, 'Nubefact rechazó el token o la ruta (HTTP '.$res->status().'). Revisa los datos en API (Integración).'];
+            }
+
+            return [true, 'Conexión verificada con Nubefact (HTTP '.$res->status().'). Listo para pasar a «Activo» cuando quieras emitir.'];
+        } catch (\Throwable $e) {
+            return [false, 'No se pudo contactar la ruta de Nubefact: '.mb_substr($e->getMessage(), 0, 180)];
+        }
+    }
+
+    /** @return array{0: bool, 1: string} */
+    private function testMicrosoft(array $p): array
+    {
+        $clientId = trim((string) ($p['settings']['client_id'] ?? ''));
+        $tenant = trim((string) ($p['settings']['tenant_id'] ?? '')) ?: 'common';
+        $secret = trim((string) ($p['secrets']['client_secret'] ?? ''));
+        if ($clientId === '' || $secret === '') {
+            return [false, 'Completa el ID de aplicación (Client ID) y el Secreto de cliente (Client Secret) y guarda primero.'];
+        }
+        try {
+            $res = Http::timeout(10)->get("https://login.microsoftonline.com/{$tenant}/v2.0/.well-known/openid-configuration");
+            if (! $res->successful()) {
+                return [false, "Microsoft Entra no reconoció el Tenant ID «{$tenant}» (HTTP {$res->status()})."];
+            }
+
+            return [true, "Configuración válida para el inquilino «{$tenant}». Cuando lo actives, los anfitriones podrán conectar su Microsoft 365 / Teams en Sitio web › Agenda de demos."];
+        } catch (\Throwable $e) {
+            return [false, 'No se pudo consultar Microsoft Entra: '.mb_substr($e->getMessage(), 0, 180)];
+        }
     }
 
     /** @return array{0: bool, 1: string} */

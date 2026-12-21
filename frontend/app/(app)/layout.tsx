@@ -9,6 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CompanyBrand } from "@/components/addons/WhiteLabel";
 import { AppContext, type AppState } from "@/components/AppContext";
+import { useI18n } from "@/components/I18nProvider";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { HelpButton } from "@/components/HelpButton";
 import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
@@ -24,6 +25,7 @@ import { Icon } from "@/components/ui/Icon";
 import { formatDate } from "@/lib/accounts";
 import { SubscriptionBanner } from "@/components/SubscriptionBanner";
 import { api, ApiError } from "@/lib/api";
+import { normalizeLocale } from "@/lib/i18n";
 import { MENU_GROUPS } from "@/lib/menu";
 import { pendingCount } from "@/lib/offline";
 import { session } from "@/lib/session";
@@ -32,6 +34,7 @@ import type { CompanyOption, ModuleItem, User } from "@/lib/types";
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { setLocale, t } = useI18n();
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
@@ -86,6 +89,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           return router.replace("/select-company");
         }
         const modules = await modulesReq;
+        if (user.locale) setLocale(normalizeLocale(user.locale));
         const next = { user, company, modules: modules.data, companiesCount: companies.data.length };
         setState(next);
         try { sessionStorage.setItem(CACHE, JSON.stringify(next)); } catch { /* sin almacenamiento */ }
@@ -128,7 +132,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (error) return <p className="p-8 text-bad">{error}</p>;
-  if (!state || (workerOnly && !pathname.startsWith("/cuenta"))) return <p className="p-8 text-muted">Cargando…</p>;
+  if (!state || (workerOnly && !pathname.startsWith("/cuenta"))) return <p className="p-8 text-muted">{t("common.loading")}</p>;
 
   const byCode = new Map(state.modules.map((m) => [m.code, m]));
   const visible = (m: ModuleItem | undefined): m is ModuleItem => !!m && m.role_can_use && m.mode !== "disabled_by_company";
@@ -143,11 +147,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-ink px-4 py-2 text-sm text-white">
           <Icon name="eye" size={16} />
           <span>
-            <b>Sesión de soporte</b> en {state.company.name} · solo lectura, sin datos médicos
-            {state.company.expires_at && ` · vence ${formatDate(state.company.expires_at, true)}`}
+            <b>{t("nav.support_banner")}</b> · {state.company.name} · {t("nav.support_readonly")}
+            {state.company.expires_at && ` · ${formatDate(state.company.expires_at, true)}`}
           </span>
           <button onClick={leaveSupport} className="rounded-md bg-white/20 px-2.5 py-0.5 font-semibold hover:bg-white/30">
-            Volver al panel
+            {t("nav.back_to_panel")}
           </button>
         </div>
       )}

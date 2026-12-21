@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Services\DemoService;
 use App\Modules\WEB\Services\GoogleCalendarService;
+use App\Modules\WEB\Services\MicrosoftCalendarService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,7 +44,11 @@ class DemoBookingController extends Controller
         'date_format' => 'Usa el formato de hora HH:MM.',
     ];
 
-    public function __construct(private readonly DemoService $svc, private readonly GoogleCalendarService $google) {}
+    public function __construct(
+        private readonly DemoService $svc,
+        private readonly GoogleCalendarService $google,
+        private readonly MicrosoftCalendarService $microsoft,
+    ) {}
 
     private function db()
     {
@@ -66,8 +71,8 @@ class DemoBookingController extends Controller
         $from = $this->dateOrNull($request->query('from')) ?? now('America/Lima')->toDateString();
         $to = $this->dateOrNull($request->query('to')) ?? Carbon::parse($from)->addDays(14)->toDateString();
         $to = min($to, Carbon::parse($from)->addDays(31)->toDateString());
-        // Mismo cálculo que public_demo_slots, quitando además lo ocupado en el Google Calendar de cada anfitrión.
-        $free = $this->google->filterBusy($this->db()->select('select host_id, starts_at, ends_at from web_demo_free_slots(?::date, ?::date)', [$from, $to]));
+        // Mismo cálculo que public_demo_slots, quitando además lo ocupado en Google Calendar o Microsoft 365 de cada anfitrión.
+        $free = $this->microsoft->filterBusy($this->google->filterBusy($this->db()->select('select host_id, starts_at, ends_at from web_demo_free_slots(?::date, ?::date)', [$from, $to])));
         $slots = collect($free)->map(fn ($x) => ['starts_at' => Carbon::parse($x->starts_at)->toIso8601String(), 'ends_at' => Carbon::parse($x->ends_at)->toIso8601String()])
             ->unique('starts_at')->sortBy('starts_at')->values();
 
@@ -177,6 +182,7 @@ class DemoBookingController extends Controller
         if ($id && ! ($r['replay'] ?? false)) {
             $m = $this->svc->meeting($id);
             $this->google->deleteEvent($m);
+            $this->microsoft->deleteEvent($m);
             $this->svc->mailTeam($m, 'Demo cancelada por el visitante');
         }
 
@@ -198,8 +204,12 @@ class DemoBookingController extends Controller
             default => null,
         };
         $m = $this->svc->meeting($id);
-        if ($m->calendar_event_ref && $this->google->connected($m->host_id)) {
-            $this->google->upsertEvent($m, false);
+        if ($m->calendar_event_ref) {
+            if ($this->google->connected($m->host_id)) {
+                $this->google->upsertEvent($m, false);
+            } elseif ($this->microsoft->connected($m->host_id)) {
+                $this->microsoft->upsertEvent($m, false);
+            }
         }
         $this->svc->mailVisitor($m, 'rescheduled', $token);
         $this->svc->mailTeam($m, 'Demo reprogramada por el visitante');
@@ -230,11 +240,13 @@ class DemoBookingController extends Controller
         if (! $rows) {
             return null;   // la base responde «horario no disponible» con su propio mensaje
         }
-        if (! $this->google->configured() || ! $this->db()->selectOne("select 1 from demo_calendar_tokens where provider = 'google' and host_id = any(?::uuid[])", ['{'.implode(',', array_map(fn ($r) => $r->host_id, $rows)).'}'])) {
+        $hasGoogle = $this->google->configured() && $this->db()->selectOne("select 1 from demo_calendar_tokens where provider = 'google' and host_id = any(?::uuid[])", ['{'.implode(',', array_map(fn ($r) => $r->host_id, $rows)).'}']);
+        $hasMicrosoft = $this->microsoft->configured() && $this->db()->selectOne("select 1 from demo_calendar_tokens where provider = 'microsoft' and host_id = any(?::uuid[])", ['{'.implode(',', array_map(fn ($r) => $r->host_id, $rows)).'}']);
+        if (! $hasGoogle && ! $hasMicrosoft) {
             return null;
         }
 
-        return array_values(array_map(fn ($r) => $r->host_id, $this->google->filterBusy($rows)));
+        return array_values(array_map(fn ($r) => $r->host_id, $this->microsoft->filterBusy($this->google->filterBusy($rows))));
     }
 
     private function dateOrNull($v): ?string
@@ -306,7 +318,7 @@ class DemoBookingController extends Controller
             unset($h->calendar_secret_ref);   // nunca se muestra la referencia del secreto
         }
 
-        return ['google_ready' => $this->google->configured(), 'list' => $hosts, 'blackouts' => $blocks->values(), 'team' => $this->db()->select("select id, full_name, email from users where platform_role is not null and deleted_at is null and status = 'active' order by full_name")];
+        return ['google_ready' => $this->google->configured(), 'microsoft_ready' => $this->microsoft->configured(), 'list' => $hosts, 'blackouts' => $blocks->values(), 'team' => $this->db()->select("select id, full_name, email from users where platform_role is not null and deleted_at is null and status = 'active' order by full_name")];
     }
 
     /** Horarios libres para que el panel proponga o mueva una reunión. */
@@ -315,7 +327,7 @@ class DemoBookingController extends Controller
         $from = $this->dateOrNull($request->query('from')) ?? now('America/Lima')->toDateString();
         $to = $this->dateOrNull($request->query('to')) ?? now('America/Lima')->addDays(14)->toDateString();
         $exclude = Str::isUuid((string) $request->query('exclude')) ? $request->query('exclude') : null;
-        $rows = $this->google->filterBusy($this->db()->select('select host_id, starts_at, ends_at from web_demo_free_slots(?::date, ?::date, ?::uuid) order by starts_at', [$from, $to, $exclude]));
+        $rows = $this->microsoft->filterBusy($this->google->filterBusy($this->db()->select('select host_id, starts_at, ends_at from web_demo_free_slots(?::date, ?::date, ?::uuid) order by starts_at', [$from, $to, $exclude])));
 
         return response()->json(['data' => $rows]);
     }
@@ -477,7 +489,8 @@ class DemoBookingController extends Controller
         $token = Str::random(48);
         $start = Carbon::parse($d['starts_at']);
         $autoMeet = $d['meeting_provider'] === 'meet' && empty($d['meeting_url']) && $this->google->connected($d['host_id']);
-        $confirm = $d['meeting_provider'] === 'phone' || filled($d['meeting_url'] ?? null) || $autoMeet;
+        $autoTeams = $d['meeting_provider'] === 'teams' && empty($d['meeting_url']) && $this->microsoft->connected($d['host_id']);
+        $confirm = $d['meeting_provider'] === 'phone' || filled($d['meeting_url'] ?? null) || $autoMeet || $autoTeams;
         try {
             $id = $this->db()->transaction(function () use ($d, $s, $token, $start, $confirm, $req, $request) {
                 $id = $this->db()->table('demo_meetings')->insertGetId([
@@ -492,9 +505,9 @@ class DemoBookingController extends Controller
         } catch (QueryException $e) {
             $this->overlap($e);
         }
-        if ($confirm && $this->google->connected($d['host_id'])) {
+        if ($confirm && ($this->google->connected($d['host_id']) || $this->microsoft->connected($d['host_id']))) {
             [$url, $ref] = $this->calendarFor($this->svc->meeting($id), $d['meeting_provider'], $d['meeting_url'] ?? null);
-            if ($autoMeet && ! $url) {   // Google no respondió: queda por confirmar en vez de confirmada sin enlace
+            if (($autoMeet || $autoTeams) && ! $url) {   // calendario externo no respondió: queda por confirmar en vez de confirmada sin enlace
                 $this->db()->update("update demo_meetings set status = 'proposed', confirmed_at = null where id = ?", [$id]);
                 $confirm = false;
             } else {
@@ -528,9 +541,12 @@ class DemoBookingController extends Controller
                     }
                     [$url, $ref] = $this->calendarFor($m, $d['meeting_provider'], $d['meeting_url'] ?? null);
                     if ($d['meeting_provider'] !== 'phone' && ! $url && ! $m->meeting_url) {
-                        $this->fail('meeting_url', $this->google->connected($m->host_id) && $d['meeting_provider'] === 'meet'
-                            ? 'Google Calendar no pudo crear el enlace de Meet. Revisa la conexión del anfitrión o pega el enlace.'
-                            : 'Pega el enlace de Meet o Teams para confirmar.');
+                        $msg = match (true) {
+                            $this->google->connected($m->host_id) && $d['meeting_provider'] === 'meet' => 'Google Calendar no pudo crear el enlace de Meet. Revisa la conexión del anfitrión o pega el enlace.',
+                            $this->microsoft->connected($m->host_id) && $d['meeting_provider'] === 'teams' => 'Microsoft 365 no pudo crear el enlace de Teams. Verifica que la cuenta tenga Teams habilitado o pega el enlace.',
+                            default => 'Pega el enlace de Meet o Teams para confirmar.',
+                        };
+                        $this->fail('meeting_url', $msg);
                     }
                     $db->selectOne('select web_demo_meeting_confirm(?, ?, ?, ?)', [$id, $url, $d['meeting_provider'], $ref]);
                     $this->svc->mailVisitor($this->svc->meeting($id), 'confirmed');
@@ -556,8 +572,12 @@ class DemoBookingController extends Controller
                     );
                     $db->update("update demo_requests set demo_scheduled_at = ? where id = ? and status = 'demo_scheduled'", [$start, $m->demo_request_id]);
                     $moved = $this->svc->meeting($id);
-                    if ($moved->calendar_event_ref && $this->google->connected($moved->host_id)) {
-                        $this->google->upsertEvent($moved, false);
+                    if ($moved->calendar_event_ref) {
+                        if ($this->google->connected($moved->host_id)) {
+                            $this->google->upsertEvent($moved, false);
+                        } elseif ($this->microsoft->connected($moved->host_id)) {
+                            $this->microsoft->upsertEvent($moved, false);
+                        }
                     }
                     $this->svc->mailVisitor($moved, 'rescheduled');
                     break;
@@ -568,6 +588,7 @@ class DemoBookingController extends Controller
                     }
                     $db->update("update demo_meetings set status = 'cancelled', cancel_reason = ?, updated_by = ? where id = ?", [$d['reason'], $actor, $id]);
                     $this->google->deleteEvent($m);
+                    $this->microsoft->deleteEvent($m);
                     $this->svc->mailVisitor($this->svc->meeting($id), 'cancelled', null, $d['reason']);
                     break;
                 case 'complete':
@@ -587,16 +608,23 @@ class DemoBookingController extends Controller
         return response()->json(['data' => $this->svc->meeting($id)]);
     }
 
-    /** Crea o actualiza el evento en Google si el anfitrión lo tiene conectado. Devuelve [enlace, id del evento]. */
+    /** Crea o actualiza el evento en Google o Microsoft 365 si el anfitrión lo tiene conectado. Devuelve [enlace, id del evento]. */
     private function calendarFor(object $m, string $provider, ?string $url): array
     {
-        if (! $this->google->connected($m->host_id)) {
-            return [$url, null];
-        }
-        $m->meeting_provider = $provider;
-        $ev = $this->google->upsertEvent($m, $provider === 'meet' && ! $url && ! $m->meeting_url);
+        if ($this->google->connected($m->host_id)) {
+            $m->meeting_provider = $provider;
+            $ev = $this->google->upsertEvent($m, $provider === 'meet' && ! $url && ! $m->meeting_url);
 
-        return [$url ?? $ev[1] ?? null, $ev[0] ?? $m->calendar_event_ref];
+            return [$url ?? $ev[1] ?? null, $ev[0] ?? $m->calendar_event_ref];
+        }
+        if ($this->microsoft->connected($m->host_id)) {
+            $m->meeting_provider = $provider;
+            $ev = $this->microsoft->upsertEvent($m, $provider === 'teams' && ! $url && ! $m->meeting_url);
+
+            return [$url ?? $ev[1] ?? null, $ev[0] ?? $m->calendar_event_ref];
+        }
+
+        return [$url, null];
     }
 
     /** Enlace para conectar Google Calendar: el Dueño o la propia persona anfitriona. */
@@ -640,6 +668,50 @@ class DemoBookingController extends Controller
             report($e);
 
             return redirect()->away($back.'&google=error');
+        }
+    }
+
+    /** Enlace para conectar Microsoft 365 / Teams: el Dueño o la propia persona anfitriona. */
+    public function microsoftConnect(Request $request, string $id): JsonResponse
+    {
+        $h = $this->db()->selectOne('select id, user_id from demo_hosts where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('El anfitrión no existe.');
+        if (! $this->isOwner($request) && $h->user_id !== $request->user()->id) {
+            throw new ApiProblem(403, 'forbidden', 'Sin permiso', 'Solo el Dueño o la propia persona conectan su calendario.');
+        }
+        if (! $this->microsoft->configured()) {
+            throw new ApiProblem(409, 'not_configured', 'Falta activar Microsoft 365 / Teams', 'Activa Microsoft 365 / Teams y pega sus credenciales en Panel › Proveedores y claves.');
+        }
+
+        return response()->json(['data' => ['url' => $this->microsoft->authUrl($h->id, $request->user()->id)]]);
+    }
+
+    public function microsoftDisconnect(Request $request, string $id, AccountsService $accounts): Response
+    {
+        $h = $this->db()->selectOne('select id, user_id from demo_hosts where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('El anfitrión no existe.');
+        if (! $this->isOwner($request) && $h->user_id !== $request->user()->id) {
+            throw new ApiProblem(403, 'forbidden', 'Sin permiso', 'Solo el Dueño o la propia persona desconectan su calendario.');
+        }
+        $this->microsoft->disconnect($id);
+        $accounts->audit($request->user()->id, 'demo_host_calendar_disconnected', 'demo_hosts', $id, ['provider' => 'microsoft']);
+
+        return response()->noContent();
+    }
+
+    /** Microsoft Entra vuelve aquí en el navegador (sin sesión): el estado cifrado dice qué anfitrión conectar. */
+    public function microsoftCallback(Request $request)
+    {
+        $back = rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/sitio/agenda?tab=hosts';
+        if ($request->query('error') || ! $request->query('code') || ! $request->query('state')) {
+            return redirect()->away($back.'&microsoft=cancelado');
+        }
+        try {
+            $this->microsoft->handleCallback((string) $request->query('code'), (string) $request->query('state'));
+
+            return redirect()->away($back.'&microsoft=ok');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return redirect()->away($back.'&microsoft=error');
         }
     }
 

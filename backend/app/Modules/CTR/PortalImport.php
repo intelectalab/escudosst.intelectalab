@@ -37,6 +37,7 @@ class PortalImport extends Controller
         'maternal_last_name' => 'Apellido materno',
         'position_text' => 'Puesto u oficio',
         'phone_e164' => 'Celular',
+        'email' => 'Correo electrónico',
     ];
 
     private const DOC_TYPES = ['DNI' => 'DNI', 'CE' => 'CE', 'PTP' => 'PTP', 'PASAPORTE' => 'PASSPORT', 'PASSPORT' => 'PASSPORT', 'OTRO' => 'OTHER', 'OTHER' => 'OTHER'];
@@ -95,6 +96,7 @@ class PortalImport extends Controller
                         'maternal_last_name' => $r['maternal_last_name'] ?: null,
                         'position_text' => $r['position_text'] ?: null,
                         'phone_e164' => $r['phone'],
+                        'email' => $r['email'],
                         'status' => 'active',
                     ], fn ($v) => $v !== null && $v !== ''))['id']);
                     $created++;
@@ -204,6 +206,10 @@ class PortalImport extends Controller
             if ($phone !== '' && ! preg_match('/^\+\d{8,15}$/', $phone)) {
                 $errors[] = 'Celular no válido: usa 9 dígitos (987654321).';
             }
+            $email = strtolower($get('email'));
+            if ($email !== '' && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $errors[] = 'Correo electrónico no válido.';
+            }
             $rows[] = [
                 'row' => $n,
                 'type' => $type,
@@ -213,6 +219,7 @@ class PortalImport extends Controller
                 'maternal_last_name' => mb_substr($get('maternal_last_name'), 0, 100),
                 'position_text' => mb_substr($get('position_text'), 0, 150),
                 'phone' => $phone ?: null,
+                'email' => $email ?: null,
                 'errors' => $errors,
             ];
         }

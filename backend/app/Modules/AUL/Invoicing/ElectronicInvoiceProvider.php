@@ -28,6 +28,9 @@ interface ElectronicInvoiceProvider
     /** Consultar el estado del comprobante en el proveedor (enviado, aceptado, rechazado o anulado). */
     public function status(object $document, array $issuer): InvoiceResult;
 
+    /** Comunicar la baja/anulación de un comprobante ante el OSE/SUNAT. */
+    public function voidInvoice(object $document, string $reason, array $issuer): InvoiceResult;
+
     /**
      * Descargar el PDF, el XML o la constancia de recepción (CDR) del comprobante; null si el proveedor no lo tiene.
      * @param 'pdf'|'xml'|'cdr' $kind

@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Card, Kpi } from "./Summary";
+import { PolicyCommentsPanel } from "./PolicyCommentsPanel";
 
 type Pol = { id: string; version_number: number; title: string; status: string; effective_on: string | null; review_due_on: string | null; approved_at: string | null;
-  approved_by: string | null; principles_checklist: string[]; review_pending?: boolean };
-type Data = { current: Pol | null; acknowledgements: { active: number; signed: number; pct: number | null } | null; drafts: Pol[]; principles: string[]; amber_pct: number; can_approve: boolean };
+  approved_by: string | null; principles_checklist: string[]; review_pending?: boolean; comments_count?: number };
+type Data = { current: Pol | null; acknowledgements: { active: number; signed: number; pct: number | null } | null; drafts: Pol[]; principles: string[]; amber_pct: number; can_approve: boolean; can_comment?: boolean };
 const STATUS: Record<string, string> = { draft: "Borrador", in_review: "En revisión", approved: "Aprobada", current: "Vigente", review_required: "Requiere revisión", obsolete: "Obsoleta" };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 
@@ -53,6 +54,9 @@ export function PolOverview({ readOnly }: { readOnly: boolean }) {
               <a href={`/imprimir/politica/${c.id}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-semibold hover:border-brand">Política en PDF</a>
               <a href={`/imprimir/afiche-politica/${c.id}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-semibold hover:border-brand">Afiche con QR</a>
             </div>
+            {(c.comments_count ?? 0) > 0 || c.status === "review_required" ? (
+              <PolicyCommentsPanel policyId={c.id} status={c.status} canComment={!readOnly && !!d.can_comment} compact />
+            ) : null}
           </div>
         )}
       </Card>
@@ -71,6 +75,9 @@ export function PolOverview({ readOnly }: { readOnly: boolean }) {
                 ))}
               </ul>
               <a href={`/imprimir/politica/${p.id}`} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-brand-strong underline">Vista previa del PDF</a>
+              <div className="mt-3">
+                <PolicyCommentsPanel policyId={p.id} status={p.status} canComment={!readOnly && !!d.can_comment} compact />
+              </div>
             </div>
           ))}
           {msg && <p role="alert" className="text-sm text-bad">{msg.text}</p>}

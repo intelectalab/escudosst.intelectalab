@@ -409,6 +409,16 @@ class PeopleRules extends RecordRules
 
     private function contractorWorker(array &$values, ?object $current, array &$extra): void
     {
+        if (array_key_exists('email', $values)) {
+            $email = strtolower(trim((string) ($values['email'] ?? '')));
+            if ($email === '') {
+                $values['email'] = null;
+            } elseif (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $this->fail('email', 'Escribe un correo electrónico válido.');
+            } else {
+                $values['email'] = mb_substr($email, 0, 200);
+            }
+        }
         if (! array_key_exists('document_number', $values) && ! array_key_exists('document_type', $values)) {
             return;
         }

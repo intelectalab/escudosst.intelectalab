@@ -190,6 +190,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:PTR'])->prefix('ptr')->con
 Route::middleware(['auth:sanctum', 'company', 'module:POL'])->prefix('pol/policies/{id}')->whereUuid('id')->group(function () {
     Route::post('approval-code', [PolicyApprovalController::class, 'code'])->middleware('throttle:10,1');
     Route::post('approve', [PolicyApprovalController::class, 'approve'])->middleware('throttle:20,1');
+    Route::get('comments', [PolicyOverviewController::class, 'comments']);
+    Route::post('comments', [PolicyOverviewController::class, 'addComment'])->middleware('throttle:30,1');
 });
 Route::middleware(['auth:sanctum', 'company', 'module:POL'])->get('pol/overview', [PolicyOverviewController::class, 'overview']);
 Route::middleware(['auth:sanctum', 'company', 'module:POL'])->match(['get', 'put'], 'pol/settings', [PolicyOverviewController::class, 'settings']);

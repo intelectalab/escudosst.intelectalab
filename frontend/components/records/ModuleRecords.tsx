@@ -24,6 +24,8 @@ import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar"
 import { FormField } from "@/components/ui/Form";
 import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { isRichField } from "@/lib/richText";
+import { POLICY_TEMPLATE_HTML } from "@/lib/policyTemplate";
+import { CERT_VARIABLES } from "./CertificateView";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
@@ -501,7 +503,13 @@ export function RecordForm({
 }) {
   const hide = fixed ? [...hideProp, ...Object.keys(fixed)] : hideProp;
   const [full, setFull] = useState<RecordRow | null>(row);
-  const [values, setValues] = useState<Values>(() => initial(res, row));
+  const [values, setValues] = useState<Values>(() => {
+    const base = initial(res, row);
+    if (row === null && res.table === "sst_policies" && !base.content_html) {
+      base.content_html = POLICY_TEMPLATE_HTML;
+    }
+    return base;
+  });
   // Hasta que llega el detalle completo no se guarda: el formulario aún no tiene todos los campos y se enviarían vacíos.
   const [loaded, setLoaded] = useState(row === null);
   // Campos que la persona ya cambió: si el detalle se vuelve a leer, no se pisan.
@@ -729,7 +737,24 @@ export function RecordForm({
                     }} />
                 </div>
               ) : (
-                <div key={f.name} className={f.type === "longtext" || f.type === "tags" || f.type === "json" ? "sm:col-span-2" : ""}>
+                <div key={f.name} className={f.type === "longtext" || f.type === "tags" || f.type === "json" || isRichField(f.name) ? "sm:col-span-2" : ""}>
+                  {res.table === "sst_policies" && f.name === "content_html" && canEdit && (
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/30 bg-brand-soft/40 px-3 py-2 text-xs">
+                      <span className="text-ink">
+                        <b>Plantilla editable (Ley N.° 29783, Art. 23):</b> puedes modificar el texto, los colores, el formato y los compromisos según tu empresa.
+                      </span>
+                      <button
+                        type="button"
+                        className="rounded-md border border-brand bg-surface px-2.5 py-1 font-semibold text-brand-strong hover:bg-brand-soft"
+                        onClick={() => {
+                          touched.current.add("content_html");
+                          setValues((x) => ({ ...x, content_html: POLICY_TEMPLATE_HTML }));
+                        }}
+                      >
+                        Cargar plantilla editable
+                      </button>
+                    </div>
+                  )}
                   <Input
                     code={code}
                     table={res.table}
@@ -911,7 +936,19 @@ function Input({
       control = <input {...common} type="time" value={str.slice(0, 5)} onChange={(e) => onChange(e.target.value)} />;
       break;
     default:
-      control = <input {...common} type="text" maxLength={f.max ?? (f.type === "tags" ? 2000 : 500)} value={str} onChange={(e) => onChange(e.target.value)} />;
+      control = isRichField(f.name)
+        ? (
+          <RichTextEditor
+            value={str}
+            onChange={onChange}
+            disabled={!!disabled}
+            ariaLabel={f.label}
+            variables={table === "certificate_templates" && f.name === "body_template"
+              ? CERT_VARIABLES.map(([key, lbl]) => ({ key, label: lbl }))
+              : undefined}
+          />
+        )
+        : <input {...common} type="text" maxLength={f.max ?? (f.type === "tags" ? 2000 : 500)} value={str} onChange={(e) => onChange(e.target.value)} />;
   }
 
   return (

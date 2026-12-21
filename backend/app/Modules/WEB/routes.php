@@ -144,6 +144,7 @@ Route::middleware('throttle:web-sensitive')->prefix('public')->group(function ()
 // Casos de éxito por invitación: el cliente abre su enlace personal (token), cuenta su historia y firma;
 // y puede retirar su autorización con el enlace de su correo.
 Route::middleware('throttle:web-google-callback')->get('public/demo/google/callback', [DemoBookingController::class, 'googleCallback']);
+Route::middleware('throttle:web-google-callback')->get('public/demo/microsoft/callback', [DemoBookingController::class, 'microsoftCallback']);
 Route::middleware('throttle:web-demo-manage')->prefix('public/demo/manage')->group(function () {
     Route::get('{token}', [DemoBookingController::class, 'manage'])->where('token', '[A-Za-z0-9]{48}');
     Route::get('{token}/ics', [DemoBookingController::class, 'ics'])->where('token', '[A-Za-z0-9]{48}');
@@ -296,6 +297,8 @@ Route::middleware(['auth:sanctum', 'platform', FlushChatbotIndex::class])->prefi
     Route::post('demos/my-blackouts', [DemoBookingController::class, 'myBlackout']);
     Route::get('demos/hosts/{id}/google/connect', [DemoBookingController::class, 'googleConnect'])->whereUuid('id');
     Route::delete('demos/hosts/{id}/google', [DemoBookingController::class, 'googleDisconnect'])->whereUuid('id');
+    Route::get('demos/hosts/{id}/microsoft/connect', [DemoBookingController::class, 'microsoftConnect'])->whereUuid('id');
+    Route::delete('demos/hosts/{id}/microsoft', [DemoBookingController::class, 'microsoftDisconnect'])->whereUuid('id');
     Route::delete('demos/blackouts/{id}', [DemoBookingController::class, 'deleteBlackout'])->whereUuid('id')->middleware('platform.owner');
     Route::post('demos/meetings', [DemoBookingController::class, 'propose'])->middleware('platform.owner');
     Route::post('demos/meetings/{id}/{action}', [DemoBookingController::class, 'act'])->whereUuid('id')->whereIn('action', ['assign', 'confirm', 'move', 'cancel', 'complete']);

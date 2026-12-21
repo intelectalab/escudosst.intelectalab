@@ -259,9 +259,10 @@ class SubscriptionService
                 'modules' => $modules,
             ], $data['note'] ?? null);
 
-            return ['current_period_end' => $period->until, 'status' => 'active', 'payment_id' => $paymentId];
+            return ['current_period_end' => $period->until, 'status' => 'active', 'payment_id' => $paymentId, 'invoice_id' => $invoiceId];
         });
 
+        app(SubscriptionInvoicingService::class)->emitIfLive($result['invoice_id'], $actor);
         ReferralLifecycle::syncAccount($sub->account_id);   // RN-WEB-48: el referido pasa a cliente
         // Desde una cotización el cliente recibe un solo correo de confirmación (no uno por empresa).
         if ($notify) {

@@ -41,6 +41,11 @@ Route::middleware('throttle:30,1')->prefix('public/verify')->group(function () {
     Route::get('company/{company}', [PrintController::class, 'verifyPage'])->whereUuid('company')
         ->withoutMiddleware('throttle:30,1')->middleware('throttle:cert-verify');
 });
+// Enlace firmado temporal (30 días) para vista previa PDF del certificado enviado por correo a contratistas o externos.
+Route::middleware(['signed', 'throttle:30,1'])
+    ->get('public/certificates/{company}/{id}/pdf', [PrintController::class, 'publicCertificatePdf'])
+    ->whereUuid(['company', 'id'])
+    ->name('public.certificate.pdf');
 
 // Programa de capacitación (M-PCA SCR-PCA-01/03): vista anual temas × meses y matriz puesto × tema.
 Route::middleware(['auth:sanctum', 'company', 'module:PCA'])->get('pca/overview', ProgramOverviewController::class);

@@ -22914,6 +22914,12 @@
      "encrypted": true
     },
     {
+     "name": "email",
+     "label": "Correo electrónico",
+     "type": "text",
+     "encrypted": true
+    },
+    {
      "name": "photo_file_id",
      "label": "Foto",
      "type": "file"

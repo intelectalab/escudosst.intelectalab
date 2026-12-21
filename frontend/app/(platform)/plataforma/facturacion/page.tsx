@@ -4,17 +4,23 @@
 // empresas con deuda y descarga en CSV. Los pagos se registran desde el detalle de cada cuenta.
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Chip, Code, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
 import { Button } from "@/components/ui/Button";
 import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar";
 import { Icon } from "@/components/ui/Icon";
+import { Toast } from "@/components/ui/Toast";
 import { PlatformReportDownload } from "@/components/platform/PlatformReportDownload";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, formatMoney, PAYMENT_METHODS, STATUS, type SubscriptionStatus } from "@/lib/accounts";
 
 type BillingPayment = {
   id: string;
+  invoice_id: string;
+  series: string | null;
+  number: number | null;
+  invoice_status?: string;
   amount: number;
   currency: string;
   method: string;
@@ -22,6 +28,8 @@ type BillingPayment = {
   paid_at: string;
   concept: string | null;
   sunat_status: string;
+  sunat_ticket?: string | null;
+  pdf_file_key?: string | null;
   account_id: string;
   account_name: string;
   company_name: string | null;
@@ -56,16 +64,45 @@ const monthKey = (d: string) => d.slice(0, 7);
 const monthLabel = (k: string) => new Intl.DateTimeFormat("es-PE", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${k}-01T00:00:00Z`));
 
 export default function FacturacionPage() {
-  const [data, setData] = useState<{ payments: BillingPayment[]; debtors: Debtor[] } | null>(null);
+  const me = usePlatformUser();
+  const isOwner = canManage(me, "providers");
+  const [data, setData] = useState<{ payments: BillingPayment[]; debtors: Debtor[]; einvoice_live?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
   const [f, setF] = useState(EMPTY);
   const [view, setView] = useState<"payments" | "debtors">("payments");
 
-  useEffect(() => {
-    api<{ data: { payments: BillingPayment[]; debtors: Debtor[] } }>("/internal/billing")
+  const load = useCallback(() => {
+    api<{ data: { payments: BillingPayment[]; debtors: Debtor[]; einvoice_live?: boolean } }>("/internal/billing")
       .then((r) => setData(r.data))
       .catch((e) => setError(e instanceof ApiError ? e.message : "No pudimos cargar la facturación."));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function invoiceAction(invoiceId: string, action: "emit" | "sync" | "void") {
+    let body: Record<string, unknown> = {};
+    if (action === "void") {
+      const reason = window.prompt("Motivo de anulación del comprobante (ej. Error en RUC o monto):");
+      if (!reason || reason.trim().length < 3) return;
+      body = { reason: reason.trim() };
+    }
+    setBusyId(invoiceId);
+    try {
+      await api(`/internal/billing/invoices/${invoiceId}/${action}`, { method: "POST", body });
+      setToast({
+        text: action === "emit" ? "Comprobante enviado al OSE / SUNAT." : action === "sync" ? "Estado SUNAT actualizado." : "Comprobante anulado.",
+        tone: "ok",
+      });
+      load();
+    } catch (e) {
+      const ae = e as ApiError;
+      setToast({ text: ae.detail ?? ae.title ?? "No se pudo completar la acción.", tone: "bad" });
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }).slice(0, 7);
 
@@ -140,7 +177,7 @@ export default function FacturacionPage() {
         <StatCard
           label="Facturas SUNAT pendientes"
           value={pendingSunat}
-          hint="Falta el proveedor OSE"
+          hint={data.einvoice_live ? "OSE activo (listo para emitir)" : "OSE apagado (modo manual)"}
           icon="clock"
           tone="amber"
           active={view === "payments" && f.sunat === "pending"}
@@ -159,6 +196,17 @@ export default function FacturacionPage() {
           onClick={() => setView((v) => (v === "debtors" ? "payments" : "debtors"))}
         />
       </section>
+
+      {!data.einvoice_live && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/40 bg-amber-soft/60 px-4 py-3 text-sm text-amber-ink">
+          <span>La facturación electrónica OSE está en <b>modo manual (apagada)</b>. Los comprobantes quedan pendientes hasta conectar Nubefact.</span>
+          {isOwner && (
+            <Link href="/plataforma/proveedores" className="font-semibold underline">
+              Configurar en Proveedores y claves →
+            </Link>
+          )}
+        </div>
+      )}
 
       {view === "debtors" ? (
         <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
@@ -229,34 +277,59 @@ export default function FacturacionPage() {
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
               {filtered.map((p) => (
-                <li key={p.id}>
-                  <Link
-                    href={`/plataforma/cuentas/${p.account_id}`}
-                    className="grid gap-2 px-4 py-3 hover:bg-bg/60 sm:px-5 xl:grid-cols-[7rem_minmax(0,1fr)_10rem_9rem_9rem] xl:items-center xl:gap-4"
-                  >
+                <li key={p.id} className="px-4 py-3 hover:bg-bg/60 sm:px-5">
+                  <div className="grid gap-2 xl:grid-cols-[7rem_minmax(0,1fr)_10rem_11rem_9rem] xl:items-center xl:gap-4">
                     <span className="text-sm text-muted">{formatDate(p.paid_at)}</span>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{p.company_name ?? p.account_name}</p>
+                    <Link href={`/plataforma/cuentas/${p.account_id}`} className="min-w-0 hover:text-brand">
+                      <p className="truncate font-medium">
+                        {p.company_name ?? p.account_name}
+                        {p.series && p.number ? <span className="ml-2 font-mono text-xs text-muted">{p.series}-{String(p.number).padStart(6, "0")}</span> : null}
+                      </p>
                       <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
                         {p.ruc && <Code>RUC {p.ruc}</Code>}
                         <span className="truncate">{p.concept}</span>
                       </p>
-                    </div>
+                    </Link>
                     <span className="text-sm">
                       {methodLabel(p.method)}
                       {p.reference && <span className="block truncate text-xs text-muted">Op. {p.reference}</span>}
                     </span>
-                    <span>
-                      <Chip tone={SUNAT[p.sunat_status]?.tone ?? "na"}>{SUNAT[p.sunat_status]?.label ?? p.sunat_status}</Chip>
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {p.invoice_status === "voided" ? (
+                        <Chip tone="bad">Anulado</Chip>
+                      ) : (
+                        <Chip tone={SUNAT[p.sunat_status]?.tone ?? "na"}>{SUNAT[p.sunat_status]?.label ?? p.sunat_status}</Chip>
+                      )}
+                      {p.pdf_file_key && p.pdf_file_key.startsWith("https://") && (
+                        <a href={p.pdf_file_key} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand underline">PDF</a>
+                      )}
+                    </div>
                     <span className="font-display text-lg font-bold tabular-nums xl:text-right">{formatMoney(p.amount, p.currency)}</span>
-                  </Link>
+                  </div>
+                  {isOwner && p.invoice_id && p.invoice_status !== "voided" && (
+                    <div className="mt-2 flex flex-wrap justify-end gap-2">
+                      {data.einvoice_live && (p.sunat_status === "pending" || p.sunat_status === "rejected") && (
+                        <Button size="sm" variant="primary" loading={busyId === p.invoice_id} onClick={() => invoiceAction(p.invoice_id, "emit")}>
+                          Emitir a SUNAT
+                        </Button>
+                      )}
+                      {data.einvoice_live && p.series && p.number && (
+                        <Button size="sm" variant="secondary" loading={busyId === p.invoice_id} onClick={() => invoiceAction(p.invoice_id, "sync")}>
+                          Consultar SUNAT
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" loading={busyId === p.invoice_id} onClick={() => invoiceAction(p.invoice_id, "void")}>
+                        Anular
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </>
       )}
+      {toast && <Toast message={toast.text} tone={toast.tone} onClose={() => setToast(null)} />}
     </div>
   );
 }

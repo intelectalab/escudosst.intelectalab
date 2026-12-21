@@ -35,29 +35,41 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
 
     public function issueReceipt(object $document, array $issuer): InvoiceResult
     {
-        return $this->generate($document, null);
+        return $this->generate($document, null, $issuer);
     }
 
     public function issueInvoice(object $document, array $issuer): InvoiceResult
     {
-        return $this->generate($document, null);
+        return $this->generate($document, null, $issuer);
     }
 
     public function issueCreditNote(object $document, object $related, array $issuer): InvoiceResult
     {
-        return $this->generate($document, $related);
+        return $this->generate($document, $related, $issuer);
     }
 
     public function status(object $document, array $issuer): InvoiceResult
     {
         return $this->result($this->call(['operacion' => 'consultar_comprobante', 'tipo_de_comprobante' => self::TYPE[$document->document_type],
-            'serie' => $document->series, 'numero' => (int) $document->number]));
+            'serie' => $document->series, 'numero' => (int) $document->number], $issuer));
+    }
+
+    public function voidInvoice(object $document, string $reason, array $issuer): InvoiceResult
+    {
+        return $this->result($this->call([
+            'operacion' => 'generar_anulacion',
+            'tipo_de_comprobante' => self::TYPE[$document->document_type],
+            'serie' => $document->series,
+            'numero' => (int) $document->number,
+            'motivo' => mb_substr(trim($reason) ?: 'Anulación de comprobante', 0, 100),
+            'codigo_unico' => '',
+        ], $issuer));
     }
 
     public function download(object $document, array $issuer, string $kind): ?array
     {
         $r = $this->call(['operacion' => 'consultar_comprobante', 'tipo_de_comprobante' => self::TYPE[$document->document_type],
-            'serie' => $document->series, 'numero' => (int) $document->number]);
+            'serie' => $document->series, 'numero' => (int) $document->number], $issuer);
         $url = (string) ($r['enlace_del_'.$kind] ?? '');
         if ($url === '' || ! str_starts_with($url, 'https://')) {
             return null;
@@ -137,9 +149,9 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
         return $p;
     }
 
-    private function generate(object $document, ?object $related): InvoiceResult
+    private function generate(object $document, ?object $related, array $issuer = []): InvoiceResult
     {
-        return $this->result($this->call($this->payload($document, $related)));
+        return $this->result($this->call($this->payload($document, $related), $issuer));
     }
 
     /** Respuesta de Nubefact → estado: aceptada por SUNAT, rechazada (código 2000-3999) o enviada (en proceso). */
@@ -157,15 +169,21 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
         return new InvoiceResult($status, isset($r['enlace']) ? (string) $r['enlace'] : null, $code, $desc !== '' ? $desc : null, $r['codigo_hash'] ?? null);
     }
 
-    private function call(array $body): array
+    private function call(array $body, array $issuer = []): array
     {
-        $acc = DB::selectOne('select api_url, token_enc from einvoice_accounts');
-        if (! $acc || ! $acc->api_url || ! $acc->token_enc) {
-            throw new RuntimeException('Falta la ruta o el token de Nubefact en Comprobantes.');
+        $apiUrl = trim((string) ($issuer['api_url'] ?? ''));
+        $token = trim((string) ($issuer['token'] ?? ''));
+        if ($apiUrl === '' || $token === '') {
+            $acc = DB::selectOne('select api_url, token_enc from einvoice_accounts');
+            if (! $acc || ! $acc->api_url || ! $acc->token_enc) {
+                throw new RuntimeException('Falta la ruta o el token de Nubefact en Comprobantes.');
+            }
+            $apiUrl = (string) $acc->api_url;
+            $token = FieldCipher::decrypt($acc->token_enc);
         }
         $res = Http::timeout(30)->acceptJson()
-            ->withHeaders(['Authorization' => 'Token token="'.FieldCipher::decrypt($acc->token_enc).'"'])
-            ->post($acc->api_url, $body);
+            ->withHeaders(['Authorization' => 'Token token="'.$token.'"'])
+            ->post($apiUrl, $body);
         $json = $res->json() ?: [];
         if (! $res->successful() || isset($json['errors'])) {
             throw new RuntimeException('Nubefact: '.mb_substr((string) ($json['errors'] ?? $res->status()), 0, 300));

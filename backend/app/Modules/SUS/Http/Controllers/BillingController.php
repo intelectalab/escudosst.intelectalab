@@ -3,7 +3,10 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Core\Support\Providers;
+use App\Modules\SUS\Services\SubscriptionInvoicingService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,7 +24,7 @@ class BillingController extends Controller
 
         $payments = array_map(fn ($r) => array_merge((array) $r, ['amount' => (float) $r->amount]), $db->select(
             "select pa.id, pa.amount, pa.currency, pa.method, pa.reference, pa.paid_at, pa.status, pa.created_at,
-                    i.id as invoice_id, i.series, i.number, i.sunat_status, i.lines->0->>'description' as concept,
+                    i.id as invoice_id, i.series, i.number, i.status as invoice_status, i.sunat_status, i.sunat_ticket, i.pdf_file_key, i.lines->0->>'description' as concept,
                     a.id as account_id, a.name as account_name, coalesce(c.trade_name, c.legal_name) as company_name, c.ruc,
                     p.code as plan_code, u.full_name as registered_by
                from payments pa
@@ -47,6 +50,25 @@ class BillingController extends Controller
               order by s.current_period_end nulls last"
         );
 
-        return response()->json(['data' => ['payments' => $payments, 'debtors' => $debtors]]);
+        return response()->json(['data' => [
+            'payments' => $payments,
+            'debtors' => $debtors,
+            'einvoice_live' => Providers::live('einvoice'),
+        ]]);
+    }
+
+    public function emit(Request $request, string $invoice, SubscriptionInvoicingService $invoicing): JsonResponse
+    {
+        return response()->json(['data' => $invoicing->emit($invoice, (string) $request->user()->id)]);
+    }
+
+    public function sync(Request $request, string $invoice, SubscriptionInvoicingService $invoicing): JsonResponse
+    {
+        return response()->json(['data' => $invoicing->sync($invoice, (string) $request->user()->id)]);
+    }
+
+    public function void(Request $request, string $invoice, SubscriptionInvoicingService $invoicing): JsonResponse
+    {
+        return response()->json(['data' => $invoicing->void($invoice, (string) $request->input('reason', ''), (string) $request->user()->id)]);
     }
 }

@@ -5,11 +5,13 @@ namespace App\Modules\CAP;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Contracts\FileStorage;
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\CTR\ContractorStatus;
 use App\Modules\FIR\SignatureImages;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
@@ -33,12 +35,23 @@ class PrintController extends Controller
 {
     public function certificate(string $id): JsonResponse
     {
-        $this->can('cap.training_certificates.read');
+        $ctx = app(CompanyContext::class);
+        $isContractorAdmin = $ctx->roleCode === 'contractor_admin';
+        if (! $isContractorAdmin) {
+            $this->can('cap.training_certificates.read');
+        }
         $c = Str::isUuid($id) ? DB::selectOne('select * from training_certificates where id = ? and deleted_at is null', [$id]) : null;
         if (! $c) {
             throw ApiProblem::notFound('El certificado no existe o es de otra empresa.');
         }
-        $this->ownOnly($c->worker_id, 'El certificado no existe o es de otra empresa.');
+        if ($isContractorAdmin) {
+            $contractorId = ContractorStatus::scopedContractorId();
+            if (! $contractorId || ! $c->contractor_worker_id || ! DB::selectOne('select 1 as ok from contractor_workers where id = ? and contractor_id = ? and deleted_at is null', [$c->contractor_worker_id, $contractorId])) {
+                throw ApiProblem::notFound('El certificado no existe o es de otra empresa.');
+            }
+        } else {
+            $this->ownOnly($c->worker_id, 'El certificado no existe o es de otra empresa.');
+        }
         // RN-CAP-08: un certificado por validar no se descarga hasta que el Jefe SST lo valide.
         if ($c->status === 'pending_validation') {
             throw new ApiProblem(409, 'conflict', 'Certificado por validar', 'El certificado aún no está validado por el Jefe SST: se podrá descargar cuando lo valide.');
@@ -59,6 +72,113 @@ class PrintController extends Controller
             // SCR-CAP-11: diseño de la plantilla del certificado (textos, firmantes, logo, QR, horas y nota).
             'template' => self::template($c->certificate_template_id),
         ]]);
+    }
+
+    /**
+     * GET /public/certificates/{company}/{id}/pdf (enlace firmado temporal enviado por correo al titular o contratista):
+     * devuelve el PDF con Content-Disposition: inline para abrir directamente con vista previa en el navegador.
+     */
+    public function publicCertificatePdf(string $company, string $id): Response
+    {
+        if (! Str::isUuid($company) || ! Str::isUuid($id)) {
+            throw ApiProblem::notFound('El certificado no existe.');
+        }
+        $data = DB::transaction(function () use ($company, $id) {
+            DbContext::setCompany($company);
+            $c = DB::selectOne("select * from training_certificates where id = ? and deleted_at is null and status in ('validated', 'expired', 'voided')", [$id]);
+            if (! $c) {
+                return null;
+            }
+            $co = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [$company]);
+            $t = $c->training_id ? DB::selectOne('select title, instructor_name, provider_name from trainings where id = ?', [$c->training_id]) : null;
+            $signer = $c->validated_by ? DB::selectOne('select full_name from users where id = ?', [$c->validated_by])?->full_name : null;
+            $tpl = self::template($c->certificate_template_id);
+
+            return ['cert' => $c, 'company' => $co, 'training' => $t, 'signer' => $signer, 'template' => $tpl];
+        });
+        if (! $data) {
+            throw ApiProblem::notFound('El certificado no existe o aún no está validado.');
+        }
+        $c = $data['cert'];
+        $co = $data['company'];
+        $tpl = $data['template'];
+        $portrait = ($tpl['orientation'] ?? 'landscape') === 'portrait';
+        $paper = ($tpl['paper_size'] ?? 'A4') === 'letter' ? 'letter' : 'A4';
+        $primary = e((string) ($tpl['layout']['colors']['primary'] ?? '#0d3b6e'));
+        $accent = e((string) ($tpl['layout']['colors']['accent'] ?? '#1b6fb7'));
+        $fmtDate = fn (?string $d) => $d ? date('d/m/Y', strtotime($d)) : 'sin vencimiento';
+        $verifyUrl = rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id;
+        $companyName = e((string) ($co?->trade_name ?: $co?->legal_name ?: 'EscudoSST'));
+        $companyLegal = e((string) ($co?->legal_name ?: $companyName));
+        $companyRuc = e(trim((string) ($co?->ruc ?: '')));
+        $holder = e((string) $c->holder_name);
+        $docMasked = $c->holder_document_masked ? '<p class="muted">Documento '.e((string) $c->holder_document_masked).'</p>' : '';
+        $course = e((string) $c->course_title);
+        $hours = $c->hours === null ? null : rtrim(rtrim(number_format((float) $c->hours, 2, '.', ''), '0'), '.');
+        $score = $c->score === null ? null : rtrim(rtrim(number_format((float) $c->score, 2, '.', ''), '0'), '.');
+        $signerName = e((string) ($tpl['signatory_name'] ?? $data['signer'] ?? $data['training']?->instructor_name ?? $data['training']?->provider_name ?? 'Responsable SST'));
+        $signerTitle = e((string) ($tpl['signatory_title'] ?? ''));
+        $voidBanner = $c->status === 'voided' ? '<p style="color:#b91c1c;font-size:22px;font-weight:700;margin:8px 0;">ANULADO</p>' : '';
+
+        if (! empty($tpl['body_template'])) {
+            $vars = [
+                'holder_name' => (string) $c->holder_name,
+                'holder_document_masked' => (string) ($c->holder_document_masked ?? '—'),
+                'course_title' => (string) $c->course_title,
+                'hours' => $hours ?? '—',
+                'score' => $score ?? '—',
+                'grade_label' => $score ?? '—',
+                'issued_on' => $fmtDate($c->issued_on),
+                'expires_on' => $fmtDate($c->expires_on),
+                'certificate_number' => (string) $c->certificate_code,
+                'verification_url' => $verifyUrl,
+            ];
+            $filled = preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', fn ($m) => e($vars[$m[1]] ?? $m[0]), (string) $tpl['body_template']);
+            $bodyHtml = \App\Core\Support\RichText::isHtml($filled)
+                ? '<div style="font-size:16px;line-height:1.5;max-width:680px;margin:18px auto;text-align:center;">'.\App\Core\Support\RichText::clean($filled).'</div>'
+                : '<p style="font-size:17px;line-height:1.5;max-width:680px;margin:20px auto;white-space:pre-line;">'.e(preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', fn ($m) => $vars[$m[1]] ?? $m[0], (string) $tpl['body_template'])).'</p>';
+        } else {
+            $extra = [];
+            if ($hours !== null) {
+                $extra[] = 'con una duración de <b>'.$hours.' horas</b>';
+            }
+            if ($score !== null) {
+                $extra[] = 'nota <b>'.$score.'</b>';
+            }
+            $bodyHtml = '<p style="margin-top:20px;font-size:16px;">Se certifica que</p>'
+                .'<p style="margin:8px 0;font-size:28px;font-weight:700;">'.$holder.'</p>'.$docMasked
+                .'<p style="margin-top:16px;font-size:16px;">participó y aprobó la capacitación</p>'
+                .'<p style="margin:8px 0;font-size:22px;font-weight:600;color:'.$primary.';">«'.$course.'»</p>'
+                .($extra ? '<p style="margin-top:10px;font-size:15px;">'.implode(' y ', $extra).'.</p>' : '');
+        }
+
+        $html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><style>'
+            .'body{font-family:DejaVu Sans,Arial,sans-serif;color:#111827;margin:0;padding:18px;}'
+            .'.frame{border:5px double '.$primary.';border-radius:14px;padding:32px;text-align:center;}'
+            .'.muted{color:#4b5563;font-size:13px;}'
+            .'.footer{margin-top:36px;width:100%;border-collapse:collapse;text-align:left;font-size:12px;}'
+            .'.footer td{vertical-align:bottom;padding:4px 8px;}'
+            .'</style></head><body><div class="frame">'
+            .'<p style="color:'.$accent.';font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;margin:0;">'.$companyName.'</p>'
+            .'<h1 style="color:'.$primary.';font-size:34px;margin:10px 0 6px;">CERTIFICADO</h1>'
+            .$voidBanner.$bodyHtml
+            .'<table class="footer"><tr>'
+            .'<td><b>Emitido:</b> '.e($fmtDate($c->issued_on)).'<br><b>Vigente hasta:</b> '.e($fmtDate($c->expires_on))
+            .'<br><b>Código:</b> '.e((string) $c->certificate_code).'<br><span class="muted">'.$companyLegal.($companyRuc ? ' · RUC '.$companyRuc : '').'</span></td>'
+            .'<td style="text-align:center;"><div style="border-top:1px solid #1f2937;width:210px;margin:0 auto 4px;"></div><b>'.$signerName.'</b>'
+            .($signerTitle ? '<br><span class="muted">'.$signerTitle.'</span>' : '').'</td>'
+            .'<td style="text-align:right;"><span class="muted">Verificación en línea:<br>'.e($verifyUrl).'</span></td>'
+            .'</tr></table></div></body></html>';
+
+        $pdf = app(PdfRenderer::class)->render($html, ['paper' => $paper, 'orientation' => $portrait ? 'portrait' : 'landscape']);
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '-', (string) $c->certificate_code) ?: 'certificado';
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="certificado-'.$safeCode.'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function credential(Request $request, string $id): JsonResponse

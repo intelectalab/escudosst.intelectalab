@@ -7,6 +7,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { CodeInput } from "@/components/mfa/CodeInput";
 import { QrCode } from "@/components/mfa/QrCode";
 import { AccountEditor } from "@/components/AccountEditor";
+import { useI18n } from "@/components/I18nProvider";
 import { RecoveryCodes } from "@/components/mfa/RecoveryCodes";
 import { ActiveSessions } from "@/components/mfa/ActiveSessions";
 import { Icon } from "@/components/ui/Icon";
@@ -26,6 +27,7 @@ export function AccountPanel({
   roleLabel: string;
   roleValue: string;
 }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
   const [setup, setSetup] = useState<MfaSetup | null>(null);
@@ -128,7 +130,7 @@ export function AccountPanel({
               .toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-white/70">Mi cuenta</p>
+            <p className="text-sm text-white/70">{t("account.title")}</p>
             <h1 className="truncate font-display text-2xl font-bold">
               {user.full_name}
             </h1>
@@ -147,8 +149,8 @@ export function AccountPanel({
             >
               <Icon name="shield" size={14} />{" "}
               {status.mfa_enabled
-                ? "Cuenta protegida"
-                : "Sin verificación en dos pasos"}
+                ? t("account.protected")
+                : t("account.unprotected")}
             </span>
           )}
         </div>

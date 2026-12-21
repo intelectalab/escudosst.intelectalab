@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useApp } from "@/components/AppContext";
+import { useI18n } from "@/components/I18nProvider";
 import { availableIn, MENU_GROUPS, PLAN_NAMES } from "@/lib/menu";
 import { MODULE_DESCRIPTIONS } from "@/lib/moduleDescriptions";
 import { Icon } from "@/components/ui/Icon";
@@ -85,6 +86,7 @@ export default function ModulePage() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
   const { modules, company } = useApp();
+  const { t, groupTitle, moduleName, moduleDesc } = useI18n();
   const upper = code.toUpperCase();
   const m = modules.find((x) => x.code === upper);
 
@@ -131,15 +133,17 @@ export default function ModulePage() {
   // Cabecera plana del prototipo (prototipo/src/app.js encMod): migas, título, descripción y plan.
   const group = MENU_GROUPS.find((g) => g.codes.includes(m.code))?.title;
   const plan = m.required_plan === "+" ? "Complemento" : PLAN_NAMES[m.required_plan] ?? m.required_plan;
+  const displayName = moduleName(m.code, m.name);
+  const displayDesc = moduleDesc(m.code, MODULE_DESCRIPTIONS[m.code] ?? m.solves ?? "");
   const header = (
     <div className="space-y-1">
       <nav aria-label="Migas de pan" className="text-xs text-muted">
-        EscudoSST{group ? ` › ${group}` : ""} › <span className="text-fg">{m.name}</span>
+        EscudoSST{group ? ` › ${groupTitle(group)}` : ""} › <span className="text-fg">{displayName}</span>
       </nav>
-      <h1 className="font-display text-2xl font-bold leading-tight">{m.name}</h1>
+      <h1 className="font-display text-2xl font-bold leading-tight">{displayName}</h1>
       <p className="text-sm text-muted">
-        {MODULE_DESCRIPTIONS[m.code] ?? m.solves}{" "}
-        <span className="ml-1 inline-block rounded border border-line bg-surface px-1.5 py-0.5 align-middle text-[11px] font-semibold text-muted" title="Disponible desde">
+        {displayDesc}{" "}
+        <span className="ml-1 inline-block rounded border border-line bg-surface px-1.5 py-0.5 align-middle text-[11px] font-semibold text-muted" title={t("module.available_in")}>
           {m.number} · {plan}
         </span>
       </p>

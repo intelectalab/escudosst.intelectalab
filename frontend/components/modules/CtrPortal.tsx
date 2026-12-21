@@ -16,6 +16,7 @@ import { Bar, Card, Chip, Kpi } from "./Summary";
 import { AccreditationChip, type DocState, fmtDate, StateChip } from "./CtrShared";
 import { CtrSctrCard, CtrWorkersImport } from "./CtrPortalExtras";
 import { CtrRisstCard, HomSelfAssessment } from "./HomViews";
+import { CertificatePreviewModal } from "@/components/records/CertificatePreviewModal";
 
 type ReqItem = {
   id: string;
@@ -27,17 +28,28 @@ type ReqItem = {
   state: DocState;
   document: { id: string; status: string; issued_on: string | null; expires_on: string | null; review_comments: string | null; file_name: string | null } | null;
 };
+type WorkerCert = {
+  id: string;
+  certificate_code: string;
+  course_title: string;
+  issued_on: string;
+  expires_on: string | null;
+  hours: number | null;
+  status: string;
+};
 type PortalWorker = {
   id: string;
   name: string;
   document_type: string;
   document_last4: string | null;
   position_text: string | null;
+  email?: string | null;
   status: string;
   access_enabled: boolean;
   fitness_valid: boolean;
   requirements: ReqItem[];
   complete: boolean;
+  certificates?: WorkerCert[];
 };
 type Accreditation = {
   id: string;
@@ -74,6 +86,7 @@ export function CtrPortal() {
   const [requestAcc, setRequestAcc] = useState(false);
   const [editCompany, setEditCompany] = useState(false);
   const [openWorker, setOpenWorker] = useState<string | null>(null);
+  const [previewCert, setPreviewCert] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -161,18 +174,35 @@ export function CtrPortal() {
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold">{w.name}</span>
                       <span className="block text-xs text-muted">
-                        {w.document_type} …{w.document_last4 ?? "—"}{w.position_text ? ` · ${w.position_text}` : ""} · Aptitud médica: {w.fitness_valid ? "vigente" : "no vigente"}
+                        {w.document_type} …{w.document_last4 ?? "—"}{w.position_text ? ` · ${w.position_text}` : ""}{w.email ? ` · ${w.email}` : ""} · Aptitud médica: {w.fitness_valid ? "vigente" : "no vigente"}
                       </span>
                     </span>
                     <span className="text-sm text-muted">{ok} / {w.requirements.length} documentos</span>
                     {w.status !== "active" ? <Chip tone="bad">Bloqueado</Chip> : w.complete ? <Chip tone="ok">Listo</Chip> : <Chip tone="warn">Incompleto</Chip>}
                   </button>
                   {isOpen && (
-                    <div className="mt-3 rounded-lg border border-line p-3">
+                    <div className="mt-3 space-y-3 rounded-lg border border-line p-3">
                       {w.requirements.length === 0 ? (
                         <p className="text-sm text-muted">No hay documentos por trabajador exigidos.</p>
                       ) : (
                         <RequirementList items={w.requirements} onUpload={(req) => setUpload({ req, worker: w })} />
+                      )}
+                      {w.certificates && w.certificates.length > 0 && (
+                        <div className="border-t border-line pt-3">
+                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Certificados de capacitación</p>
+                          <ul className="divide-y divide-line">
+                            {w.certificates.map((cert) => (
+                              <li key={cert.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                                <span>
+                                  <b>{cert.course_title}</b> · {cert.certificate_code} · {fmtDate(cert.issued_on)}
+                                  {cert.expires_on ? ` · vence ${fmtDate(cert.expires_on)}` : ""}
+                                  {cert.status === "voided" ? " · Anulado" : cert.status === "expired" ? " · Vencido" : ""}
+                                </span>
+                                <Button size="sm" icon="eye" onClick={() => setPreviewCert(cert.id)}>Vista previa</Button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
                     </div>
                   )}
@@ -218,6 +248,7 @@ export function CtrPortal() {
       {addWorker && <WorkerModal onClose={() => setAddWorker(false)} onDone={() => done("Trabajador agregado")} />}
       {requestAcc && <AccreditationModal sites={data.sites} defaultService={data.contractor.services_description ?? ""} onClose={() => setRequestAcc(false)} onDone={() => done("Solicitud de acreditación enviada")} />}
       {editCompany && <CompanyModal portal={data} onClose={() => setEditCompany(false)} onDone={() => done("Datos guardados")} />}
+      {previewCert && <CertificatePreviewModal id={previewCert} onClose={() => setPreviewCert(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </div>
   );
@@ -329,7 +360,7 @@ function UploadModal({ upload, onClose, onDone }: { upload: Upload; onClose: () 
 }
 
 function WorkerModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ document_type: "DNI", document_number: "", first_name: "", paternal_last_name: "", maternal_last_name: "", position_text: "", phone_e164: "" });
+  const [f, setF] = useState({ document_type: "DNI", document_number: "", first_name: "", paternal_last_name: "", maternal_last_name: "", position_text: "", phone_e164: "", email: "" });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -386,6 +417,9 @@ function WorkerModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </FormField>
         <FormField label="Celular" error={errors.phone_e164?.[0]} hint="Opcional">
           <input className="input" type="tel" value={f.phone_e164} onChange={set("phone_e164")} />
+        </FormField>
+        <FormField label="Correo electrónico" error={errors.email?.[0]} hint="Opcional · para recibir certificados de capacitación">
+          <input className="input" type="email" value={f.email} onChange={set("email")} aria-invalid={!!errors.email} />
         </FormField>
       </div>
       {error && !Object.keys(errors).length && <p className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p>}

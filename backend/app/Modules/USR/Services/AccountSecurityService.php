@@ -58,8 +58,12 @@ class AccountSecurityService
 
     // ------------------------------------------------------------ Mi cuenta
 
-    /** Idiomas de la interfaz (users.locale). Solo existe español (Perú): docs/00 «Interfaz en español (Perú)», docs/02 §7. */
-    public const LOCALES = ['es-PE' => 'Español (Perú)'];
+    /** Idiomas disponibles de la interfaz (users.locale, docs/02 §7). */
+    public const LOCALES = [
+        'es-PE' => 'Español (Perú)',
+        'es' => 'Español',
+        'en' => 'English',
+    ];
 
     public function updateLocale(string $userId, string $locale): void
     {

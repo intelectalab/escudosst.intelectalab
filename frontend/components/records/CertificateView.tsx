@@ -8,6 +8,8 @@ import { useEffect, useState } from "react";
 import { API_URL } from "@/lib/api";
 import { session } from "@/lib/session";
 import { QrCode } from "@/components/mfa/QrCode";
+import { HtmlContent } from "@/components/ui/HtmlContent";
+import { isHtml } from "@/lib/richText";
 
 export type CertTemplate = {
   orientation: string; paper_size: string; body_template: string; logo_file_id: string | null; background_file_id: string | null;
@@ -98,7 +100,13 @@ export function CertificateView({ c, brand = null }: { c: CertData; brand?: Cert
           {c.status === "voided" && <p className="mt-2 text-2xl font-bold text-red-700">ANULADO</p>}
           {body !== null ? (
             <>
-              <p className="mx-auto mt-6 max-w-3xl whitespace-pre-line text-lg">{body}</p>
+              {isHtml(body) ? (
+                <div className="mx-auto mt-6 max-w-3xl text-lg">
+                  <HtmlContent html={body} />
+                </div>
+              ) : (
+                <p className="mx-auto mt-6 max-w-3xl whitespace-pre-line text-lg">{body}</p>
+              )}
               {(showHours && c.hours !== null && !/\{\{\s*hours\s*\}\}/.test(t!.body_template)) || (showScore && c.score !== null && !/\{\{\s*(score|grade_label)\s*\}\}/.test(t!.body_template)) ? (
                 <p className="mt-3 text-base">
                   {showHours && c.hours !== null && !/\{\{\s*hours\s*\}\}/.test(t!.body_template) && <>Duración: <b>{c.hours} horas</b>. </>}

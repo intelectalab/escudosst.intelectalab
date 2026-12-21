@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Alert, Empty, Loading, Panel, Pill, Title } from "@/components/worker/WorkerUi";
+import { CertificatePreviewModal } from "@/components/records/CertificatePreviewModal";
 import { errorText, fmtDate, workerApi } from "@/lib/workerApp";
 
 type Data = {
@@ -26,6 +27,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export default function MyTrainingsPage() {
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewCert, setPreviewCert] = useState<string | null>(null);
   const router = useRouter();
   useEffect(() => {
     workerApi<Data>("/trainings").then(setD).catch((e) => setError(errorText(e)));
@@ -123,9 +125,9 @@ export default function MyTrainingsPage() {
                     <span className="text-xs text-muted">{fmtDate(c.issued_on)}{c.expires_on ? ` · vence ${fmtDate(c.expires_on)}` : ""}</span>
                   </span>
                   {expired ? <Pill tone="bad">Vencido</Pill> : (
-                    <a href={`/imprimir/certificado/${c.id}`} target="_blank" rel="noreferrer" className="inline-flex h-12 shrink-0 items-center gap-1 rounded-xl border border-line px-3 text-sm font-semibold hover:border-brand">
-                      <Icon name="download" size={16} /> Ver
-                    </a>
+                    <button type="button" onClick={() => setPreviewCert(c.id)} className="inline-flex h-12 shrink-0 items-center gap-1 rounded-xl border border-line px-3 text-sm font-semibold hover:border-brand">
+                      <Icon name="eye" size={16} /> Vista previa
+                    </button>
                   )}
                 </li>
               );
@@ -165,6 +167,7 @@ export default function MyTrainingsPage() {
           </ul>
         </Panel>
       )}
+      {previewCert && <CertificatePreviewModal id={previewCert} onClose={() => setPreviewCert(null)} />}
     </>
   );
 }

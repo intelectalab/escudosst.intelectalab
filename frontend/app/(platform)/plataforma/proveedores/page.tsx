@@ -19,7 +19,7 @@ type Prov = {
   provider: string | null; mode: "test" | "live"; settings: Record<string, string>; live: boolean; secrets_set: Record<string, string | null>;
   last_test: { at: string; ok: boolean; message: string } | null;
   required?: string[]; optional_secrets?: string[]; hints?: Record<string, string>; modes?: { test: string; live: string } | null;
-  pending?: boolean; questions?: string[]; notice?: string | null; webhook_url?: string | null; webhook_note?: string | null;
+  pending?: boolean; questions?: string[]; setup_steps?: string[]; notice?: string | null; webhook_url?: string | null; webhook_note?: string | null;
   testable?: boolean; test_input?: { key: string; label: string; placeholder?: string; hint?: string } | null; test_label?: string | null;
 };
 
@@ -124,6 +124,14 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
           <p>Cada proveedor tiene su propia API: se integrará cuando el equipo responda estas preguntas. Puedes ir guardando los datos; seguirá en modo de prueba.</p>
           {!!p.questions?.length && <ul className="mt-1 list-disc space-y-0.5 pl-5">{p.questions.map((q) => <li key={q}>{q}</li>)}</ul>}
         </div>
+      )}
+      {!p.pending && !!p.setup_steps?.length && (
+        <details className="rounded-lg border border-brand/30 bg-brand-soft/30 px-3 py-2 text-sm">
+          <summary className="cursor-pointer font-semibold text-brand-strong">Paso a paso para conectar esta cuenta</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-ink">
+            {p.setup_steps.map((step, idx) => <li key={idx}>{step}</li>)}
+          </ol>
+        </details>
       )}
       {!p.pending && !!p.questions?.length && (
         <details className="rounded-lg border border-line px-3 py-2 text-sm">

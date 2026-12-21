@@ -40,6 +40,11 @@ final class ManualInvoiceProvider implements ElectronicInvoiceProvider
             $document->sunat_response_code, $document->sunat_description, $document->hash_code);
     }
 
+    public function voidInvoice(object $document, string $reason, array $issuer): InvoiceResult
+    {
+        return new InvoiceResult('voided', description: $reason ?: self::NOTE);
+    }
+
     /** Los archivos se cargan a mano: no hay de dónde descargarlos. */
     public function download(object $document, array $issuer, string $kind): ?array
     {

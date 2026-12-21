@@ -33,6 +33,8 @@ import { EmoClinical } from "@/components/modules/EmoClinical";
 import { EmoOrderExposures } from "@/components/modules/EmoProtocols";
 import { DocFicha } from "@/components/modules/DocModule";
 import { InvScatPanel } from "@/components/modules/InvScat";
+import { PolicyCommentsPanel } from "@/components/modules/PolicyCommentsPanel";
+import { CertificatePreviewModal } from "./CertificatePreviewModal";
 import { PetSteps } from "@/components/modules/PetSteps";
 import { InvTeamSignatures } from "@/components/modules/InvSignatures";
 import { DossierSharePanel, ShareLinkDetail } from "@/components/modules/SunShare";
@@ -258,13 +260,12 @@ function RecordActionsInner({
   if (res.table === "external_learners") return <LearnerExport row={row} />;
   if (res.table === "dossier_share_links") return <ShareLinkRevoke row={row} onChanged={onChanged} />;
   if (res.table === "training_certificates")
+    return <CertificateActions row={row} canUpdate={res.can.update} onChanged={onChanged} />;
+  if (res.table === "sst_policies")
     return (
       <div className="space-y-3">
-        <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-4 py-3 text-sm">
-          <span>Imprime o guarda en PDF el certificado con su QR. {row.public_verification_enabled ? "La verificación pública está activa." : "Activa «Verificación pública» para que el QR funcione."}</span>
-          <a href={`/imprimir/certificado/${row.id}`} target="_blank" rel="noreferrer" className="rounded-lg bg-brand px-4 py-2 font-semibold text-white">Imprimir certificado</a>
-        </section>
-        {row.status === "validated" && res.can.update && <ReissueCertificate row={row} onChanged={onChanged} />}
+        <PolicyCommentsPanel policyId={row.id} status={String(row.status ?? "draft")} canComment={!readOnly} />
+        {!readOnly && STEPS[res.table] && <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />}
       </div>
     );
   if (res.table === "risk_maps")
@@ -968,6 +969,31 @@ function IssueCertificates({ row, onChanged }: { row: RecordRow; onChanged: () =
       <Button variant="primary" loading={busy} onClick={issue}>Emitir certificados</Button>
       {msg && <p className="w-full text-brand-strong">{msg}</p>}
     </section>
+  );
+}
+
+/** Vista previa en pantalla e impresión PDF del certificado (M-CAP SCR-CAP-10/11). */
+function CertificateActions({ row, canUpdate, onChanged }: { row: RecordRow; canUpdate: boolean; onChanged: () => void }) {
+  const [preview, setPreview] = useState(false);
+  const ready = row.status !== "pending_validation";
+  return (
+    <div className="space-y-3">
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-4 py-3 text-sm">
+        <span>
+          {ready
+            ? <>Vista previa, impresión o descarga en PDF del certificado con su QR. {row.public_verification_enabled ? "La verificación pública está activa." : "Activa «Verificación pública» para que el QR funcione."}</>
+            : "Este certificado está pendiente de validación: podrás verlo e imprimirlo cuando el Jefe SST lo valide."}
+        </span>
+        {ready && (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon="eye" onClick={() => setPreview(true)}>Vista previa</Button>
+            <a href={`/imprimir/certificado/${row.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center rounded-lg bg-brand px-4 py-2 font-semibold text-white">Imprimir / PDF</a>
+          </div>
+        )}
+      </section>
+      {row.status === "validated" && canUpdate && <ReissueCertificate row={row} onChanged={onChanged} />}
+      {preview && <CertificatePreviewModal id={row.id} onClose={() => setPreview(false)} />}
+    </div>
   );
 }
 

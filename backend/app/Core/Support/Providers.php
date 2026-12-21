@@ -38,6 +38,11 @@ final class Providers
             ['client_secret' => 'Secreto del cliente OAuth', 'places_api_key' => 'Llave de la API de Places (reseñas)'],
             'Conecta Google Calendar para la agenda de demos (con enlace de Meet) y trae las reseñas de Google del negocio al sitio.',
             'Se usan las variables GOOGLE_* del servidor si existen; si no, la agenda funciona sin calendario externo y no se traen reseñas.'],
+        'microsoft' => ['Microsoft 365 / Teams (agenda de demos)', ['microsoft' => 'Microsoft Entra ID (Azure)'],
+            ['tenant_id' => 'ID de inquilino (Tenant ID)', 'client_id' => 'ID de aplicación (Client ID)'],
+            ['client_secret' => 'Secreto de cliente (Client Secret)'],
+            'Permite a cada asesor conectar su calendario de Microsoft 365 / Outlook y generar automáticamente el enlace de Microsoft Teams al confirmar una demo.',
+            'Apagado por defecto: las demos por Teams siguen funcionando pegando el enlace manualmente al confirmar la reunión.'],
         'email' => ['Correo saliente (SMTP)', ['elastic_email' => 'Elastic Email', 'smtp' => 'Otro servidor SMTP'],
             ['host' => 'Servidor SMTP', 'port' => 'Puerto', 'username' => 'Usuario', 'from_address' => 'Correo remitente', 'from_name' => 'Nombre del remitente'],
             ['password' => 'Contraseña SMTP (de la credencial SMTP, no la API key)'],
@@ -61,6 +66,11 @@ final class Providers
             'modes' => ['test' => 'Apagada (solo biblioteca)', 'live' => 'Encendida'],
             'hints' => ['model' => 'Vacío = claude-opus-5-5. La clave se crea en platform.claude.com › API keys.'],
             'test_label' => 'Probar conexión (hace una consulta muy corta)',
+            'setup_steps' => [
+                'Ingresa a console.anthropic.com y crea una clave en «API keys».',
+                'Pega la clave aquí y elige el modelo (puedes dejarlo vacío para usar el predeterminado).',
+                'Haz clic en «Probar conexión», luego cambia el modo a «Encendida» y guarda.',
+            ],
         ],
         'payments' => [
             'required' => [],
@@ -76,13 +86,23 @@ final class Providers
             ],
         ],
         'einvoice' => [
-            'required' => ['ruc'],
-            'pending' => true,
-            'questions' => [
-                '¿Qué OSE o PSE usarán: Nubefact, Efact u otro?',
-                '¿RUC emisor y series de factura y boleta (por ejemplo F001 y B001)?',
-                '¿Las empresas que venden cursos emitirán con su propio OSE o solo factura EscudoSST?',
-                'Datos que hacen falta: dirección de la API, usuario o token, series, ambiente de pruebas (beta) y si el OSE pide certificado digital propio.',
+            'required' => ['ruc', 'series_invoice', 'api_url'],
+            'modes' => ['test' => 'Apagado (modo manual, no envía a SUNAT)', 'live' => 'Activo (envía comprobantes a SUNAT)'],
+            'hints' => [
+                'ruc' => 'Tu RUC emisor de 11 dígitos (ej. 20XXXXXXXXX).',
+                'series_invoice' => 'Serie electrónica de facturas configurada en tu OSE, por ejemplo F001.',
+                'series_receipt' => 'Serie electrónica de boletas configurada en tu OSE, por ejemplo B001 (opcional).',
+                'api_url' => 'En Nubefact › API (Integración): copia la «Ruta» que empieza con https://api.nubefact.com/api/v1/…',
+                'token' => 'En Nubefact › API (Integración): copia tu «Token» secreto.',
+            ],
+            'test_label' => 'Verificar configuración',
+            'notice' => 'La integración automática ya está programada para Nubefact y permanece apagada por defecto (modo manual). Las facturas de suscripción no se enviarán a SUNAT hasta que pegues tus credenciales y cambies el modo a «Activo».',
+            'setup_steps' => [
+                'Crea tu cuenta de empresa en Nubefact (puedes empezar en su entorno demo/pruebas antes de pasar a producción) y habilita tu RUC y series (ej. F001 y B001).',
+                'En el panel de Nubefact, abre el menú «API (Integración)» y copia dos datos: la «Ruta» (URL) y el «Token».',
+                'Selecciona «Nubefact» como proveedor, pega tu RUC, serie de factura (F001), serie de boleta (B001), la Ruta y el Token.',
+                'Guarda en modo «Apagado» primero y haz clic en «Verificar configuración» para comprobar formato y conexión.',
+                'Cuando estés lista para emitir a SUNAT, cambia el modo a «Activo» y guarda. Desde ese momento podrás emitir y anular facturas desde Facturación.',
             ],
         ],
         'whatsapp' => [
@@ -137,6 +157,34 @@ final class Providers
             ],
             'webhook' => '/api/v1/public/demo/google/callback',
             'webhook_note' => 'Dirección de retorno: pégala en la credencial OAuth de Google, en «URI de redireccionamiento autorizados».',
+            'setup_steps' => [
+                'Entra a console.cloud.google.com, crea un proyecto y habilita «Google Calendar API» (y «Places API» si deseas traer reseñas).',
+                'En «Pantalla de consentimiento OAuth», configura el nombre de tu app y agrega tu dominio.',
+                'En «Credenciales › Crear credenciales › ID de cliente de OAuth», elige «Aplicación web» y pega la dirección de retorno mostrada abajo en «URI de redireccionamiento autorizados».',
+                'Copia el «ID de cliente» y el «Secreto del cliente» aquí, cambia el modo a «Activo» y guarda.',
+                'Por último, cada asesor de demos entra a «Sitio web › Agenda de demos › Anfitriones» y hace clic en «Conectar Google Calendar» con su propia cuenta.',
+            ],
+        ],
+        'microsoft' => [
+            'required' => ['client_id'],
+            'modes' => ['test' => 'Apagado (enlace de Teams manual)', 'live' => 'Activo (calendario y Teams automáticos)'],
+            'hints' => [
+                'tenant_id' => 'Opcional: escribe «common» (por defecto, admite cuentas corporativas y personales) o el ID de directorio (Tenant ID) de tu organización en Microsoft Entra ID.',
+                'client_id' => 'Microsoft Entra (portal.azure.com) › Registros de aplicaciones › Tu app › «ID de aplicación (cliente)».',
+                'client_secret' => 'En tu app de Entra › Certificados y secretos › Nuevo secreto de cliente › copia el campo «Valor» (no el ID).',
+            ],
+            'webhook' => '/api/v1/public/demo/microsoft/callback',
+            'webhook_note' => 'Dirección de retorno (Redirect URI): pégala en Microsoft Entra › Registros de aplicaciones › Autenticación › Web.',
+            'test_label' => 'Verificar configuración',
+            'notice' => 'Registrar la aplicación en Microsoft Entra (Azure) es gratuito. Para generar enlaces automáticos de Microsoft Teams se requiere que el anfitrión use una cuenta Microsoft 365 Empresa/Educación; con cuentas Outlook personales solo se sincroniza el calendario.',
+            'setup_steps' => [
+                'Ingresa gratis a portal.azure.com (o entra.microsoft.com) › «Registros de aplicaciones» › «Nuevo registro».',
+                'Ponle un nombre (ej. «EscudoSST Agenda Demos»), elige «Cuentas en cualquier directorio organizativo y cuentas personales de Microsoft» y en «URI de redirección (Web)» pega la dirección de retorno de abajo.',
+                'En «Permisos de API › Agregar un permiso › Microsoft Graph › Permisos delegados», agrega: Calendars.ReadWrite, OnlineMeetings.ReadWrite, offline_access, openid y email.',
+                'En «Certificados y secretos › Nuevo secreto de cliente», crea un secreto y copia inmediatamente su «Valor».',
+                'Copia aquí el «ID de aplicación (Client ID)», el «Valor» del secreto (y opcionalmente tu Tenant ID o deja «common»), cambia el modo a «Activo» y guarda.',
+                'Finalmente, cada asesor va a «Sitio web › Agenda de demos › Anfitriones» y hace clic en «Conectar Microsoft 365 / Teams» para autorizar su propia cuenta.',
+            ],
         ],
         'email' => [
             'required' => ['host', 'port', 'from_address'],
@@ -222,7 +270,7 @@ final class Providers
     {
         $out = [];
         foreach (self::CATALOG as $code => $c) {
-            if (in_array($code, ['backups', 'google', 'email'], true)) {
+            if (in_array($code, ['backups', 'google', 'microsoft', 'email'], true)) {
                 continue;   // internos de la plataforma
             }
             $p = self::get($code);

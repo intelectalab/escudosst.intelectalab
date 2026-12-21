@@ -381,7 +381,7 @@ CREATE TABLE IF NOT EXISTS permissions (
   code text NOT NULL,
   module_code char(3) NOT NULL,
   resource text NOT NULL,
-  action text NOT NULL CHECK (action IN ('read', 'create', 'update', 'delete', 'approve', 'sign', 'export', 'close', 'vote', 'verify', 'generate', 'share', 'sync', 'read_sensitive', 'publish', 'revoke', 'import', 'respond', 'track', 'assign', 'send', 'confirm', 'manage', 'suspend')),
+  action text NOT NULL CHECK (action IN ('read', 'create', 'update', 'delete', 'approve', 'sign', 'export', 'close', 'vote', 'verify', 'generate', 'share', 'sync', 'read_sensitive', 'publish', 'revoke', 'import', 'respond', 'track', 'assign', 'send', 'confirm', 'manage', 'suspend', 'comment')),
   is_sensitive boolean NOT NULL DEFAULT false,
   is_special boolean NOT NULL DEFAULT false,
   description text,
@@ -5898,6 +5898,7 @@ CREATE TABLE IF NOT EXISTS contractor_workers (
   maternal_last_name text,
   position_text text,
   phone_e164 text,
+  email text,
   photo_file_id uuid,
   emo_fitness text NOT NULL DEFAULT 'unknown' CHECK (emo_fitness IN ('fit', 'fit_with_restrictions', 'unfit', 'pending', 'unknown')),
   emo_valid_until date,
@@ -5914,6 +5915,7 @@ CREATE TABLE IF NOT EXISTS contractor_workers (
 COMMENT ON TABLE contractor_workers IS '[CTR] Trabajador de contratista';
 COMMENT ON COLUMN contractor_workers.document_number IS '[CIFRADO EN APLICACIÓN]';
 COMMENT ON COLUMN contractor_workers.phone_e164 IS '[CIFRADO EN APLICACIÓN]';
+COMMENT ON COLUMN contractor_workers.email IS '[CIFRADO EN APLICACIÓN]';
 COMMENT ON COLUMN contractor_workers.emo_fitness IS 'según constancia presentada, sin diagnóstico';
 
 -- CTR · contractor_requirements (company)
@@ -14682,6 +14684,25 @@ ALTER TABLE sst_policies FORCE ROW LEVEL SECURITY;
 CREATE POLICY rls_sst_policies_company ON sst_policies TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
 GRANT SELECT, INSERT, UPDATE ON sst_policies TO escudo_app;
 
+-- POL · policy_comments (observaciones del Comité SST sobre la Política SST)
+CREATE TABLE IF NOT EXISTS policy_comments (
+  id uuid NOT NULL DEFAULT uuidv7() PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies (id),
+  sst_policy_id uuid NOT NULL,
+  author_user_id uuid NOT NULL REFERENCES users (id),
+  author_role_code text,
+  body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  CONSTRAINT fk_policy_comments_policy FOREIGN KEY (company_id, sst_policy_id) REFERENCES sst_policies (company_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_policy_comments_policy ON policy_comments (company_id, sst_policy_id, created_at) WHERE deleted_at IS NULL;
+COMMENT ON TABLE policy_comments IS '[POL] Comentarios y observaciones del Comité SST sobre una versión de la política SST';
+ALTER TABLE policy_comments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE policy_comments FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_policy_comments_company ON policy_comments TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+GRANT SELECT, INSERT, UPDATE ON policy_comments TO escudo_app;
+
 ALTER TABLE sst_objectives ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sst_objectives FORCE ROW LEVEL SECURITY;
 CREATE POLICY rls_sst_objectives_company ON sst_objectives TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
@@ -18026,7 +18047,7 @@ ALTER TABLE legal_norms FORCE ROW LEVEL SECURITY;
 
 -- 2026_12_10_000100_providers_google_email: proveedores Google y correo saliente en el panel.
 ALTER TABLE platform_providers DROP CONSTRAINT IF EXISTS platform_providers_code_check;
-ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'email'));
+ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email'));
 
 -- 2026_12_10_000200_einvoice_accounts: cuenta del proveedor de comprobantes de la empresa vendedora (RN-VTA-17).
 CREATE TABLE IF NOT EXISTS einvoice_accounts (

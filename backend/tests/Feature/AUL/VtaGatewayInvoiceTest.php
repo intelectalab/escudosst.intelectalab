@@ -58,6 +58,11 @@ final class GiTestOse implements ElectronicInvoiceProvider
         return new InvoiceResult('accepted');
     }
 
+    public function voidInvoice(object $document, string $reason, array $issuer): InvoiceResult
+    {
+        return new InvoiceResult('voided', 'OSE-VOID-'.$document->number, '0', $reason);
+    }
+
     public function download(object $document, array $issuer, string $kind): ?array
     {
         return ['content' => $kind === 'pdf' ? "%PDF-1.4\n%prueba" : '<?xml version="1.0"?><x/>', 'mime' => $kind === 'pdf' ? 'application/pdf' : 'application/xml',

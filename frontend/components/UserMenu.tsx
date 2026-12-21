@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/components/I18nProvider";
 import { Icon } from "@/components/ui/Icon";
 
 export function UserMenu({ name, email, role, company, canSeeSupport, canSwitch, onLogout }: {
@@ -16,6 +17,7 @@ export function UserMenu({ name, email, role, company, canSeeSupport, canSwitch,
   canSwitch: boolean;
   onLogout: () => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
@@ -57,14 +59,14 @@ export function UserMenu({ name, email, role, company, canSeeSupport, canSwitch,
             </div>
           </div>
           <div className="p-2" onClick={() => setOpen(false)}>
-            <Link href="/cuenta" role="menuitem" className={item}><Icon name="user" size={17} className="text-muted" /> Mi cuenta y seguridad</Link>
-            <Link href="/cuenta#firma" role="menuitem" className={item}><Icon name="pen" size={17} className="text-muted" /> Mi firma</Link>
-            {canSeeSupport && <Link href="/soporte" role="menuitem" className={item}><Icon name="shield" size={17} className="text-muted" /> Accesos de soporte</Link>}
-            {canSwitch && <Link href="/select-company" role="menuitem" className={item}><Icon name="swap" size={17} className="text-muted" /> Cambiar de empresa</Link>}
+            <Link href="/cuenta" role="menuitem" className={item}><Icon name="user" size={17} className="text-muted" /> {t("nav.account_security")}</Link>
+            <Link href="/cuenta#firma" role="menuitem" className={item}><Icon name="pen" size={17} className="text-muted" /> {t("nav.my_signature")}</Link>
+            {canSeeSupport && <Link href="/soporte" role="menuitem" className={item}><Icon name="shield" size={17} className="text-muted" /> {t("nav.support_access")}</Link>}
+            {canSwitch && <Link href="/select-company" role="menuitem" className={item}><Icon name="swap" size={17} className="text-muted" /> {t("nav.switch_company")}</Link>}
           </div>
           <div className="border-t border-line p-2">
             <button type="button" role="menuitem" onClick={onLogout} className={`${item} font-semibold text-bad hover:bg-bad-soft`}>
-              <Icon name="logout" size={17} /> Cerrar sesión
+              <Icon name="logout" size={17} /> {t("common.logout")}
             </button>
           </div>
         </div>

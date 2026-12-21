@@ -522,7 +522,37 @@ try {
     check('P46 Reglas CORS para subida directa a B2 listas (PUT + Content-Type + ETag)',
         in_array('PUT', $cors[0]['AllowedMethods'] ?? [], true) && in_array('ETag', $cors[0]['ExposeHeaders'] ?? [], true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P47...).
+    // ------------------------------------------------ P49: Punto 1 (M-CAP) correo en contractor_workers y PDF firmado con vista previa.
+    $cwEmail = DB::connection('platform')->selectOne("select 1 as ok from information_schema.columns where table_schema = 'public' and table_name = 'contractor_workers' and column_name = 'email'");
+    check('P49 contractor_workers tiene columna email para avisos de certificados', (bool) $cwEmail);
+    check('P49 Ruta firmada de vista previa PDF de certificados registrada', ! empty($registered['GET api/v1/public/certificates/{company}/{id}/pdf']));
+
+    // ------------------------------------------------ P50: Puntos 2 y 3 (M-POL) comentarios del Comité SST con RLS y editor Word en plantillas.
+    $polRls = DB::connection('platform')->selectOne("select relrowsecurity as rls, relforcerowsecurity as f from pg_class where relname = 'policy_comments'");
+    check('P50 Tabla policy_comments existe con RLS forzado', (bool) ($polRls && $polRls->rls && $polRls->f));
+    $polPerm = DB::connection('platform')->selectOne("select 1 as ok from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id where r.code = 'committee_member' and p.code = 'pol.sst_policies.comment'");
+    check('P50 Comité SST tiene permiso pol.sst_policies.comment', (bool) $polPerm);
+    check('P50 Rutas de comentarios de Política SST registradas', ! empty($registered['GET api/v1/pol/policies/{id}/comments']) && ! empty($registered['POST api/v1/pol/policies/{id}/comments']));
+    check('P50 Plantilla de certificados (body_template) usa editor enriquecido', App\Core\Support\RichText::isRichField('body_template'));
+
+    // ------------------------------------------------ P51: Puntos 4, 5 y 6 (M-SUS) OSE/Nubefact en suscripciones con guías paso a paso.
+    $susOseRoutes = [
+        'POST api/v1/internal/billing/invoices/{invoice}/emit',
+        'POST api/v1/internal/billing/invoices/{invoice}/sync',
+        'POST api/v1/internal/billing/invoices/{invoice}/void',
+    ];
+    $missingOse = array_values(array_filter($susOseRoutes, fn ($r) => empty($registered[$r])));
+    check('P51 Rutas de emisión, consulta y anulación OSE en suscripciones registradas', $missingOse === [], implode(', ', $missingOse));
+    check('P51 Proveedor einvoice listo para activar con guía paso a paso', empty(App\Core\Support\Providers::META['einvoice']['pending']) && ! empty(App\Core\Support\Providers::META['einvoice']['setup_steps']));
+
+    // ------------------------------------------------ P52: Puntos 7 y 16 (Microsoft 365/Teams en demos + multi-idioma es-PE, es, en).
+    $msRow = DB::connection('platform')->selectOne("select code, mode from platform_providers where code = 'microsoft'");
+    check('P52 Proveedor microsoft existe en platform_providers con guía paso a paso', (bool) $msRow && ! empty(App\Core\Support\Providers::META['microsoft']['setup_steps']));
+    check('P52 Rutas OAuth de Microsoft 365 / Teams registradas', ! empty($registered['GET api/v1/internal/site/demos/hosts/{id}/microsoft/connect']) && ! empty($registered['GET api/v1/public/demo/microsoft/callback']));
+    $locs = array_keys(App\Modules\USR\Services\AccountSecurityService::LOCALES);
+    check('P52 Selector de idioma soporta es-PE, es y en', ! array_diff(['es-PE', 'es', 'en'], $locs), implode(',', $locs));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P53...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

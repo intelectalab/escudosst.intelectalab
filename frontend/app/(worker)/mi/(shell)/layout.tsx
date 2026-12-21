@@ -7,6 +7,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AppContext, type AppState } from "@/components/AppContext";
+import { useI18n } from "@/components/I18nProvider";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
 import { OfflinePinGate } from "@/components/OfflinePinGate";
@@ -15,6 +16,7 @@ import { HelpButton } from "@/components/HelpButton";
 import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
 import { WorkerContext } from "@/components/worker/WorkerContext";
 import { api, ApiError } from "@/lib/api";
+import { normalizeLocale, type I18nKey } from "@/lib/i18n";
 import { pendingCount } from "@/lib/offline";
 import { session } from "@/lib/session";
 import type { CompanyOption, ModuleItem, User } from "@/lib/types";
@@ -31,6 +33,7 @@ const WORKER_SCREENS: Record<string, string> = {
 export default function WorkerLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { setLocale, t } = useI18n();
   const [app, setApp] = useState<AppState | null>(null);
   const [home, setHome] = useState<WorkerHome | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +58,7 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
         const company = companies.data.find((c) => c.company_id === companyId);
         if (!company) return router.replace("/select-company");
         const [modules, h] = await Promise.all([api<{ data: ModuleItem[] }>("/me/modules", { withCompany: true }), workerApi<WorkerHome>("")]);
+        if (user.locale) setLocale(normalizeLocale(user.locale));
         setApp({ user, company, modules: modules.data, companiesCount: companies.data.length });
         setHome(h);
       })
@@ -76,13 +80,16 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
     return (
       <main className="mx-auto min-h-screen max-w-lg space-y-3 bg-bg p-4">
         <p role="alert" className="rounded-2xl border border-line bg-surface p-4 text-bad">{error}</p>
-        <button onClick={logout} className="h-12 w-full rounded-xl border border-line bg-surface font-semibold">Salir</button>
+        <button onClick={logout} className="h-12 w-full rounded-xl border border-line bg-surface font-semibold">{t("common.exit")}</button>
       </main>
     );
   }
-  if (!app || !home) return <main className="min-h-screen bg-bg p-4 text-muted">Cargando…</main>;
+  if (!app || !home) return <main className="min-h-screen bg-bg p-4 text-muted">{t("common.loading")}</main>;
 
   const isHome = pathname === "/mi";
+  const basePath = pathname.split("/").slice(0, 3).join("/");
+  const screenKey = `worker.screen.${basePath}` as I18nKey;
+  const screenLabel = WORKER_SCREENS[basePath] ? t(screenKey) : undefined;
   return (
     <AppContext.Provider value={app}>
       <WorkerContext.Provider value={{ home, reload }}>
@@ -90,7 +97,7 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
           <header className="sticky top-0 z-40 border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
             <div className="mx-auto flex h-16 max-w-lg items-center gap-2 px-4">
               {!isHome && (
-                <button onClick={() => (window.history.length > 1 ? router.back() : router.push("/mi"))} aria-label="Volver"
+                <button onClick={() => (window.history.length > 1 ? router.back() : router.push("/mi"))} aria-label={t("common.back")}
                   className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line hover:border-brand">
                   <Icon name="back" size={20} />
                 </button>
@@ -101,9 +108,9 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
               </div>
               {/* WEB-62 y WEB-32: novedades del producto y ayuda de la pantalla, como en la app de la empresa. */}
               <ProductUpdatesButton />
-              <HelpButton noSupport screenName={WORKER_SCREENS[pathname.split("/").slice(0, 3).join("/")]} />
+              <HelpButton noSupport screenName={screenLabel} />
               <button onClick={logout} className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-semibold hover:border-brand">
-                <Icon name="logout" size={18} /> Salir
+                <Icon name="logout" size={18} /> {t("common.exit")}
               </button>
             </div>
           </header>

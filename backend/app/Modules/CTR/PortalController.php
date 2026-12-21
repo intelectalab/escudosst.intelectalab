@@ -3,6 +3,7 @@
 namespace App\Modules\CTR;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FieldCipher;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
@@ -34,8 +35,36 @@ class PortalController extends Controller
         $workerReqs = ContractorStatus::requirements($c, 'worker');
         $company = ContractorStatus::checklist($companyReqs, $docs);
 
-        $workers = array_map(function ($w) use ($workerReqs, $docs) {
+        $certsByWorker = [];
+        foreach (DB::select(
+            "select tc.id, tc.contractor_worker_id, tc.certificate_code, tc.course_title, tc.issued_on, tc.expires_on, tc.hours, tc.status
+               from training_certificates tc
+               join contractor_workers cw on cw.id = tc.contractor_worker_id
+              where cw.contractor_id = ? and tc.deleted_at is null and tc.status in ('validated', 'expired', 'voided')
+              order by tc.issued_on desc, tc.created_at desc",
+            [$c->id]
+        ) as $cert) {
+            $certsByWorker[$cert->contractor_worker_id][] = [
+                'id' => $cert->id,
+                'certificate_code' => $cert->certificate_code,
+                'course_title' => $cert->course_title,
+                'issued_on' => $cert->issued_on,
+                'expires_on' => $cert->expires_on,
+                'hours' => $cert->hours === null ? null : (float) $cert->hours,
+                'status' => $cert->status,
+            ];
+        }
+
+        $workers = array_map(function ($w) use ($workerReqs, $docs, $certsByWorker) {
             $list = ContractorStatus::checklist($workerReqs, $docs, $w->id);
+            $email = $w->email;
+            if (is_string($email) && str_starts_with($email, FieldCipher::PREFIX)) {
+                try {
+                    $email = FieldCipher::decrypt($email);
+                } catch (\Throwable) {
+                    $email = null;
+                }
+            }
 
             return [
                 'id' => $w->id,
@@ -43,15 +72,17 @@ class PortalController extends Controller
                 'document_type' => $w->document_type,
                 'document_last4' => $w->document_last4,
                 'position_text' => $w->position_text,
+                'email' => $email ?: null,
                 'status' => $w->status,
                 'access_enabled' => (bool) $w->access_enabled,
                 // RN-CTR-05: de la salud solo si la aptitud está vigente, nunca el diagnóstico ni restricciones.
                 'fitness_valid' => in_array($w->emo_fitness, ['fit', 'fit_with_restrictions'], true) && (! $w->emo_valid_until || $w->emo_valid_until >= date('Y-m-d')),
                 'requirements' => $list,
                 'complete' => ContractorStatus::complete($list),
+                'certificates' => $certsByWorker[$w->id] ?? [],
             ];
         }, DB::select(
-            'select id, first_name, paternal_last_name, maternal_last_name, document_type, document_last4, position_text, status, access_enabled, emo_fitness, emo_valid_until
+            'select id, first_name, paternal_last_name, maternal_last_name, document_type, document_last4, position_text, email, status, access_enabled, emo_fitness, emo_valid_until
                from contractor_workers where contractor_id = ? and deleted_at is null order by paternal_last_name, first_name', [$c->id]));
 
         $accreditations = DB::select(
@@ -151,7 +182,7 @@ class PortalController extends Controller
     public function storeWorker(Request $request): JsonResponse
     {
         $c = ContractorStatus::requirePortalContractor();
-        $input = array_intersect_key($request->all(), array_flip(['document_type', 'document_number', 'first_name', 'paternal_last_name', 'maternal_last_name', 'position_text', 'phone_e164']));
+        $input = array_intersect_key($request->all(), array_flip(['document_type', 'document_number', 'first_name', 'paternal_last_name', 'maternal_last_name', 'position_text', 'phone_e164', 'email']));
         $input['contractor_id'] = $c->id;
         $input['status'] = 'active';
 

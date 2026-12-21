@@ -60,12 +60,12 @@ class RichText
     }
 
     /**
-     * Columnas de texto largo que se escriben con el editor: las *_html y textos de condiciones que el CRM también
-     * escribe con formato (política de reembolso de la venta de cursos).
+     * Columnas de texto largo que se escriben con el editor: las *_html, plantillas de certificados (body_template)
+     * y textos de condiciones (política de reembolso de la venta de cursos).
      */
     public static function isRichField(string $name): bool
     {
-        return str_ends_with($name, '_html') || in_array($name, ['refund_policy'], true);
+        return str_ends_with($name, '_html') || in_array($name, ['refund_policy', 'body_template'], true);
     }
 
     /**

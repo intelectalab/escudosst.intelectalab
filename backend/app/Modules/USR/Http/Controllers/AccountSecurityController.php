@@ -40,7 +40,7 @@ class AccountSecurityController extends Controller
 
     public function profile(Request $request): Response
     {
-        // SCR-USR-05: nombre e idioma. Solo hay interfaz en español (Perú) (docs/00 y docs/02 §7): es el único idioma aceptado.
+        // SCR-USR-05: nombre e idioma de la interfaz (es-PE, es, en; docs/02 §7).
         $d = $request->validate([
             'full_name' => ['required_without:locale', 'string', 'min:3', 'max:120'],
             'locale' => ['sometimes', 'string', 'in:'.implode(',', array_keys(\App\Modules\USR\Services\AccountSecurityService::LOCALES))],

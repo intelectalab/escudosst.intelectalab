@@ -46,7 +46,7 @@ type Data = {
   my_host_id?: string | null;
   meetings: Meeting[];
   pending: Pending[];
-  hosts: { google_ready: boolean; list: Host[]; blackouts: { id: string; host_id: string | null; starts_at: string; ends_at: string; reason: string | null }[]; team: { id: string; full_name: string; email: string }[] };
+  hosts: { google_ready: boolean; microsoft_ready?: boolean; list: Host[]; blackouts: { id: string; host_id: string | null; starts_at: string; ends_at: string; reason: string | null }[]; team: { id: string; full_name: string; email: string }[] };
   settings: Settings;
   providers: Record<string, string>;
   outcomes: Record<string, string>;
@@ -102,6 +102,11 @@ export default function AgendaPage() {
     const g = q.get("google");
     if (g) {
       setToast(g === "ok" ? { text: "Google Calendar conectado. Las demos confirmadas con Meet crearán su enlace solas.", tone: "ok" } : { text: g === "cancelado" ? "No se conectó: cancelaste el permiso en Google." : "No se pudo conectar con Google. Inténtalo de nuevo.", tone: "bad" });
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    const ms = q.get("microsoft");
+    if (ms) {
+      setToast(ms === "ok" ? { text: "Microsoft 365 / Teams conectado. Las demos confirmadas con Teams crearán su enlace solas.", tone: "ok" } : { text: ms === "cancelado" ? "No se conectó: cancelaste el permiso en Microsoft." : "No se pudo conectar con Microsoft 365. Inténtalo de nuevo.", tone: "bad" });
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -597,8 +602,11 @@ function MeetingModal({ m, data, owner, onClose, onDone, onError }: { m: Meeting
           {provider === "meet" && host?.calendar_provider === "google" && !m.meeting_url && (
             <p className="rounded-xl bg-ok-soft p-3 text-sm text-ok">Google Calendar está conectado: si dejas el enlace vacío, se crea solo el Meet y la invitación llega al visitante.</p>
           )}
+          {provider === "teams" && host?.calendar_provider === "microsoft" && !m.meeting_url && (
+            <p className="rounded-xl bg-ok-soft p-3 text-sm text-ok">Microsoft 365 / Teams está conectado: si dejas el enlace vacío, se crea solo el enlace de Teams y la invitación llega al visitante.</p>
+          )}
           {provider !== "phone" && (
-            <FormField label={provider === "meet" && host?.calendar_provider === "google" ? "Enlace de la reunión (opcional)" : "Enlace de la reunión"} hint="Crea la reunión en Google Meet o Teams y pega aquí el enlace.">
+            <FormField label={(provider === "meet" && host?.calendar_provider === "google") || (provider === "teams" && host?.calendar_provider === "microsoft") ? "Enlace de la reunión (opcional)" : "Enlace de la reunión"} hint="Crea la reunión en Google Meet o Teams y pega aquí el enlace.">
               <input className="input" placeholder="https://meet.google.com/…" value={url} onChange={(e) => setUrl(e.target.value)} autoFocus />
             </FormField>
           )}
@@ -831,7 +839,7 @@ function HostsTab({ data, owner, onEdit, onDone, onError }: { data: Data; owner:
                   )}
                 </ul>
                 {h.max_per_day ? <p className="mt-2 text-xs text-muted">Máximo {h.max_per_day} por día</p> : null}
-                <GoogleBox h={h} ready={data.hosts.google_ready} canManage={owner} onDone={onDone} onError={onError} />
+                <CalendarBox h={h} googleReady={data.hosts.google_ready} microsoftReady={!!data.hosts.microsoft_ready} canManage={owner} onDone={onDone} onError={onError} />
                 {owner && (
                   <Button size="sm" variant="ghost" icon="pen" className="mt-2" onClick={() => onEdit(h)}>
                     Editar
@@ -921,46 +929,65 @@ function HostsTab({ data, owner, onEdit, onDone, onError }: { data: Data; owner:
   );
 }
 
-function GoogleBox({ h, ready, canManage, onDone, onError }: { h: Host; ready: boolean; canManage: boolean; onDone: (t: string) => void; onError: (t: string) => void }) {
+function CalendarBox({
+  h,
+  googleReady,
+  microsoftReady,
+  canManage,
+  onDone,
+  onError,
+}: {
+  h: Host;
+  googleReady: boolean;
+  microsoftReady: boolean;
+  canManage: boolean;
+  onDone: (t: string) => void;
+  onError: (t: string) => void;
+}) {
   const me = usePlatformUser();
   const mine = canManage || h.user_id === me.id;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"google" | "microsoft" | null>(null);
 
-  async function connect() {
-    setBusy(true);
+  async function connect(provider: "google" | "microsoft") {
+    setBusy(provider);
     try {
-      const r = await api<{ data: { url: string } }>(`/internal/site/demos/hosts/${h.id}/google/connect`);
+      const r = await api<{ data: { url: string } }>(`/internal/site/demos/hosts/${h.id}/${provider}/connect`);
       window.location.href = r.data.url;
     } catch (e) {
       onError(errText(e));
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function disconnect() {
-    if (!window.confirm("¿Desconectar Google Calendar de este anfitrión? Las demos ya creadas siguen en su calendario.")) return;
+  async function disconnect(provider: "google" | "microsoft") {
+    const label = provider === "google" ? "Google Calendar" : "Microsoft 365 / Teams";
+    if (!window.confirm(`¿Desconectar ${label} de este anfitrión? Las demos ya creadas siguen en su calendario.`)) return;
     try {
-      await api(`/internal/site/demos/hosts/${h.id}/google`, { method: "DELETE" });
-      onDone("Google Calendar desconectado.");
+      await api(`/internal/site/demos/hosts/${h.id}/${provider}`, { method: "DELETE" });
+      onDone(`${label} desconectado.`);
     } catch (e) {
       onError(errText(e));
     }
   }
 
+  const connected = h.calendar_provider === "google" || h.calendar_provider === "microsoft";
+  const prov = h.calendar_provider === "microsoft" ? "microsoft" : "google";
+  const provName = prov === "microsoft" ? "Microsoft 365 / Teams" : "Google Calendar";
+
   return (
-    <div className={`mt-3 rounded-xl border p-3 text-xs ${h.calendar_provider === "google" ? (h.calendar_error ? "border-bad/30 bg-bad-soft" : "border-ok/30 bg-ok-soft") : "border-line bg-bg"}`}>
-      {h.calendar_provider === "google" ? (
+    <div className={`mt-3 rounded-xl border p-3 text-xs ${connected ? (h.calendar_error ? "border-bad/30 bg-bad-soft" : "border-ok/30 bg-ok-soft") : "border-line bg-bg"}`}>
+      {connected ? (
         <>
-          <p className="font-semibold">Google Calendar conectado{h.calendar_account ? ` · ${h.calendar_account}` : ""}</p>
+          <p className="font-semibold">{provName} conectado{h.calendar_account ? ` · ${h.calendar_account}` : ""}</p>
           {h.calendar_error && <p className="mt-1 text-bad">{h.calendar_error}</p>}
           {mine && (
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {h.calendar_error && (
-                <Button size="sm" variant="soft" onClick={connect} loading={busy}>
+                <Button size="sm" variant="soft" onClick={() => connect(prov)} loading={busy === prov}>
                   Volver a conectar
                 </Button>
               )}
-              <Button size="sm" variant="ghost" onClick={disconnect}>
+              <Button size="sm" variant="ghost" onClick={() => disconnect(prov)}>
                 Desconectar
               </Button>
             </div>
@@ -968,15 +995,24 @@ function GoogleBox({ h, ready, canManage, onDone, onError }: { h: Host; ready: b
         </>
       ) : (
         <>
-          <p className="text-muted">Google Calendar: sin conectar. Las demos se ven aquí y llegan por correo.</p>
-          {mine &&
-            (ready ? (
-              <Button size="sm" variant="soft" icon="clock" className="mt-2" onClick={connect} loading={busy}>
-                Conectar Google Calendar
-              </Button>
-            ) : (
-              <p className="mt-1 text-amber-ink">Para conectarlo, primero hay que cargar las credenciales de Google en el servidor.</p>
-            ))}
+          <p className="text-muted">Calendario externo: sin conectar. Las demos se ven aquí y llegan por correo.</p>
+          {mine && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {googleReady && (
+                <Button size="sm" variant="soft" icon="clock" onClick={() => connect("google")} loading={busy === "google"}>
+                  Conectar Google Calendar
+                </Button>
+              )}
+              {microsoftReady && (
+                <Button size="sm" variant="soft" icon="clock" onClick={() => connect("microsoft")} loading={busy === "microsoft"}>
+                  Conectar Microsoft 365 / Teams
+                </Button>
+              )}
+              {!googleReady && !microsoftReady && (
+                <p className="text-amber-ink">Para conectar Google Calendar o Microsoft 365 / Teams, actívalos primero en Panel › Proveedores y claves.</p>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

@@ -36,13 +36,18 @@ class CertificatesController extends Controller
         // y con al menos min_attendance_pct de las horas de la sesión.
         $pct = (float) LegalParams::number('min_attendance_pct', 80);
         $rows = DB::select(
-            "select w.id as worker_id, w.full_name, w.document_last4, a.hours, a.signature_id, a.check_in_method,
+            "select a.worker_id, a.contractor_worker_id,
+                    coalesce(w.full_name, concat_ws(' ', cw.first_name, cw.paternal_last_name, cw.maternal_last_name)) as full_name,
+                    coalesce(w.document_last4, cw.document_last4) as document_last4,
+                    a.hours, a.signature_id, a.check_in_method,
                     extract(epoch from (s.ends_at - s.starts_at)) / 3600 as session_hours
                from training_attendances a
                join training_sessions s on s.id = a.session_id and s.status in ('held') and s.deleted_at is null
-               join workers w on w.id = a.worker_id
+               left join workers w on w.id = a.worker_id
+               left join contractor_workers cw on cw.id = a.contractor_worker_id
               where s.training_id = ? and a.attended and a.deleted_at is null
-              order by w.full_name",
+                and (w.id is not null or cw.id is not null)
+              order by full_name",
             [$training]
         );
         if ($rows === []) {
@@ -51,7 +56,16 @@ class CertificatesController extends Controller
         $people = [];
         $skipped = [];
         foreach ($rows as $r) {
-            $p = $people[$r->worker_id] ??= (object) ['worker_id' => $r->worker_id, 'full_name' => $r->full_name, 'document_last4' => $r->document_last4, 'hours' => 0.0, 'valid' => 0, 'why' => null];
+            $key = $r->worker_id ? 'w:'.$r->worker_id : 'cw:'.$r->contractor_worker_id;
+            $p = $people[$key] ??= (object) [
+                'worker_id' => $r->worker_id,
+                'contractor_worker_id' => $r->contractor_worker_id,
+                'full_name' => $r->full_name,
+                'document_last4' => $r->document_last4,
+                'hours' => 0.0,
+                'valid' => 0,
+                'why' => null,
+            ];
             $sessionHours = max(0.0, (float) $r->session_hours);
             $signed = $t->modality !== 'in_person' || $r->signature_id || in_array($r->check_in_method, ['qr', 'list', 'virtual'], true);
             $hours = $r->hours !== null ? (float) $r->hours : $sessionHours;
@@ -63,15 +77,17 @@ class CertificatesController extends Controller
                 $p->why = ! $signed ? 'asistencia sin firma' : 'asistió menos del '.rtrim(rtrim(number_format($pct, 1, '.', ''), '0'), '.').' % de la sesión';
             }
         }
-        foreach ($people as $id => $p) {
+        foreach ($people as $key => $p) {
             if ($p->valid === 0) {
                 $skipped[] = "{$p->full_name} ({$p->why})";
-                unset($people[$id]);
+                unset($people[$key]);
 
                 continue;
             }
+            $col = $p->worker_id ? 'worker_id' : 'contractor_worker_id';
+            $pid = $p->worker_id ?: $p->contractor_worker_id;
             $e = DB::selectOne("select max(score) as score, bool_or(passed) as passed from training_evaluations
-                                 where training_id = ? and worker_id = ? and evaluation_type = 'post' and deleted_at is null", [$training, $id]);
+                                 where training_id = ? and {$col} = ? and evaluation_type = 'post' and deleted_at is null", [$training, $pid]);
             $p->score = $e?->score;
             $p->passed = $e?->passed;
         }
@@ -89,9 +105,11 @@ class CertificatesController extends Controller
 
                 continue;
             }
+            $col = $p->worker_id ? 'worker_id' : 'contractor_worker_id';
+            $pid = $p->worker_id ?: $p->contractor_worker_id;
             // Solo se omite a quien ya tiene un certificado vigente: si venció, la nueva sesión lo vuelve a certificar.
-            if (DB::selectOne("select 1 as ok from training_certificates where training_id = ? and worker_id = ? and deleted_at is null
-                                 and status in ('validated', 'pending_validation') and (expires_on is null or expires_on >= ?)", [$training, $p->worker_id, $today])) {
+            if (DB::selectOne("select 1 as ok from training_certificates where training_id = ? and {$col} = ? and deleted_at is null
+                                 and status in ('validated', 'pending_validation') and (expires_on is null or expires_on >= ?)", [$training, $pid, $today])) {
                 $skipped[] = "{$p->full_name} (ya tiene un certificado vigente)";
 
                 continue;
@@ -102,11 +120,11 @@ class CertificatesController extends Controller
             } while (DB::selectOne('select 1 as ok from training_certificates where certificate_code = ?', [$code]));
             $hours = (float) $p->hours > 0 ? (float) $p->hours : round(((int) $t->duration_minutes) / 60, 2);
             $cid = DB::selectOne(
-                "insert into training_certificates (company_id, training_id, worker_id, certificate_code, verification_code, holder_name, holder_document_masked,
+                "insert into training_certificates (company_id, training_id, worker_id, contractor_worker_id, certificate_code, verification_code, holder_name, holder_document_masked,
                     course_title, issued_on, expires_on, hours, score, public_verification_enabled, status, certificate_template_id, validated_by, validated_at, created_by, updated_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, case when ?::int is null then null else (?::date + make_interval(months => ?::int))::date end, ?, ?, ?, ?, ?,
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, case when ?::int is null then null else (?::date + make_interval(months => ?::int))::date end, ?, ?, ?, ?, ?,
                          case when ? = 'validated' then ?::uuid end, case when ? = 'validated' then now() end, ?, ?) returning id",
-                [$t->company_id, $training, $p->worker_id, $code, null, $p->full_name, $p->document_last4 ? '****'.$p->document_last4 : null,
+                [$t->company_id, $training, $p->worker_id, $p->contractor_worker_id, $code, null, $p->full_name, $p->document_last4 ? '****'.$p->document_last4 : null,
                     $t->title, $today, $t->certificate_validity_months, $today, $t->certificate_validity_months, $hours, $p->score,
                     // RN-CAP-12: verificable en la página pública solo si la empresa y el tema lo permiten.
                     (LegalParams::flag('certificate_public_verification', false) && ($t->public_verification_enabled ?? false)) ? 'true' : 'false', $status, $tpl?->id,

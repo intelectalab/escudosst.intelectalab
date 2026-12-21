@@ -8,11 +8,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { AppBrand } from "@/components/AppBrand";
+import { useI18n } from "@/components/I18nProvider";
 import { CodeInput } from "@/components/mfa/CodeInput";
 import { QrCode } from "@/components/mfa/QrCode";
 import { RecoveryCodes } from "@/components/mfa/RecoveryCodes";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
+import { LOCALE_OPTIONS, type Locale } from "@/lib/i18n";
 import { session } from "@/lib/session";
 import type { LoginResponse, MfaSetup, SessionResponse } from "@/lib/types";
 
@@ -20,6 +22,7 @@ type Step = "password" | "setup" | "verify" | "codes";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { locale, setLocale, t } = useI18n();
   const [step, setStep] = useState<Step>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -163,15 +166,15 @@ export default function LoginPage() {
           <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/10 blur-2xl" aria-hidden="true" />
           <div className="relative space-y-2">
             <AppBrand light />
-            <p className="text-sm text-white/70">Gestión de seguridad y salud en el trabajo para empresas peruanas</p>
+            <p className="text-sm text-white/70">{t("login.hero_sub")}</p>
           </div>
           <div className="relative space-y-6">
-            <h1 className="font-display text-[2rem] font-semibold leading-tight">Seguridad y salud en el trabajo, en orden y a la mano.</h1>
+            <h1 className="font-display text-[2rem] font-semibold leading-tight">{t("login.hero_title")}</h1>
             <ul className="space-y-3">
               {[
-                ["shield", "Riesgos e IPERC", "Matrices por puesto, mapas de riesgo y controles."],
-                ["clipboard", "Inspecciones y capacitaciones", "En campo, con o sin señal, y con firma del trabajador."],
-                ["file", "Expediente SUNAFIL", "Listo en minutos, con enlace temporal para el inspector."],
+                ["shield", t("login.hero_1_title"), t("login.hero_1_text")],
+                ["clipboard", t("login.hero_2_title"), t("login.hero_2_text")],
+                ["file", t("login.hero_3_title"), t("login.hero_3_text")],
               ].map(([icon, title, text], i) => (
                 <li key={title} className="login-item flex items-start gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm" style={{ animationDelay: `${0.15 + i * 0.1}s` }}>
                   <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Icon name={icon as "shield"} size={18} /></span>
@@ -180,15 +183,30 @@ export default function LoginPage() {
               ))}
             </ul>
           </div>
-          <p className="relative flex items-center gap-2 text-xs text-white/60"><Icon name="lock" size={14} /> Ley N.° 29783 y su reglamento</p>
+          <p className="relative flex items-center gap-2 text-xs text-white/60"><Icon name="lock" size={14} /> {t("login.hero_law")}</p>
         </section>
 
         <section className="relative flex flex-col justify-center px-6 py-8 sm:px-10 sm:py-10">
-        <div className="mb-6 lg:hidden"><AppBrand /></div>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="lg:hidden"><AppBrand /></div>
+          <div className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line bg-bg p-0.5 text-xs" role="group" aria-label={t("common.language")}>
+            {LOCALE_OPTIONS.map(([code, label]) => (
+              <button
+                key={code}
+                type="button"
+                title={label}
+                onClick={() => setLocale(code as Locale)}
+                className={`rounded-md px-2 py-1 font-semibold transition ${locale === code ? "bg-brand text-white" : "text-muted hover:text-fg"}`}
+              >
+                {code === "es-PE" ? "ES-PE" : code.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="relative w-full space-y-5">
           {expired && !error && step === "password" && (
             <div role="status" className="rounded-lg bg-amber-soft px-4 py-3 text-sm text-amber-ink">
-              Tu sesión se cerró por seguridad (inactividad o tiempo máximo). Vuelve a ingresar.
+              {t("login.expired")}
             </div>
           )}
           {error && (
@@ -200,32 +218,32 @@ export default function LoginPage() {
           {step === "password" && (
             <form onSubmit={onPassword} noValidate className="space-y-5">
               <div>
-                <h2 className="font-display text-2xl font-semibold">Iniciar sesión</h2>
-                <p className="mt-1 text-muted">Ingresa con tu correo de trabajo o tu DNI.</p>
+                <h2 className="font-display text-2xl font-semibold">{t("login.title")}</h2>
+                <p className="mt-1 text-muted">{t("login.subtitle")}</p>
               </div>
-              <Field label="Correo o DNI" error={fieldErrors.email?.[0]}>
+              <Field label={t("login.identifier")} error={fieldErrors.email?.[0]}>
                 <span className="relative block">
                   <Icon name="mail" size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value.trim())} className="input pl-10" placeholder="nombre@empresa.com o 12345678" required />
+                  <input type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value.trim())} className="input pl-10" placeholder={t("login.identifier_placeholder")} required />
                 </span>
               </Field>
-              <Field label="Contraseña" error={fieldErrors.password?.[0]}>
+              <Field label={t("login.password")} error={fieldErrors.password?.[0]}>
                 <span className="relative block">
                   <Icon name="lock" size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
                   <input type={showPass ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="input pl-10 pr-11" required />
-                  <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-bg hover:text-fg" aria-label={showPass ? "Ocultar contraseña" : "Mostrar contraseña"}>
+                  <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-bg hover:text-fg" aria-label={showPass ? t("login.hide_password") : t("login.show_password")}>
                     <Icon name="eye" size={17} />
                   </button>
                 </span>
               </Field>
               <p className="-mt-2 text-right text-sm">
                 <Link href="/recuperar" className="font-semibold text-brand hover:underline">
-                  ¿Olvidaste tu contraseña?
+                  {t("login.forgot")}
                 </Link>
               </p>
-              <Submit loading={loading} label="Ingresar" busy="Ingresando…" />
+              <Submit loading={loading} label={t("login.submit")} busy={t("login.submitting")} />
               <p className="text-center text-sm text-muted">
-                ¿Eres trabajador? <Link href="/mi/ingresar" className="font-semibold text-brand hover:underline">Ingresa con tu DNI y PIN</Link>
+                {t("login.worker_prompt")} <Link href="/mi/ingresar" className="font-semibold text-brand hover:underline">{t("login.worker_link")}</Link>
               </p>
             </form>
           )}
@@ -323,12 +341,12 @@ export default function LoginPage() {
         </div>
         <div className="relative mt-6 space-y-2 text-center text-sm">
           <Link href="/" className="inline-flex items-center gap-1 text-muted hover:text-brand">
-            <span aria-hidden="true">←</span> Volver al portal
+            <span aria-hidden="true">←</span> {t("login.back_portal")}
           </Link>
           {/* RN-WEB-20: el Libro de Reclamaciones también se enlaza desde el inicio de sesión. */}
           <p className="text-xs">
             <Link href="/libro-de-reclamaciones" className="inline-flex items-center gap-1 text-muted hover:text-brand">
-              <Icon name="file" size={13} /> Libro de Reclamaciones
+              <Icon name="file" size={13} /> {t("login.complaints")}
             </Link>
           </p>
         </div>

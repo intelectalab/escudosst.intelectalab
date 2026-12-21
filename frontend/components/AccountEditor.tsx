@@ -3,33 +3,40 @@
 // «Mi cuenta» › tus datos: nombre, correo (con confirmación al correo nuevo), contraseña (pide la actual) e idioma (SCR-USR-05).
 // Sirve igual para el equipo de la plataforma y para los usuarios de las empresas.
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { PASSWORD_RULES, PasswordRules } from "@/components/auth/AuthCard";
+import { useI18n } from "@/components/I18nProvider";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
+import { LOCALE_OPTIONS, normalizeLocale } from "@/lib/i18n";
 
 type Mode = "idle" | "name" | "email" | "password";
 
-/** Idiomas de la interfaz: hoy solo existe español (Perú) (docs/00 y docs/02 §7). */
-const LOCALES: [string, string][] = [["es-PE", "Español (Perú)"]];
-
 export function AccountEditor({ name, email, roleLabel, roleValue, platform, locale = "es-PE" }: { name: string; email: string; roleLabel: string; roleValue: string; platform: boolean; locale?: string }) {
+  const { locale: activeLocale, setLocale, t } = useI18n();
   const [mode, setMode] = useState<Mode>("idle");
   const [notice, setNotice] = useState<string | null>(null);
-  const [lang, setLang] = useState(locale);
+  const [lang, setLang] = useState(() => normalizeLocale(locale || activeLocale));
   const [langError, setLangError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLang(normalizeLocale(activeLocale));
+  }, [activeLocale]);
 
   async function saveLang(v: string) {
     const prev = lang;
-    setLang(v);
+    const next = normalizeLocale(v);
+    setLang(next);
+    setLocale(next);
     setLangError(null);
     try {
-      await api("/me/profile", { method: "PATCH", body: { locale: v } });
+      await api("/me/profile", { method: "PATCH", body: { locale: next } });
     } catch (x) {
       setLang(prev);
-      setLangError(x instanceof ApiError ? (x.errors?.locale?.[0] ?? x.message) : "No se pudo guardar.");
+      setLocale(prev);
+      setLangError(x instanceof ApiError ? (x.errors?.locale?.[0] ?? x.message) : t("common.save_error"));
     }
   }
 
@@ -44,7 +51,7 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
       </span>
       {edit && (
         <button type="button" onClick={() => (setMode(edit), setNotice(null))} className="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-brand hover:bg-brand-soft">
-          {action ?? "Cambiar"}
+          {action ?? t("common.change")}
         </button>
       )}
     </div>
@@ -56,7 +63,7 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
       {mode === "name" ? (
         <NameForm initial={name} onDone={() => window.location.reload()} onCancel={() => setMode("idle")} />
       ) : (
-        row("user", "Nombre", name, "name", "Editar")
+        row("user", t("account.name"), name, "name", t("common.edit"))
       )}
       {mode === "email" ? (
         <EmailForm
@@ -68,7 +75,7 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
           onCancel={() => setMode("idle")}
         />
       ) : (
-        row("mail", "Correo para ingresar", email, "email")
+        row("mail", t("account.email"), email, "email")
       )}
       {mode === "password" ? (
         <PasswordForm
@@ -79,17 +86,18 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
           onCancel={() => setMode("idle")}
         />
       ) : (
-        row("lock", "Contraseña", "••••••••••", "password")
+        row("lock", t("account.password"), "••••••••••", "password")
       )}
       <div className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-bg text-muted">
           <Icon name="globe" size={16} />
         </span>
         <label className="min-w-0 flex-1">
-          <span className="block text-xs text-muted">Idioma</span>
-          <select className="input mt-1 !py-2 text-sm" value={lang} onChange={(e) => void saveLang(e.target.value)}>
-            {LOCALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          <span className="block text-xs text-muted">{t("common.language")}</span>
+          <select className="input mt-1 !py-2 text-sm" value={lang} onChange={(e) => void saveLang(e.target.value)} aria-label={t("common.language")}>
+            {LOCALE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          <span className="mt-1 block text-xs text-muted">{t("account.language_hint")}</span>
           {langError && <span className="mt-1 block text-xs text-bad">{langError}</span>}
         </label>
       </div>

@@ -3,8 +3,10 @@
 namespace App\Modules\NOT;
 
 use App\Core\Contracts\MailChannel;
+use App\Core\Support\FieldCipher;
 use App\Modules\AUL\LearnerMail;
 use App\Modules\CAP\CertificateCode;
+use App\Modules\CTR\ContractorStatus;
 use App\Modules\FIR\SignatureService;
 use App\Modules\IPC\Services\IpercReview;
 use App\Modules\PET\PetStepsController;
@@ -12,6 +14,7 @@ use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
 use App\Modules\TRB\WorkerRequirements;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Avisos inmediatos (§10 de las fichas) que nacen al guardar un registro desde las pantallas: se llaman después
@@ -246,24 +249,36 @@ final class FichaEvents
         return true;
     }
 
-    /** M-CAP §10: certificado validado → titular; anulado → titular y Jefe SST. */
+    /** M-CAP §10: certificado validado → titular (y contratista si aplica); anulado → titular, contratista y Jefe SST. */
     public static function certificate(string $id, ?string $to, ?string $from): bool
     {
         if (! in_array($to, ['validated', 'voided'], true) || $to === $from) {
             return false;
         }
-        $c = DB::selectOne('select c.id, c.company_id, c.worker_id, c.course_title, c.certificate_code, c.void_reason,
-                                   x.user_id as learner_user, case when x.anonymized_at is null then x.email end as learner_email, x.first_name as learner_name
-                              from training_certificates c left join external_learners x on x.id = c.external_learner_id and x.deleted_at is null where c.id = ?', [$id]);
+        $c = DB::selectOne('select c.id, c.company_id, c.worker_id, c.contractor_worker_id, c.course_title, c.certificate_code, c.void_reason, c.holder_name,
+                                   x.user_id as learner_user, case when x.anonymized_at is null then x.email end as learner_email, x.first_name as learner_name,
+                                   cw.contractor_id, cw.first_name as cw_first_name, cw.email as cw_email,
+                                   ct.legal_name as contractor_name, ct.contact_name as contractor_contact_name, ct.contact_email as contractor_contact_email
+                              from training_certificates c
+                              left join external_learners x on x.id = c.external_learner_id and x.deleted_at is null
+                              left join contractor_workers cw on cw.id = c.contractor_worker_id and cw.deleted_at is null
+                              left join contractors ct on ct.id = cw.contractor_id and ct.deleted_at is null
+                             where c.id = ?', [$id]);
+        if (! $c) {
+            return false;
+        }
+        $verifyUrl = rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id;
+        $pdfUrl = URL::temporarySignedRoute('public.certificate.pdf', now()->addDays(30), ['company' => $c->company_id, 'id' => $c->id]);
         if ($to === 'validated') {
             Notify::workers([$c->worker_id], 'cap.certificate_valid', 'CAP', $id, 'Certificado listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido.",
                 '/mi/capacitaciones', 'normal', 'cap.certificate_valid:'.$id);
-            self::externalHolder($c, 'Tu certificado está listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido. Puedes verificarlo en "
-                .rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id.'.', 'cap.certificate_valid');
+            self::externalHolder($c, 'Tu certificado está listo', "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido. Puedes ver o descargar el PDF en {$pdfUrl} y verificarlo en {$verifyUrl}.", 'cap.certificate_valid');
+            self::contractorHolder($c, 'validated', $pdfUrl, $verifyUrl);
         } else {
             $body = "Se anuló el certificado {$c->certificate_code} de «{$c->course_title}».";
             Notify::workers([$c->worker_id], 'cap.certificate_voided', 'CAP', $id, 'Certificado anulado', $body, '/mi/capacitaciones', 'normal', 'cap.certificate_voided:'.$id);
             self::externalHolder($c, 'Certificado anulado', $body, 'cap.certificate_voided');
+            self::contractorHolder($c, 'voided', $pdfUrl, $verifyUrl);
             Notify::users(Notify::roles(['sst_manager']), 'cap.certificate_voided', 'CAP', $id, 'Certificado anulado', $body.($c->void_reason ? " Motivo: {$c->void_reason}" : ''),
                 '/m/cap?t=training_certificates&open='.$id, 'normal', 'cap.certificate_voided:'.$id);
         }
@@ -273,7 +288,6 @@ final class FichaEvents
 
     /**
      * M-CAP §10: el titular que es participante externo también recibe el aviso: en la app si tiene cuenta, si no por correo.
-     * El trabajador de contratista no tiene cuenta ni correo en el sistema, así que no se le puede avisar.
      */
     private static function externalHolder(object $c, string $title, string $body, string $event): void
     {
@@ -287,6 +301,76 @@ final class FichaEvents
                 report($e);
             }
         }
+    }
+
+    /**
+     * M-CAP §10: si el titular es trabajador de contratista, avisa a ambos:
+     * 1) al trabajador por correo (si tiene correo registrado, con enlace directo a la vista previa PDF), y
+     * 2) al administrador de su contratista (aviso en la app en el portal del contratista y correo al contacto).
+     */
+    private static function contractorHolder(object $c, string $to, string $pdfUrl, string $verifyUrl): void
+    {
+        if (! $c->contractor_worker_id || ! $c->contractor_id) {
+            return;
+        }
+        $from = DB::selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$c->company_id])?->n ?? 'EscudoSST';
+        $event = $to === 'validated' ? 'cap.certificate_valid' : 'cap.certificate_voided';
+        $workerEmail = self::decryptOptional($c->cw_email);
+        $contractorEmail = self::decryptOptional($c->contractor_contact_email);
+        $holder = $c->holder_name ?: ($c->cw_first_name ?: 'el trabajador');
+
+        if ($to === 'validated') {
+            $workerTitle = 'Tu certificado está listo';
+            $workerBody = "Tu certificado de «{$c->course_title}» ({$c->certificate_code}) ya es válido. Puedes ver y descargar el PDF en {$pdfUrl} o verificarlo en {$verifyUrl}.";
+            $adminTitle = 'Certificado listo para tu trabajador';
+            $adminBody = "El certificado de «{$c->course_title}» ({$c->certificate_code}) para {$holder} ya está validado. Vista previa PDF: {$pdfUrl}";
+            $adminAppBody = "El certificado {$c->certificate_code} de «{$c->course_title}» para {$holder} ya está disponible en tu portal.";
+        } else {
+            $reason = $c->void_reason ? " Motivo: {$c->void_reason}" : '';
+            $workerTitle = 'Certificado anulado';
+            $workerBody = "Se anuló el certificado {$c->certificate_code} de «{$c->course_title}».{$reason}";
+            $adminTitle = 'Certificado de trabajador anulado';
+            $adminBody = "Se anuló el certificado {$c->certificate_code} de «{$c->course_title}» correspondiente a {$holder}.{$reason}";
+            $adminAppBody = $adminBody;
+        }
+
+        if ($workerEmail && filter_var($workerEmail, FILTER_VALIDATE_EMAIL)) {
+            try {
+                app(MailChannel::class)->send($workerEmail, new LearnerMail($c->cw_first_name ?: 'Hola', $from, $workerTitle, $workerBody));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        $admins = ContractorStatus::adminUsers($c->contractor_id);
+        if ($admins) {
+            Notify::users($admins, $event, 'CAP', $c->id, $adminTitle, $adminAppBody, '/m/ctr', 'normal', $event.':ctr:'.$c->id, (string) $c->company_id, true);
+        }
+
+        if ($contractorEmail && filter_var($contractorEmail, FILTER_VALIDATE_EMAIL) && strcasecmp($contractorEmail, (string) $workerEmail) !== 0) {
+            try {
+                $contactName = $c->contractor_contact_name ?: ($c->contractor_name ?: 'Administrador');
+                app(MailChannel::class)->send($contractorEmail, new LearnerMail($contactName, $from, $adminTitle, $adminBody));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+    }
+
+    private static function decryptOptional(?string $value): ?string
+    {
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+        if (str_starts_with($value, FieldCipher::PREFIX)) {
+            try {
+                return FieldCipher::decrypt($value);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return trim($value);
     }
 
     /** M-CAP §10: evaluación desaprobada → participante y capacitador. */

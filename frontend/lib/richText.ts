@@ -3,7 +3,7 @@
 // pintar en el navegador (por si llega HTML viejo o por otra vía) y se convierten los textos simples de antes.
 
 /** Columnas de texto largo que se escriben con el editor (gemelo de RichText::isRichField en el servidor). */
-export const isRichField = (name: string): boolean => name.endsWith("_html") || ["refund_policy"].includes(name);
+export const isRichField = (name: string): boolean => name.endsWith("_html") || ["refund_policy", "body_template"].includes(name);
 
 /** ¿Es HTML (del editor o de los módulos que ya lo guardaban)? Si no, es texto simple de antes. */
 export const isHtml = (v: string | null | undefined): boolean =>
