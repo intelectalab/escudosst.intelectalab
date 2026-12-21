@@ -411,6 +411,10 @@ case "${1:-}" in
     # docs/09 §1: aplica (o muestra con --dry-run) las reglas CORS de subida directa en el bucket S3/Backblaze B2.
     "${DC[@]}" exec -T -u www-data api php artisan escudo:b2-cors "${@:2}"
     ;;
+  hardening-check)
+    # docs/15 §2.1: comprueba en solo lectura UFW, fail2ban, actualizaciones, SSH, sysctl y LUKS.
+    bash "$ROOT/deploy/harden-vps.sh" --check
+    ;;
   domain)
     publish_domain "${2:?Indica el dominio, por ejemplo: ./deploy/escudo.sh domain sst.miconsultora.pe}"
     ;;

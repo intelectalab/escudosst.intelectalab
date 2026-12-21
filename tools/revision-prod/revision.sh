@@ -101,6 +101,13 @@ echo "== Paso 44 · servicio de PDF aislado (docs/01 §1.4)"
 \$DC exec -T pdf curl -s -m 8 -o /dev/null https://www.google.com </dev/null 2>/dev/null && echo "FALLA P44 El servicio pdf tiene salida a internet" || echo "OK    P44 El servicio pdf no tiene salida a internet"
 [ "\$(\$DC exec -T -u www-data api php -r 'echo getenv("PDF_DRIVER");' </dev/null 2>/dev/null)" = "gotenberg" ] && echo "OK    P44 Los PDF salen del servicio aislado (PDF_DRIVER=gotenberg)" || echo "FALLA P44 La API no usa el servicio aislado (PDF_DRIVER)"
 echo
+echo "== Paso 47 · endurecimiento base del servidor (docs/15 §2.1)"
+if [ -f deploy/harden-vps.sh ]; then
+  bash deploy/harden-vps.sh --check </dev/null 2>&1 | sed -E 's/^  OK     /OK    P47 /; s/^  FALLA  /FALLA P47 /'
+else
+  echo "FALLA P47 Falta deploy/harden-vps.sh"
+fi
+echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
 for u in / /login /planes; do

@@ -113,6 +113,16 @@ núcleo; la web como `node`; nginx como su usuario (101) y con el sistema de arc
 Redis como sus usuarios. Todos con `no-new-privileges`. Para revisarlo:
 `docker top escudo-prod-api-1 -eo pid,uid,args` (la columna UID no debe tener 0).
 
+## Endurecimiento del servidor (VPS)
+
+El procedimiento completo de firewall (`ufw`), `fail2ban`, SSH solo con llave y segundo factor (MFA), actualizaciones
+automáticas de seguridad y cifrado de volumen con LUKS + desbloqueo remoto está en [`deploy/ENDURECIMIENTO-VPS.md`](ENDURECIMIENTO-VPS.md).
+Para comprobar el estado del servidor en solo lectura sin cambiar nada:
+
+```bash
+./deploy/escudo.sh hardening-check
+```
+
 ## Prueba de restauración
 
 `./deploy/escudo.sh restore-test` (o `./deploy/escudo.sh restore-test --target=main`) toma la última copia buena,
