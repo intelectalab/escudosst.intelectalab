@@ -86,13 +86,13 @@ async function saveAnswers(d: Data, ids: string[]): Promise<Record<string, strin
 }
 
 /** SCR-LBA-02: archivo de evidencia del ítem (se sube y se guarda en el ítem al elegirlo). */
-function EvidenceFile({ itemId, name, onDone }: { itemId: string; name?: string; onDone: (name: string) => void }) {
+function EvidenceFile({ itemId, name, required, onDone }: { itemId: string; name?: string; required?: boolean; onDone: (name: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-      <label className="cursor-pointer rounded-lg border border-line px-2 py-1 font-semibold text-brand hover:border-brand">
-        {busy ? "Subiendo…" : name ? "Cambiar archivo de evidencia" : "Adjuntar archivo de evidencia"}
+      <label className={`cursor-pointer rounded-lg border px-2 py-1 font-semibold ${required && !name ? "border-bad text-bad hover:bg-bad-soft/40" : "border-line text-brand hover:border-brand"}`}>
+        {busy ? "Subiendo…" : name ? "Cambiar archivo de evidencia" : required ? "Adjuntar archivo de evidencia (obligatorio)" : "Adjuntar archivo de evidencia"}
         <input
           type="file"
           className="sr-only"
@@ -173,8 +173,10 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
         const its = d.items.filter((i) => i.line === line);
         return {
           title: `${idx + 1}. ${name}`,
-          hint: `${its.length} ítem(s). Elige una respuesta por ítem; si no aplica, explica por qué.`,
+          hint: `${its.length} ítem(s). Elige una respuesta por ítem: «Cumple» exige adjuntar archivo de evidencia; «No aplica» exige explicar el motivo.`,
           validate: (x) => {
+            const noFile = its.find((i) => x.answers[i.id]?.result === "compliant" && !x.answers[i.id]?.file);
+            if (noFile) return `Adjunta el archivo de evidencia para el ítem marcado «Cumple»: «${noFile.question.slice(0, 80)}».`;
             const bad = its.find((i) => x.answers[i.id]?.result === "not_applicable" && !x.answers[i.id]?.notes?.trim());
             return bad ? `Explica por qué no aplica: «${bad.question.slice(0, 80)}».` : null;
           },
@@ -210,7 +212,7 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
                       onChange={(e) => put({ notes: e.target.value })}
                       aria-label="Nota de evidencia"
                     />
-                    <EvidenceFile itemId={i.id} name={a.file} onDone={(file) => put({ file })} />
+                    <EvidenceFile itemId={i.id} name={a.file} required={a.result === "compliant"} onDone={(file) => put({ file })} />
                   </li>
                 );
               })}
