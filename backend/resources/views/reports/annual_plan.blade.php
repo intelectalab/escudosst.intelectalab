@@ -22,6 +22,9 @@
 </style>
 </head>
 <body>
+  @if(! empty($pdfBrand['logo']))
+    <div style="margin-bottom: 6px;"><img src="{{ $pdfBrand['logo'] }}" alt="Logo" style="max-height: 42px; max-width: 150px;"></div>
+  @endif
   <div class="title">PLAN ANUAL DE SEGURIDAD Y SALUD EN EL TRABAJO {{ $plan->year }}</div>
   <div><b>{{ $company->legal_name }}</b> · RUC {{ trim($company->ruc) }}</div>
   <div class="muted">{{ $plan->title }} · versión {{ $plan->version_number }}</div>

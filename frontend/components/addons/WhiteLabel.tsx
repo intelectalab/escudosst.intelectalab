@@ -34,10 +34,14 @@ export function useCompanyBrand(companyId: string): Brand | null {
   return b;
 }
 
+export function clearBrandCache() {
+  cache = null;
+}
+
 /** Logo del menú: el de la consultora si tiene marca blanca activa; si no, el de EscudoSST. */
 export function CompanyBrand({ companyId, compact = false }: { companyId: string; compact?: boolean }) {
   const b = useCompanyBrand(companyId);
-  if (!b) return <AppBrand light compact={compact} />;
+  if (!b || !b.active) return <AppBrand light compact={compact} />;
   if (compact) {
     return b.logo ? (
       <span className="grid h-9 w-9 place-items-center rounded-lg bg-white p-1">

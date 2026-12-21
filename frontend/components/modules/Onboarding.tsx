@@ -9,7 +9,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { api } from "@/lib/api";
-import { records, recordsHref } from "@/lib/records";
+import { records, recordsHref, uploadFile } from "@/lib/records";
+import { clearBrandCache } from "@/components/addons/WhiteLabel";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
@@ -23,6 +24,7 @@ type Company = {
   headcount_declared: number | null; fiscal_address: string | null; phone: string | null; email: string | null;
   // TEN-03: representante legal (el documento llega enmascarado: ****1234) y datos para la ficha legal.
   legal_rep_name?: string | null; legal_rep_document?: string | null; sst_model?: string | null;
+  logo_file_id?: string | null; logo_url?: string | null;
   district?: string | null; province?: string | null; department?: string | null;
   sites?: { name: string; address: string | null; district: string | null; is_main: boolean }[];
 };
@@ -338,6 +340,8 @@ const MODEL: Record<string, string> = { committee: "Comité SST", supervisor: "S
 export function CompanyLegalCard() {
   const [s, setS] = useState<State | null>(null);
   const [edit, setEdit] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoMsg, setLogoMsg] = useState<[string, boolean] | null>(null);
   const load = useCallback(() => {
     api<{ data: State }>("/ten/onboarding", { withCompany: true }).then((r) => setS(r.data)).catch(() => setS(null));
   }, []);
@@ -356,12 +360,86 @@ export function CompanyLegalCard() {
     ["Domicilio fiscal", [c.fiscal_address, place].filter(Boolean).join(" · ") || "—"],
     ["Contacto", [c.phone, c.email].filter(Boolean).join(" · ") || "—"],
   ];
+
+  async function onPickLogo(file: File) {
+    setLogoBusy(true);
+    setLogoMsg(null);
+    try {
+      const up = await uploadFile(file, "TEN");
+      await api("/ten/company", { method: "PATCH", withCompany: true, body: { logo_file_id: up.id } });
+      clearBrandCache();
+      setLogoMsg(["Logo guardado: ahora aparecerá automáticamente en tus certificados, IPERC, tablero, organigrama y demás PDFs.", true]);
+      load();
+    } catch (e) {
+      setLogoMsg([errorText(e), false]);
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function onRemoveLogo() {
+    setLogoBusy(true);
+    setLogoMsg(null);
+    try {
+      await api("/ten/company", { method: "PATCH", withCompany: true, body: { logo_file_id: null } });
+      clearBrandCache();
+      setLogoMsg(["Logo quitado.", true]);
+      load();
+    } catch (e) {
+      setLogoMsg([errorText(e), false]);
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
   return (
     <section className="rounded-xl border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-base font-semibold">Ficha legal de la empresa</h2>
         {s.can.company && <Button onClick={() => setEdit((e) => !e)}>{edit ? "Cerrar edición" : "Editar datos"}</Button>}
       </div>
+
+      {/* Logo de la empresa para todos los PDFs */}
+      <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-line bg-bg/50 p-3">
+        <div className="grid h-14 w-28 shrink-0 place-items-center overflow-hidden rounded-lg border border-line bg-white p-1.5">
+          {c.logo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.logo_url} alt={`Logo de ${c.legal_name}`} className="max-h-11 max-w-full object-contain" />
+          ) : (
+            <span className="text-center text-[11px] text-muted">Sin logo</span>
+          )}
+        </div>
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-semibold">Logo de la empresa para documentos y PDFs</p>
+          <p className="text-xs text-muted">Súbelo una sola vez (PNG, JPG o WEBP) y aparecerá automáticamente en tus certificados, IPERC, tablero, organigrama, Plan Anual, actas y demás PDFs.</p>
+          {logoMsg && <p role="status" className={`mt-1 text-xs font-medium ${logoMsg[1] ? "text-ok" : "text-bad"}`}>{logoMsg[0]}</p>}
+        </div>
+        {s.can.company && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:bg-brand-strong ${logoBusy ? "pointer-events-none opacity-60" : ""}`}>
+              <Icon name="file" size={14} />
+              {logoBusy ? "Subiendo…" : c.logo_url ? "Cambiar logo" : "Subir logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={logoBusy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void onPickLogo(f);
+                }}
+              />
+            </label>
+            {c.logo_url && (
+              <button type="button" disabled={logoBusy} onClick={() => void onRemoveLogo()} className="h-9 rounded-lg border border-line px-3 text-xs font-semibold text-muted hover:border-bad hover:text-bad disabled:opacity-50">
+                Quitar
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {edit ? <CompanyStep s={s} onSaved={() => { setEdit(false); load(); }} /> : (
         <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
           {rows.map(([k, v]) => <div key={k} className="flex gap-2"><dt className="w-44 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}

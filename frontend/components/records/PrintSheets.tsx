@@ -100,6 +100,8 @@ function CardBack({ c, brand = null }: { c: Cred; brand?: ReturnType<typeof useB
   return (
     <div className="flex flex-col items-center justify-between overflow-hidden bg-white px-3 py-3 text-center text-gray-900" style={CARD}>
       <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {brand?.logo && <img src={brand.logo} alt="Logo" className="mx-auto mb-1 max-h-6 max-w-[36mm] object-contain" />}
         <p className="text-[8px] font-bold uppercase tracking-wider text-[#0d3b6e]">Fotocheck SST</p>
         <p className="mt-1 text-[10px] font-bold leading-tight">{c.type ?? ""}</p>
       </div>

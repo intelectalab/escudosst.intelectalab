@@ -152,6 +152,15 @@ class PrintController extends Controller
                 .($extra ? '<p style="margin-top:10px;font-size:15px;">'.implode(' y ', $extra).'.</p>' : '');
         }
 
+        $logoTag = '';
+        $logoId = $tpl['logo_file_id'] ?? $company['logo_file_id'] ?? null;
+        if ($logoId) {
+            $lf = DB::selectOne('select bucket, object_key, mime_type from files where id = ? and deleted_at is null', [$logoId]);
+            $store = app(\App\Core\Contracts\FileStorage::class);
+            if ($lf && $lf->object_key && $store->exists((string) $lf->bucket, (string) $lf->object_key)) {
+                $logoTag = '<div style="margin-bottom:8px;"><img src="data:'.($lf->mime_type ?: 'image/png').';base64,'.base64_encode((string) $store->get((string) $lf->bucket, (string) $lf->object_key)).'" alt="Logo" style="max-height:52px;max-width:190px;object-fit:contain;"></div>';
+            }
+        }
         $html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><style>'
             .'body{font-family:DejaVu Sans,Arial,sans-serif;color:#111827;margin:0;padding:18px;}'
             .'.frame{border:5px double '.$primary.';border-radius:14px;padding:32px;text-align:center;}'
@@ -159,6 +168,7 @@ class PrintController extends Controller
             .'.footer{margin-top:36px;width:100%;border-collapse:collapse;text-align:left;font-size:12px;}'
             .'.footer td{vertical-align:bottom;padding:4px 8px;}'
             .'</style></head><body><div class="frame">'
+            .$logoTag
             .'<p style="color:'.$accent.';font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;margin:0;">'.$companyName.'</p>'
             .'<h1 style="color:'.$primary.';font-size:34px;margin:10px 0 6px;">CERTIFICADO</h1>'
             .$voidBanner.$bodyHtml

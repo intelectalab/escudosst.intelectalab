@@ -28,25 +28,26 @@ export function useReport<T>(path: string) {
   return { data, error };
 }
 
-/** M-CON: marca blanca de la consultora de la empresa (logo y pie de página en los PDF), si tiene una activa. */
-type Brand = { brand_name: string | null; logo: string | null; pdf_footer_text: string | null; show_powered_by: boolean } | null;
+/** M-CON / Logo propio de empresa: marca blanca activa o logo propio de la empresa para encabezados y pie de los PDF. */
+type Brand = { brand_name: string | null; logo: string | null; pdf_footer_text: string | null; show_powered_by: boolean; source?: "white_label" | "company" } | null;
 export function useBrand(): Brand {
   const [b, setB] = useState<Brand>(null);
   useEffect(() => { api<{ data: Brand }>("/brand", { withCompany: true }).then((r) => setB(r.data)).catch(() => setB(null)); }, []);
   return b;
 }
 
-/** Logo de la marca blanca para los impresos que tienen su propia cabecera (IPERC, actas del comité, tablero…). */
+/** Logo para los impresos que tienen su propia cabecera (IPERC, actas del comité, tablero, organigrama…). */
 export function BrandLogo({ brand, className = "h-10 w-auto object-contain" }: { brand: Brand; className?: string }) {
   return brand?.logo ? <img src={brand.logo} alt={brand.brand_name ?? "Logo"} className={className} /> : null;
 }
 
-/** Pie de página de la marca blanca (RN-CON-04). */
+/** Pie de página de la marca blanca (RN-CON-04) o pie discreto de EscudoSST cuando la empresa usa su propio logo. */
 export function BrandFooter({ brand }: { brand: Brand }) {
   if (!brand?.brand_name) return null;
+  const suffix = brand.source === "company" ? " · Generado con EscudoSST" : brand.show_powered_by ? " · Con EscudoSST" : "";
   return (
     <footer className="border-t border-gray-300 pt-2 text-center text-[10px] text-gray-500">
-      {brand.pdf_footer_text || brand.brand_name}{brand.show_powered_by ? " · Con EscudoSST" : ""}
+      {brand.pdf_footer_text || brand.brand_name}{suffix}
     </footer>
   );
 }

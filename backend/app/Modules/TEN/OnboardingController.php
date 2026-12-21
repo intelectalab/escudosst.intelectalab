@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\Sectors;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\Consultora\MailBrand;
 use App\Modules\REC\RecordsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,10 +28,11 @@ class OnboardingController extends Controller
         $id = app(CompanyContext::class)->companyId;
         $c = DB::selectOne(
             'select id, ruc, legal_name, trade_name, ciiu_code, economic_sector, risk_level, headcount_declared, fiscal_address, district, province, department,
-                    phone, email, onboarding_completed_at, legal_rep_name, legal_rep_document, sst_model from companies where id = ?', [$id]);
+                    phone, email, onboarding_completed_at, legal_rep_name, legal_rep_document, sst_model, logo_file_id from companies where id = ?', [$id]);
         if (! $c) {
             throw ApiProblem::notFound('La empresa no existe.');
         }
+        $c->logo_url = MailBrand::companyLogoDataUrl($id, false);
         // TEN-03: el documento del representante va cifrado (docs/04); se muestra solo con sus últimos 4 dígitos.
         $doc = RecordsService::decryptValue($c->legal_rep_document);
         $c->legal_rep_document = $doc ? '****'.substr($doc, -4) : null;
@@ -90,6 +92,7 @@ class OnboardingController extends Controller
             'email' => ['nullable', 'email', 'max:200'],
             'legal_rep_name' => ['nullable', 'string', 'max:200'],
             'legal_rep_document' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{8,12}$/'],
+            'logo_file_id' => ['nullable', 'uuid'],
         ], [
             'legal_rep_document.regex' => 'El documento del representante tiene de 8 a 12 letras o números (DNI o carné de extranjería).',
             'ciiu_code.regex' => 'El código CIIU tiene 4 o 5 dígitos.',
@@ -102,6 +105,12 @@ class OnboardingController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'No hay cambios que guardar.');
         }
         $id = app(CompanyContext::class)->companyId;
+        if (! empty($d['logo_file_id'])) {
+            $file = DB::selectOne('select id, mime_type from files where id = ? and deleted_at is null', [$d['logo_file_id']]);
+            if (! $file || ! in_array($file->mime_type, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+                throw new ApiProblem(422, 'validation_failed', 'Logo inválido', 'Sube una imagen PNG, JPG o WEBP válida.', ['logo_file_id' => ['Sube una imagen PNG, JPG o WEBP válida.']]);
+            }
+        }
         // El documento se guarda cifrado; vacío o «****1234» (lo que muestra la ficha) no lo cambia.
         if (array_key_exists('legal_rep_document', $d)) {
             if ($d['legal_rep_document'] === null || str_starts_with((string) $d['legal_rep_document'], '*')) {

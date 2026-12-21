@@ -2,6 +2,7 @@
 
 namespace App\Modules\Consultora;
 
+use App\Core\Contracts\FileStorage;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -43,15 +44,56 @@ final class MailBrand
     }
 
     /**
-     * RN-CON-04: pie de los PDF del servidor con la marca blanca de la consultora (null si la empresa no tiene una activa).
+     * Logo en data-URI para incrustar en PDFs del servidor o frontend:
+     * primero el de marca blanca activa de la consultora; si no tiene, el logo propio de la empresa (companies.logo_file_id).
+     */
+    public static function companyLogoDataUrl(string $companyId, bool $includeWhiteLabel = true): ?string
+    {
+        $store = app(FileStorage::class);
+        if ($includeWhiteLabel) {
+            try {
+                $wlKey = DB::connection('platform')->selectOne(
+                    "select w.logo_file_key from white_label_settings w join companies c on c.managed_by_account_id = w.account_id or c.account_id = w.account_id
+                      where c.id = ? and w.status = 'active' and w.deleted_at is null order by (c.managed_by_account_id = w.account_id) desc limit 1",
+                    [$companyId]
+                )?->logo_file_key;
+                if ($wlKey && $store->exists('local', $wlKey)) {
+                    $mime = str_ends_with(strtolower($wlKey), '.png') ? 'image/png' : 'image/jpeg';
+
+                    return 'data:'.$mime.';base64,'.base64_encode($store->get('local', $wlKey));
+                }
+            } catch (\Throwable) {
+                // sin marca blanca
+            }
+        }
+        try {
+            $f = DB::selectOne(
+                'select f.bucket, f.object_key, f.mime_type from companies c join files f on f.id = c.logo_file_id and f.deleted_at is null where c.id = ?',
+                [$companyId]
+            );
+            if ($f && $f->object_key && $store->exists((string) $f->bucket, (string) $f->object_key)) {
+                $mime = $f->mime_type ?: 'image/png';
+
+                return 'data:'.$mime.';base64,'.base64_encode((string) $store->get((string) $f->bucket, (string) $f->object_key));
+            }
+        } catch (\Throwable) {
+            // sin logo propio
+        }
+
+        return null;
+    }
+
+    /**
+     * RN-CON-04 + logo de empresa: marca blanca de la consultora y/o logo propio de la empresa para los PDF del servidor.
      *
-     * @return array{text: string, powered: bool}|null
+     * @return array{text: ?string, powered: bool, logo: ?string}|null
      */
     public static function pdf(string $companyId): ?array
     {
         $b = self::for($companyId);
+        $logo = self::companyLogoDataUrl($companyId);
         if ($b['sender'] === null) {
-            return null;
+            return $logo !== null ? ['text' => null, 'powered' => true, 'logo' => $logo] : null;
         }
         try {
             $footer = DB::connection('platform')->selectOne("select w.pdf_footer_text from white_label_settings w join companies c on c.managed_by_account_id = w.account_id or c.account_id = w.account_id
@@ -60,7 +102,7 @@ final class MailBrand
             $footer = null;
         }
 
-        return ['text' => trim((string) $footer) ?: $b['name'], 'powered' => $b['powered']];
+        return ['text' => trim((string) $footer) ?: $b['name'], 'powered' => $b['powered'], 'logo' => $logo];
     }
 
     private static function default(): array

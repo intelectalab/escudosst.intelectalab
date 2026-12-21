@@ -163,8 +163,30 @@ class WhiteLabelController extends Controller
         $company = app(CompanyContext::class)->companyId;
         $w = $this->db()->selectOne("select w.* from white_label_settings w join companies c on c.managed_by_account_id = w.account_id or c.account_id = w.account_id
                              where c.id = ? and w.status = 'active' and w.deleted_at is null order by (c.managed_by_account_id = w.account_id) desc limit 1", [$company]);
+        if ($w) {
+            return response()->json(['data' => $this->present($w) + ['source' => 'white_label']]);
+        }
 
-        return response()->json(['data' => $w ? $this->present($w) : null]);
+        $logo = MailBrand::companyLogoDataUrl($company, false);
+        if ($logo !== null) {
+            $c = $this->db()->selectOne('select legal_name, trade_name from companies where id = ?', [$company]);
+
+            return response()->json(['data' => [
+                'custom_domain' => null,
+                'domain_verified_at' => null,
+                'brand_name' => $c ? ($c->trade_name ?: $c->legal_name) : null,
+                'logo' => $logo,
+                'primary_color' => null,
+                'secondary_color' => null,
+                'pdf_footer_text' => null,
+                'email_sender_name' => null,
+                'show_powered_by' => true,
+                'active' => false,
+                'source' => 'company',
+            ]]);
+        }
+
+        return response()->json(['data' => null]);
     }
 
     private function present(object $w): array

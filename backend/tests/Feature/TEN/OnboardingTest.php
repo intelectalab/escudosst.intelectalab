@@ -35,3 +35,27 @@ it('una sede creada marca el paso de sedes', function () {
     expect($after->json('data.counts.sites'))->toBe($before + 1)
         ->and(collect($after->json('data.steps'))->firstWhere('code', 'sites')['done'])->toBeTrue();
 });
+
+it('permite subir y quitar el logo de la empresa y lo expone en /brand para todos los PDFs', function () {
+    $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+    $up = $this->post('/api/v1/files', [
+        'module' => 'TEN',
+        'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('logo.png', $png),
+    ], $h)->assertCreated();
+    $fileId = $up->json('data.id');
+
+    $saved = $this->patchJson('/api/v1/ten/company', ['logo_file_id' => $fileId], $h)->assertOk();
+    expect($saved->json('data.company.logo_file_id'))->toBe($fileId)
+        ->and((string) $saved->json('data.company.logo_url'))->toStartWith('data:image/png;base64,');
+
+    $brand = $this->getJson('/api/v1/brand', $h)->assertOk();
+    expect($brand->json('data.source'))->toBe('company')
+        ->and($brand->json('data.active'))->toBeFalse()
+        ->and((string) $brand->json('data.logo'))->toStartWith('data:image/png;base64,');
+
+    $cleared = $this->patchJson('/api/v1/ten/company', ['logo_file_id' => null], $h)->assertOk();
+    expect($cleared->json('data.company.logo_file_id'))->toBeNull()
+        ->and($cleared->json('data.company.logo_url'))->toBeNull();
+    expect($this->getJson('/api/v1/brand', $h)->assertOk()->json('data'))->toBeNull();
+});

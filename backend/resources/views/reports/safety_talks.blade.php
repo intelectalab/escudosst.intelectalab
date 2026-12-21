@@ -17,6 +17,9 @@
 </style>
 </head>
 <body>
+  @if(! empty($pdfBrand['logo']))
+    <div style="margin-bottom: 6px;"><img src="{{ $pdfBrand['logo'] }}" alt="Logo" style="max-height: 42px; max-width: 150px;"></div>
+  @endif
   <div class="title">REGISTRO DE CHARLAS DE CINCO MINUTOS</div>
   @if($company)<div><b>{{ $company->legal_name }}</b> · RUC {{ trim((string) $company->ruc) }}</div>@endif
   <div class="muted">Del {{ $date($from) }} al {{ $date($to) }} · {{ count($talks) }} charla(s)</div>

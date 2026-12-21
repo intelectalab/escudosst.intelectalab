@@ -29,6 +29,11 @@
 <body>
   <table class="head">
     <tr>
+      @if(! empty($pdfBrand['logo']))
+        <td style="width: 96px; vertical-align: middle;">
+          <img src="{{ $pdfBrand['logo'] }}" alt="Logo" style="max-height: 44px; max-width: 90px;">
+        </td>
+      @endif
       <td>
         <div class="title">MATRIZ IPERC · {{ $m->title }}</div>
         <div><b>{{ $company->legal_name }}</b> · RUC {{ trim($company->ruc) }}</div>
