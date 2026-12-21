@@ -515,7 +515,14 @@ try {
     [$stLog, , , , $ccLog] = req('GET', '/api/v1/medical/access-log', [], $jefe, HUAYLAS);
     check('P45 /api/v1/medical/access-log responde sin caché', in_array($stLog, [200, 403], true) && str_contains($ccLog, 'no-store'), "{$stLog} {$ccLog}");
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P46...).
+    // ------------------------------------------------ P46: claves de archivo <company>/<module>/<entity>/<uuid> y CORS de B2 (docs/02 §10 y 09 §1).
+    $fk = App\Core\Support\FileKey::forCompany(HUAYLAS, 'DOC', 'general', '01900000-0000-7000-8000-000000000001', 'pdf');
+    check('P46 Clave de archivo sigue el formato <company>/<module>/<entity>/<uuid>.<ext>', $fk === HUAYLAS.'/DOC/general/01900000-0000-7000-8000-000000000001.pdf', $fk);
+    $cors = App\Core\Support\B2Cors::rules();
+    check('P46 Reglas CORS para subida directa a B2 listas (PUT + Content-Type + ETag)',
+        in_array('PUT', $cors[0]['AllowedMethods'] ?? [], true) && in_array('ETag', $cors[0]['ExposeHeaders'] ?? [], true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P47...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

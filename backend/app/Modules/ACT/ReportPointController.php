@@ -5,6 +5,7 @@ namespace App\Modules\ACT;
 use App\Core\Auth\Permissions;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FileKey;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
@@ -171,7 +172,7 @@ class ReportPointController extends Controller
         imagedestroy($img);
         $id = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
-        $path = "company/{$companyId}/".date('Y/m')."/{$id}.jpg";
+        $path = FileKey::forCompany($companyId, 'ACT', 'substandard_reports', $id, 'jpg');
         app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, status, exif_stripped)
                     values (?, ?, ?, ?, 'foto-reporte.jpg', 'image/jpeg', ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', true)",

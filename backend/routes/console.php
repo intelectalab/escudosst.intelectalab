@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Auth\FeatureFlags;
+use App\Core\Support\B2Cors;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\FieldReencrypt;
 use App\Core\Support\FileRetention;
@@ -748,3 +749,23 @@ Artisan::command('escudo:flags-forget', function () {
     FeatureFlags::forgetAll();
     $this->info('Caché de módulos por plan borrado.');
 })->purpose('Borra el caché de módulos por plan (feature flags) de todas las empresas');
+
+/*
+| docs/09 §1: aplica la política CORS de subida directa (PUT con URL firmada) al bucket S3/Backblaze B2 configurado.
+| Uso: php artisan escudo:b2-cors --dry-run    (muestra el JSON sin llamar a B2)
+|      php artisan escudo:b2-cors              (aplica al disco s3; --disk=medical para el bucket médico)
+*/
+Artisan::command('escudo:b2-cors {--disk=s3} {--origin=*} {--dry-run}', function () {
+    try {
+        $res = B2Cors::apply((string) $this->option('disk'), (array) $this->option('origin'), (bool) $this->option('dry-run'));
+    } catch (Throwable $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+    $prefix = $this->option('dry-run') ? '[simulación] ' : '';
+    $this->info("{$prefix}Reglas CORS para el bucket {$res['bucket']}:");
+    $this->line(json_encode(['CORSRules' => $res['rules']], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+    return 0;
+})->purpose('Aplica o muestra las reglas CORS del bucket S3/Backblaze B2 para subida directa desde el navegador');

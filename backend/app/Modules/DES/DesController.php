@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FileKey;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
 use App\Core\Support\UploadGuard;
@@ -279,7 +280,7 @@ class DesController extends Controller
             'starts_on' => $detail->starts_on,
             'ends_on' => $detail->ends_on,
             'validated_at' => $detail->validated_at,
-            'has_certificate' => app(FileStorage::class)->exists($this->disk(), $this->certKey($detail->id)),
+            'has_certificate' => $this->existingCertKey($detail->id) !== null,
         ];
         if ($worker !== null) {
             $out['worker'] = $worker->full_name;
@@ -376,12 +377,13 @@ class DesController extends Controller
         $reauth = MedicalAccess::reauthId($request);
         $detail = MedicalAccess::med($reauth, fn ($db) => $db->selectOne('select id from medical_leave_details where absence_ref = ? and deleted_at is null', [$a->id]));
         $files = app(FileStorage::class);
-        if (! $detail || ! $files->exists($this->disk(), $this->certKey($detail->id))) {
+        $key = $detail ? $this->existingCertKey($detail->id) : null;
+        if (! $detail || $key === null) {
             throw ApiProblem::notFound('El descanso no tiene certificado.');
         }
         MedicalAccess::audit('medical_file', $detail->id, $a->worker_id, 'download', $reauth, 'Certificado de descanso');
         MedicalAccess::med($reauth, fn ($db) => MedicalAccess::log($db, 'medical_file', $detail->id, $a->worker_id, 'download', 'Certificado de descanso'));
-        $f = json_decode(MedicalCipher::encrypter()->decryptString((string) $files->get($this->disk(), $this->certKey($detail->id))), true);
+        $f = json_decode(MedicalCipher::encrypter()->decryptString((string) $files->get($this->disk(), $key)), true);
         $name = str_replace(['"', "\r", "\n"], '', (string) ($f['name'] ?? 'certificado'));
 
         return response(base64_decode((string) $f['data']), 200, [
@@ -416,9 +418,22 @@ class DesController extends Controller
         return (string) config('escudo.medical.files_disk', 'local');
     }
 
-    /** Certificado cifrado en el disco médico (nombre y tipo van dentro del contenido cifrado). */
+    /** Certificado cifrado en el disco médico: clave estándar <company>/DES/<detailId>/<detailId>.bin (con prefijo medical/ en disco local). */
     private function certKey(string $detailId): string
     {
-        return 'medical/'.MedicalAccess::company().'/leave/'.$detailId.'.bin';
+        return FileKey::forMedical(MedicalAccess::company(), 'DES', $detailId, $detailId, 'bin', $this->disk());
+    }
+
+    /** Clave donde existe el certificado: busca la estándar y, por compatibilidad con archivos previos, la clave anterior. */
+    private function existingCertKey(string $detailId): ?string
+    {
+        $files = app(FileStorage::class);
+        foreach ([$this->certKey($detailId), 'medical/'.MedicalAccess::company().'/leave/'.$detailId.'.bin'] as $candidate) {
+            if ($files->exists($this->disk(), $candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 }

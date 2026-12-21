@@ -4,6 +4,7 @@ namespace App\Modules\REC;
 
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\PdfRenderer;
+use App\Core\Support\FileKey;
 use App\Modules\FIR\SignatureService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -130,7 +131,7 @@ final class AnnualPlanDocs
     {
         $fid = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
-        $path = "company/{$company}/".date('Y/m')."/{$fid}.pdf";
+        $path = FileKey::forCompany($company, 'PLA', $planId, $fid, 'pdf');
         app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                     values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'PLA', 'annual_plans', ?, 'available', false, ?)",

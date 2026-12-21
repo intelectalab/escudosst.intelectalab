@@ -1,0 +1,30 @@
+{
+  "_comment": "Reglas CORS para Backblaze B2 (API compatible con S3) usadas en subidas directas con URL firmada (POST /api/v1/files/upload-urls, docs/09 §1). Aplicar con: ./deploy/escudo.sh b2-cors",
+  "CORSRules": [
+    {
+      "ID": "escudosst-direct-upload",
+      "AllowedOrigins": [
+        "https://escudosst.com"
+      ],
+      "AllowedMethods": [
+        "PUT",
+        "GET",
+        "HEAD"
+      ],
+      "AllowedHeaders": [
+        "Content-Type",
+        "Content-Length",
+        "Content-MD5",
+        "x-amz-server-side-encryption",
+        "x-amz-content-sha256",
+        "x-amz-date",
+        "x-amz-security-token"
+      ],
+      "ExposeHeaders": [
+        "ETag",
+        "x-amz-request-id"
+      ],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}

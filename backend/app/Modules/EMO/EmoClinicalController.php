@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FileKey;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
 use App\Core\Support\UploadGuard;
@@ -361,7 +362,7 @@ class EmoClinicalController extends Controller
         ImageClean::uploaded($file, $mime);   // docs/10 §6: fotos sin EXIF
         $disk = (string) config('escudo.medical.files_disk', 'local');
         $id = (string) Str::uuid7();
-        $key = "medical/{$this->company()}/".date('Y/m')."/{$id}.bin";
+        $key = FileKey::forMedical($this->company(), 'EMO', $exam, $id, 'bin', $disk);
         $plain = (string) file_get_contents($file->getRealPath());
 
         $workerId = $this->med($reauth, function ($db) use ($exam, $id, $disk, $key, $plain, $file, $mime, $request) {

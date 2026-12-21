@@ -5,6 +5,7 @@ namespace App\Modules\DOC;
 use App\Core\Auth\Permissions;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FileKey;
 use App\Core\Support\ImageClean;
 use App\Core\Support\LegalParams;
 use App\Core\Support\UploadGuard;
@@ -58,7 +59,9 @@ class FilesController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'Revisa el archivo', "El archivo pesa más de {$maxMb} MB.", ['errors' => ['file' => ["Máximo {$maxMb} MB."]]]);
         }
         $module = strtoupper(substr((string) $request->input('module', ''), 0, 3)) ?: null;
-        $id = self::put($file, $mime, $ext, $module);
+        $entityType = preg_replace('/[^a-z0-9_]/', '', strtolower((string) $request->input('entity_type', ''))) ?: null;
+        $entityId = Str::isUuid((string) $request->input('entity_id', '')) ? (string) $request->input('entity_id') : null;
+        $id = self::put($file, $mime, $ext, $module, $entityType, $entityId);
 
         return response()->json(['data' => ['id' => $id, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $mime, 'size_bytes' => (int) filesize((string) $file->getRealPath())]], 201);
     }
@@ -89,7 +92,7 @@ class FilesController extends Controller
         $ctx = app(CompanyContext::class);
         $disk = config('escudo.files_disk', 'local');
         $id = (string) Str::uuid7();
-        $path = "company/{$ctx->companyId}/".date('Y/m')."/{$id}.{$ext}";
+        $path = FileKey::forCompany($ctx->companyId, $module, $entityId ?: $entityType, $id, $ext);
         $stream = fopen($file->getRealPath(), 'rb');
         app(FileStorage::class)->writeStream($disk, $path, $stream);
         is_resource($stream) && fclose($stream);

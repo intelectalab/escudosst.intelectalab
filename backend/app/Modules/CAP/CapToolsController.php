@@ -7,6 +7,7 @@ use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\FileKey;
 use App\Core\Support\LegalParams;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
@@ -59,7 +60,7 @@ class CapToolsController extends Controller
         $company = app(CompanyContext::class)->companyId;
         $fid = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
-        $path = "company/{$company}/".date('Y/m')."/{$fid}.png";
+        $path = FileKey::forCompany($company, 'CAP', (string) $a->id, $fid, 'png');
         app(FileStorage::class)->put($disk, $path, $png);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                     values (?, ?, ?, ?, 'firma.png', 'image/png', ?, decode(?, 'hex'), 'CAP', 'training_attendances', ?, 'available', true, ?)",

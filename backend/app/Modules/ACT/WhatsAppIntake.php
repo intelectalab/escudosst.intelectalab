@@ -3,6 +3,7 @@
 namespace App\Modules\ACT;
 
 use App\Core\Contracts\FileStorage;
+use App\Core\Support\FileKey;
 use App\Core\Support\ImageClean;
 use App\Core\Support\Providers;
 use App\Core\Tenancy\DbContext;
@@ -226,7 +227,7 @@ final class WhatsAppIntake
             }
             $id = (string) Str::uuid7();
             $disk = config('escudo.files_disk', 'local');
-            $path = "company/{$companyId}/".date('Y/m')."/{$id}.{$ext}";
+            $path = FileKey::forCompany($companyId, 'ACT', 'substandard_reports', $id, $ext);
             app(FileStorage::class)->put($disk, $path, $bytes);
             DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, status, exif_stripped)
                         values (?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), 'ACT', 'substandard_reports', 'available', true)",

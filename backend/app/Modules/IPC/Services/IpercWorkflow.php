@@ -5,6 +5,7 @@ namespace App\Modules\IPC\Services;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Approvers;
+use App\Core\Support\FileKey;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\FIR\SignatureService;
 use App\Modules\NOT\FichaEvents;
@@ -242,7 +243,7 @@ final class IpercWorkflow
                                   from iperc_versions v join iperc_matrices m on m.id = v.iperc_matrix_id where v.id = ?', [$versionId]);
         $fid = (string) Str::uuid7();
         $disk = config('escudo.files_disk', 'local');
-        $path = "company/{$v->company_id}/".date('Y/m')."/{$fid}.pdf";
+        $path = FileKey::forCompany((string) $v->company_id, 'IPC', $versionId, $fid, 'pdf');
         app(FileStorage::class)->put($disk, $path, $bytes);
         DB::insert("insert into files (id, company_id, bucket, object_key, original_name, mime_type, size_bytes, sha256, module_code, entity_type, entity_id, status, exif_stripped, uploaded_by)
                         values (?, ?, ?, ?, ?, 'application/pdf', ?, decode(?, 'hex'), 'IPC', 'iperc_versions', ?, 'available', false, ?)",

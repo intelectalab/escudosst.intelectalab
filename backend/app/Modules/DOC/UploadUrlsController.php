@@ -32,6 +32,8 @@ class UploadUrlsController extends Controller
             'size_bytes' => ['required', 'integer', 'min:1'],
             'sha256' => ['nullable', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
             'module' => ['nullable', 'string', 'max:10'],
+            'entity_type' => ['nullable', 'string', 'max:64'],
+            'entity_id' => ['nullable', 'uuid'],
         ], ['mime_type.in' => 'Solo se aceptan PDF, imágenes (JPG, PNG, WEBP), Word o Excel.', 'size_bytes.min' => 'El archivo está vacío.'],
             ['name' => 'nombre', 'mime_type' => 'tipo', 'size_bytes' => 'tamaño']);
         $maxMb = FilesController::maxSizeMb();
@@ -46,6 +48,7 @@ class UploadUrlsController extends Controller
         $files = app(FileStorage::class);
         $direct = $files->supportsSignedUrls($disk);
         $meta = ['name' => $d['name'], 'type' => $d['mime_type'], 'size' => (int) $d['size_bytes'], 'module' => $d['module'] ?? null,
+            'entity_type' => $d['entity_type'] ?? null, 'entity_id' => $d['entity_id'] ?? null,
             'sha256' => isset($d['sha256']) ? strtolower($d['sha256']) : null, 'disk' => $direct ? $disk : null, 'key' => $direct ? self::stagingKey($ctx->companyId, $id) : null,
             'expires_at' => $expires->getTimestamp()];
         @mkdir(self::dir($ctx->companyId, $user), 0770, true);
@@ -101,7 +104,7 @@ class UploadUrlsController extends Controller
             throw new ApiProblem(422, 'validation_failed', 'El archivo cambió', 'La huella SHA-256 no coincide con la declarada: vuelve a subirlo.', ['errors' => ['sha256' => ['No coincide.']]]);
         }
         $request->files->set('file', new UploadedFile($local, $meta['name'], $meta['type'], null, true));
-        $request->merge(['module' => $meta['module']]);
+        $request->merge(['module' => $meta['module'], 'entity_type' => $meta['entity_type'] ?? null, 'entity_id' => $meta['entity_id'] ?? null]);
         try {
             return $files->store($request);
         } finally {

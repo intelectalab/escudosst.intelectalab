@@ -26,7 +26,8 @@ class ResumableUploads extends Controller
 
     public function start(Request $request): JsonResponse
     {
-        $d = $request->validate(['name' => ['required', 'string', 'max:200'], 'type' => ['required', 'string', 'max:120'], 'size' => ['required', 'integer', 'min:1'], 'module' => ['nullable', 'string', 'max:10']],
+        $d = $request->validate(['name' => ['required', 'string', 'max:200'], 'type' => ['required', 'string', 'max:120'], 'size' => ['required', 'integer', 'min:1'], 'module' => ['nullable', 'string', 'max:10'],
+            'entity_type' => ['nullable', 'string', 'max:64'], 'entity_id' => ['nullable', 'uuid']],
             ['size.min' => 'El archivo está vacío.']);
         $maxMb = FilesController::maxSizeMb();
         if ($d['size'] > $maxMb * 1024 * 1024) {
@@ -35,7 +36,8 @@ class ResumableUploads extends Controller
         $this->sweep();
         $id = (string) Str::uuid7();
         @mkdir($this->dir(), 0770, true);
-        file_put_contents($this->path($id).'.json', json_encode(['name' => $d['name'], 'type' => $d['type'], 'size' => (int) $d['size'], 'module' => $d['module'] ?? null]));
+        file_put_contents($this->path($id).'.json', json_encode(['name' => $d['name'], 'type' => $d['type'], 'size' => (int) $d['size'], 'module' => $d['module'] ?? null,
+            'entity_type' => $d['entity_type'] ?? null, 'entity_id' => $d['entity_id'] ?? null]));
         touch($this->path($id));
 
         return response()->json(['data' => ['id' => $id, 'received' => 0]], 201);
@@ -73,7 +75,7 @@ class ResumableUploads extends Controller
             throw new ApiProblem(409, 'conflict', 'Falta parte del archivo', 'Aún no llega todo el archivo: sigue la subida.', ['received' => $this->received($id)]);
         }
         $request->files->set('file', new UploadedFile($this->path($id), $meta['name'], $meta['type'], null, true));
-        $request->merge(['module' => $meta['module']]);
+        $request->merge(['module' => $meta['module'], 'entity_type' => $meta['entity_type'] ?? null, 'entity_id' => $meta['entity_id'] ?? null]);
         try {
             return $files->store($request);
         } finally {
