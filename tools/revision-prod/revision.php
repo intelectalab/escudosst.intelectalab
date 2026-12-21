@@ -523,7 +523,7 @@ try {
         in_array('PUT', $cors[0]['AllowedMethods'] ?? [], true) && in_array('ETag', $cors[0]['ExposeHeaders'] ?? [], true));
 
     // ------------------------------------------------ P49: Punto 1 (M-CAP) correo en contractor_workers y PDF firmado con vista previa.
-    $cwEmail = DB::connection('platform')->selectOne("select 1 as ok from information_schema.columns where table_schema = 'public' and table_name = 'contractor_workers' and column_name = 'email'");
+    $cwEmail = DB::connection('platform')->selectOne("select 1 as ok from pg_attribute where attrelid = 'contractor_workers'::regclass and attname = 'email' and not attisdropped");
     check('P49 contractor_workers tiene columna email para avisos de certificados', (bool) $cwEmail);
     check('P49 Ruta firmada de vista previa PDF de certificados registrada', ! empty($registered['GET api/v1/public/certificates/{company}/{id}/pdf']));
 
