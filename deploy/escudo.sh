@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Atajos para producción de EscudoSST (se ejecuta desde la carpeta del proyecto en el servidor).
 #   ./deploy/escudo.sh build            construir imágenes (api y web)
+#   ./deploy/escudo.sh pull [etiqueta]  descargar imágenes construidas en CI desde IMAGE_REGISTRY (GHCR)
 #   ./deploy/escudo.sh up               levantar o actualizar todo
 #   ./deploy/escudo.sh migrate          migraciones de la base principal (rol dueño) y de la base médica
 #   ./deploy/escudo.sh smoke            prueba rápida: bases, migraciones, Redis, archivos, llaves y páginas (la corre «update»)
@@ -284,8 +285,33 @@ smoke() {
   fi
 }
 
+# docs/15 §2.2 y §8: si IMAGE_REGISTRY está definido en deploy/backend.env (p. ej. ghcr.io/intelectalab),
+# descarga las imágenes construidas en GitHub Actions para este commit (sha-<corto>) en lugar de compilar en el VPS.
+# Si no está configurado o la imagen aún no existe en el registro, compila localmente como respaldo.
+prepare_images() {
+  local reg tag
+  reg="$(env_value IMAGE_REGISTRY)"
+  reg="${reg%/}"
+  if [ -n "$reg" ]; then
+    tag="${IMAGE_TAG:-sha-$(git rev-parse --short HEAD)}"
+    export API_IMAGE="${reg}/escudosst-api:${tag}"
+    export WEB_IMAGE="${reg}/escudosst-web:${tag}"
+    export PG_MAIN_IMAGE="${reg}/escudosst-pg-main:${tag}"
+    echo ">> Descargando imágenes de CI (${reg}/escudosst-*:${tag})"
+    if "${DC[@]}" pull api web pg-main; then
+      return 0
+    fi
+    echo ">> Aviso: aún no está disponible ${tag} en ${reg}; se compila localmente en el servidor."
+    unset API_IMAGE WEB_IMAGE PG_MAIN_IMAGE
+  fi
+  "${DC[@]}" build
+}
+
 case "${1:-}" in
   build)   "${DC[@]}" build ;;
+  pull)
+    IMAGE_TAG="${2:-}" prepare_images
+    ;;
   up)      "${DC[@]}" up -d --remove-orphans ;;
   migrate)
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
@@ -317,7 +343,7 @@ case "${1:-}" in
       git -c advice.detachedHead=false checkout -q "${2}"
     fi
     ensure_field_key
-    "${DC[@]}" build
+    prepare_images
     "${DC[@]}" up -d --remove-orphans
     # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
     "${DC[@]}" exec -T -u root api sh -c 'chown www-data:www-data storage/app/private/medical && chmod 700 storage/app/private/medical'
@@ -361,7 +387,7 @@ case "${1:-}" in
     echo ">> Copia de seguridad previa (base principal y médica)"
     "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=all
     git -c advice.detachedHead=false checkout -q "$TARGET"
-    "${DC[@]}" build
+    prepare_images
     "${DC[@]}" up -d --remove-orphans
     "${DC[@]}" exec -T -u www-data api php artisan escudo:flags-forget
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache

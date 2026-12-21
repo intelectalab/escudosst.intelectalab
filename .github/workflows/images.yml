@@ -1,0 +1,118 @@
+name: Imágenes Docker (GHCR)
+
+# docs/15 §2.2 y §8: construye las imágenes de producción (api, web y pg-main), las escanea con Trivy y las publica
+# en el registro privado de GitHub (ghcr.io) con etiqueta inmutable por commit (sha-<corto>) y latest.
+# En el servidor, si deploy/backend.env define IMAGE_REGISTRY=ghcr.io/<organización> (con docker login ghcr.io),
+# «./deploy/escudo.sh update» descarga la imagen lista en ~1 min sin compilar en el VPS.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker/**"
+      - "database/**"
+      - "compose.prod.yml"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "URL pública de producción para Next.js (por defecto https://escudosst.com)"
+        required: false
+        default: "https://escudosst.com"
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Construir, escanear y publicar en GHCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REGISTRY: ghcr.io
+      APP_URL: ${{ inputs.app_url || vars.PROD_APP_URL || 'https://escudosst.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar nombres de imagen en minúsculas
+        id: meta
+        run: |
+          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          SHA="$(git rev-parse --short HEAD)"
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Iniciar sesión en GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir imagen API (local para escaneo)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/php/Dockerfile.prod
+          load: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-api:sha-${{ steps.meta.outputs.sha }}
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-api:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Construir imagen Web (local para escaneo)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          load: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ env.APP_URL }}
+            NEXT_PUBLIC_SITE_URL=${{ env.APP_URL }}
+            API_INTERNAL_URL=http://proxy
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-web:sha-${{ steps.meta.outputs.sha }}
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-web:latest
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Construir imagen PostgreSQL principal (pg-main + pgBackRest)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/postgres/Dockerfile.main
+          load: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-pg-main:sha-${{ steps.meta.outputs.sha }}
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/escudosst-pg-main:latest
+          cache-from: type=gha,scope=pg-main
+          cache-to: type=gha,mode=max,scope=pg-main
+
+      - name: Escanear imágenes con Trivy antes de publicar
+        run: |
+          for name in escudosst-api escudosst-web escudosst-pg-main; do
+            img="${REGISTRY}/${{ steps.meta.outputs.owner }}/${name}:sha-${{ steps.meta.outputs.sha }}"
+            echo "::group::Trivy ${img}"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --quiet \
+              --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$img"
+            echo "::endgroup::"
+          done
+
+      - name: Publicar imágenes en GHCR (sha-<commit> y latest)
+        run: |
+          for name in escudosst-api escudosst-web escudosst-pg-main; do
+            base="${REGISTRY}/${{ steps.meta.outputs.owner }}/${name}"
+            docker push "${base}:sha-${{ steps.meta.outputs.sha }}"
+            docker push "${base}:latest"
+          done

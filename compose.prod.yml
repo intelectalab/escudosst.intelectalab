@@ -35,7 +35,7 @@ x-api: &api-base
   build:
     context: .
     dockerfile: docker/php/Dockerfile.prod
-  image: escudo-api:prod
+  image: ${API_IMAGE:-escudo-api:prod}
   user: www-data
   cap_drop: [ALL]
   cap_add: [CHOWN, FOWNER]
@@ -70,7 +70,7 @@ services:
     build:
       context: .
       dockerfile: docker/postgres/Dockerfile.main
-    image: escudo-pg-main:prod
+    image: ${PG_MAIN_IMAGE:-escudo-pg-main:prod}
     environment:
       POSTGRES_DB: escudo_main
       POSTGRES_USER: postgres
@@ -238,7 +238,7 @@ services:
         NEXT_PUBLIC_API_URL: ${APP_URL:?Falta APP_URL}
         NEXT_PUBLIC_SITE_URL: ${FRONTEND_URL:?Falta FRONTEND_URL}
         API_INTERNAL_URL: http://proxy
-    image: escudo-web:prod
+    image: ${WEB_IMAGE:-escudo-web:prod}
     environment:
       TZ: America/Lima
       # Las páginas que arma el servidor llaman a la API por la red interna (no salen a internet).

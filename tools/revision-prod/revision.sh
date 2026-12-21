@@ -108,6 +108,10 @@ else
   echo "FALLA P47 Falta deploy/harden-vps.sh"
 fi
 echo
+echo "== Paso 48 · imágenes Docker en CI y soporte de registro privado (docs/15 §2.2 y §8)"
+[ -f .github/workflows/images.yml ] && grep -q 'ghcr.io' .github/workflows/images.yml && echo "OK    P48 Flujo de CI publica imágenes Docker en GHCR" || echo "FALLA P48 Falta flujo de CI para GHCR"
+grep -q 'prepare_images' deploy/escudo.sh && grep -q 'IMAGE_REGISTRY' deploy/escudo.sh && echo "OK    P48 escudo.sh soporta descarga desde registro privado (IMAGE_REGISTRY)" || echo "FALLA P48 escudo.sh no soporta IMAGE_REGISTRY"
+echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
 for u in / /login /planes; do
