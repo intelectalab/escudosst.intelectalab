@@ -368,7 +368,12 @@ export function Scanner({ onCode, paused }: { onCode: (c: string) => void; pause
   async function start() {
     setMsg(null);
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      let s: MediaStream;
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      } catch {
+        s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       stream.current = s;
       setOn(true);
       requestAnimationFrame(() => {
@@ -377,8 +382,15 @@ export function Scanner({ onCode, paused }: { onCode: (c: string) => void; pause
           video.current.play().catch(() => undefined);
         }
       });
-    } catch {
-      setMsg("No se pudo abrir la cámara. Revisa el permiso del navegador (o conecta una cámara web) o escribe el código manualmente.");
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : "";
+      if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setMsg("No se detectó ninguna cámara conectada en este equipo. Puedes escribir el número del fotocheck o el DNI abajo.");
+      } else if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setMsg("Permiso de cámara bloqueado. Haz clic en el ícono de ajustes junto a la dirección web (escudosst.com), activa «Cámara» y recarga.");
+      } else {
+        setMsg("No se pudo abrir la cámara. Revisa el permiso del navegador o escribe el código manualmente.");
+      }
     }
   }
 
