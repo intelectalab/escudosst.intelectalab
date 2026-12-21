@@ -17,4 +17,6 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUD'])->group(function () 
     Route::get('company/audit/sensitive', [CompanyAuditController::class, 'sensitive']);
     Route::get('company/audit/sensitive/export', [CompanyAuditController::class, 'sensitiveExport'])->middleware('throttle:10,1');
     Route::get('company/audit/export', [CompanyAuditController::class, 'export'])->middleware('throttle:10,1');
+    // docs/08 §18: registro inalterable de accesos de la propia base médica (medical_access_logs).
+    Route::middleware('no.store')->get('medical/access-log', [CompanyAuditController::class, 'medicalAccessLog']);
 });

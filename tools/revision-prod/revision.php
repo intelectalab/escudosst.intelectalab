@@ -37,7 +37,7 @@ function req(string $method, string $uri, array $body = [], ?string $token = nul
     $r = Illuminate\Http\Request::create($uri, $method, [], [], [], $server, $body ? json_encode($body) : null);
     $res = app(Illuminate\Contracts\Http\Kernel::class)->handle($r);
 
-    return [$res->getStatusCode(), json_decode((string) $res->getContent(), true), (string) $res->getContent(), (string) $res->headers->get('Content-Type')];
+    return [$res->getStatusCode(), json_decode((string) $res->getContent(), true), (string) $res->getContent(), (string) $res->headers->get('Content-Type'), (string) $res->headers->get('Cache-Control')];
 }
 
 Mail::fake(); Queue::fake(); Notification::fake();
@@ -488,7 +488,34 @@ try {
     $ayudas = json_encode(App\Core\Support\CompanySettings::DEFS, JSON_UNESCAPED_UNICODE);
     check('P38 Las ayudas de Ajustes de la empresa no tienen códigos internos', ! preg_match('/RN-[A-Z]{3}|docs\/\d|SCR-[A-Z]{3}/', (string) $ayudas));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P39...).
+    // ------------------------------------------------ P45: rutas médicas bajo /api/v1/medical/... (docs/08 §9 y §18).
+    $medRoutes = [
+        'GET api/v1/medical/medical-exams',
+        'GET api/v1/medical/medical-exams/{exam}',
+        'POST api/v1/medical/medical-exams/{exam}/fitness',
+        'GET api/v1/medical/medical-exam-files/{file}/download',
+        'GET api/v1/medical/surveillance-programs',
+        'GET api/v1/medical/surveillance-cases',
+        'GET api/v1/medical/surveillance-cases/{id}/clinical-notes',
+        'GET api/v1/medical/clinical-notes',
+        'GET api/v1/medical/medical-leave-details',
+        'GET api/v1/medical/vulnerability-records',
+        'GET api/v1/medical/access-log',
+    ];
+    $registered = [];
+    foreach (app('router')->getRoutes() as $rt) {
+        foreach ($rt->methods() as $m) {
+            $registered["{$m} {$rt->uri()}"] = true;
+        }
+    }
+    $missingMed = array_values(array_filter($medRoutes, fn ($r) => empty($registered[$r])));
+    check('P45 Rutas médicas del contrato (/api/v1/medical/...) registradas', $missingMed === [], implode(', ', $missingMed));
+    [$stMed, , , , $ccMed] = req('GET', '/api/v1/medical/medical-exams', [], $jefe, HUAYLAS);
+    check('P45 /api/v1/medical/medical-exams bloquea rol no médico y envía Cache-Control: no-store', $stMed === 403 && str_contains($ccMed, 'no-store'), "{$stMed} {$ccMed}");
+    [$stLog, , , , $ccLog] = req('GET', '/api/v1/medical/access-log', [], $jefe, HUAYLAS);
+    check('P45 /api/v1/medical/access-log responde sin caché', in_array($stLog, [200, 403], true) && str_contains($ccLog, 'no-store'), "{$stLog} {$ccLog}");
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P46...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

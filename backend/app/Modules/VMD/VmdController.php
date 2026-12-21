@@ -494,6 +494,73 @@ class VmdController extends Controller
         return response()->json(['data' => ['id' => $noteId]], 201);
     }
 
+    /** GET /medical/surveillance-cases/{id}/clinical-notes (docs/08 §18): notas clínicas SOAP de un caso de vigilancia. */
+    public function listNotes(Request $request, string $id): JsonResponse
+    {
+        $this->can('vmd.clinical_notes.read');
+        $reauth = $this->reauthId($request);
+        [$c, $notes] = $this->med($reauth, function ($db) use ($id) {
+            $c = $this->find($db, 'surveillance_cases', $id, 'El caso no existe.');
+            $rows = $db->select('select id, surveillance_case_id, worker_id, note_type, noted_at, author_user_id, subjective, objective, assessment, plan, amended_note_id, not is_confidential as shared
+                                   from clinical_notes where surveillance_case_id = ? and deleted_at is null order by noted_at', [$id]);
+            $this->log($db, 'clinical_note', null, $c->worker_id, 'read', 'Notas del caso '.$id);
+
+            return [$c, $rows];
+        });
+        MedicalAccess::audit('clinical_note', null, $c->worker_id, 'read', $reauth, 'Notas del caso '.$id);
+        $this->attachAuthors($notes);
+
+        return response()->json(['data' => $notes]);
+    }
+
+    /** GET /medical/clinical-notes (docs/08 §9): notas clínicas filtrables por caso o trabajador. */
+    public function clinicalNotes(Request $request): JsonResponse
+    {
+        $this->can('vmd.clinical_notes.read');
+        $reauth = $this->reauthId($request);
+        $where = ['deleted_at is null'];
+        $bind = [];
+        $workerId = null;
+        if (($caseId = $request->query('surveillance_case_id') ?: $request->query('case_id'))) {
+            if (! Str::isUuid((string) $caseId)) {
+                throw ApiProblem::badRequest('surveillance_case_id no es válido.');
+            }
+            $where[] = 'surveillance_case_id = ?';
+            $bind[] = $caseId;
+        }
+        if ($w = $request->query('worker_id')) {
+            if (! Str::isUuid((string) $w)) {
+                throw ApiProblem::badRequest('worker_id no es válido.');
+            }
+            $where[] = 'worker_id = ?';
+            $bind[] = $w;
+            $workerId = (string) $w;
+        }
+        $limit = min(200, max(1, (int) $request->query('limit', 50)));
+        MedicalAccess::audit('clinical_note', null, $workerId, 'read', $reauth, 'Lista de notas clínicas');
+        $notes = $this->med($reauth, function ($db) use ($where, $bind, $limit, $workerId) {
+            $this->log($db, 'clinical_note', null, $workerId, 'read', 'Lista de notas clínicas');
+
+            return $db->select('select id, surveillance_case_id, worker_id, note_type, noted_at, author_user_id, subjective, objective, assessment, plan, amended_note_id, not is_confidential as shared
+                                  from clinical_notes where '.implode(' and ', $where)." order by noted_at desc limit {$limit}", $bind);
+        });
+        $this->attachAuthors($notes);
+
+        return response()->json(['data' => $notes]);
+    }
+
+    private function attachAuthors(array $notes): void
+    {
+        if (! $notes) {
+            return;
+        }
+        $authors = collect(DB::select('select id, full_name from users where id = any(?::uuid[])', ['{'.implode(',', array_unique(array_column($notes, 'author_user_id'))).'}']))->pluck('full_name', 'id');
+        foreach ($notes as $n) {
+            $n->author = $authors[$n->author_user_id] ?? 'Médico';
+            $n->is_mine = $n->author_user_id === $this->uid();
+        }
+    }
+
     // ── apoyo ──
 
     /** Ejecuta en la base médica dentro de una transacción con el contexto RLS de la empresa y el usuario. */

@@ -5,6 +5,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\AuditExports;
 use App\Core\Http\Middleware\FeatureGate;
 use App\Core\Http\Middleware\Idempotency;
+use App\Core\Http\Middleware\NoStore;
 use App\Core\Http\Middleware\PublicFormShield;
 use App\Core\Http\Middleware\RequireCaptcha;
 use App\Core\Http\Middleware\RequirePermission;
@@ -42,6 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'platform.owner' => RequirePlatformOwner::class,
             'form.shield' => PublicFormShield::class,
             'captcha' => RequireCaptcha::class,
+            'no.store' => NoStore::class,
         ]);
 
         // La API no redirige a una pantalla de inicio de sesión (no existe): responde 401 en problem+json aunque el

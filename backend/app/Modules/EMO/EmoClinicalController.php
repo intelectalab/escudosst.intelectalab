@@ -53,6 +53,140 @@ class EmoClinicalController extends Controller
             'Solo el médico ocupacional ve y registra resultados clínicos; tu rol ve solo la aptitud.')]);
     }
 
+    /** GET /medical/medical-exams (docs/08 §9 y §18): lista de resultados clínicos EMO de la empresa. */
+    public function index(Request $request): JsonResponse
+    {
+        $this->can('emo.medical_exams.read_sensitive');
+        $reauth = $this->reauthId($request);
+        $where = ['deleted_at is null'];
+        $bind = [];
+        $workerId = null;
+        if (($w = $request->query('worker_id')) && Str::isUuid((string) $w)) {
+            $where[] = 'worker_id = ?';
+            $bind[] = $w;
+            $workerId = (string) $w;
+        }
+        if (($o = $request->query('order_id')) && Str::isUuid((string) $o)) {
+            $where[] = 'medical_exam_order_ref = ?';
+            $bind[] = $o;
+        }
+        if (($s = $request->query('status')) && in_array($s, ['received', 'under_review', 'validated', 'fitness_issued', 'annulled'], true)) {
+            $where[] = 'status = ?';
+            $bind[] = $s;
+        }
+        $limit = min(200, max(1, (int) $request->query('limit', 50)));
+        $this->audit('medical_exam', null, $workerId, 'read', $reauth, $request->input('purpose') ?: 'Lista de resultados EMO');
+        $exams = $this->med($reauth, function ($db) use ($where, $bind, $limit, $workerId, $request) {
+            $this->log($db, 'medical_exam', null, $workerId, 'read', $request->input('purpose') ?: 'Lista de resultados EMO');
+            $rows = $db->select('select * from medical_exams where '.implode(' and ', $where)." order by exam_on desc, created_at desc limit {$limit}", $bind);
+            $files = $rows ? $this->filesOf($db, array_column($rows, 'id')) : [];
+
+            return array_map(fn ($e) => $this->examOut($e, $files), $rows);
+        });
+
+        return response()->json(['data' => $exams]);
+    }
+
+    /** GET /medical/medical-exams/{exam} (docs/08 §9): resultado clínico EMO por su propio ID. */
+    public function showExam(Request $request, string $exam): JsonResponse
+    {
+        $this->can('emo.medical_exams.read_sensitive');
+        $reauth = $this->reauthId($request);
+        [$e, $files] = $this->med($reauth, function ($db) use ($exam, $request) {
+            $e = Str::isUuid($exam) ? $db->selectOne('select * from medical_exams where id = ? and deleted_at is null', [$exam]) : null;
+            if (! $e) {
+                throw ApiProblem::notFound('El resultado de examen médico no existe.');
+            }
+            $this->log($db, 'medical_exam', $e->id, $e->worker_id, 'read', $request->input('purpose'));
+
+            return [$e, $this->filesOf($db, [$e->id])];
+        });
+        $this->audit('medical_exam', $e->id, $e->worker_id, 'read', $reauth, $request->input('purpose'));
+
+        return response()->json(['data' => $this->examOut($e, $files)]);
+    }
+
+    /** POST /medical/medical-exams/{exam}/fitness (docs/08 §9): el médico emite o actualiza la aptitud laboral desde el EMO. */
+    public function issueFitness(Request $request, string $exam): JsonResponse
+    {
+        if (! $this->canIssueFitness()) {
+            MedicalAccess::denied('Sin permiso para emitir aptitud');
+            throw ApiProblem::forbidden('Solo el médico ocupacional registra la aptitud.');
+        }
+        $reauth = $this->reauthId($request);
+        $d = $request->validate([
+            'fitness_result' => ['required', 'in:fit,fit_with_restrictions,unfit'],
+            'work_restrictions' => ['nullable', 'string', 'max:1000'],
+            'fitness_valid_until' => ['nullable', 'date'],
+        ], [], ['fitness_result' => 'aptitud', 'work_restrictions' => 'restricciones', 'fitness_valid_until' => 'vigencia']);
+        $fitness = $d['fitness_result'];
+        if ($fitness === 'fit_with_restrictions' && empty($d['work_restrictions'])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Describe las restricciones de trabajo.', ['errors' => ['work_restrictions' => ['Describe las restricciones de trabajo (en términos laborales, sin diagnóstico).']]]);
+        }
+
+        $e = $this->med($reauth, function ($db) use ($exam) {
+            $row = Str::isUuid($exam) ? $db->selectOne('select * from medical_exams where id = ? and deleted_at is null', [$exam]) : null;
+            if (! $row) {
+                throw ApiProblem::notFound('El resultado de examen médico no existe.');
+            }
+            if ($row->status === 'annulled') {
+                throw new ApiProblem(409, 'conflict', 'Resultado anulado', 'El resultado de este examen fue anulado.');
+            }
+
+            return $row;
+        });
+
+        $validUntil = null;
+        if (in_array($fitness, ['fit', 'fit_with_restrictions'], true)) {
+            if (! empty($d['fitness_valid_until']) && $d['fitness_valid_until'] < $e->exam_on) {
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'La vigencia no puede ser anterior a la fecha del examen.',
+                    ['errors' => ['fitness_valid_until' => ['Debe ser igual o posterior a la fecha del examen.']]]);
+            }
+            $posId = $e->medical_exam_order_ref
+                ? (DB::selectOne('select position_id from medical_exam_orders where id = ?', [$e->medical_exam_order_ref])?->position_id ?: null)
+                : null;
+            $posId ??= DB::selectOne('select current_position_id from workers where id = ?', [$e->worker_id])?->current_position_id;
+            $paramKey = $posId ? (DB::selectOne('select emo_periodicity_param from positions where id = ?', [$posId])?->emo_periodicity_param ?: null) : null;
+            $months = max(1, (int) LegalParams::number($paramKey ?: 'emo_periodic_months', (float) LegalParams::number('emo_periodic_months', 24)));
+            $max = date('Y-m-d', strtotime($e->exam_on.' +'.$months.' months'));
+            $validUntil = $d['fitness_valid_until'] ?? $max;
+            if ($validUntil > $max) {
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', "La vigencia no puede pasar de {$months} meses desde el examen (hasta el ".date('d/m/Y', strtotime($max)).').',
+                    ['errors' => ['fitness_valid_until' => ['Como máximo hasta el '.date('d/m/Y', strtotime($max)).'.']]]);
+            }
+        }
+        $restrictions = $d['work_restrictions'] ?? null;
+
+        $this->med($reauth, function ($db) use ($e, $fitness, $restrictions, $validUntil) {
+            $db->update("update medical_exams set fitness_result = ?, work_restrictions = ?, fitness_valid_until = ?::date,
+                                reviewed_by_user_id = ?, reviewed_at = now(), status = 'fitness_issued', updated_by = ? where id = ?",
+                [$fitness, $restrictions, $validUntil, $this->uid(), $this->uid(), $e->id]);
+            $this->log($db, 'medical_exam', $e->id, $e->worker_id, 'update', 'Emisión de aptitud laboral');
+        });
+        $this->audit('medical_exam', $e->id, $e->worker_id, 'update', $reauth, 'Emisión de aptitud laboral');
+
+        DB::update('update fitness_status set is_current = false, updated_by = ? where worker_id = ? and is_current and deleted_at is null', [$this->uid(), $e->worker_id]);
+        $fid = DB::selectOne('insert into fitness_status (company_id, worker_id, medical_exam_order_id, status, valid_from, valid_until, work_restrictions, issued_by, issued_at, is_current, created_by, updated_by)
+                              values (?, ?, ?, ?, ?, ?, ?, ?, now(), true, ?, ?) returning id',
+            [$this->company(), $e->worker_id, $e->medical_exam_order_ref, $fitness, $e->exam_on, $validUntil, $restrictions, $this->uid(), $this->uid(), $this->uid()])->id;
+        if ($e->medical_exam_order_ref) {
+            DB::update("update medical_exam_orders set status = 'closed', updated_by = ? where id = ?", [$this->uid(), $e->medical_exam_order_ref]);
+        }
+        try {
+            FichaEvents::fitness($fid, [], null);
+        } catch (\Throwable) {
+        }
+        $this->med($reauth, fn ($db) => $db->update('update medical_exams set fitness_status_synced_at = now() where id = ?', [$e->id]));
+
+        return response()->json(['data' => [
+            'id' => $e->id,
+            'fitness_status_id' => $fid,
+            'fitness_result' => $fitness,
+            'work_restrictions' => $restrictions,
+            'fitness_valid_until' => $validUntil,
+        ]]);
+    }
+
     public function show(Request $request, string $order): JsonResponse
     {
         $o = $this->order($order);
@@ -393,7 +527,7 @@ class EmoClinicalController extends Controller
         $dxRaw = $e->diagnoses ? json_decode((string) $e->diagnoses, true) : null;
 
         return [
-            'id' => $e->id, 'order_id' => $e->medical_exam_order_ref, 'exam_type' => $e->exam_type, 'exam_on' => $e->exam_on, 'clinic_name' => $e->clinic_name, 'clinic_ruc' => $e->clinic_ruc,
+            'id' => $e->id, 'worker_id' => $e->worker_id, 'order_id' => $e->medical_exam_order_ref, 'exam_type' => $e->exam_type, 'exam_on' => $e->exam_on, 'clinic_name' => $e->clinic_name, 'clinic_ruc' => $e->clinic_ruc,
             'examining_doctor_name' => $e->examining_doctor_name, 'examining_doctor_cmp' => $e->examining_doctor_cmp,
             'results' => $summary['results'] ?? [], 'observations' => $summary['observations'] ?? null, 'restrictions_clinical' => $summary['restrictions_clinical'] ?? null,
             'diagnoses' => is_string($dxRaw) ? (json_decode((string) MedicalCipher::decrypt($dxRaw), true) ?: []) : [],

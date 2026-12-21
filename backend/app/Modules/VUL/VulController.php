@@ -220,6 +220,26 @@ class VulController extends Controller
         return response()->json(['data' => array_map(fn ($v) => $this->recordOut($v, $names[$v->worker_id] ?? null), $rows), 'meta' => ['types' => self::TYPES]]);
     }
 
+    /** GET /medical/vulnerability-records/{id} (docs/08 §9): detalle de una condición de vulnerabilidad por ID. */
+    public function showRecord(Request $request, string $id): JsonResponse
+    {
+        MedicalAccess::can('vul.vulnerability_records.read_sensitive', self::NO_CONDITION);
+        $reauth = MedicalAccess::reauthId($request);
+        $row = MedicalAccess::med($reauth, function ($db) use ($id, $request) {
+            $v = Str::isUuid($id) ? $db->selectOne('select * from vulnerability_records where id = ? and deleted_at is null', [$id]) : null;
+            if (! $v) {
+                throw ApiProblem::notFound('El registro no existe.');
+            }
+            MedicalAccess::log($db, 'vulnerability_record', $v->id, $v->worker_id, 'read', $request->input('purpose'));
+
+            return $v;
+        });
+        MedicalAccess::audit('vulnerability_record', $row->id, $row->worker_id, 'read', $reauth, $request->input('purpose'));
+        $w = DB::selectOne('select id, full_name, document_last4 from workers where id = ?', [$row->worker_id]);
+
+        return response()->json(['data' => $this->recordOut($row, $w)]);
+    }
+
     public function storeRecord(Request $request): JsonResponse
     {
         MedicalAccess::can('vul.vulnerability_records.create', self::NO_CONDITION);

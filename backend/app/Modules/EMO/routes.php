@@ -3,9 +3,21 @@
 use App\Modules\EMO\EmoClinicalController;
 use Illuminate\Support\Facades\Route;
 
-// EMO clínico (M-EMO SCR-EMO-03/05): resultados en la base médica, con re-autenticación y registro de accesos.
-// Las órdenes y la aptitud (base principal) siguen en /records/EMO/...
-Route::middleware(['auth:sanctum', 'company', 'module:EMO'])->prefix('emo')->group(function () {
+// EMO clínico bajo el contrato /medical/... (docs/08 §9 y §18): base médica, re-autenticación, auditoría y Cache-Control: no-store.
+Route::middleware(['auth:sanctum', 'company', 'module:EMO', 'no.store'])->prefix('medical')->group(function () {
+    Route::get('medical-exams', [EmoClinicalController::class, 'index']);
+    Route::get('medical-exams/{exam}', [EmoClinicalController::class, 'showExam'])->whereUuid('exam');
+    Route::post('medical-exams/{exam}/fitness', [EmoClinicalController::class, 'issueFitness'])->whereUuid('exam');
+    Route::post('medical-exams/{exam}/files', [EmoClinicalController::class, 'upload'])->whereUuid('exam');
+    Route::get('medical-exam-files/{file}/download', [EmoClinicalController::class, 'download'])->whereUuid('file');
+    Route::post('medical-exam-files/{file}/link', [EmoClinicalController::class, 'link'])->whereUuid('file')->middleware('throttle:30,1');
+    Route::get('orders/{order}/clinical', [EmoClinicalController::class, 'show'])->whereUuid('order');
+    Route::put('orders/{order}/clinical', [EmoClinicalController::class, 'save'])->whereUuid('order');
+    Route::get('workers/{worker}/history', [EmoClinicalController::class, 'history'])->whereUuid('worker');
+});
+
+// EMO clínico (M-EMO SCR-EMO-03/05): alias compatibles en /emo/...; las órdenes y la aptitud (base principal) siguen en /records/EMO/...
+Route::middleware(['auth:sanctum', 'company', 'module:EMO', 'no.store'])->prefix('emo')->group(function () {
     Route::post('reauth', [EmoClinicalController::class, 'reauth'])->middleware('throttle:10,1');
     Route::get('orders/{order}/clinical', [EmoClinicalController::class, 'show'])->whereUuid('order');
     Route::put('orders/{order}/clinical', [EmoClinicalController::class, 'save'])->whereUuid('order');

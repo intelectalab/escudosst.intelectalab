@@ -173,20 +173,120 @@ class DesController extends Controller
 
         return response()->json(['data' => [
             'absence' => $this->absenceOut($a),
-            'detail' => $detail ? [
-                'id' => $detail->id,
-                'diagnosis_code' => MedicalCipher::decrypt($detail->diagnosis_code),
-                'diagnosis_description' => MedicalCipher::decrypt($detail->diagnosis_description),
-                'citt_number' => MedicalCipher::decrypt($detail->citt_number),
-                'issuing_entity' => $detail->issuing_entity,
-                'issuing_doctor_name' => MedicalCipher::decrypt($detail->issuing_doctor_name),
-                'issuing_doctor_cmp' => $detail->issuing_doctor_cmp,
-                'is_work_related' => (bool) $detail->is_work_related,
-                'validated_at' => $detail->validated_at,
-                'has_certificate' => app(FileStorage::class)->exists($this->disk(), $this->certKey($detail->id)),
-            ] : null,
+            'detail' => $detail ? $this->detailOut($detail) : null,
             'can_edit' => MedicalAccess::has($detail ? 'des.medical_leave_details.update' : 'des.medical_leave_details.create'),
         ]]);
+    }
+
+    /** GET /medical/medical-leave-details (docs/08 §9 y §18): lista de detalles médicos de descansos (CIE-10, CITT, emisor). */
+    public function listMedical(Request $request): JsonResponse
+    {
+        MedicalAccess::can('des.medical_leave_details.read_sensitive', self::NO_MEDICAL);
+        $reauth = MedicalAccess::reauthId($request);
+        $where = ['deleted_at is null'];
+        $bind = [];
+        $workerId = null;
+        if (($w = $request->query('worker_id')) && Str::isUuid((string) $w)) {
+            $where[] = 'worker_id = ?';
+            $bind[] = $w;
+            $workerId = (string) $w;
+        }
+        if (($a = $request->query('absence_id')) && Str::isUuid((string) $a)) {
+            $where[] = 'absence_ref = ?';
+            $bind[] = $a;
+        }
+        $limit = min(200, max(1, (int) $request->query('limit', 50)));
+        MedicalAccess::audit('leave_detail', null, $workerId, 'read', $reauth, $request->input('purpose') ?: 'Lista de detalles de descansos médicos');
+        $rows = MedicalAccess::med($reauth, function ($db) use ($where, $bind, $limit, $workerId, $request) {
+            MedicalAccess::log($db, 'leave_detail', null, $workerId, 'read', $request->input('purpose') ?: 'Lista de detalles de descansos médicos');
+
+            return $db->select('select * from medical_leave_details where '.implode(' and ', $where)." order by starts_on desc, created_at desc limit {$limit}", $bind);
+        });
+        $workers = $rows ? collect(DB::select('select id, full_name, document_last4 from workers where id = any(?::uuid[])',
+            ['{'.implode(',', array_unique(array_column($rows, 'worker_id'))).'}']))->keyBy('id') : collect();
+
+        return response()->json(['data' => array_map(fn ($r) => $this->detailOut($r, $workers[$r->worker_id] ?? null), $rows)]);
+    }
+
+    /** GET /medical/medical-leave-details/{id} (docs/08 §9): detalle médico de un descanso por su ID en la base médica. */
+    public function showMedicalDetail(Request $request, string $id): JsonResponse
+    {
+        MedicalAccess::can('des.medical_leave_details.read_sensitive', self::NO_MEDICAL);
+        $reauth = MedicalAccess::reauthId($request);
+        $detail = MedicalAccess::med($reauth, function ($db) use ($id, $request) {
+            $d = Str::isUuid($id) ? $db->selectOne('select * from medical_leave_details where id = ? and deleted_at is null', [$id]) : null;
+            if (! $d) {
+                throw ApiProblem::notFound('El detalle médico del descanso no existe.');
+            }
+            MedicalAccess::log($db, 'leave_detail', $d->id, $d->worker_id, 'read', $request->input('purpose'));
+
+            return $d;
+        });
+        MedicalAccess::audit('leave_detail', $detail->id, $detail->worker_id, 'read', $reauth, $request->input('purpose'));
+        $w = DB::selectOne('select id, full_name, document_last4 from workers where id = ?', [$detail->worker_id]);
+
+        return response()->json(['data' => $this->detailOut($detail, $w)]);
+    }
+
+    /** PUT /medical/medical-leave-details/{id}: actualiza el detalle médico por su ID delegando al flujo de saveMedical. */
+    public function saveMedicalByDetail(Request $request, string $id): JsonResponse
+    {
+        if (! array_intersect(['des.medical_leave_details.create', 'des.medical_leave_details.update'], Permissions::effective())) {
+            throw ApiProblem::forbidden(self::NO_MEDICAL);
+        }
+
+        return $this->saveMedical($request, $this->absenceRefByDetail($request, $id));
+    }
+
+    public function uploadCertificateByDetail(Request $request, string $id): JsonResponse
+    {
+        MedicalAccess::can('des.medical_leave_details.create', self::NO_MEDICAL);
+
+        return $this->uploadCertificate($request, $this->absenceRefByDetail($request, $id));
+    }
+
+    public function downloadCertificateByDetail(Request $request, string $id): Response
+    {
+        MedicalAccess::can('des.medical_leave_details.read_sensitive', self::NO_MEDICAL);
+
+        return $this->downloadCertificate($request, $this->absenceRefByDetail($request, $id));
+    }
+
+    private function absenceRefByDetail(Request $request, string $id): string
+    {
+        $reauth = MedicalAccess::reauthId($request);
+        $row = Str::isUuid($id) ? MedicalAccess::med($reauth, fn ($db) => $db->selectOne('select absence_ref from medical_leave_details where id = ? and deleted_at is null', [$id])) : null;
+        if (! $row) {
+            throw ApiProblem::notFound('El detalle médico del descanso no existe.');
+        }
+
+        return (string) $row->absence_ref;
+    }
+
+    private function detailOut(object $detail, ?object $worker = null): array
+    {
+        $out = [
+            'id' => $detail->id,
+            'absence_id' => $detail->absence_ref,
+            'worker_id' => $detail->worker_id,
+            'diagnosis_code' => MedicalCipher::decrypt($detail->diagnosis_code),
+            'diagnosis_description' => MedicalCipher::decrypt($detail->diagnosis_description),
+            'citt_number' => MedicalCipher::decrypt($detail->citt_number),
+            'issuing_entity' => $detail->issuing_entity,
+            'issuing_doctor_name' => MedicalCipher::decrypt($detail->issuing_doctor_name),
+            'issuing_doctor_cmp' => $detail->issuing_doctor_cmp,
+            'is_work_related' => (bool) $detail->is_work_related,
+            'starts_on' => $detail->starts_on,
+            'ends_on' => $detail->ends_on,
+            'validated_at' => $detail->validated_at,
+            'has_certificate' => app(FileStorage::class)->exists($this->disk(), $this->certKey($detail->id)),
+        ];
+        if ($worker !== null) {
+            $out['worker'] = $worker->full_name;
+            $out['document_masked'] = $worker->document_last4 ? '****'.$worker->document_last4 : null;
+        }
+
+        return $out;
     }
 
     public function saveMedical(Request $request, string $id): JsonResponse

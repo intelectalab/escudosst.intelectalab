@@ -3,6 +3,7 @@
 namespace App\Modules\AUD\Http\Controllers;
 
 use App\Core\Auth\Permissions;
+use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -27,8 +28,8 @@ class CompanyAuditController extends Controller
 {
     private const RESOURCES = [
         'medical_exam' => 'EMO', 'medical_file' => 'Archivo médico', 'clinical_note' => 'Nota clínica', 'leave_detail' => 'Detalle de descanso médico',
-        'vulnerability_record' => 'Registro de vulnerabilidad', 'surveillance_case' => 'Caso de vigilancia médica', 'medical_export' => 'Exportación médica',
-        'worker_sensitive_data' => 'Datos sensibles',
+        'vulnerability_record' => 'Registro de vulnerabilidad', 'surveillance_case' => 'Caso de vigilancia médica', 'surveillance_program' => 'Programa de vigilancia médica',
+        'medical_export' => 'Exportación médica', 'worker_sensitive_data' => 'Datos sensibles',
     ];
 
     private const ACTIONS = ['read' => 'Consultó', 'download' => 'Descargó', 'export' => 'Exportó', 'create' => 'Registró', 'update' => 'Modificó', 'print' => 'Imprimió'];
@@ -116,6 +117,67 @@ class CompanyAuditController extends Controller
 
         return response()->json([
             'data' => array_map(fn ($r) => $this->sensitiveRow($r), $rows),
+            'meta' => ['page' => $page, 'total' => $total, 'pages' => (int) max(1, ceil($total / 50))],
+        ]);
+    }
+
+    /**
+     * GET /medical/access-log (docs/08 §18): registro inalterable de accesos almacenado en la propia base médica
+     * (medical_access_logs). Nunca expone contenido clínico; solo quién accedió, qué tipo de dato, cuándo y con qué motivo.
+     */
+    public function medicalAccessLog(Request $request): JsonResponse
+    {
+        $this->can('aud.sensitive_access_logs.read', 'Tu rol no ve los accesos a datos médicos.');
+        $where = ['true'];
+        $bind = [];
+        foreach (['user_id', 'worker_id'] as $k) {
+            if (($v = $request->query($k)) && Str::isUuid((string) $v)) {
+                $where[] = "{$k} = ?";
+                $bind[] = $v;
+            }
+        }
+        if (($res = $request->query('resource')) && isset(self::RESOURCES[$res])) {
+            $where[] = 'resource = ?';
+            $bind[] = $res;
+        }
+        $this->dates($request, 'occurred_at', $where, $bind);
+        $page = max(1, (int) $request->query('page', 1));
+        $companyId = app(CompanyContext::class)->companyId;
+
+        $db = app(MedicalRepository::class)->db();
+        [$total, $rows] = $db->transaction(function () use ($db, $companyId, $where, $bind, $page) {
+            $db->select("select set_config('app.company_id', ?, true)", [$companyId]);
+            $sql = 'from medical_access_logs where '.implode(' and ', $where);
+            $total = (int) $db->selectOne("select count(*) as n {$sql}", $bind)->n;
+            $rows = $db->select("select id, occurred_at, user_id, role_code, reauth_session_id, worker_id, resource, resource_id, action, purpose, host(ip) as ip
+                                   {$sql} order by occurred_at desc limit 50 offset ".(($page - 1) * 50), $bind);
+
+            return [$total, $rows];
+        });
+
+        $uIds = array_values(array_unique(array_filter(array_column($rows, 'user_id'))));
+        $wIds = array_values(array_unique(array_filter(array_column($rows, 'worker_id'))));
+        $users = $uIds ? collect(DB::select('select id, full_name from users where id = any(?::uuid[])', ['{'.implode(',', $uIds).'}']))->pluck('full_name', 'id') : collect();
+        $workers = $wIds ? collect(DB::select('select id, full_name from workers where id = any(?::uuid[])', ['{'.implode(',', $wIds).'}']))->pluck('full_name', 'id') : collect();
+        $roles = collect(DB::select('select code, name from roles where account_id is null'))->pluck('name', 'code');
+
+        return response()->json([
+            'data' => array_map(fn ($r) => [
+                'id' => $r->id,
+                'occurred_at' => $r->occurred_at,
+                'user_id' => $r->user_id,
+                'user_name' => $users[$r->user_id] ?? 'Usuario',
+                'role_code' => $r->role_code,
+                'role_name' => $roles[$r->role_code] ?? $r->role_code,
+                'worker_id' => $r->worker_id,
+                'resource' => $r->resource,
+                'resource_id' => $r->resource_id,
+                'data_label' => (self::RESOURCES[$r->resource] ?? $r->resource).($r->worker_id && isset($workers[$r->worker_id]) ? " de {$workers[$r->worker_id]}" : ''),
+                'action' => self::ACTIONS[$r->action] ?? $r->action,
+                'purpose' => $r->purpose,
+                'reauth_session_id' => $r->reauth_session_id,
+                'ip' => self::maskIp($r->ip),
+            ], $rows),
             'meta' => ['page' => $page, 'total' => $total, 'pages' => (int) max(1, ceil($total / 50))],
         ]);
     }
