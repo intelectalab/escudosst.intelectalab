@@ -171,7 +171,7 @@ set_env() {
   cat "$tmp" > "$ENV_FILE"
   rm -f "$tmp"
 }
-env_value() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- ; }
+env_value() { (grep -E "^$1=" "$ENV_FILE" || true) | tail -1 | cut -d= -f2- ; }
 
 # Si no hay FIELD_KEY la crea (los campos se siguen leyendo con APP_KEY y se re-cifran después con «fields_reencrypt»).
 ensure_field_key() {
