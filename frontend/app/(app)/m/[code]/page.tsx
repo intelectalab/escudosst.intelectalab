@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useApp } from "@/components/AppContext";
 import { availableIn, MENU_GROUPS, PLAN_NAMES } from "@/lib/menu";
+import { MODULE_DESCRIPTIONS } from "@/lib/moduleDescriptions";
 import { Icon } from "@/components/ui/Icon";
 import { ModuleRecords } from "@/components/records/ModuleRecords";
 import { IpercModule } from "@/components/ipc/IpercModule";
@@ -137,7 +138,7 @@ export default function ModulePage() {
       </nav>
       <h1 className="font-display text-2xl font-bold leading-tight">{m.name}</h1>
       <p className="text-sm text-muted">
-        {m.solves}{" "}
+        {MODULE_DESCRIPTIONS[m.code] ?? m.solves}{" "}
         <span className="ml-1 inline-block rounded border border-line bg-surface px-1.5 py-0.5 align-middle text-[11px] font-semibold text-muted" title="Disponible desde">
           {m.number} · {plan}
         </span>
