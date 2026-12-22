@@ -5,12 +5,15 @@ namespace App\Modules\PSI;
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\Rules\WorkerRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -42,16 +45,16 @@ class PsiController extends Controller
     }
 
     /** M-PSI §11: resultados psicosociales agregados (general y por área con el mínimo de respuestas) en Excel. Sin datos de personas. */
-    public function resultsXlsx(string $id): \Illuminate\Http\Response
+    public function resultsXlsx(string $id): Response
     {
-        if (! in_array('psi.psychosocial_surveys.read', \App\Core\Auth\Permissions::effective(), true)) {
-            throw \App\Core\Http\ApiProblem::forbidden('Tu rol no ve las encuestas psicosociales.');
+        if (! in_array('psi.psychosocial_surveys.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve las encuestas psicosociales.');
         }
         $s = DB::selectOne('select id, title, starts_on, ends_on, status, results from psychosocial_surveys where id = ? and deleted_at is null', [$id])
-            ?? throw \App\Core\Http\ApiProblem::notFound('La encuesta no existe.');
+            ?? throw ApiProblem::notFound('La encuesta no existe.');
         $res = json_decode((string) $s->results, true);
         if (! $res) {
-            throw new \App\Core\Http\ApiProblem(409, 'conflict', 'Sin resultados', 'Los resultados se calculan al cerrar la encuesta.');
+            throw new ApiProblem(409, 'conflict', 'Sin resultados', 'Los resultados se calculan al cerrar la encuesta.');
         }
         $levels = ['low' => 'Bajo', 'medium' => 'Medio', 'high' => 'Alto', 'very_high' => 'Muy alto'];
         $lv = fn ($l) => $levels[$l] ?? (string) $l;
@@ -79,7 +82,7 @@ class PsiController extends Controller
             }
         }
 
-        return response(\App\Core\Support\Xlsx::build('Resultados', $out, 5), 200, [
+        return response(Xlsx::build('Resultados', $out, 5), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="resultados-psicosociales.xlsx"',
         ]);
@@ -105,7 +108,14 @@ class PsiController extends Controller
             'answers' => ['required', 'array'],
         ], [], ['document' => 'documento', 'answers' => 'respuestas']);
 
-        return $this->inCompany($company, $survey, $sig, function (object $s) use ($data) {
+        // Ethical hacking: el mensaje «documento no encontrado» permitiría probar qué DNI trabajan en la empresa. Tras 10
+        // documentos no encontrados desde un mismo lugar en una hora, se deja de responder.
+        $missKey = 'psi_miss:'.hash('sha256', $request->ip().'|'.$survey);
+        if ((int) Cache::get($missKey, 0) >= 10) {
+            throw new ApiProblem(429, 'too_many_requests', 'Demasiados intentos', 'Hubo muchos documentos no encontrados. Vuelve a intentarlo en una hora o consulta con el área de SST.');
+        }
+
+        return $this->inCompany($company, $survey, $sig, function (object $s) use ($data, $missKey) {
             if (! $this->isOpen($s)) {
                 throw new ApiProblem(409, 'conflict', 'La encuesta no está abierta', 'Esta encuesta ya cerró o todavía no empieza.');
             }
@@ -121,6 +131,8 @@ class PsiController extends Controller
                 }
             }
             if (! $w) {
+                Cache::add($missKey, 0, now()->addHour());
+                Cache::increment($missKey);
                 throw new ApiProblem(422, 'validation_failed', 'No encontramos ese documento',
                     'Ese documento no corresponde a un trabajador activo de la empresa. Revísalo o consulta con el área de SST.',
                     ['errors' => ['document' => ['Documento no encontrado entre los trabajadores.']]]);

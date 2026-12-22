@@ -85,6 +85,8 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
+    server_tokens off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     client_max_body_size 64M;
     location / {
         proxy_pass http://127.0.0.1:8096;

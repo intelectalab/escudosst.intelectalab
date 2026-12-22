@@ -237,6 +237,11 @@ class WorkerAppAuthController extends Controller
     {
         $this->can('trb.workers.read');
         $w = Str::isUuid($id) ? DB::selectOne('select * from workers where id = ? and deleted_at is null', [$id]) : null;
+        // El trabajador tiene trb.workers.read solo para su propia ficha: no ve los celulares de otro.
+        if ($w && in_array(app(CompanyContext::class)->roleCode, ['worker', 'contractor_admin', 'external_learner'], true)
+            && $w->id !== WorkerSelf::id()) {
+            $w = null;
+        }
         if (! $w) {
             throw ApiProblem::notFound('El trabajador no existe en esta empresa.');
         }

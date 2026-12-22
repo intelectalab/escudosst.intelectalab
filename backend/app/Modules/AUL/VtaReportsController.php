@@ -153,7 +153,10 @@ class VtaReportsController extends Controller
 
     private function can(string $p): void
     {
-        if (! in_array($p, Permissions::effective(), true)) {
+        // El participante externo, el trabajador y el contratista tienen permisos de lectura solo para lo suyo (el motor
+        // REC los recorta); estas pantallas son de gestión de ventas y muestran a todos los compradores.
+        $outsider = in_array(app(CompanyContext::class)->roleCode, ['external_learner', 'worker', 'contractor_admin'], true);
+        if ($outsider || ! in_array($p, Permissions::effective(), true)) {
             RoleHint::remember($p);
             throw ApiProblem::forbidden('Tu rol no gestiona ventas.');
         }

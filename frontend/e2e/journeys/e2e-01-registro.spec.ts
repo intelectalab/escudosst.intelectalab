@@ -7,7 +7,7 @@
 // El correo de la invitación no se envía de verdad (trial-company.ts): el alta se procesa con el correo simulado.
 
 import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
-import { api, freshTotpWindow, openAs, PASSWORD, psql, totp, uniq, whoByEmail } from "./helpers";
+import { api, freshTotpWindow, mfaEmailCode, openAs, PASSWORD, psql, totp, uniq, whoByEmail } from "./helpers";
 import { cleanupTrialCompany, forwardWithoutMail, postWithoutMail, validRuc } from "./trial-company";
 
 test.use({ user: null });
@@ -69,13 +69,16 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
       const user = page.getByPlaceholder("nombre@empresa.com o 12345678");
       if (!(await user.inputValue())) await user.fill(email);
       await page.locator('input[type="password"]').first().fill(PASSWORD);
+      const loginRes = page.waitForResponse((r) => r.url().includes("/auth/login") && r.request().method() === "POST", { timeout: 240_000 });
       await page.getByRole("button", { name: "Ingresar", exact: true }).click();
+      const challengeId = ((await (await loginRes).json()) as { mfa_challenge_id: string }).mfa_challenge_id;
       await expect(page.getByRole("heading", { name: "Activa la verificación en dos pasos" })).toBeVisible({ timeout: 240_000 });
       await page.getByText("¿No puedes escanear? Escribe la clave").click();
       const secret = ((await page.locator("details p.font-mono").textContent()) ?? "").replace(/\s+/g, "");
       expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
       await freshTotpWindow(8);
-      await page.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+      await page.locator('input[autocomplete="one-time-code"]').nth(0).fill(totp(secret));
+      await page.locator('input[autocomplete="one-time-code"]').nth(1).fill(mfaEmailCode(challengeId));
       await page.getByRole("button", { name: "Activar y continuar" }).click();
       await expect(page.getByRole("heading", { name: "¡Listo! Verificación activada" })).toBeVisible({ timeout: 240_000 });
       await page.getByText("Guardé mis códigos de recuperación en un lugar seguro.").click();

@@ -76,7 +76,13 @@ class RichText
     {
         $lines = explode("\n", str_replace("\r\n", "\n", $content));
 
-        return implode("\n", array_map(fn ($l) => self::isHtml($l) ? self::clean($l) : $l, $lines));
+        // Ethical hacking (XSS): una línea con algo que parezca etiqueta y que no sea HTML del editor (p. ej. <svg onload>)
+        // no pasa tal cual: se le quitan las etiquetas. «edad < 18» sigue igual.
+        return implode("\n", array_map(fn ($l) => match (true) {
+            self::isHtml($l) => self::clean($l),
+            preg_match('~<\s*[a-z/!?]~i', $l) === 1 => strip_tags($l),
+            default => $l,
+        }, $lines));
     }
 
     /** ¿Ya es HTML (del editor o de los módulos que guardaban HTML)? Si no, es texto simple de antes. */

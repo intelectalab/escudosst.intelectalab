@@ -64,11 +64,20 @@ final class WorkerAppAccess
         if ($dni === null || trim($dni) === '' || strlen($code) !== 8) {
             return null;
         }
+        // Ethical hacking: tras 10 códigos errados para un mismo documento se bloquea 30 minutos (el límite por IP no basta).
+        $failKey = 'wact_fail:'.hash('sha256', preg_replace('/[^0-9A-Z]/', '', strtoupper($dni)));
+        if ((int) Cache::get($failKey, 0) >= 10) {
+            return null;
+        }
         foreach (self::documentHashes($dni) as $h) {
             if ($p = Cache::get(self::codeKey($h, $code))) {
+                Cache::forget($failKey);
+
                 return $p;
             }
         }
+        Cache::add($failKey, 0, now()->addMinutes(30));
+        Cache::increment($failKey);
 
         return null;
     }

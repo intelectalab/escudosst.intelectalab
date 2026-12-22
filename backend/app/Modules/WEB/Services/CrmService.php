@@ -3,9 +3,9 @@
 namespace App\Modules\WEB\Services;
 
 use App\Core\Support\LegalParams;
+use App\Core\Support\SafeHttp;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 
 /**
  * Envíos al CRM (SCR-WEB-63/64; RN-WEB-78 a 81). La base encola un crm_sync_events por cada alta o cambio de las
@@ -59,7 +59,8 @@ class CrmService
     /** Resuelve la referencia del secreto. Hoy solo env://VARIABLE (el gestor de secretos se conecta al desplegar). */
     public function secret(?string $ref): ?string
     {
-        if ($ref && preg_match('~^env://([A-Z][A-Z0-9_]{2,63})$~', $ref, $m)) {
+        // Solo variables propias del CRM: nunca APP_KEY, contraseñas de la base ni llaves de cifrado.
+        if ($ref && preg_match('~^env://((?:CRM|FIDELIA|KALLPA)_[A-Z0-9_]{2,60})$~', $ref, $m)) {
             // getenv/$_ENV y no env(): con la configuración en caché (producción) env() devuelve null fuera de config/.
             $v = getenv($m[1]) ?: ($_ENV[$m[1]] ?? $_SERVER[$m[1]] ?? null);
 
@@ -163,7 +164,7 @@ class CrmService
             return [false, null, null, 'Falta la dirección o la llave de Fidelia.'];
         }
         try {
-            $r = Http::withToken($secret)->acceptJson()->timeout(10)->get($conn->base_url, ['per_page' => 1]);
+            $r = SafeHttp::for($conn->base_url, 10)->withToken($secret)->acceptJson()->get($conn->base_url, ['per_page' => 1]);
             $msg = $r->json('message');
 
             return $r->successful() ? [true, $r->status(), null, null] : [false, $r->status(), null, 'Fidelia respondió '.$r->status().': '.(is_string($msg) ? $msg : 'sin detalle')];
@@ -188,7 +189,7 @@ class CrmService
             $headers['X-Escudo-Signature'] = 't='.$t.',v1='.hash_hmac('sha256', $t.'.'.$json, $secret);
         }
         try {
-            $r = Http::withHeaders($headers)->timeout(10)->withBody($json, 'application/json')->post($conn->base_url);
+            $r = SafeHttp::for($conn->base_url, 10)->withHeaders($headers)->withBody($json, 'application/json')->post($conn->base_url);
             $ext = $r->json('id') ?? $r->json('data.id');
             $ext = is_scalar($ext) ? (string) $ext : null;
             $msg = $r->json('message');

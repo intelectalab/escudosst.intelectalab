@@ -2,8 +2,10 @@
 
 namespace App\Core\Http\Middleware;
 
+use App\Core\Auth\ScopeRoutes;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
+use App\Modules\CTR\ContractorStatus;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,8 +46,12 @@ class SetTenantContext
             DbContext::setCompany($context->companyId, local: true);
             DbContext::setUser($request->user()->getAuthIdentifier(), local: true);
             self::supportGrant($context->membershipId);
+            // Administrador de contratista: la RLS (rls_*_contractor) también lo limita a su contratista en la base.
+            if ($context->roleCode === 'contractor_admin' && ($cid = ContractorStatus::scopedContractorId())) {
+                DB::select("select set_config('app.contractor_id', ?, true)", [$cid]);
+            }
             // Alcance por sede/área de los registros que llegan por id en la ruta (docs/05 §2).
-            \App\Core\Auth\ScopeRoutes::check($request);
+            ScopeRoutes::check($request);
 
             $response = $next($request);
         } catch (Throwable $e) {

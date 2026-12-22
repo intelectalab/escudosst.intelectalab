@@ -4,6 +4,7 @@ namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -272,17 +273,17 @@ class AulController extends Controller
         $seen = DB::selectOne('select coalesce(sum(active_seconds), 0) as active, coalesce(max(video_max_position_seconds), 0) as pos, coalesce(sum(video_seconds), 0) as video
                                  from learning_activity_sessions where enrollment_id = ? and lesson_id = ? and deleted_at is null and not is_flagged', [$e->id, $l->id]);
         if (in_array($l->lesson_type, ['text', 'document'], true)) {
-            $min = (int) \App\Core\Support\LegalParams::number('aul_min_active_seconds', 30);
+            $min = (int) LegalParams::number('aul_min_active_seconds', 30);
             if ((int) $seen->active < $min) {
                 throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Lee el contenido un poco más: faltan '.($min - (int) $seen->active).' segundos de permanencia.');
             }
         }
         // El % reproducido exige a la vez tiempo de reproducción y avance continuo: repetir el inicio o saltar al final no basta.
         if ($l->lesson_type === 'video' && (int) $l->duration_minutes > 0) {
-            $pct = (int) ($l->min_view_pct ?: \App\Core\Support\LegalParams::number('aul_min_video_pct', 90));
+            $pct = (int) ($l->min_view_pct ?: LegalParams::number('aul_min_video_pct', 90));
             $watched = min((int) $seen->pos, (int) $seen->video) * 100 / ((int) $l->duration_minutes * 60);
             if ($watched + 0.01 < $pct) {
-                throw new ApiProblem(409, 'not_seen', 'Aún no se completa', "Mira el video hasta el final: llevas ".((int) round($watched))." % y se pide {$pct} %.");
+                throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Mira el video hasta el final: llevas '.((int) round($watched))." % y se pide {$pct} %.");
             }
         } elseif ($l->lesson_type === 'video' && ((int) $seen->video === 0 || (int) $seen->pos === 0)) {
             throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Reproduce el video antes de marcar la lección como vista.');
@@ -392,7 +393,9 @@ class AulController extends Controller
         }
         [$worker, $user] = $this->me();
         $mine = ($worker && $e->worker_id === $worker) || $e->user_id === $user;
-        if (! $mine && ! in_array('aul.course_enrollments.update', Permissions::effective(), true)) {
+        // Solo el personal del aula opera la matrícula de otro (el trabajador y el participante tienen ese permiso para lo suyo).
+        $staff = ! in_array(app(CompanyContext::class)->roleCode, ['worker', 'external_learner', 'contractor_admin'], true);
+        if (! $mine && (! $staff || ! in_array('aul.course_enrollments.update', Permissions::effective(), true))) {
             throw ApiProblem::forbidden('Este curso es de otra persona.');
         }
         if ($e->status === 'cancelled' || ($e->access_until && strtotime($e->access_until) < time())) {

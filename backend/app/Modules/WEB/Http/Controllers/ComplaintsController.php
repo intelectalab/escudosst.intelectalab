@@ -5,6 +5,7 @@ namespace App\Modules\WEB\Http\Controllers;
 use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\RequirePlatformOwner;
+use App\Core\Support\Csv;
 use App\Core\Support\ImageClean;
 use App\Core\Support\RichText;
 use App\Core\Support\UploadGuard;
@@ -133,7 +134,7 @@ class ComplaintsController extends Controller
             $out = fopen('php://output', 'w');
             fwrite($out, 'ï»¿');   // BOM: Excel lee bien las tildes
             foreach ($rows as $r) {
-                fputcsv($out, $r, ';');
+                fputcsv($out, Csv::row($r), ';');
             }
             fclose($out);
         }, $name, ['Content-Type' => 'text/csv; charset=UTF-8']);

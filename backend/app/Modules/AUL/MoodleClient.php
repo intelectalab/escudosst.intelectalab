@@ -2,7 +2,7 @@
 
 namespace App\Modules\AUL;
 
-use Illuminate\Support\Facades\Http;
+use App\Core\Support\SafeHttp;
 use RuntimeException;
 
 /**
@@ -20,7 +20,8 @@ final class MoodleClient
     public function call(string $function, array $params = []): mixed
     {
         try {
-            $r = Http::asForm()->timeout(30)->acceptJson()->post(rtrim($this->baseUrl, '/').'/webservice/rest/server.php', [
+            $url = rtrim($this->baseUrl, '/').'/webservice/rest/server.php';
+            $r = SafeHttp::for($url)->asForm()->acceptJson()->post($url, [
                 'wstoken' => $this->token, 'wsfunction' => $function, 'moodlewsrestformat' => 'json',
             ] + $params);
         } catch (\Throwable $e) {
@@ -102,6 +103,7 @@ final class MoodleClient
      * Finalización del curso en Moodle (core_completion_get_course_completion_status, servicio web estándar):
      * [completado, fecha de finalización o null]. Si el curso no tiene seguimiento de finalización, Moodle responde con
      * una excepción «nocriteriaset»: se trata como no completado.
+     *
      * @return array{0: bool, 1: ?int}
      */
     public function completion(int $courseId, int $userId): array

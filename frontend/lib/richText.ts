@@ -62,6 +62,18 @@ const okSrc = (v: string) => /^(https:|\/(?!\/))/i.test(v.trim());
  * Deja solo etiquetas y atributos seguros (misma lista que el servidor). Sin navegador (render en el servidor de Next)
  * devuelve el texto escapado: el HTML ya viene limpio desde la API y se pinta del lado del cliente.
  */
+/**
+ * Para el HTML que se arma en el servidor (sin DOMParser): el texto ya viene limpio de la API, y aquí se quita además
+ * cualquier elemento activo, atributo on* o enlace javascript: que hubiera quedado (defensa en profundidad).
+ */
+export function stripActiveHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|svg|math|template|noscript|frame|frameset|base|link|meta|form)\b[\s\S]*?(<\/\1\s*>|$)/gi, "")
+    .replace(/<\/?(script|style|iframe|object|embed|svg|math|template|noscript|frame|frameset|base|link|meta|form|input|button|textarea|select|details)\b[^>]*>/gi, "")
+    .replace(/\s(on[a-z]+|formaction|srcdoc|xlink:href)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\s(href|src)\s*=\s*("|')?\s*(javascript|vbscript|data):[^"'\s>]*("|')?/gi, "");
+}
+
 export function sanitizeHtml(html: string): string {
   if (typeof window === "undefined") return esc(html.replace(/<[^>]*>/g, " "));
   const doc = new DOMParser().parseFromString(html, "text/html");

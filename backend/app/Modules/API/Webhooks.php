@@ -3,10 +3,11 @@
 namespace App\Modules\API;
 
 use App\Core\Support\FieldCipher;
+use App\Core\Support\SafeHttp;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
@@ -109,15 +110,15 @@ final class Webhooks
         $body = is_string($d->request_body) ? $d->request_body : json_encode($d->request_body);
         $started = microtime(true);
         try {
-            $r = Http::timeout(10)->withHeaders([
+            $r = SafeHttp::for($d->target_url, 10)->withHeaders([
                 'Content-Type' => 'application/json', 'X-EscudoSST-Event' => $d->event_code, 'X-EscudoSST-Delivery' => $d->id,
                 'X-EscudoSST-Signature' => 'sha256='.hash_hmac('sha256', $body, $secret),
             ])->withBody($body, 'application/json')->post($d->target_url);
             $ok = $r->successful();
             $status = $r->status();
-            $err = $ok ? null : mb_substr($r->body(), 0, 300);
+            $err = $ok ? null : 'El destino respondió HTTP '.$r->status().'.';   // sin el cuerpo: podría ser de otro servicio
         } catch (\Throwable $e) {
-            [$ok, $status, $err] = [false, null, mb_substr($e->getMessage(), 0, 300)];
+            [$ok, $status, $err] = [false, null, $e instanceof \RuntimeException && ! $e instanceof ConnectionException ? $e->getMessage() : 'No se pudo conectar con el destino.'];
         }
         $ms = (int) ((microtime(true) - $started) * 1000);
         if ($ok) {

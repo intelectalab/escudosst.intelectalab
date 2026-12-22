@@ -6,7 +6,7 @@
 // Al terminar se quita el segundo factor del médico (como estaba en la demostración) y se retira lo creado.
 
 import { expect, expectHealthy, test } from "../fixtures";
-import { api, apiRaw, artisan, day, freshTotpWindow, openAs, PASSWORD, totp, uniq, who, whoByEmail } from "./helpers";
+import { api, apiRaw, artisan, day, freshTotpWindow, mfaEmailCode, openAs, PASSWORD, totp, uniq, who, whoByEmail } from "./helpers";
 import { dropTestUser, ensureTestUser, fillForm, localDateTime, openModule, openNew, openRecord, recordsSection, sqlIn, submitNew, topFicha } from "./b-records";
 
 const DOCTOR = "rev-c-medico@escudo.test";
@@ -21,7 +21,7 @@ async function enrollDoctorMfa(request: import("@playwright/test").APIRequestCon
   expect(login.mfa_required && login.mfa_setup_required, "el médico ocupacional debe configurar el segundo factor").toBe(true);
   const setup = await api<{ secret: string }>(request, null, "/auth/mfa/setup", { method: "POST", data: { mfa_challenge_id: login.mfa_challenge_id } });
   await freshTotpWindow();
-  await api(request, null, "/auth/mfa/confirm", { method: "POST", data: { mfa_challenge_id: login.mfa_challenge_id, code: totp(setup.secret) } });
+  await api(request, null, "/auth/mfa/confirm", { method: "POST", data: { mfa_challenge_id: login.mfa_challenge_id, code: totp(setup.secret), email_code: mfaEmailCode(login.mfa_challenge_id) } });
   return setup.secret;
 }
 

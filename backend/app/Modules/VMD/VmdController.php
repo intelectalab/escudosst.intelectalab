@@ -47,7 +47,7 @@ class VmdController extends Controller
     /** Contraseña + segundo factor + motivo (M-EMO §7, docs/10 §5): la misma clave médica que EMO, VUL y DES. */
     public function reauth(Request $request): JsonResponse
     {
-        return response()->json(['data' => MedicalAccess::reauth($request, null)]);
+        return response()->json(['data' => MedicalAccess::reauth($request, ['vmd.surveillance_cases.read_sensitive', 'vmd.clinical_notes.read_sensitive', 'vmd.surveillance_programs.read_sensitive'])]);
     }
 
     public function programs(): JsonResponse

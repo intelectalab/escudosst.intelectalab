@@ -57,6 +57,11 @@ final class ImageClean
         if ($mime === 'image/webp' && ! function_exists('imagecreatefromwebp')) {
             return null;
         }
+        // Ethical hacking (bomba de píxeles): se mide la imagen antes de abrirla; más de 40 megapíxeles no se procesa.
+        $size = @getimagesizefromstring($bytes);
+        if (! $size || (int) $size[0] * (int) $size[1] > 40_000_000) {
+            return null;
+        }
         $img = @imagecreatefromstring($bytes);
         if (! $img) {
             return null;

@@ -3,10 +3,10 @@
 namespace App\Modules\AUL\Invoicing;
 
 use App\Core\Support\FieldCipher;
+use App\Core\Support\SafeHttp;
 use App\Core\Support\Soles;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
 
@@ -74,8 +74,17 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
         if ($url === '' || ! str_starts_with($url, 'https://')) {
             return null;
         }
-        $res = Http::timeout(30)->get($url);
+        try {
+            $res = SafeHttp::for($url)->get($url);
+        } catch (RuntimeException) {
+            return null;
+        }
         if (! $res->successful()) {
+            return null;
+        }
+        // Solo se guarda si de verdad es el archivo pedido (PDF, XML o ZIP del CDR).
+        $head = substr(ltrim($res->body()), 0, 5);
+        if (! ['pdf' => $head === '%PDF-', 'xml' => str_starts_with($head, '<'), 'cdr' => str_starts_with($head, 'PK')][$kind]) {
             return null;
         }
         $mime = ['pdf' => 'application/pdf', 'xml' => 'application/xml', 'cdr' => 'application/zip'][$kind];
@@ -181,12 +190,13 @@ final class NubefactInvoiceProvider implements ElectronicInvoiceProvider
             $apiUrl = (string) $acc->api_url;
             $token = FieldCipher::decrypt($acc->token_enc);
         }
-        $res = Http::timeout(30)->acceptJson()
+        $res = SafeHttp::for($apiUrl)->acceptJson()
             ->withHeaders(['Authorization' => 'Token token="'.$token.'"'])
             ->post($apiUrl, $body);
         $json = $res->json() ?: [];
         if (! $res->successful() || isset($json['errors'])) {
-            throw new RuntimeException('Nubefact: '.mb_substr((string) ($json['errors'] ?? $res->status()), 0, 300));
+            $detail = is_string($json['errors'] ?? null) ? $json['errors'] : 'HTTP '.$res->status();   // nunca el cuerpo crudo de la respuesta
+            throw new RuntimeException('Nubefact: '.mb_substr($detail, 0, 300));
         }
 
         return $json;

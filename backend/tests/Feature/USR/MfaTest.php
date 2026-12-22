@@ -27,6 +27,11 @@ it('configura el segundo factor con QR y entrega 8 códigos de recuperación', f
     $res = $this->postJson('/api/v1/auth/mfa/confirm', [
         'mfa_challenge_id' => $c['mfa_challenge_id'],
         'code' => totpFor(userIdOf(ESENCIAL_EMAIL), $setup->json('secret')),
+    ])->assertStatus(422)->assertJsonStructure(['errors' => ['email_code']]);   // también el código del correo
+    $res = $this->postJson('/api/v1/auth/mfa/confirm', [
+        'mfa_challenge_id' => $c['mfa_challenge_id'],
+        'code' => totpFor(userIdOf(ESENCIAL_EMAIL), $setup->json('secret')),
+        'email_code' => mfaEmailCodeForTests($c['mfa_challenge_id']),
     ])->assertOk()->assertJsonStructure(['token', 'recovery_codes']);
 
     expect($res->json('recovery_codes'))->toHaveCount(8)
@@ -86,7 +91,7 @@ it('permite ingresar con un código de recuperación, que sirve una sola vez', f
     $c = challengeFor(CORPORATIVO_EMAIL);
     $secret = $this->postJson('/api/v1/auth/mfa/setup', ['mfa_challenge_id' => $c['mfa_challenge_id']])->json('secret');
     $codes = $this->postJson('/api/v1/auth/mfa/confirm', [
-        'mfa_challenge_id' => $c['mfa_challenge_id'], 'code' => totpFor(userIdOf(CORPORATIVO_EMAIL), $secret),
+        'mfa_challenge_id' => $c['mfa_challenge_id'], 'code' => totpFor(userIdOf(CORPORATIVO_EMAIL), $secret), 'email_code' => mfaEmailCodeForTests($c['mfa_challenge_id']),
     ])->json('recovery_codes');
 
     $c2 = challengeFor(CORPORATIVO_EMAIL);

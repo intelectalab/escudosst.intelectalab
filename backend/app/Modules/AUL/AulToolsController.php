@@ -4,8 +4,10 @@ namespace App\Modules\AUL;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Csv;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -166,7 +168,7 @@ class AulToolsController extends Controller
                 'missing_seconds' => $need === null ? null : max(0, $need - $active)];
         }, $rows);
         if ($request->query('format') === 'csv') {
-            $esc = fn ($v) => '"'.str_replace('"', '""', (string) $v).'"';
+            $esc = fn ($v) => '"'.str_replace('"', '""', (string) Csv::cell($v)).'"';
             $hm = fn (?int $s) => $s === null ? '' : sprintf('%d:%02d', intdiv($s, 3600), intdiv($s % 3600, 60));
             $lines = [implode(';', array_map($esc, ['Participante', 'Puesto', 'Área', 'Estado', 'Avance %', 'Tiempo activo (h:mm)', 'Mínimo (h:mm)', 'Cumplimiento %', 'Cumple', 'Video visto (h:mm)', 'Sesiones', 'Cerradas por inactividad', 'Días con actividad', 'Última actividad']))];
             foreach ($out as $r) {
@@ -441,7 +443,7 @@ class AulToolsController extends Controller
                          where course_enrollment_id = ? and deleted_at is null and status <> 'voided'",
                 [(string) auth()->id(), mb_substr('Nota modificada: '.$reason, 0, 1000), $e->id]);
             // RN-CAP-10: el certificado anulado deja de cumplir el requisito del fotocheck en el mismo momento.
-            \App\Modules\REC\Rules\PeopleRules::refreshCredentialsFor([$e->worker_id ?? null], [$e->contractor_worker_id ?? null]);
+            PeopleRules::refreshCredentialsFor([$e->worker_id ?? null], [$e->contractor_worker_id ?? null]);
         }
 
         return $state;

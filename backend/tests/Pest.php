@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\USR\Services\MfaService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -74,6 +75,17 @@ function medReauth(string $endpoint, array $headers, string $email, array $extra
  * Inicia sesión por la API, pasando el segundo factor si hace falta (lo configura la primera vez),
  * y devuelve el token.
  */
+/** Código del correo para activar el 2FA durante el ingreso (lo que llegaría por correo): se fija uno conocido. */
+function mfaEmailCodeForTests(string $challengeId): string
+{
+    $mfa = app(MfaService::class);
+    $c = $mfa->challenge($challengeId);
+    $c['email_code_hash'] = hash('sha256', $challengeId.'|123456');
+    $mfa->updateChallenge($challengeId, $c);
+
+    return '123456';
+}
+
 function loginAs(string $email): string
 {
     app('auth')->forgetGuards();
@@ -91,7 +103,7 @@ function loginAs(string $email): string
         $secret = test()->postJson('/api/v1/auth/mfa/setup', ['mfa_challenge_id' => $challenge])->assertOk()->json('secret');
         mfaSecrets()[$email] = $secret;
 
-        return test()->postJson('/api/v1/auth/mfa/confirm', ['mfa_challenge_id' => $challenge, 'code' => totpFor($userId, $secret)])
+        return test()->postJson('/api/v1/auth/mfa/confirm', ['mfa_challenge_id' => $challenge, 'code' => totpFor($userId, $secret), 'email_code' => mfaEmailCodeForTests($challenge)])
             ->assertOk()->json('token');
     }
 

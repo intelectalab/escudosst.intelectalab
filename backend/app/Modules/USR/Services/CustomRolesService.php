@@ -140,7 +140,7 @@ class CustomRolesService
             : null;
         if (! $base) {
             $errors['base_role_code'][] = 'Elige el rol base del que parte el nuevo rol.';
-        } elseif ($base->code === 'account_admin' && app(CompanyContext::class)->roleCode !== 'account_admin') {
+        } elseif ($base->code === 'account_admin' && (app(CompanyContext::class)->roleCode !== 'account_admin' || app(CompanyContext::class)->customRoleCode !== null)) {
             $errors['base_role_code'][] = 'Solo un administrador de cuenta puede crear roles a partir de «Administrador de cuenta».';
         }
         [$name, $description] = $this->nameInput($input, $account, null, $errors);
@@ -251,7 +251,7 @@ class CustomRolesService
                 if (! $target || $target->id === $role->id || ! in_array($target->base, Roles::DERIVABLE, true)) {
                     $this->failIf(['reassign_to' => ['Elige el rol al que pasarán esas personas.']]);
                 }
-                if ($target->base === 'account_admin' && app(CompanyContext::class)->roleCode !== 'account_admin') {
+                if ($target->base === 'account_admin' && (app(CompanyContext::class)->roleCode !== 'account_admin' || app(CompanyContext::class)->customRoleCode !== null)) {
                     $this->failIf(['reassign_to' => ['Solo un administrador de cuenta puede dar ese rol.']]);
                 }
                 if ($role->base_role_code === 'account_admin' && $target->base !== 'account_admin') {

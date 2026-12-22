@@ -247,7 +247,8 @@ class MfaService
         $hash = $this->hashCode($code);
         $hashes = $this->storedRecoveryHashes($user);
 
-        if (! in_array($hash, $hashes, true)) {
+        // Marca atómica (SET NX): el mismo código usado dos veces a la vez solo vale una.
+        if (! in_array($hash, $hashes, true) || ! Cache::add('mfa_rc_used:'.$user->id.':'.$hash, 1, now()->addDays(2))) {
             return false;
         }
 

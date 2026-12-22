@@ -178,6 +178,7 @@ class CompanyUsersController extends Controller
     {
         $this->can('usr.memberships.update');
         $m = $this->membership($membership);
+        $this->protectAdmin($m);
         if ($m->user_id === (string) auth()->id()) {
             throw new ApiProblem(409, 'conflict', 'Tu propio acceso', 'No puedes cambiar tu propio rol ni suspenderte.');
         }
@@ -258,6 +259,7 @@ class CompanyUsersController extends Controller
     {
         $this->can('usr.memberships.update');
         $m = $this->membership($membership);
+        $this->protectAdmin($m);
         if ($m->status !== 'invited') {
             throw new ApiProblem(409, 'conflict', 'Ya aceptó', 'Esa persona ya aceptó la invitación.');
         }
@@ -265,6 +267,22 @@ class CompanyUsersController extends Controller
         $this->invitations->send($m->user_id, $m->email, $m->full_name, $ctx->companyId, $ctx->companyName, $m->id, true, $m->role_name);
 
         return response()->json(['data' => ['sent' => true]]);
+    }
+
+    /** Administrador de cuenta completo (no un rol personalizado recortado a partir de él). */
+    private static function fullAdmin(): bool
+    {
+        $ctx = app(CompanyContext::class);
+
+        return $ctx->roleCode === 'account_admin' && $ctx->customRoleCode === null;
+    }
+
+    /** Ethical hacking: el acceso de un administrador de cuenta solo lo cambia otro administrador de cuenta. */
+    private function protectAdmin(object $m): void
+    {
+        if ($m->base_role_code === 'account_admin' && ! self::fullAdmin()) {
+            throw ApiProblem::forbidden('Solo un administrador de cuenta puede cambiar el acceso de otro administrador.');
+        }
     }
 
     /** ¿El acceso cuenta como usuario de gestión del plan? (rol de gestión, invitado o activo y no vencido). */
@@ -302,7 +320,7 @@ class CompanyUsersController extends Controller
 
             return null;
         }
-        if ($row->base === 'account_admin' && app(CompanyContext::class)->roleCode !== 'account_admin') {
+        if ($row->base === 'account_admin' && ! self::fullAdmin()) {
             $errors['role_code'][] = 'Solo un administrador de cuenta puede dar ese rol.';
 
             return null;

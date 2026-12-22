@@ -28,6 +28,7 @@ export default function LoginPage() {
   const [challengeId, setChallengeId] = useState("");
   const [setup, setSetup] = useState<MfaSetup | null>(null);
   const [code, setCode] = useState("");
+  const [setupEmailCode, setSetupEmailCode] = useState("");
   const [recovery, setRecovery] = useState("");
   // Cómo se verifica: código de la app, código por correo o código de recuperación.
   const [method, setMethod] = useState<"app" | "email" | "recovery">("app");
@@ -116,6 +117,10 @@ export default function LoginPage() {
       setPassword("");
       setMfaEnabled(!res.mfa_setup_required);
       if (res.mfa_setup_required) {
+        // Para activar el 2FA también se confirma el correo de la cuenta (código de 6 dígitos).
+        const sent = await api<{ sent_to: string }>("/auth/mfa/email", { method: "POST", body: { mfa_challenge_id: res.mfa_challenge_id } });
+        setEmailSentTo(sent.sent_to);
+        setSetupEmailCode("");
         const s = await api<MfaSetup>("/auth/mfa/setup", { method: "POST", body: { mfa_challenge_id: res.mfa_challenge_id } });
         setSetup(s);
         setStep("setup");
@@ -131,7 +136,7 @@ export default function LoginPage() {
   const onConfirmSetup = (e: FormEvent) => {
     e.preventDefault();
     run(async () => {
-      const res = await api<SessionResponse>("/auth/mfa/confirm", { method: "POST", body: { mfa_challenge_id: challengeId, code } });
+      const res = await api<SessionResponse>("/auth/mfa/confirm", { method: "POST", body: { mfa_challenge_id: challengeId, code, email_code: setupEmailCode } });
       session.clear();
       session.setToken(res.token);
       setRecoveryCodes(res.recovery_codes ?? []);
@@ -254,6 +259,9 @@ export default function LoginPage() {
               </details>
               <Field label="3. Escribe el código de 6 dígitos que muestra la app" error={fieldErrors.code?.[0]}>
                 <CodeInput value={code} onChange={setCode} />
+              </Field>
+              <Field label={`4. Escribe el código de 6 dígitos que te enviamos a ${emailSentTo ?? "tu correo"}`} error={fieldErrors.email_code?.[0]}>
+                <CodeInput value={setupEmailCode} onChange={setSetupEmailCode} />
               </Field>
               <Submit loading={loading} label="Activar y continuar" busy="Verificando…" />
               <button type="button" onClick={sendEmailCode} disabled={loading} className="w-full text-sm text-brand hover:underline">

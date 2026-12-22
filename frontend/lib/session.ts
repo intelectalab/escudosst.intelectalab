@@ -86,6 +86,8 @@ export const session = {
       const k = s?.key(i);
       if (k?.startsWith("escudo.off_key.")) s?.removeItem(k);
     }
+    // Las respuestas de la API guardadas por el service worker tampoco quedan para la próxima persona del equipo.
+    if (typeof navigator !== "undefined") navigator.serviceWorker?.controller?.postMessage({ type: "clear-api" });
   },
   /** La API cerró la sesión (inactividad o vencimiento): se avisa en la pantalla de ingreso. */
   markExpired: () => store()?.setItem(EXPIRED_KEY, "1"),

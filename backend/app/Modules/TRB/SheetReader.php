@@ -47,6 +47,13 @@ final class SheetReader
         if ($zip->open($path) !== true) {
             throw new \RuntimeException('El archivo no es un Excel válido (.xlsx).');
         }
+        // Ethical hacking (bomba zip): ninguna parte descomprimida puede pasar de 50 MB.
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            if ((int) ($zip->statIndex($i)['size'] ?? 0) > 50 * 1024 * 1024) {
+                $zip->close();
+                throw new \RuntimeException('El Excel es demasiado grande. Divídelo en archivos más pequeños.');
+            }
+        }
         $shared = [];
         if (($xml = $zip->getFromName('xl/sharedStrings.xml')) !== false) {
             $sx = @simplexml_load_string($xml);
@@ -71,6 +78,9 @@ final class SheetReader
             foreach ($row->c as $c) {
                 $ref = (string) $c['r'];
                 $col = self::colIndex(preg_replace('/\d+/', '', $ref));
+                if ($col < 0 || $col > 16383) {   // XFD es la última columna de Excel: más allá no es un archivo real
+                    continue;
+                }
                 $t = (string) $c['t'];
                 $v = match ($t) {
                     's' => $shared[(int) $c->v] ?? '',
@@ -131,7 +141,7 @@ final class SheetReader
     private static function colIndex(string $letters): int
     {
         $n = 0;
-        foreach (str_split(strtoupper($letters)) as $ch) {
+        foreach (str_split(substr(strtoupper($letters), 0, 3)) as $ch) {
             $n = $n * 26 + (ord($ch) - 64);
         }
 

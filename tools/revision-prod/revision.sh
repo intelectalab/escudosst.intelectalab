@@ -112,6 +112,11 @@ echo "== Paso 48 · imágenes Docker en CI y soporte de registro privado (docs/1
 [ -f .github/workflows/images.yml ] && grep -q 'ghcr.io' .github/workflows/images.yml && echo "OK    P48 Flujo de CI publica imágenes Docker en GHCR" || echo "FALLA P48 Falta flujo de CI para GHCR"
 grep -q 'prepare_images' deploy/escudo.sh && grep -q 'IMAGE_REGISTRY' deploy/escudo.sh && echo "OK    P48 escudo.sh soporta descarga desde registro privado (IMAGE_REGISTRY)" || echo "FALLA P48 escudo.sh no soporta IMAGE_REGISTRY"
 f=deploy/PLAN-CONTINUIDAD-E-INCIDENTES.md; [ -f \$f ] && grep -q 'Brecha de seguridad' \$f && grep -q 'rollback' \$f && grep -q 'pitr-info' \$f && echo "OK    P54 Plan escrito de continuidad y respuesta a incidentes en el servidor" || echo "FALLA P54 Falta el plan de continuidad (deploy/PLAN-CONTINUIDAD-E-INCIDENTES.md)"
+h=\$(curl -s -D - -o /dev/null https://escudosst.com/api/v1/public/site 2>/dev/null | tr -d '\r')
+echo "\$h" | grep -qi "^content-security-policy: default-src 'none'" && echo "OK    P55 La API responde con su propia CSP estricta" || echo "FALLA P55 La API no tiene la CSP estricta"
+h=\$(curl -s -D - -o /dev/null https://escudosst.com/ 2>/dev/null | tr -d '\r')
+echo "\$h" | grep -qi '^strict-transport-security: max-age=31536000' && echo "OK    P55 HSTS activo en escudosst.com" || echo "FALLA P55 Falta HSTS en escudosst.com (nginx del servidor)"
+echo "\$h" | grep -qi '^server: nginx/' && echo "FALLA P55 nginx muestra su versión" || echo "OK    P55 nginx no muestra su versión"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

@@ -72,6 +72,19 @@ class MfaController extends Controller
                 'Vuelve a iniciar la configuración de la verificación en dos pasos.');
         }
 
+        // Ethical hacking: al activar el 2FA durante el ingreso (solo con la contraseña) se pide además el código enviado al
+        // correo de la cuenta; si no, quien robó la contraseña podría registrar su propio celular como segundo factor.
+        if ($challengeId) {
+            $emailCode = trim((string) $request->input('email_code'));
+            if ($emailCode === '') {
+                throw new ApiProblem(422, 'validation_failed', 'Falta el código del correo', 'Escribe el código de 6 dígitos que te enviamos por correo.',
+                    ['errors' => ['email_code' => ['Escribe el código de 6 dígitos que te enviamos por correo.']]]);
+            }
+            if (! $this->mfa->verifyEmailCode($challengeId, $challenge, $emailCode)) {
+                $this->failed($user, $challengeId, $challenge);
+            }
+        }
+
         if (! $this->mfa->verifyTotp($user->id, $secret, $code)) {
             $this->failed($user, $challengeId, $challenge);
         }
@@ -105,6 +118,12 @@ class MfaController extends Controller
             throw new ApiProblem(409, 'conflict', 'Primero configura la verificación en dos pasos');
         }
 
+        // Ethical hacking: al equipo de la plataforma (control de todas las cuentas) con la app ya configurada no le basta
+        // el acceso a su correo: usa la app o un código de recuperación.
+        if ($emailCode !== '' && $user->mfa_enabled && $user->is_platform_staff) {
+            throw new ApiProblem(409, 'conflict', 'Usa tu app de autenticación', 'Para el equipo de la plataforma el código por correo no reemplaza a la app: usa la app o uno de tus códigos de recuperación.');
+        }
+
         $ok = match (true) {
             $emailCode !== '' => $this->mfa->verifyEmailCode($challengeId, $challenge, $emailCode),
             $recovery !== '' => $this->mfa->consumeRecoveryCode($user, $recovery),
@@ -128,6 +147,9 @@ class MfaController extends Controller
         $challengeId = (string) $request->input('mfa_challenge_id');
         $challenge = $this->mfa->challenge($challengeId);
         $user = $this->userFor($challenge['user_id']);
+        if ($user->mfa_enabled && $user->is_platform_staff) {
+            throw new ApiProblem(409, 'conflict', 'Usa tu app de autenticación', 'Para el equipo de la plataforma el código por correo no reemplaza a la app: usa la app o uno de tus códigos de recuperación.');
+        }
 
         $this->attempts->assertNotLocked($this->attempts->lockedUntil($user->id));
         $this->mfa->sendEmailCode($user, $challengeId, $challenge);

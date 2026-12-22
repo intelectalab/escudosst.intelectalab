@@ -61,11 +61,11 @@ class CrmController extends Controller
             'provider' => ['required', 'in:kallpa,generic_webhook,fidelia'],
             'name' => ['required', 'string', 'min:3', 'max:80'],
             'base_url' => ['nullable', 'string', 'max:300', 'regex:~^https://~'],
-            'secret_ref' => ['nullable', 'string', 'regex:~^env://[A-Z][A-Z0-9_]{2,63}$~'],
+            'secret_ref' => ['nullable', 'string', 'regex:~^env://(CRM|FIDELIA|KALLPA)_[A-Z0-9_]{2,60}$~'],
             'entities' => ['array'],
             'entities.*' => ['in:'.implode(',', array_keys(CrmService::ENTITIES))],
             'mapping' => ['array'],
-        ], self::MESSAGES + ['base_url.regex' => 'La dirección debe empezar con https://', 'secret_ref.regex' => 'Escribe env:// y el nombre de la variable en MAYÚSCULAS, por ejemplo env://CRM_WEBHOOK_SECRET.']);
+        ], self::MESSAGES + ['base_url.regex' => 'La dirección debe empezar con https://', 'secret_ref.regex' => 'Escribe env:// y el nombre de la variable en MAYÚSCULAS, que empiece con CRM_, FIDELIA_ o KALLPA_ (por ejemplo env://CRM_WEBHOOK_SECRET).']);
         $mapping = [];
         foreach ($d['mapping'] ?? [] as $entity => $fields) {
             if (! isset(CrmService::FIELDS[$entity]) || ! is_array($fields)) {

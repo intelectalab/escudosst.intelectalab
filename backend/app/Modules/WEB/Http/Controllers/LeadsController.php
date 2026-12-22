@@ -3,6 +3,7 @@
 namespace App\Modules\WEB\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Csv;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Services\AssignmentNotice;
@@ -163,8 +164,8 @@ class LeadsController extends Controller
             fputcsv($out, ['Correo', 'Nombre', 'Empresa', 'RUC', 'Teléfono', 'Origen', 'UTM fuente', 'UTM medio', 'UTM campaña', 'Sector', 'Estado', 'Responsable',
                 'Consentimiento comercial', 'Aceptó desde', 'Registrado'], ';');
             foreach ($rows as $r) {
-                fputcsv($out, [$r->email, $r->full_name, $r->company_name, $r->ruc, $r->phone, $r->source, $r->utm_source, $r->utm_medium, $r->utm_campaign, $r->sector,
-                    $status[$r->status] ?? $r->status, $r->assigned, $r->consent ? 'Sí' : 'No', $r->consent ? $r->since : '', $r->created], ';');
+                fputcsv($out, Csv::row([$r->email, $r->full_name, $r->company_name, $r->ruc, $r->phone, $r->source, $r->utm_source, $r->utm_medium, $r->utm_campaign, $r->sector,
+                    $status[$r->status] ?? $r->status, $r->assigned, $r->consent ? 'Sí' : 'No', $r->consent ? $r->since : '', $r->created]), ';');
             }
             fclose($out);
         }, ($onlyConsent ? 'interesados-con-novedades-' : 'interesados-').now('America/Lima')->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);

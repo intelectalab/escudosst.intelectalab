@@ -5,6 +5,8 @@ namespace App\Modules\AUD\Http\Controllers;
 use App\Core\Auth\Permissions;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Csv;
+use App\Core\Support\Watermark;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\Registry;
@@ -204,12 +206,12 @@ class CompanyAuditController extends Controller
                     values (?, ?, ?, 'user', 'export', 'AUD', 'audit_logs', ?::jsonb, ?::inet, ?)",
             [$ctx->companyId, (string) auth()->id(), $ctx->roleCode, json_encode(['rows' => count($rows), 'filters' => array_filter($request->only(['from', 'to']))]), $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]);
 
-        $stamp = \App\Core\Support\Watermark::forAuditor();
+        $stamp = Watermark::forAuditor();
 
         return response()->streamDownload(function () use ($rows, $stamp) {
             $h = hash_init('sha256');
             $line = function (array $cells) use ($h) {
-                $s = implode(';', array_map(fn ($c) => '"'.str_replace('"', '""', (string) $c).'"', $cells))."\n";
+                $s = implode(';', array_map(fn ($c) => '"'.str_replace('"', '""', (string) Csv::cell($c)).'"', $cells))."\n";
                 hash_update($h, $s);
                 echo $s;
             };
@@ -238,21 +240,21 @@ class CompanyAuditController extends Controller
                 $request->ip(), mb_substr((string) $request->userAgent(), 0, 300)]
         );
 
-        $stamp = \App\Core\Support\Watermark::forAuditor();
+        $stamp = Watermark::forAuditor();
 
         return response()->streamDownload(function () use ($rows, $stamp) {
             $out = fopen('php://output', 'w');
-            fwrite($out, "ï»¿");
+            fwrite($out, 'ï»¿');
             if ($stamp !== null) {
                 fputcsv($out, [$stamp], ';');
             }
             fputcsv($out, ['Fecha y hora (Lima)', 'Usuario', 'Rol', 'Dato consultado', 'Acción', 'Motivo', 'Resultado', 'Motivo del rechazo', 'Re-autenticación', 'IP'], ';');
             foreach ($rows as $r) {
-                fputcsv($out, [
+                fputcsv($out, Csv::row([
                     date_create((string) $r['occurred_at'])->setTimezone(new \DateTimeZone('America/Lima'))->format('d/m/Y H:i:s'),
                     $r['user_name'], $r['role_name'], $r['data_label'], $r['action'], $r['purpose'],
                     $r['result'] === 'granted' ? 'Aceptado' : 'Rechazado', $r['deny_reason'], $r['reauth'] ? 'Sí' : 'No', $r['ip'],
-                ], ';');
+                ]), ';');
             }
             fclose($out);
         }, 'accesos-datos-sensibles-'.now('America/Lima')->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);

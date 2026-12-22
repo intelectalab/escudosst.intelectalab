@@ -19,7 +19,7 @@ return [
         // docs/10 §5: inactividad más corta para el médico ocupacional y el personal de salud. 0 = igual que el resto (a confirmar).
         'idle_minutes_medical' => (int) env('AUTH_IDLE_MINUTES_MEDICAL', 15),
         // docs/10 §5: cada bloqueo nuevo sin un ingreso correcto entre medio dura el doble (tope en minutos).
-        'lock_max_minutes' => (int) env('AUTH_LOCK_MAX_MINUTES', 1440),
+        'lock_max_minutes' => (int) env('AUTH_LOCK_MAX_MINUTES', 60),
         // docs/10 §5: intentos de ingreso por minuto desde una misma IP, sea cual sea el correo (a confirmar).
         'login_per_ip_minute' => (int) env('AUTH_LOGIN_PER_IP_MINUTE', 30),
         // RN-USR-05 (docs/modulos/M-USR.md): roles con MFA obligatorio. Se suman a roles.requires_mfa
@@ -177,4 +177,8 @@ return [
     ],
 
     'aul' => ['video_provider' => env('AUL_VIDEO_PROVIDER', 'vimeo')],
+
+    // App\Core\Support\SafeHttp: en producción una dirección que no resuelve se rechaza. Solo las pruebas (dominios
+    // .test sin DNS) lo permiten; las IP internas se rechazan siempre.
+    'safe_http_allow_unresolved' => (bool) env('SAFE_HTTP_ALLOW_UNRESOLVED', false),
 ];

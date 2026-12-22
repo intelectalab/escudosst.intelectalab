@@ -569,7 +569,22 @@ try {
     check('P54 El registro arma sus tres partes: tratamientos, destinos y comunicación a la ANPD',
         str_contains($regHtml, 'Actividades de tratamiento') && str_contains($regHtml, 'Flujo transfronterizo') && str_contains($regHtml, 'Comunicación a la ANPD'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P55...).
+    // ------------------------------------------------ P55: protecciones del ethical hacking.
+    $ssrf = true;
+    foreach (['https://127.0.0.1/', 'https://169.254.169.254/latest/meta-data', 'https://localhost/', 'http://api.nubefact.com/', 'https://pg-main/'] as $u) {
+        try {
+            App\Core\Support\SafeHttp::check($u);
+            $ssrf = false;
+        } catch (RuntimeException) {
+        }
+    }
+    check('P55 Las direcciones que escribe el usuario (Nubefact, webhooks, Moodle, CRM) no llegan a la red interna', $ssrf && ! config('escudo.safe_http_allow_unresolved'));
+    check('P55 Las exportaciones CSV neutralizan fórmulas (=, +, @)', App\Core\Support\Csv::cell('=1+1') === "'=1+1");
+    check('P55 El texto legal quita etiquetas activas', ! str_contains(App\Core\Support\RichText::cleanLegal("<svg onload=alert(1)>"), 'onload'));
+    check('P55 La pasarela de pago de prueba está apagada en producción', ! isset(config('vta.payment_drivers')['fake']));
+    check('P55 El bloqueo de cuentas tiene tope de 60 minutos', (int) config('escudo.auth.lock_max_minutes') <= 60);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P56...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

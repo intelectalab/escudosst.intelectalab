@@ -42,6 +42,14 @@ export function artisan(...args: string[]): string {
   return execFileSync("docker", ["exec", API_CONTAINER, "php", "artisan", ...args], { encoding: "utf8" });
 }
 
+/** Código del correo para activar el 2FA en el ingreso (en local se fija uno conocido en el desafío, como en las pruebas PHP). */
+export function mfaEmailCode(challengeId: string): string {
+  if (!/^[0-9a-f-]{36}$/i.test(challengeId)) throw new Error("desafío inválido");
+  const php = `$m = app(App\\Modules\\USR\\Services\\MfaService::class); $c = $m->challenge('${challengeId}'); $c['email_code_hash'] = hash('sha256', '${challengeId}|123456'); $m->updateChallenge('${challengeId}', $c);`;
+  artisan("tinker", `--execute=${php}`);
+  return "123456";
+}
+
 type Init = { method?: string; data?: unknown; headers?: Record<string, string>; multipart?: Record<string, string | number | boolean | { name: string; mimeType: string; buffer: Buffer }> };
 
 /** Respuesta de la API con su estado (para comprobar también los rechazos). */

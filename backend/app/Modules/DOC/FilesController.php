@@ -12,6 +12,9 @@ use App\Core\Support\UploadGuard;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\CTR\ContractorStatus;
+use App\Modules\REC\RecordsService;
+use App\Modules\REC\Registry;
 use App\Modules\SUS\Services\PlanLimits;
 use App\Modules\TRB\WorkerSelf;
 use Illuminate\Http\JsonResponse;
@@ -160,10 +163,10 @@ class FilesController extends Controller
         if (! $f) {
             throw ApiProblem::notFound('El archivo no existe o es de otra empresa.');
         }
-        if ($f->is_medical && ! array_filter(Permissions::effective(), fn ($p) => str_ends_with($p, '.read_sensitive') || str_starts_with($p, 'emo.'))) {
+        if ($f->is_medical && ! array_filter(Permissions::effective(), fn ($p) => str_ends_with($p, '.read_sensitive'))) {
             throw ApiProblem::forbidden('Es un archivo de salud: solo lo ve el personal autorizado.');
         }
-        if (app(CompanyContext::class)->roleCode === 'worker' && ! $this->workerMayRead($f)) {
+        if (app(CompanyContext::class)->roleCode === 'worker' ? ! $this->workerMayRead($f) : ! $this->memberMayRead($f)) {
             throw ApiProblem::forbidden('Este archivo no es tuyo.');
         }
 
@@ -184,7 +187,7 @@ class FilesController extends Controller
         if ($f->is_medical) {
             throw ApiProblem::forbidden('Los archivos de salud no tienen enlace de descarga: se abren con la clave adicional.');
         }
-        if (app(CompanyContext::class)->roleCode === 'worker' && ! $this->workerMayRead($f)) {
+        if (app(CompanyContext::class)->roleCode === 'worker' ? ! $this->workerMayRead($f) : ! $this->memberMayRead($f)) {
             throw ApiProblem::forbidden('Este archivo no es tuyo.');
         }
         $minutes = max(1, (int) LegalParams::number('signed_url_ttl', 10));
@@ -221,12 +224,50 @@ class FilesController extends Controller
 
         return app(FileStorage::class)->response($f->bucket, $f->object_key, $name, [
             'Content-Type' => $f->mime_type,
-            'Content-Disposition' => (str_starts_with($f->mime_type, 'image/') || $f->mime_type === 'application/pdf' ? 'inline' : 'attachment')."; filename=\"{$name}\"",
+            'Content-Disposition' => ((str_starts_with($f->mime_type, 'image/') && $f->mime_type !== 'image/svg+xml') || $f->mime_type === 'application/pdf' ? 'inline' : 'attachment')."; filename=\"{$name}\"",
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
     /** Un trabajador solo abre lo que subió, lo ligado a su ficha y los documentos que la empresa le da a leer y firmar. */
+    /**
+     * Ethical hacking (BOLA): conocer el id de un archivo no basta. Si el archivo cuelga de un registro, hay que poder leer
+     * esa tabla (<módulo>.<tabla>.read) y, para el contratista y el participante externo, ver ese registro en concreto.
+     */
+    private function memberMayRead(object $f): bool
+    {
+        if ((string) $f->uploaded_by === (string) auth()->id()) {
+            return true;
+        }
+        $outsider = in_array(app(CompanyContext::class)->roleCode, ['contractor_admin', 'external_learner'], true);
+        $res = $f->entity_type ? (Registry::data()['resources'][$f->entity_type] ?? null) : null;
+        if ($res !== null && $f->entity_id) {
+            if (! in_array(strtolower($res['module']).'.'.$f->entity_type.'.read', Permissions::effective(), true)) {
+                return false;
+            }
+            if (! $outsider) {
+                return true;
+            }
+            try {
+                app(RecordsService::class)->find(Registry::resource($res['module'], $f->entity_type), (string) $f->entity_id);
+
+                return true;
+            } catch (ApiProblem) {
+                return false;
+            }
+        }
+        if (! $outsider) {
+            return true;
+        }
+        $cid = ContractorStatus::scopedContractorId();
+
+        // Documentos publicados de la empresa (SGSST, RISST, mapa de riesgos) y los documentos de su propio contratista.
+        return (bool) DB::selectOne("select 1 as ok where exists (select 1 from document_versions where file_id = ?) or exists (select 1 from risst_versions where file_id = ?)
+                                       or exists (select 1 from risk_maps where plan_file_id = ? and status in ('approved', 'effective') and deleted_at is null)
+                                       or exists (select 1 from contractor_documents where file_id = ? and contractor_id = ?::uuid and deleted_at is null)",
+            [$f->id, $f->id, $f->id, $f->id, $cid]);
+    }
+
     private function workerMayRead(object $f): bool
     {
         if ((string) $f->uploaded_by === (string) auth()->id()) {

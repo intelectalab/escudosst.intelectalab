@@ -32,7 +32,7 @@ function cookieSignIn(array $cookies): TestResponse
         $secret = cookieCall('POST', '/api/v1/auth/mfa/setup', [], [], ['mfa_challenge_id' => $challenge])->assertOk()->json('secret');
         mfaSecrets()[ESENCIAL_EMAIL] = $secret;
 
-        return cookieCall('POST', '/api/v1/auth/mfa/confirm', [], $h, ['mfa_challenge_id' => $challenge, 'code' => totpFor($userId, $secret)])->assertOk();
+        return cookieCall('POST', '/api/v1/auth/mfa/confirm', [], $h, ['mfa_challenge_id' => $challenge, 'code' => totpFor($userId, $secret), 'email_code' => mfaEmailCodeForTests($challenge)])->assertOk();
     }
 
     return cookieCall('POST', '/api/v1/auth/mfa/verify', $cookies, $h, ['mfa_challenge_id' => $challenge, 'code' => totpFor($userId, mfaSecrets()[ESENCIAL_EMAIL])])->assertOk();

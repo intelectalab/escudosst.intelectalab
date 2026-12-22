@@ -16,6 +16,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 /**
  * Ingreso y salida (docs/08-api.md §2, SCR-USR-01).
@@ -24,8 +25,6 @@ use Illuminate\Support\Facades\Hash;
 class AuthController extends Controller
 {
     /** Hash ficticio para que un correo inexistente tarde lo mismo que uno real. */
-    private const DUMMY_HASH = '$2y$12$kbOcrxqHvSMu430p6uK/8eTqrNpgScQ4s3VpsWqOfppFYFogMA8I.';
-
     public function __construct(
         private readonly LoginAttempts $attempts,
         private readonly MfaService $mfa,
@@ -47,15 +46,20 @@ class AuthController extends Controller
         }
 
         if ($found === null) {
-            Hash::check($password, self::DUMMY_HASH);
+            Hash::check($password, self::dummyHash());
             throw $this->invalidCredentials();
         }
 
         $this->attempts->assertNotLocked($found->locked_until);
         $found->status = $this->attempts->releaseExpired($found);
 
-        if ($found->status !== 'active' || $found->password_hash === null
-            || ! Hash::check($password, $found->password_hash)) {
+        // Ethical hacking (enumeración por tiempo): siempre se calcula un hash Argon2id, exista o no la contraseña.
+        if ($found->status !== 'active' || $found->password_hash === null) {
+            Hash::check($password, self::dummyHash());
+            $this->attempts->registerFailure($found->id);
+            throw $this->invalidCredentials();
+        }
+        if (! Hash::check($password, $found->password_hash)) {
             $this->attempts->registerFailure($found->id);
             throw $this->invalidCredentials();
         }
@@ -85,6 +89,12 @@ class AuthController extends Controller
         }
 
         return response()->json($this->sessions->issue($found->id, $request->userAgent()));
+    }
+
+    /** Hash Argon2id de relleno (el mismo costo que una contraseña real), creado una vez. */
+    private static function dummyHash(): string
+    {
+        return Cache::rememberForever('auth:dummy_hash:'.config('hashing.driver'), fn () => Hash::make(Str::random(40)));
     }
 
     public function logout(Request $request): Response

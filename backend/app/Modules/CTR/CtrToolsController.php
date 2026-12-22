@@ -56,6 +56,7 @@ class CtrToolsController extends Controller
     public function summary(): JsonResponse
     {
         $this->can('ctr.contractors.read');
+        $this->companyOnly();
         $rows = DB::select(
             "select c.id, c.ruc, c.legal_name, c.status,
                     (select count(*) from contractor_documents d where d.contractor_id = c.id and d.deleted_at is null) as docs,
@@ -83,7 +84,7 @@ class CtrToolsController extends Controller
     {
         $this->can('ctr.contractor_accreditations.read');
         $a = Str::isUuid($id) ? DB::selectOne('select * from contractor_accreditations where id = ? and deleted_at is null', [$id]) : null;
-        if (! $a) {
+        if (! $a || (($cid = ContractorStatus::scopedContractorId()) !== null && $a->contractor_id !== $cid)) {
             throw ApiProblem::notFound('La acreditación no existe.');
         }
         $ids = trim((string) $a->contractor_worker_ids, '{}');
@@ -104,7 +105,7 @@ class CtrToolsController extends Controller
     {
         $this->can('ctr.contractor_accreditations.update');
         $a = Str::isUuid($id) ? DB::selectOne('select * from contractor_accreditations where id = ? and deleted_at is null', [$id]) : null;
-        if (! $a) {
+        if (! $a || (($cid = ContractorStatus::scopedContractorId()) !== null && $a->contractor_id !== $cid)) {
             throw ApiProblem::notFound('La acreditación no existe.');
         }
         if (! in_array($a->status, ['draft', 'submitted', 'under_review', 'observed'], true)) {
@@ -128,6 +129,7 @@ class CtrToolsController extends Controller
     public function report(Request $request): Response
     {
         $this->can('ctr.contractors.read');
+        $this->companyOnly();
         $by = $request->query('by') === 'worker' ? 'worker' : 'contractor';
         if ($by === 'contractor') {
             $out = [['Contratistas: documentos y acreditación'], ['Al '.date('d/m/Y').'.'], [],
@@ -160,6 +162,7 @@ class CtrToolsController extends Controller
     public function sctrCoverage(): Response
     {
         $this->can('sct.sctr_policies.read');
+        $this->companyOnly();
         $out = [['Cobertura del SCTR (salud y pensión)'], ['Al '.date('d/m/Y').'. Trabajadores activos propios y de contratistas.'], [],
             ['Empresa', 'Trabajador', 'Documento', 'SCTR salud hasta', 'SCTR pensión hasta', 'Cobertura completa']];
         foreach (self::coverageRows() as $r) {
@@ -176,6 +179,7 @@ class CtrToolsController extends Controller
     public function sctrCoverageList(): JsonResponse
     {
         $this->can('sct.sctr_policies.read');
+        $this->companyOnly();
         $rows = self::coverageRows();
 
         return response()->json(['data' => ['rows' => $rows, 'missing' => count(array_filter($rows, fn ($r) => ! $r['complete']))]]);
@@ -217,6 +221,14 @@ class CtrToolsController extends Controller
             "select 1 as ok from contractor_accreditations a join contractor_workers w on w.contractor_id = a.contractor_id
               where w.id = ? and a.deleted_at is null and a.status in ('accredited', 'expiring') and (a.expires_on is null or a.expires_on >= current_date)
                 and a.starts_on <= current_date and (a.ends_on is null or a.ends_on >= current_date) and (a.contractor_worker_ids = '{}' or w.id = any(a.contractor_worker_ids))", [$workerId]);
+    }
+
+    /** Resúmenes de todos los contratistas y trabajadores: solo para la empresa principal, nunca para un contratista. */
+    private function companyOnly(): void
+    {
+        if (ContractorStatus::scopedContractorId() !== null) {
+            throw ApiProblem::forbidden('Este resumen es de la empresa principal.');
+        }
     }
 
     private function can(string $p): void

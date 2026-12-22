@@ -42,7 +42,52 @@ final class RecordsService
     private const SELF_ONLY_MODULES = ['EMO', 'DES', 'VUL', 'VMD', 'CAP', 'FOT', 'EPP', 'TRB', 'CH5', 'AUL', 'SCT'];
 
     /** Tablas que el trabajador solo consulta: no registra su propia asistencia ni su nota. */
-    private const WORKER_READ_ONLY = ['training_attendances', 'training_evaluations', 'training_certificates', 'fitness_status', 'medical_exam_orders', 'credentials', 'ppe_deliveries'];
+    private const WORKER_READ_ONLY = ['training_attendances', 'training_evaluations', 'training_certificates', 'fitness_status', 'medical_exam_orders', 'credentials', 'ppe_deliveries',
+        // Resultados del aula: los escribe el reproductor del curso (AulController), nunca el alumno a mano.
+        'quiz_attempts', 'course_enrollments', 'learning_activity_sessions', 'completion_commitments'];
+
+    /**
+     * Ethical hacking (BOLA): el trabajador y el participante externo solo ven y tocan SUS filas en estas tablas, en
+     * cualquier módulo (lista, detalle, edición y archivo). :me = su usuario, :w = su trabajador. Las tablas comunes
+     * (cursos, procedimientos, IPERC, charlas, elecciones) siguen visibles como antes.
+     */
+    private const OWN_ROWS = [
+        'worker' => [
+            'workers' => 't.id = :w or t.user_id = :me',
+            'worker_id' => ['worker_assignments', 'worker_documents', 'worker_consents', 'arco_requests', 'absences', 'fitness_status', 'medical_exam_orders',
+                'ppe_deliveries', 'credentials', 'training_attendances', 'training_certificates', 'training_evaluations', 'talk_attendances', 'drill_participants',
+                'ats_participants', 'risst_deliveries', 'ergonomic_assessments', 'course_recommendations', 'event_people', 'bulk_import_rows'],
+            'course_enrollments' => 't.worker_id = :w or t.user_id = :me',
+            'devices' => 't.worker_id = :w or t.user_id = :me',
+            'sync_batches' => 't.user_id = :me',
+            'sync_conflicts' => 't.created_by = :me',
+            'bulk_imports' => 't.created_by = :me',
+            'enrollment' => ['quiz_attempts', 'learning_activity_sessions', 'completion_commitments'],
+            'notifications' => 't.recipient_user_id = :me or t.recipient_worker_id = :w',
+            'notification_deliveries' => 't.notification_id in (select n.id from notifications n where n.recipient_user_id = :me or n.recipient_worker_id = :w)',
+            'user_notification_prefs' => 't.user_id = :me',
+            'signatures' => 't.signer_user_id = :me or t.signer_worker_id = :w',
+            'signature_requests' => 't.signer_user_id = :me or t.signer_worker_id = :w',
+            'document_acknowledgements' => 't.user_id = :me or t.worker_id = :w',
+            'sst_events' => 't.reporter_user_id = :me or t.created_by = :me',
+            'event_notifications' => 't.responsible_user_id = :me or t.created_by = :me',
+            'substandard_reports' => 't.reporter_user_id = :me or t.reporter_worker_id = :w or t.created_by = :me',
+        ],
+        'external_learner' => [
+            'external_learners' => 't.user_id = :me',
+            'orders' => 't.external_learner_id in (select x.id from external_learners x where x.user_id = :me)',
+            'order_items' => 't.order_id in (select o.id from orders o join external_learners x on x.id = o.external_learner_id where x.user_id = :me)',
+            'sales_documents' => 't.order_id in (select o.id from orders o join external_learners x on x.id = o.external_learner_id where x.user_id = :me)',
+            'license_assignments' => 't.external_learner_id in (select x.id from external_learners x where x.user_id = :me) or t.course_license_id in (select l.id from course_licenses l where l.manager_user_id = :me)',
+            'course_licenses' => 't.manager_user_id = :me',
+            'course_enrollments' => 't.user_id = :me',
+            'enrollment' => ['quiz_attempts', 'learning_activity_sessions', 'completion_commitments'],
+            'course_recommendations' => 'false',
+            'signatures' => 't.signer_user_id = :me',
+            'notifications' => 't.recipient_user_id = :me',
+            'user_notification_prefs' => 't.user_id = :me',
+        ],
+    ];
 
     /** Etiquetas compuestas para tablas cuya columna de nombre no identifica a la persona o registro ({a} = alias). */
     private const LABEL_SQL = [
@@ -149,6 +194,9 @@ final class RecordsService
             return $c;
         }
         $ctx = app(CompanyContext::class);
+        if ($own = self::ownRows($res['table'], $ctx)) {
+            return $own;
+        }
         if ($ctx->roleCode !== 'worker' || ! in_array($res['module'], self::SELF_ONLY_MODULES, true)
             || ! in_array('worker_id', array_column($res['fields'], 'name'), true)) {
             return Scope::condition($res['table'], 't');
@@ -158,6 +206,64 @@ final class RecordsService
         return $worker ? ['t.worker_id = ?', [$worker]] : ['false', []];
     }
 
+    /**
+     * Ethical hacking: el administrador de contratista sube sus documentos y arma su acreditación, pero no los aprueba
+     * ni se habilita a sí mismo: aprobar, acreditar, la aptitud médica y el permiso de ingreso los decide la empresa.
+     */
+    private function assertContractorFields(array $res, array $input, ?object $current): void
+    {
+        if (app(CompanyContext::class)->roleCode !== 'contractor_admin') {
+            return;
+        }
+        $changes = fn (string $k) => array_key_exists($k, $input) && (string) ($input[$k] ?? '') !== (string) ($current->{$k} ?? '');
+        $deny = fn () => throw ApiProblem::forbidden('Esta revisión la hace la empresa: como contratista no puedes aprobar, acreditar ni habilitar el ingreso.');
+        $allowed = ['contractor_documents' => ['pending', 'submitted'], 'contractor_accreditations' => ['draft', 'submitted']][$res['table']] ?? null;
+        if ($allowed !== null && $changes('status') && ! in_array($input['status'], $allowed, true)) {
+            $deny();
+        }
+        if ($res['table'] === 'contractor_workers') {
+            if ($current === null) {
+                if (! in_array($input['emo_fitness'] ?? null, [null, '', 'pending', 'unknown'], true) || ! empty($input['emo_valid_until']) || filter_var($input['access_enabled'] ?? false, FILTER_VALIDATE_BOOL)) {
+                    $deny();
+                }
+            } elseif ($changes('emo_fitness') || $changes('emo_valid_until') || ($changes('access_enabled') && filter_var($input['access_enabled'], FILTER_VALIDATE_BOOL) !== (bool) $current->access_enabled)
+                || ($current->status === 'blocked' && $changes('status'))) {
+                $deny();
+            }
+        }
+    }
+
+    /** Condición OWN_ROWS de la tabla para el rol actual (null si la tabla no es personal o el rol no se recorta). */
+    private static function ownRows(string $table, CompanyContext $ctx): ?array
+    {
+        $map = self::OWN_ROWS[$ctx->roleCode] ?? null;
+        if ($map === null) {
+            return null;
+        }
+        $sql = $map[$table] ?? null;
+        if ($sql === null && in_array($table, $map['worker_id'] ?? [], true)) {
+            $sql = 't.worker_id = :w';
+        }
+        if ($sql === null && in_array($table, $map['enrollment'] ?? [], true)) {
+            $sql = $ctx->roleCode === 'worker'
+                ? 't.enrollment_id in (select e.id from course_enrollments e where e.worker_id = :w or e.user_id = :me)'
+                : 't.enrollment_id in (select e.id from course_enrollments e where e.user_id = :me)';
+        }
+        if ($sql === null) {
+            return null;
+        }
+        $me = (string) auth()->id();
+        $w = str_contains($sql, ':w') ? DB::selectOne('select worker_id from memberships where id = ?', [$ctx->membershipId])?->worker_id : null;
+        $bind = [];
+        $sql = preg_replace_callback('/:(me|w)\b/', function ($m) use (&$bind, $me, $w) {
+            $bind[] = $m[1] === 'me' ? $me : $w;
+
+            return '?::uuid';
+        }, $sql);
+
+        return ['('.$sql.')', $bind];
+    }
+
     /** Permisos del usuario sobre una tabla: read, create, update, delete. */
     public function abilities(array $res): array
     {
@@ -165,7 +271,7 @@ final class RecordsService
         $p = strtolower($res['module']).'.'.$res['table'].'.';
         $can = fn (string $a) => in_array($p.$a, $effective, true);
 
-        $workerReadOnly = app(CompanyContext::class)->roleCode === 'worker' && in_array($res['table'], self::WORKER_READ_ONLY, true);
+        $workerReadOnly = in_array(app(CompanyContext::class)->roleCode, ['worker', 'external_learner'], true) && in_array($res['table'], self::WORKER_READ_ONLY, true);
 
         return [
             'read' => $can('read'),
@@ -278,6 +384,7 @@ final class RecordsService
             }
             $input['contractor_id'] = $cid;
         }
+        $this->assertContractorFields($res, $input, null);
         $rules = RecordRules::for($res['table']);
         $values = $this->validate($res, $input, creating: true);
         $this->assertCanApprove($res, $values['status'] ?? null, null);
@@ -341,6 +448,7 @@ final class RecordsService
             throw ApiProblem::forbidden('Este registro es del catálogo general de EscudoSST: no se puede editar. Crea uno propio.');
         }
         SectorPacks::assertEditable($res['table'], $id);
+        $this->assertContractorFields($res, $input, $current);
         // docs/16 §6: un conflicto de sincronización sin resolver impide cerrar el registro.
         SyncService::assertNoOpenConflict($res['table'], $id, $input, (string) ($current->status ?? ''));
         $rules = RecordRules::for($res['table']);
@@ -480,6 +588,10 @@ final class RecordsService
                       join memberships m on m.user_id = u.id and m.company_id = ? and m.deleted_at is null and m.status = 'active'
                      where u.deleted_at is null";
             $bind = [app(CompanyContext::class)->companyId];
+            if (in_array(app(CompanyContext::class)->roleCode, ['contractor_admin', 'external_learner'], true)) {
+                $sql .= ' and u.id = ?';   // no se les muestra el personal de la empresa
+                $bind[] = (string) auth()->id();
+            }
             $labelExpr = 'u.full_name';
             $alias = 'u';
         } else {
@@ -526,6 +638,13 @@ final class RecordsService
             // los registros que el usuario puede ver. La etiqueta de un valor ya guardado (búsqueda por id) se sigue mostrando.
             if ($id === null && ($c = Scope::condition($target, 'r', strict: in_array($target, ['sites', 'areas'], true)))) {
                 $sql .= " and {$c[0]}";
+                array_push($bind, ...$c[1]);
+            }
+            // Ethical hacking: el contratista, el trabajador y el participante externo solo ven como opciones las filas que
+            // podrían ver en la lista de esa tabla (no los trabajadores de otro contratista ni el padrón completo).
+            if ($id === null && $targetRes && ($c = $this->selfScope($targetRes + ['table' => $target]))
+                && in_array(app(CompanyContext::class)->roleCode, ['contractor_admin', 'worker', 'external_learner'], true)) {
+                $sql .= ' and '.preg_replace('/\bt\./', 'r.', $c[0]);
                 array_push($bind, ...$c[1]);
             }
         }

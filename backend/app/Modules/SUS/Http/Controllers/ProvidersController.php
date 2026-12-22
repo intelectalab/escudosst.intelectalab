@@ -12,6 +12,7 @@ use App\Core\Support\EmailSuppressions;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
 use App\Core\Support\Ruc;
+use App\Core\Support\SafeHttp;
 use App\Http\Controllers\Controller;
 use App\Modules\NOT\WhatsAppCloud;
 use App\Modules\SUS\Services\AccountsService;
@@ -269,7 +270,7 @@ class ProvidersController extends Controller
             return [false, 'Completa primero RUC, serie de factura, dirección de la API y Token de Nubefact, y guarda.'];
         }
         try {
-            $res = Http::timeout(10)->acceptJson()
+            $res = SafeHttp::for((string) $s['api_url'], 10)->acceptJson()
                 ->withHeaders(['Authorization' => 'Token token="'.$token.'"'])
                 ->post((string) $s['api_url'], [
                     'operacion' => 'consultar_comprobante',

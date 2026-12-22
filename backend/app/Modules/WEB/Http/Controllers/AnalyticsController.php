@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\Csv;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -238,7 +239,7 @@ class AnalyticsController extends Controller
             fwrite($out, "\xEF\xBB\xBF");   // Excel reconoce las tildes
             fputcsv($out, ['Día', 'Página', 'Fuente', 'Dispositivo', 'Visitas', 'Visitantes', 'Rebotes'], ';');
             foreach ($rows as $r) {
-                fputcsv($out, [$r->day, $r->path, $r->source, $r->device, $r->visits, $r->unique_visitors, $r->bounces], ';');
+                fputcsv($out, Csv::row([$r->day, $r->path, $r->source, $r->device, $r->visits, $r->unique_visitors, $r->bounces]), ';');
             }
             fclose($out);
         }, "metricas-sitio-{$from}-a-{$to}.csv", ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);

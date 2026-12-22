@@ -140,10 +140,19 @@ class AccountSecurityService
             return;
         }
         $token = $this->issue('reset', $row->id, []);
-        $this->mail($row->email, $row->full_name, 'Crea una contraseña nueva',
-            'Pediste cambiar tu contraseña de EscudoSST. El enlace sirve una vez y vence en 60 minutos. Si no fuiste tú, ignora este correo: tu contraseña sigue igual.',
-            'Crear contraseña nueva', $this->url("/restablecer/{$token}"));
         $this->audit($row->id, 'password_reset_requested', $row->id, [], 'public');
+        // Ethical hacking (enumeración por tiempo o por error): el correo sale después de responder, así un correo que
+        // existe tarda y responde igual que uno que no existe, y una falla del correo no se nota en la respuesta.
+        $url = $this->url("/restablecer/{$token}");
+        app()->terminating(function () use ($row, $url) {
+            try {
+                $this->mail($row->email, $row->full_name, 'Crea una contraseña nueva',
+                    'Pediste cambiar tu contraseña de EscudoSST. El enlace sirve una vez y vence en 60 minutos. Si no fuiste tú, ignora este correo: tu contraseña sigue igual.',
+                    'Crear contraseña nueva', $url);
+            } catch (\Throwable) {
+                // Ya quedó en el registro (mail()); la respuesta fue la misma para todos.
+            }
+        });
     }
 
     /** Para la pantalla del enlace: qué tipo es y para quién. */
@@ -329,6 +338,10 @@ class AccountSecurityService
     {
         $data = $this->find($token);
         if ($data['purpose'] !== $purpose) {
+            throw $this->invalid();
+        }
+        // add es atómico (SET NX): si llegan dos pedidos a la vez con el mismo enlace, solo uno lo usa.
+        if (! Cache::add(self::PREFIX.'used:'.hash('sha256', $token), 1, now()->addDay())) {
             throw $this->invalid();
         }
         Cache::forget(self::PREFIX.hash('sha256', $token));

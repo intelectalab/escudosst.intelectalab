@@ -8,6 +8,7 @@ use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
@@ -104,8 +105,10 @@ class PrintController extends Controller
         $tpl = $data['template'];
         $portrait = ($tpl['orientation'] ?? 'landscape') === 'portrait';
         $paper = ($tpl['paper_size'] ?? 'A4') === 'letter' ? 'letter' : 'A4';
-        $primary = e((string) ($tpl['layout']['colors']['primary'] ?? '#0d3b6e'));
-        $accent = e((string) ($tpl['layout']['colors']['accent'] ?? '#1b6fb7'));
+        // Los colores van dentro de un <style>: solo se acepta #hex (nada de «;}» ni url()).
+        $hex = fn ($v, string $def) => is_string($v) && preg_match('/^#[0-9a-f]{3}([0-9a-f]{3})?$/i', $v) ? $v : $def;
+        $primary = $hex($tpl['layout']['colors']['primary'] ?? null, '#0d3b6e');
+        $accent = $hex($tpl['layout']['colors']['accent'] ?? null, '#1b6fb7');
         $fmtDate = fn (?string $d) => $d ? date('d/m/Y', strtotime($d)) : 'sin vencimiento';
         $verifyUrl = rtrim((string) config('escudo.frontend_url'), '/').'/verificar/certificado/'.CertificateCode::for($c->id).'?empresa='.$c->company_id;
         $companyName = e((string) ($co?->trade_name ?: $co?->legal_name ?: 'EscudoSST'));
@@ -134,8 +137,8 @@ class PrintController extends Controller
                 'verification_url' => $verifyUrl,
             ];
             $filled = preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', fn ($m) => e($vars[$m[1]] ?? $m[0]), (string) $tpl['body_template']);
-            $bodyHtml = \App\Core\Support\RichText::isHtml($filled)
-                ? '<div style="font-size:16px;line-height:1.5;max-width:680px;margin:18px auto;text-align:center;">'.\App\Core\Support\RichText::clean($filled).'</div>'
+            $bodyHtml = RichText::isHtml($filled)
+                ? '<div style="font-size:16px;line-height:1.5;max-width:680px;margin:18px auto;text-align:center;">'.RichText::clean($filled).'</div>'
                 : '<p style="font-size:17px;line-height:1.5;max-width:680px;margin:20px auto;white-space:pre-line;">'.e(preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/', fn ($m) => $vars[$m[1]] ?? $m[0], (string) $tpl['body_template'])).'</p>';
         } else {
             $extra = [];
@@ -156,7 +159,7 @@ class PrintController extends Controller
         $logoId = $tpl['logo_file_id'] ?? $company['logo_file_id'] ?? null;
         if ($logoId) {
             $lf = DB::selectOne('select bucket, object_key, mime_type from files where id = ? and deleted_at is null', [$logoId]);
-            $store = app(\App\Core\Contracts\FileStorage::class);
+            $store = app(FileStorage::class);
             if ($lf && $lf->object_key && $store->exists((string) $lf->bucket, (string) $lf->object_key)) {
                 $logoTag = '<div style="margin-bottom:8px;"><img src="data:'.($lf->mime_type ?: 'image/png').';base64,'.base64_encode((string) $store->get((string) $lf->bucket, (string) $lf->object_key)).'" alt="Logo" style="max-height:52px;max-width:190px;object-fit:contain;"></div>';
             }

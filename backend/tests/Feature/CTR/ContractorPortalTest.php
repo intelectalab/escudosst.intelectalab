@@ -155,3 +155,19 @@ it('el contratista solo ve y registra lo de su propia empresa en el motor de reg
     // No crea contratistas ni registra trabajadores para otro contratista.
     $this->postJson('/api/v1/records/CTR/contractors', ['ruc' => rucForTests('2055566678'), 'legal_name' => 'Nueva SAC'], $ch())->assertStatus(403);
 });
+
+it('ethical hacking: el contratista no se aprueba ni se habilita a sí mismo y no ve resúmenes de la empresa', function () {
+    $req = $this->postJson('/api/v1/records/CTR/contractor_requirements', ['applies_to' => 'company', 'requirement_code' => 'PLX', 'name' => 'Plan X', 'is_mandatory' => true], ctrH())
+        ->assertCreated()->json('data.id');
+    [$cid, $ch] = ctrInviteAndLogin();
+    $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->create('plan.pdf', 20, 'application/pdf'), 'module' => 'CTR'], $ch() + ['Accept' => 'application/json'])
+        ->assertCreated()->json('data.id');
+    $doc = $this->postJson('/api/v1/ctr/portal/documents', ['requirement_id' => $req, 'file_id' => $file, 'expires_on' => now()->addYear()->toDateString()], $ch())
+        ->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/records/CTR/contractor_documents/{$doc}", ['status' => 'approved'], $ch())->assertStatus(403);
+    $w = $this->postJson('/api/v1/ctr/portal/workers', ['document_number' => '71717172', 'first_name' => 'Luis', 'paternal_last_name' => 'Quispe'], $ch())->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/records/CTR/contractor_workers/{$w}", ['access_enabled' => true, 'emo_fitness' => 'fit'], $ch())->assertStatus(403);
+    $this->getJson('/api/v1/ctr/summary', $ch())->assertStatus(403);
+    // La empresa principal sí aprueba.
+    $this->postJson("/api/v1/ctr/review/{$doc}", ['decision' => 'approve'], ctrH())->assertOk();
+});

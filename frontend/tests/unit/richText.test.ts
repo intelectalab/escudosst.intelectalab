@@ -1,7 +1,7 @@
 // Textos largos con formato (barra tipo Word): solo pasa HTML seguro, igual que en el servidor.
 import { describe, expect, it } from "vitest";
 import { diffLines } from "@/lib/diff";
-import { htmlToText, safeStyle, sanitizeHtml, toSafeHtml } from "@/lib/richText";
+import { htmlToText, safeStyle, sanitizeHtml, toSafeHtml, stripActiveHtml } from "@/lib/richText";
 
 describe("limpieza del texto con formato", () => {
   it("quita scripts, eventos y enlaces javascript:", () => {
@@ -37,5 +37,13 @@ describe("comparación de versiones de una política", () => {
       { type: "added", text: "x" },
       { type: "same", text: "c" },
     ]);
+  });
+});
+
+describe("stripActiveHtml (texto legal armado en el servidor)", () => {
+  it("quita elementos activos, atributos on* y enlaces javascript:", () => {
+    const out = stripActiveHtml('<p onclick="x()">Hola</p><svg onload=alert(1)><circle/></svg><script>alert(1)</script><a href="javascript:alert(1)">a</a><img src=x onerror=alert(1)>');
+    expect(out).not.toMatch(/<svg|<script|onload|onerror|onclick|javascript:/i);
+    expect(out).toContain("<p>Hola</p>");
   });
 });

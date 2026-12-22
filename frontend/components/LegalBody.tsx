@@ -2,13 +2,13 @@
 // de antes: «- lista», «> nota») o HTML del editor tipo Word, limpio por la API y otra vez aquí en el navegador.
 
 import { blocks, type LegalDoc, slugify, TEST_MARK } from "@/lib/legalText";
-import { isHtml, sanitizeHtml } from "@/lib/richText";
+import { isHtml, sanitizeHtml, stripActiveHtml } from "@/lib/richText";
 
 const MARK = `<mark class="rounded bg-[#F4B90F]/30 px-1 font-semibold text-[#6b5003]">${TEST_MARK}</mark>`;
 
 /** Sección escrita con el editor: HTML limpio y la marca de texto de prueba resaltada. */
 function Html({ html }: { html: string }) {
-  const clean = typeof window === "undefined" ? html : sanitizeHtml(html);
+  const clean = typeof window === "undefined" ? stripActiveHtml(html) : sanitizeHtml(html);
   return <div className="rich-text text-[#262B33]" dangerouslySetInnerHTML={{ __html: clean.split(TEST_MARK).join(MARK) }} />;
 }
 
