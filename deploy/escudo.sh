@@ -273,6 +273,24 @@ newer_migrations() {
   done
 }
 
+# Antivirus (Panel › Proveedores y claves › Antivirus): si el Dueño lo encendió, levanta el contenedor «clamav»; si lo
+# apagó, lo detiene y libera la memoria. Lo corren el vigilante (cada 5 minutos) y «update». Con CLAMAV_HOST en
+# deploy/backend.env manda el servidor (COMPOSE_PROFILES) y el panel no lo toca.
+antivirus_sync() {
+  [ -n "$(env_value CLAMAV_HOST)" ] && return 0
+  local want running
+  want="$("${DC[@]}" exec -T -u www-data api php artisan escudo:antivirus:wanted 2>/dev/null | tr -d '\r' | tail -1)"
+  running="$("${DC[@]}" --profile antivirus ps -q clamav 2>/dev/null)"
+  if [ "$want" = "on" ] && [ -z "$running" ]; then
+    echo "$(date '+%F %T') antivirus encendido desde el panel: se levanta clamav" >> "$ROOT/deploy/watchdog.log"
+    "${DC[@]}" --profile antivirus up -d clamav >> "$ROOT/deploy/watchdog.log" 2>&1
+  elif [ "$want" = "off" ] && [ -n "$running" ]; then
+    echo "$(date '+%F %T') antivirus apagado desde el panel: se detiene clamav" >> "$ROOT/deploy/watchdog.log"
+    "${DC[@]}" --profile antivirus rm -s -f clamav >> "$ROOT/deploy/watchdog.log" 2>&1
+  fi
+  return 0
+}
+
 smoke() {
   local ok=0 u code
   "${DC[@]}" exec -T -u www-data api php artisan escudo:smoke || ok=1
@@ -365,6 +383,7 @@ case "${1:-}" in
     # Copia base diaria del respaldo continuo, después de la copia lógica de las 02:30.
     PITR_LINE="40 3 * * * $ROOT/deploy/escudo.sh pitr-backup >/dev/null 2>&1"
     ( crontab -l 2>/dev/null | grep -v -e 'escudo.sh watchdog' -e 'escudo.sh pitr-backup' || true; echo "$CRON_LINE"; echo "$PITR_LINE" ) | crontab -
+    antivirus_sync
     "${DC[@]}" ps
     # Al final, para que el resultado sea lo último que se lee. Solo una versión que pasa queda etiquetada.
     smoke
@@ -414,6 +433,7 @@ case "${1:-}" in
       echo "$(date '+%F %T') Horizon sin correr: se reinicia el worker" >> "$ROOT/deploy/watchdog.log"
       "${DC[@]}" restart worker >> "$ROOT/deploy/watchdog.log" 2>&1
     fi
+    antivirus_sync
     ;;
   restore-test)
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.

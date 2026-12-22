@@ -8,6 +8,7 @@ use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\NotFoundException;
 use App\Core\Contracts\MessagingChannel;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Antivirus;
 use App\Core\Support\EmailSuppressions;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
@@ -20,6 +21,7 @@ use App\Modules\SUS\Services\RemoteBackupStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -49,7 +51,7 @@ class ProvidersController extends Controller
                 'required' => $m['required'] ?? [], 'optional_secrets' => $m['optional_secrets'] ?? [], 'hints' => (object) ($m['hints'] ?? []), 'modes' => $m['modes'] ?? null,
                 'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'setup_steps' => $m['setup_steps'] ?? [], 'notice' => $m['notice'] ?? null,
                 'webhook_url' => $code === 'email' ? EmailSuppressions::url() : (isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null), 'webhook_note' => $m['webhook_note'] ?? null,
-                'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email', 'einvoice', 'microsoft'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
+                'testable' => in_array($code, ['ai', 'backups', 'whatsapp', 'email', 'einvoice', 'microsoft', 'captcha', 'antivirus'], true), 'test_input' => $m['test_input'] ?? null, 'test_label' => $m['test_label'] ?? null,
                 'last_test' => $r?->last_tested_at ? ['at' => $r->last_tested_at, 'ok' => (bool) $r->last_test_ok, 'message' => $r->last_test_message] : null,
                 'updated_at' => $r?->updated_at,
             ];
@@ -92,6 +94,10 @@ class ProvidersController extends Controller
             [$d['provider'] ?? null, $d['mode'], json_encode((object) $settings), $secrets ? FieldCipher::encrypt(json_encode($secrets)) : null,
                 $secrets ? implode(',', array_keys($secrets)) : null, $request->user()->id, $code]
         );
+        if ($code === 'antivirus') {
+            Cache::forget('antivirus:wanted');
+            Cache::forget('antivirus:ping');
+        }
         if ($code === 'email') {
             // Los procesos de la cola leen el correo al arrancar: se reinician para que tomen el cambio.
             Artisan::call('queue:restart');
@@ -117,6 +123,8 @@ class ProvidersController extends Controller
             $code === 'whatsapp' => [null, 'El envío automático está integrado con la API Cloud de Meta. Con este proveedor falta integrarlo.'],
             $code === 'einvoice' => $this->testEinvoice($p),
             $code === 'microsoft' => $this->testMicrosoft($p),
+            $code === 'captcha' => $this->testCaptcha($p),
+            $code === 'antivirus' => $this->testAntivirus($p),
             default => [null, 'Este servicio aún no está integrado: la prueba estará disponible cuando el equipo defina el proveedor.'],
         };
         if ($ok !== null) {
@@ -129,6 +137,46 @@ class ProvidersController extends Controller
     public function status(): JsonResponse
     {
         return response()->json(['data' => Providers::status()]);
+    }
+
+    /**
+     * Cloudflare responde «invalid-input-secret» si la clave secreta no existe; con una clave buena y una respuesta
+     * inventada responde «invalid-input-response». Así se comprueba la clave sin resolver un captcha.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    private function testCaptcha(array $p): array
+    {
+        $secret = (string) ($p['secrets']['secret_key'] ?? '');
+        if ($secret === '') {
+            return [false, 'Falta la clave secreta.'];
+        }
+        try {
+            $r = Http::asForm()->timeout(8)
+                ->post('https://challenges.cloudflare.com/turnstile/v0/siteverify', ['secret' => $secret, 'response' => 'prueba-escudosst']);
+        } catch (\Throwable) {
+            return [false, 'No se pudo hablar con Cloudflare. Inténtalo de nuevo en unos minutos.'];
+        }
+        $codes = (array) ($r->json('error-codes') ?? []);
+        if (in_array('invalid-input-secret', $codes, true)) {
+            return [false, 'Cloudflare no reconoce la clave secreta: cópiala de nuevo desde Turnstile.'];
+        }
+
+        return [true, 'La clave secreta es válida. Cambia el modo a «Encendido» y guarda para usar el captcha.'];
+    }
+
+    /** @return array{0: ?bool, 1: string} */
+    private function testAntivirus(array $p): array
+    {
+        $version = Antivirus::version();
+        if ($version !== null && Antivirus::ping()) {
+            return [true, 'Encendido y revisando los archivos. Firmas: '.$version.'.'];
+        }
+        if ($p['mode'] !== 'live') {
+            return [null, 'Está apagado: los archivos no se revisan con antivirus. Cambia el modo a «Encendido» y guarda.'];
+        }
+
+        return [null, 'Encendiéndose: el servidor lo levanta en los próximos 5 minutos y luego carga las firmas de virus (unos minutos más). Mientras tanto los archivos se guardan como antes. Vuelve a «Ver estado» en 10 minutos.'];
     }
 
     /** @return array{0: bool, 1: string} */

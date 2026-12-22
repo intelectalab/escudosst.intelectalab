@@ -34,7 +34,7 @@ class PublicFormsController extends Controller
     /** Clave pública del captcha de Cloudflare (null si no se configuró): el sitio la usa para mostrarlo. */
     public function shieldConfig(): JsonResponse
     {
-        return response()->json(['data' => ['turnstile_site_key' => ((string) config('escudo.form_shield.turnstile_site_key')) ?: null]]);
+        return response()->json(['data' => ['turnstile_site_key' => FormShield::turnstileSiteKey() ?: null]]);
     }
 
     public function trial(Request $request): JsonResponse

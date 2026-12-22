@@ -584,7 +584,17 @@ try {
     check('P55 La pasarela de pago de prueba está apagada en producción', ! isset(config('vta.payment_drivers')['fake']));
     check('P55 El bloqueo de cuentas tiene tope de 60 minutos', (int) config('escudo.auth.lock_max_minutes') <= 60);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P56...).
+    // ------------------------------------------------ P56: captcha y antivirus desde el panel; cuentas de prueba borradas.
+    $prov = array_column(DB::connection('platform')->select("select code, mode from platform_providers where code in ('captcha', 'antivirus')"), 'mode', 'code');
+    check('P56 Captcha y antivirus aparecen en Panel › Proveedores y claves', isset($prov['captcha'], $prov['antivirus']));
+    check('P56 El servidor sabe si el antivirus está encendido en el panel', array_key_exists('escudo:antivirus:wanted', Artisan::all()));
+    if (($prov['antivirus'] ?? 'test') === 'live') {
+        check('P56 El antivirus encendido responde y revisa las subidas', App\Core\Support\Antivirus::ping(), (string) App\Core\Support\Antivirus::version());
+    }
+    $pruebas = DB::connection('platform')->select("select lower(email) as email from users where lower(email) like '%@example.com' and deleted_at is null");
+    check('P56 No quedan cuentas de prueba @example.com activas en producción', ! $pruebas, implode(', ', array_column($pruebas, 'email')));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P57...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

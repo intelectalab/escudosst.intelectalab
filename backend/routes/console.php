@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Auth\FeatureFlags;
+use App\Core\Support\Antivirus;
 use App\Core\Support\B2Cors;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\FieldReencrypt;
@@ -26,6 +27,7 @@ use App\Modules\NOT\SstAlerts;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\BackupRestoreTestService;
 use App\Modules\SUS\Services\BackupService;
+use App\Modules\SUS\Services\CompanyAnonymizer;
 use App\Modules\SUS\Services\RenewalService;
 use App\Modules\SUS\Services\SystemWatch;
 use App\Modules\USR\Services\AccessExpiry;
@@ -45,6 +47,7 @@ use App\Modules\WEB\Services\NewsletterService;
 use App\Modules\WEB\Services\ReferralLifecycle;
 use App\Modules\WEB\Services\WebinarsService;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schedule;
@@ -86,8 +89,10 @@ Artisan::command('escudo:create-owner {email} {name}', function (AccountSecurity
 |   php artisan escudo:cuenta-prueba empresa prueba.empresa@example.com "Administrador de prueba" --razon="Empresa Demo S.A.C." --ruc=20...
 |   php artisan escudo:cuenta-prueba enlace prueba.duenio@example.com      (enlace nuevo si venció o se perdió)
 |   php artisan escudo:cuenta-prueba quitar prueba.duenio@example.com      (vuelve a pedir la verificación en dos pasos)
+|   php artisan escudo:cuenta-prueba borrar prueba.empresa@example.com      (da de baja la cuenta; si administra una empresa
+|        en la que todos son @example.com, la empresa se anonimiza, se cancela su suscripción y queda archivada)
 */
-Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace o quitar} {email} {nombre?} {--razon=} {--ruc=} {--plan=C}',
+Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace, quitar o borrar} {email} {nombre?} {--razon=} {--ruc=} {--plan=C}',
     function (AccountSecurityService $security, AccountsService $accountsService, InvitationService $invitations) {
         $accion = (string) $this->argument('accion');
         $email = Str::lower(trim((string) $this->argument('email')));
@@ -156,8 +161,45 @@ Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace o quita
                     return 0;
                 }
                 $link = $u->is_platform_staff ? $security->teamInviteLink($u->id) : ($companyLink($u) ?? throw new RuntimeException('La persona no tiene empresa.'));
+            } elseif ($accion === 'borrar') {
+                if (! str_ends_with($email, '@example.com')) {
+                    $this->error('Solo se borran cuentas de prueba (correo @example.com).');
+
+                    return 1;
+                }
+                $u = $user() ?? throw new RuntimeException('No hay una cuenta con ese correo.');
+                foreach ($pdb->select('select id, legal_name from companies where deleted_at is null') as $c) {
+                    $members = $accountsService->withCompany($c->id, fn ($db) => array_column($db->select(
+                        'select distinct user_id from memberships where company_id = ?', [$c->id]), 'user_id'));
+                    if (! in_array($u->id, $members, true)) {
+                        continue;
+                    }
+                    $others = $pdb->select("select email from users where id = any(?::uuid[]) and lower(email) not like '%@example.com' and email not like 'anonimizado+%'",
+                        ['{'.implode(',', $members).'}']);
+                    if ($others) {
+                        $this->warn('La empresa «'.$c->legal_name.'» tiene usuarios reales: no se toca (solo se quita a esta persona).');
+
+                        continue;
+                    }
+                    app(CompanyAnonymizer::class)->run($c->id);
+                    $pdb->update("update subscriptions set status = 'cancelled' where company_id = ? and status <> 'cancelled'", [$c->id]);
+                    $pdb->update("update companies set status = 'archived', deleted_at = now() where id = ?", [$c->id]);
+                    // La cuenta (cliente) sale del panel si ya no le queda ninguna empresa.
+                    $pdb->update("update accounts set status = 'archived', deleted_at = now() where id = (select account_id from companies where id = ?)
+                                    and not exists (select 1 from companies c2 where c2.account_id = accounts.id and c2.deleted_at is null)", [$c->id]);
+                    $accountsService->audit(null, 'test_company_removed', 'companies', $c->id, ['legal_name' => $c->legal_name], 'Empresa de prueba borrada (consola del servidor)');
+                    $this->line('Empresa de prueba anonimizada y archivada: '.$c->legal_name);
+                }
+                DB::delete('delete from personal_access_tokens where tokenable_id = ?', [$u->id]);   // sesiones abiertas
+                $pdb->update("update users set email = 'borrado+' || id::text || '@escudosst.invalid', full_name = 'Cuenta de prueba borrada', phone_e164 = null,
+                        password_hash = null, mfa_exempt = false, mfa_enabled = false, mfa_secret = null, mfa_recovery_codes = null,
+                        status = 'disabled', deleted_at = now() where id = ?", [$u->id]);
+                $accountsService->audit(null, 'test_account_removed', 'users', $u->id, ['email' => $email], 'Cuenta de prueba borrada (consola del servidor)');
+                $this->info('Listo: '.$email.' quedó dada de baja (no puede entrar y sus sesiones se cerraron).');
+
+                return 0;
             } else {
-                $this->error('Acción desconocida: usa duenio, empresa, enlace o quitar.');
+                $this->error('Acción desconocida: usa duenio, empresa, enlace, quitar o borrar.');
 
                 return 1;
             }
@@ -303,6 +345,15 @@ Artisan::command('escudo:scheduler:check {--minutes=5}', function () {
 
     return 0;
 })->purpose('Revisa que el programador de tareas siga funcionando');
+
+// Antivirus encendido o apagado desde Panel › Proveedores y claves: el vigilante del servidor (deploy/escudo.sh) lo
+// pregunta cada 5 minutos y levanta o detiene el contenedor «clamav». Imprime «on» u «off».
+Artisan::command('escudo:antivirus:wanted', function () {
+    Cache::forget('antivirus:wanted');
+    $this->line(Antivirus::wanted() ? 'on' : 'off');
+
+    return 0;
+})->purpose('Dice si el antivirus está encendido en el panel');
 
 // Accesos de soporte vencidos: se cierran solos (docs/05 §4.6).
 Schedule::call(fn () => app(SupportAccessService::class)->expire())->everyFifteenMinutes()->name('escudo:support-access-expire');

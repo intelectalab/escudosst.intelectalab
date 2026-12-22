@@ -53,6 +53,13 @@ final class Providers
             ['key_id' => 'ID de la clave (Key ID)', 'secret' => 'Clave secreta (Application key)'],
             'Sube cada copia de seguridad (ya cifrada) a un almacenamiento fuera del servidor y borra las que pasan los días indicados.',
             'Se usan las variables BACKUP_S3_* del servidor si existen; si no, las copias solo quedan en el servidor.'],
+        'captcha' => ['Captcha (Cloudflare Turnstile)', ['turnstile' => 'Cloudflare Turnstile (gratuito)'], ['site_key' => 'Clave del sitio (Site Key)'],
+            ['secret_key' => 'Clave secreta (Secret Key)'],
+            'Comprueba que quien envía un formulario sin sesión es una persona: activación de la app del trabajador, carrito y pago de cursos, y formularios del sitio (demo, contacto, reclamos). Casi siempre es invisible.',
+            'Sin captcha: siguen los demás controles (límite de intentos, campo trampa y tiempo mínimo de llenado).'],
+        'antivirus' => ['Antivirus de archivos (ClamAV)', ['clamav' => 'ClamAV (gratuito, en el mismo servidor)'], [], [],
+            'Revisa cada archivo que se sube (fotos, PDF, Excel, evidencias) antes de guardarlo; si tiene virus, lo rechaza y avisa.',
+            'Apagado: los archivos se revisan por tipo real, tamaño y re-codificación de imágenes, pero no con antivirus.'],
     ];
 
     /**
@@ -211,6 +218,28 @@ final class Providers
             ],
             'test_label' => 'Probar conexión (sube y borra un archivo pequeño)',
         ],
+        'captcha' => [
+            'required' => ['site_key'],
+            'modes' => ['test' => 'Apagado (sin captcha)', 'live' => 'Encendido'],
+            'hints' => [
+                'site_key' => 'Cloudflare › Turnstile › tu widget › «Site Key». Es pública: se muestra en las páginas.',
+                'secret_key' => 'En el mismo widget, «Secret Key». Se guarda cifrada.',
+            ],
+            'test_label' => 'Verificar la clave secreta',
+            'setup_steps' => [
+                'Crea una cuenta gratuita en dash.cloudflare.com (no hace falta tener el dominio en Cloudflare).',
+                'Entra a «Turnstile» › «Add widget». Nombre: EscudoSST. En «Hostnames» agrega escudosst.com. Modo: «Managed».',
+                'Copia la «Site Key» y la «Secret Key» aquí.',
+                'Haz clic en «Verificar la clave secreta», cambia el modo a «Encendido» y guarda.',
+            ],
+        ],
+        'antivirus' => [
+            'required' => [],
+            'no_secrets' => true,
+            'modes' => ['test' => 'Apagado', 'live' => 'Encendido'],
+            'test_label' => 'Ver estado',
+            'notice' => 'Usa entre 1,5 y 2 GB de memoria del servidor. Al encenderlo, el servidor lo levanta solo en los próximos 5 minutos y luego carga las firmas de virus (unos minutos más); mientras tanto los archivos se siguen guardando como hoy. Ya encendido, si el antivirus deja de responder, las subidas se detienen en vez de guardar algo sin revisar. Al apagarlo, el servidor lo detiene y libera la memoria.',
+        ],
     ];
 
     /** @return array{code: string, provider: ?string, mode: string, settings: array, secrets: array, live: bool} */
@@ -237,7 +266,7 @@ final class Providers
         $needed = array_diff(array_keys(self::CATALOG[$code][3] ?? []), self::META[$code]['optional_secrets'] ?? []);
         $required = self::META[$code]['required'] ?? [];
 
-        return $provider && $needed && ! array_diff($needed, array_keys(array_filter($secrets)))
+        return $provider && ($needed || (self::META[$code]['no_secrets'] ?? false)) && ! array_diff($needed, array_keys(array_filter($secrets)))
             && ! array_filter($required, fn ($k) => trim((string) ($settings[$k] ?? '')) === '');
     }
 
@@ -270,7 +299,7 @@ final class Providers
     {
         $out = [];
         foreach (self::CATALOG as $code => $c) {
-            if (in_array($code, ['backups', 'google', 'microsoft', 'email'], true)) {
+            if (in_array($code, ['backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'], true)) {
                 continue;   // internos de la plataforma
             }
             $p = self::get($code);

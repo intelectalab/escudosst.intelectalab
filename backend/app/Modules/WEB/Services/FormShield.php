@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Support\Providers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -47,9 +48,20 @@ final class FormShield
     }
 
     /** Captcha de Cloudflare: true si no está configurado o si el token es válido. */
+    /** Claves de Turnstile: las del panel (Proveedores y claves › Captcha, encendido) mandan; si no, las del servidor. */
+    public static function turnstileSecret(): string
+    {
+        return (string) Providers::value('captcha', 'secret_key', config('escudo.form_shield.turnstile_secret'));
+    }
+
+    public static function turnstileSiteKey(): string
+    {
+        return (string) Providers::value('captcha', 'site_key', config('escudo.form_shield.turnstile_site_key'));
+    }
+
     public static function captchaOk(Request $request): bool
     {
-        $secret = (string) config('escudo.form_shield.turnstile_secret');
+        $secret = self::turnstileSecret();
         if ($secret === '') {
             return true;
         }

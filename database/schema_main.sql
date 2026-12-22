@@ -18468,3 +18468,8 @@ alter table training_program_items add column if not exists during_working_hours
 -- 2026_12_16_000100 y 2026_12_16_000200: comentarios de las columnas nuevas.
 comment on column users.mfa_exempt is 'Cuenta de prueba: no pide verificación en dos pasos. Solo se marca desde la consola del servidor (escudo:cuenta-prueba).';
 comment on column kpi_snapshots.status is 'provisional: mes en curso (se actualiza cada día) · closed: mes terminado (no se recalcula salvo reproceso explícito)';
+
+-- 2026_12_22_000100_platform_providers_captcha_antivirus: captcha y antivirus se encienden desde el panel.
+ALTER TABLE platform_providers DROP CONSTRAINT IF EXISTS platform_providers_code_check;
+ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'));
+INSERT INTO platform_providers (code, provider, mode, settings) VALUES ('captcha', 'turnstile', 'test', '{}'::jsonb), ('antivirus', 'clamav', 'test', '{}'::jsonb) ON CONFLICT (code) DO NOTHING;

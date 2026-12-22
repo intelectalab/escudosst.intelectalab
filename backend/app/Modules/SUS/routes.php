@@ -38,8 +38,8 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     // Correos con rebote, queja o baja avisados por el proveedor de correo (Proveedores y claves › Correo saliente).
     Route::get('providers/email/suppressions', [EmailWebhookController::class, 'index']);
     Route::post('providers/email/suppressions/{id}/clear', [EmailWebhookController::class, 'clear'])->whereUuid('id')->middleware('platform.owner');
-    Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email'])->middleware('platform.owner');
-    Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email'])->middleware(['platform.owner', 'throttle:10,1']);
+    Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'])->middleware('platform.owner');
+    Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'])->middleware(['platform.owner', 'throttle:10,1']);
     // M-USR · Roles de las empresas: el Dueño define los permisos predeterminados de cada rol base (Soporte solo ve).
     Route::get('catalogs/company-roles', [RoleTemplatesController::class, 'index']);
     Route::put('catalogs/company-roles/{code}', [RoleTemplatesController::class, 'update'])->where('code', '[a-z_]{2,40}')->middleware('platform.owner');
