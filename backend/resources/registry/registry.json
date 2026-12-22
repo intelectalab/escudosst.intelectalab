@@ -2184,6 +2184,11 @@
      "list": true
     },
     {
+     "name": "evidence_file_id",
+     "label": "Cargo firmado (escaneado)",
+     "type": "file"
+    },
+    {
      "name": "acknowledged_at",
      "label": "Recibido el",
      "type": "datetime",
@@ -20671,6 +20676,11 @@
     {
      "name": "notes",
      "label": "Notas",
+     "type": "longtext"
+    },
+    {
+     "name": "late_reason",
+     "label": "Motivo de la notificación tardía",
      "type": "longtext"
     }
    ]

@@ -448,6 +448,12 @@ class PeopleRules extends RecordRules
             $values['status'] ??= 'submitted';
             $extra['uploaded_by'] = ['?', [(string) auth()->id()]];
         }
+        // M-CTR: el consultor y el supervisor verifican (observan o rechazan); aprobar el documento lo hace la empresa con
+        // ctr.contractor_documents.approve, también por /records y no solo desde la bandeja de revisión.
+        if (($values['status'] ?? null) === 'approved' && ($current->status ?? null) !== 'approved'
+            && ! in_array('ctr.contractor_documents.approve', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol verifica los documentos (observar o rechazar); aprobarlos lo hace la empresa.');
+        }
         if (in_array($values['status'] ?? null, ['approved', 'observed', 'rejected'], true)) {
             if (in_array($values['status'], ['observed', 'rejected'], true) && ! $this->value($values, $current, 'review_comments')) {
                 $this->fail('review_comments', 'Explica qué se debe corregir.');

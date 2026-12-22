@@ -2,7 +2,10 @@
 
 namespace App\Modules\ING;
 
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
+use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\RecordsService;
@@ -14,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Portería (M-ING SCR-ING-01/02/03), solo para quien opera la garita: permiso `ing.access_events.create` (M-ING §4:
@@ -171,8 +175,10 @@ class GateController extends Controller
 
     /**
      * GET /ing/gate/roster?access_point_id= — RN-ING-06: lista de estados para operar sin conexión. Por cada fotocheck vigente:
-     * huella SHA-256 del token del QR y del número (el navegador compara la huella del código leído), nombre, empresa y si
-     * hoy pasaría por este punto. Sin datos médicos: lo pendiente se muestra como «Requisito pendiente».
+     * huella SHA-256 del token del QR (el navegador compara la huella del QR leído), nombre, empresa y si hoy pasaría por
+     * este punto. Sin datos médicos: lo pendiente se muestra como «Requisito pendiente».
+     * Sin señal solo se acepta el QR (decisión 22/12): la lista ya no trae la huella del número del fotocheck ni del DNI,
+     * porque son datos cortos y una huella sin sal se revierte probando todos los valores. El token del QR tiene 128 bits.
      */
     public function roster(Request $request): JsonResponse
     {
@@ -180,14 +186,14 @@ class GateController extends Controller
         $p = $this->point($in['access_point_id']);
         $out = [];
         foreach (DB::select(
-            "select c.id, c.credential_type_id, c.worker_id, c.contractor_worker_id, c.expires_on, encode(c.token_hash, 'hex') as th, c.credential_number,
+            "select c.id, c.credential_type_id, c.worker_id, c.contractor_worker_id, c.expires_on, encode(c.token_hash, 'hex') as th,
                     coalesce(w.full_name, trim(cw.first_name || ' ' || cw.paternal_last_name)) as name, coalesce(ct.legal_name, co.trade_name, co.legal_name) as company
                from credentials c
                left join workers w on w.id = c.worker_id and w.deleted_at is null and w.status = 'active'
                left join contractor_workers cw on cw.id = c.contractor_worker_id and cw.deleted_at is null and cw.status = 'active'
                left join contractors ct on ct.id = cw.contractor_id
                left join companies co on co.id = c.company_id
-              where c.deleted_at is null and c.status <> 'revoked' and (w.id is not null or cw.id is not null)") as $c) {
+              where c.deleted_at is null and c.status <> 'revoked' and c.token_hash is not null and (w.id is not null or cw.id is not null)") as $c) {
             $ok = ! PeopleRules::credentialReasonItems($c->credential_type_id, $c->worker_id, $c->contractor_worker_id, $c->expires_on);
             if ($ok && $c->contractor_worker_id && $p->site_id) {
                 $ok = (bool) DB::selectOne(
@@ -196,12 +202,12 @@ class GateController extends Controller
                         and (a.starts_on is null or a.starts_on <= current_date) and (a.ends_on is null or a.ends_on >= current_date)
                         and (a.site_ids = '{}' or ?::uuid = any(a.site_ids)) and (a.contractor_worker_ids = '{}' or w.id = any(a.contractor_worker_ids))", [$c->contractor_worker_id, $p->site_id]);
             }
-            $out[] = ['th' => $c->th, 'nh' => $c->credential_number ? hash('sha256', strtoupper($c->credential_number)) : null, 'name' => $c->name, 'company' => $c->company, 'ok' => $ok,
+            $out[] = ['th' => $c->th, 'name' => $c->name, 'company' => $c->company, 'ok' => $ok,
                 'note' => $ok ? null : 'Requisito pendiente'];
         }
 
         return response()->json(['data' => ['access_point_id' => $p->id, 'generated_at' => now()->toIso8601String(),
-            'max_age_hours' => (int) \App\Core\Support\LegalParams::number('access_offline_max_age', 12), 'people' => $out]]);
+            'max_age_hours' => (int) LegalParams::number('access_offline_max_age', 12), 'people' => $out]]);
     }
 
     /**
@@ -225,12 +231,19 @@ class GateController extends Controller
             $key = 'offline:'.$e['client_id'];
             if (DB::selectOne('select 1 as ok from access_events where idempotency_key = ?', [$key])) {
                 $done++;
+
                 continue;
             }
+            // Lo normal es la huella del QR. Versiones anteriores de la pantalla también encolaban la huella del número del
+            // fotocheck escrito a mano: esas marcas se aceptan comparándolas aquí, en el servidor, con el número real (es lo
+            // mismo que escribir el número con señal), para no perder ingresos ya ocurridos. La lista sin señal ya no
+            // entrega esa huella, así que solo pueden llegar marcas encoladas antes de actualizar la pantalla. El DNI nunca
+            // se aceptó sin señal (no estaba en la lista), por lo que no hay marcas con DNI que recuperar.
             $cred = DB::selectOne("select worker_id, contractor_worker_id from credentials where deleted_at is null and (token_hash = decode(?, 'hex') or encode(sha256(convert_to(upper(credential_number), 'UTF8')), 'hex') = ?) limit 1",
                 [$e['hash'], $e['hash']]);
             if (! $cred) {
                 $unknown++;
+
                 continue;
             }
             // Los eventos de portería son inalterables: la marca offline y la clave van al crearlos (AddonRules::access).
@@ -245,7 +258,7 @@ class GateController extends Controller
     }
 
     /** GET /ing/reports.xlsx?from=&to=&by=day|point|contractor — M-ING §11: ingresos por día, punto o empresa contratista. */
-    public function report(Request $request): \Symfony\Component\HttpFoundation\Response
+    public function report(Request $request): Response
     {
         $d = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'by' => ['nullable', 'in:day,point,contractor']]);
         $from = $d['from'] ?? now('America/Lima')->startOfMonth()->toDateString();
@@ -263,13 +276,13 @@ class GateController extends Controller
                     count(distinct coalesce(e.worker_id, e.contractor_worker_id)) as people
                from access_events e left join access_points p on p.id = e.access_point_id
                left join contractor_workers cw on cw.id = e.contractor_worker_id left join contractors ct on ct.id = cw.contractor_id
-              where (e.occurred_at at time zone 'America/Lima')::date between ? and ?".\App\Core\Auth\Scope::andTable('access_events', 'e').' group by 1 order by 1', [$from, $to]);
+              where (e.occurred_at at time zone 'America/Lima')::date between ? and ?".Scope::andTable('access_events', 'e').' group by 1 order by 1', [$from, $to]);
         $out = [["Ingresos por {$label}"], ["Del {$from} al {$to}."], [], [$label, 'Ingresos', 'Salidas', 'Negados', 'Por excepción', 'Sin conexión', 'Personas distintas']];
         foreach ($rows as $r) {
             $out[] = [$r->g, (int) $r->ins, (int) $r->outs, (int) $r->denied, (int) $r->overridden, (int) $r->offline, (int) $r->people];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Ingresos', $out, 4), 200, [
+        return response(Xlsx::build('Ingresos', $out, 4), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"ingresos-{$by}-{$from}-{$to}.xlsx\"",
         ]);
@@ -296,8 +309,8 @@ class GateController extends Controller
     private function scopedSites(): array
     {
         // Alcance de la membresía (Scope: sedes, y las sedes de sus áreas); los roles que no se recortan conservan las sedes asignadas.
-        if (\App\Core\Auth\Scope::restricted()) {
-            return \App\Core\Auth\Scope::siteIds();
+        if (Scope::restricted()) {
+            return Scope::siteIds();
         }
 
         return array_column(DB::select(
@@ -447,7 +460,7 @@ class GateController extends Controller
             "select count(*) filter (where direction = 'in' and result in ('granted','overridden')) as granted,
                     count(*) filter (where result = 'denied' and direction = 'in') as denied,
                     count(*) filter (where result = 'overridden') as overridden
-               from access_events e where (e.occurred_at at time zone 'America/Lima')::date = (now() at time zone 'America/Lima')::date".\App\Core\Auth\Scope::andTable('access_events', 'e'));
+               from access_events e where (e.occurred_at at time zone 'America/Lima')::date = (now() at time zone 'America/Lima')::date".Scope::andTable('access_events', 'e'));
         $inside = (int) DB::selectOne('select count(*) as n from ('.$this->insideSql(false).') x')->n;
 
         return ['granted_today' => (int) $k->granted, 'denied_today' => (int) $k->denied, 'overridden_today' => (int) $k->overridden, 'inside' => $inside];
@@ -464,7 +477,7 @@ class GateController extends Controller
                          coalesce(e.worker_id::text, e.contractor_worker_id::text, 'v:' || coalesce(encode(v.document_hash, 'hex'), lower(e.visitor_name))) as subject_key
                     from access_events e left join access_visits v on v.access_event_id = e.id
                    where (e.occurred_at at time zone 'America/Lima')::date = (now() at time zone 'America/Lima')::date
-                     and not (e.direction = 'in' and e.result = 'denied')".\App\Core\Auth\Scope::andTable('access_events', 'e')."
+                     and not (e.direction = 'in' and e.result = 'denied')".Scope::andTable('access_events', 'e')."
                 ), last as (
                   select distinct on (subject_key) * from today order by subject_key, occurred_at desc, id desc
                 )

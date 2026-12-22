@@ -22,6 +22,9 @@ class EventRules extends RecordRules
 {
     private const NEEDS_INVESTIGATION = ['fatal_accident', 'disabling_accident', 'dangerous_incident'];
 
+    /** Decisión 22/12: una notificación registrada con fecha de hace más de esto (segundos) ya no es «ahora» y pide motivo. */
+    private const LATE_NOTICE_SECONDS = 600;
+
     private const FLOW = [
         'reported' => ['registered', 'notified', 'under_investigation', 'closed', 'discarded'],
         'registered' => ['notified', 'under_investigation', 'closed', 'discarded'],
@@ -320,7 +323,14 @@ class EventRules extends RecordRules
     {
         $eventId = $this->value($values, $current, 'event_id');
         $this->eventOpen($eventId);
+        if ($current && $current->notification_overdue && array_key_exists('notified_at', $values) && strtotime((string) $values['notified_at']) !== strtotime((string) $current->notified_at)) {
+            $this->invalidTransition('La notificación ya quedó fuera de plazo: su fecha no se cambia.');
+        }
         $to = $values['status'] ?? null;
+        // Cambiar solo la fecha de una notificación ya registrada pasa por las mismas comprobaciones.
+        if ($to === null && $current && in_array($current->status, ['sent', 'acknowledged'], true) && array_key_exists('notified_at', $values)) {
+            $to = $current->status;
+        }
         if (in_array($to, ['sent', 'acknowledged'], true)) {
             $at = $this->value($values, $current, 'notified_at') ?? now()->toIso8601String();
             $values['notified_at'] = $at;
@@ -334,12 +344,17 @@ class EventRules extends RecordRules
             if (! $this->value($values, $current, 'notification_number') && ! $this->value($values, $current, 'receipt_file_id')) {
                 $this->fail('notification_number', 'Indica el número de la notificación o adjunta la constancia: es la prueba de que se notificó.');
             }
+            // Decisión 22/12: se acepta una fecha pasada (entre el evento y ahora), pero si no es «ahora» se explica el motivo.
+            // Solo al registrar la notificación o al cambiar su fecha: las ya registradas se pueden editar sin pedirlo de nuevo.
+            $dateChanged = ! $current || ! in_array($current->status, ['sent', 'acknowledged'], true) || ! $current->notified_at
+                || strtotime((string) $at) !== strtotime((string) $current->notified_at);
+            if ($dateChanged && strtotime($at) < time() - self::LATE_NOTICE_SECONDS
+                && trim((string) $this->value($values, $current, 'late_reason')) === '') {
+                $this->fail('late_reason', 'La fecha de notificación no es la de ahora: indica el motivo de la notificación tardía.');
+            }
             $deadline = $this->value($values, $current, 'deadline_at');
             $extra['notified_by'] = ['?', [(string) auth()->id()]];
             $extra['notification_overdue'] = ['?::boolean', [$deadline && strtotime($at) > strtotime($deadline) ? 'true' : 'false']];
-        }
-        if ($current && $current->notification_overdue && array_key_exists('notified_at', $values) && $values['notified_at'] !== $current->notified_at) {
-            $this->invalidTransition('La notificación ya quedó fuera de plazo: su fecha no se cambia.');
         }
     }
 

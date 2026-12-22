@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { API_URL } from "@/lib/api";
 import { inertBlob } from "@/lib/safeUrl";
 import { session } from "@/lib/session";
+import { fetchMedicalAware } from "./MedicalGate";
 import { Chip, type Tone } from "./Summary";
 
 export type DocState = "pending" | "submitted" | "observed" | "rejected" | "approved" | "expiring" | "expired";
@@ -45,25 +46,29 @@ export function AccreditationChip({ status }: { status: string | null }) {
   return <Chip tone={tone}>{label}</Chip>;
 }
 
-/** Muestra un archivo de /files/{id} (PDF o imagen) dentro de la pantalla, con la sesión activa. */
+/** Muestra un archivo de /files/{id} (PDF o imagen) dentro de la pantalla, con la sesión activa (un adjunto médico pide antes la clave médica). */
 export function FileViewer({ fileId, name, mime }: { fileId: string; name?: string | null; mime?: string | null }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let revoke: string | null = null;
+    let alive = true;   // si la vista se cierra mientras se pide la clave médica, no se toca su estado
     const headers: Record<string, string> = { Accept: "*/*" };
     const token = session.getToken();
     const company = session.getCompanyId();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (company) headers["X-Company-Id"] = company;
-    fetch(`${API_URL}/api/v1/files/${fileId}`, { headers })
+    fetchMedicalAware(`${API_URL}/api/v1/files/${fileId}`, { headers })
       .then(async (r) => {
+        if (r.status === 401) throw new Error("No se pudo abrir el archivo. Si es de salud, confirma tu identidad para verlo.");
         if (!r.ok) throw new Error("No se pudo abrir el archivo.");
         revoke = URL.createObjectURL(inertBlob(await r.blob(), mime));
-        setUrl(revoke);
+        if (alive) setUrl(revoke);
+        else URL.revokeObjectURL(revoke);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => alive && setError(e.message));
     return () => {
+      alive = false;
       if (revoke) URL.revokeObjectURL(revoke);
     };
   }, [fileId, mime]);

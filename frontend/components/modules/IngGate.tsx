@@ -29,7 +29,9 @@ type DetectorCtor = new (o: { formats: string[] }) => Detector;
 
 // RN-ING-06: sin conexión se usa la última lista de estados del punto (antigüedad máxima access_offline_max_age) y los
 // ingresos quedan en cola marcados «sin conexión» hasta que vuelva la red.
-type Roster = { access_point_id: string; generated_at: string; max_age_hours: number; people: { th: string; nh: string | null; name: string; company: string | null; ok: boolean; note: string | null }[] };
+// Sin señal solo se acepta el QR (decisión 22/12): la lista guarda solo la huella del token del QR (128 bits). El número
+// del fotocheck y el DNI son cortos y su huella se revertiría probando valores, así que se usan solo con señal.
+type Roster = { access_point_id: string; generated_at: string; max_age_hours: number; people: { th: string; name: string; company: string | null; ok: boolean; note: string | null }[] };
 type Queued = { point: string; hash: string; direction: "in" | "out"; occurred_at: string; client_id: string };
 const ROSTER_KEY = (p: string) => `escudo.garita.roster.${p}`;
 const QUEUE_KEY = "escudo.garita.queue";
@@ -42,6 +44,9 @@ async function sha256(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 const codeKey = (raw: string) => { const m = raw.match(/\/verificar\/fotocheck\/([A-Za-z0-9]{8,64})/); return (m ? m[1] : raw).trim().toUpperCase(); };
+/** El token del QR del fotocheck: 32 caracteres hexadecimales (lo único que se acepta sin señal). */
+const isQrToken = (key: string) => /^[A-F0-9]{32}$/.test(key);
+const NO_SIGNAL_MSG = "Sin señal: escanea el código QR del trabajador. El DNI se puede usar cuando vuelva la señal.";
 
 const errText = (e: unknown) => (e instanceof ApiError ? (e.errors ? Object.values(e.errors).flat()[0] : null) ?? e.detail ?? e.title : "No se pudo completar.");
 const hour = (iso: string) => new Date(iso.replace(" ", "T")).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
@@ -61,6 +66,27 @@ export function IngGate() {
   const [toast, setToast] = useState<{ m: string; t?: "ok" | "bad" } | null>(null);
   const [queued, setQueued] = useState<number>(() => store.get<Queued[]>(QUEUE_KEY, []).length);
   const [offline, setOffline] = useState(false);
+  // Estado de la red del equipo: sin señal se deshabilita la entrada por DNI o número del fotocheck.
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    on();
+    window.addEventListener("online", on);
+    window.addEventListener("offline", on);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", on); };
+  }, []);
+
+  // Las listas guardadas por versiones anteriores traían la huella del número del fotocheck («nh»): se quita al abrir.
+  useEffect(() => {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith("escudo.garita.roster.")) continue;
+        const r = store.get<(Omit<Roster, "people"> & { people: (Roster["people"][number] & { nh?: unknown })[] }) | null>(k, null);
+        if (r?.people?.some((p) => "nh" in p)) store.set(k, { ...r, people: r.people.map((p) => ({ th: p.th, name: p.name, company: p.company, ok: p.ok, note: p.note })) });
+      }
+    } catch { /* sin almacenamiento */ }
+  }, []);
 
   // Lista de estados del punto para operar sin conexión; se renueva al elegir el punto y cada 30 minutos.
   useEffect(() => {
@@ -103,14 +129,19 @@ export function IngGate() {
   }, [flush]);
 
   async function verifyOffline(value: string) {
-    const roster = store.get<Roster | null>(ROSTER_KEY(point), null);
     const key = codeKey(value);
-    const hash = await sha256(key);
-    const hit = roster?.people.find((p) => p.th === hash || p.nh === hash);
-    const old = !roster || Date.now() - new Date(roster.generated_at).getTime() > roster.max_age_hours * 3600 * 1000;
     setOffline(true);
+    // Sin señal solo vale el QR: el DNI o el número del fotocheck se verifican cuando vuelva la red.
+    if (!isQrToken(key)) {
+      setResult({ result: "unknown", granted: false, person: null, reasons: [NO_SIGNAL_MSG], code: value });
+      return;
+    }
+    const roster = store.get<Roster | null>(ROSTER_KEY(point), null);
+    const hash = await sha256(key);
+    const hit = roster?.people.find((p) => p.th === hash);
+    const old = !roster || Date.now() - new Date(roster.generated_at).getTime() > roster.max_age_hours * 3600 * 1000;
     if (!hit) {
-      setResult({ result: "unknown", granted: false, person: null, reasons: [roster ? "Código no está en la lista guardada. Pide un documento y avisa al área SST." : "Sin conexión y sin lista guardada para este punto."], code: value });
+      setResult({ result: "unknown", granted: false, person: null, reasons: [roster ? "El QR no está en la lista guardada. Verifícalo con el DNI cuando vuelva la señal y avisa al área SST." : "Sin conexión y sin lista guardada para este punto."], code: value });
       return;
     }
     const q = store.get<Queued[]>(QUEUE_KEY, []);
@@ -170,6 +201,7 @@ export function IngGate() {
       });
       setResult({ ...r.data, code: value });
       setCode("");
+      setOffline(false);
       if (navigator.vibrate) navigator.vibrate(r.data.granted ? 80 : [120, 80, 120]);
       loadInside();
     } catch (e) {
@@ -209,9 +241,9 @@ export function IngGate() {
         )}
       </div>
 
-      {(offline || queued > 0) && (
+      {(offline || !online || queued > 0) && (
         <p role="status" className="rounded-xl bg-amber-soft px-4 py-2 text-sm text-amber-ink">
-          {offline ? "Sin conexión: se usa la lista guardada del punto. " : ""}{queued > 0 ? `${queued} ingreso(s) por enviar.` : ""}
+          {offline || !online ? "Sin conexión: se usa la lista guardada del punto y solo se acepta el código QR. " : ""}{queued > 0 ? `${queued} ingreso(s) por enviar.` : ""}
           {queued > 0 && <button type="button" className="ml-2 font-semibold underline" onClick={() => void flush()}>Enviar ahora</button>}
         </p>
       )}
@@ -247,13 +279,17 @@ export function IngGate() {
           <section className="space-y-2 rounded-xl border border-line bg-surface p-4">
             <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); verify(code); }}>
               <label className="sr-only" htmlFor="gate-code">Código del fotocheck o DNI</label>
-              <input id="gate-code" className="input !h-12 flex-1 text-base" inputMode="text" autoComplete="off" placeholder="N.° de fotocheck (FOT-2026-00001) o DNI"
-                value={code} onChange={(e) => setCode(e.target.value)} />
-              <button type="submit" disabled={!code.trim() || busy} className={`${BIG} bg-brand text-white disabled:opacity-50`}>
+              <input id="gate-code" className="input !h-12 flex-1 text-base disabled:opacity-50" inputMode="text" autoComplete="off" placeholder="N.° de fotocheck (FOT-2026-00001) o DNI"
+                value={code} onChange={(e) => setCode(e.target.value)} disabled={!online} aria-describedby="gate-code-help" />
+              <button type="submit" disabled={!online || !code.trim() || busy} className={`${BIG} bg-brand text-white disabled:opacity-50`}>
                 {busy ? "Verificando…" : "Verificar"}
               </button>
             </form>
-            <p className="text-xs text-muted">Si la cámara no lee el QR, escribe el número del fotocheck o el DNI. Cada verificación queda registrada y no se puede modificar.</p>
+            {online ? (
+              <p id="gate-code-help" className="text-xs text-muted">Si la cámara no lee el QR, escribe el número del fotocheck o el DNI. Cada verificación queda registrada y no se puede modificar.</p>
+            ) : (
+              <p id="gate-code-help" role="status" className="text-sm font-semibold text-amber-ink">{NO_SIGNAL_MSG}</p>
+            )}
           </section>
 
           {current?.allows_visitors !== false && (

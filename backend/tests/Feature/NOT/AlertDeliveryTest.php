@@ -83,7 +83,7 @@ it('un aviso crítico sale por correo y por WhatsApp a quien lo aceptó, una sol
     Mail::assertSentCount(1);
 });
 
-it('sin aceptación de WhatsApp o con el correo apagado queda registrado como omitido', function () {
+it('sin aceptación de WhatsApp queda omitido; el correo apagado por la persona no frena un aviso crítico (RN-NOT-05)', function () {
     deliveryWaLive();
     deliveryWorker($this->uid, false);
     Http::fake();
@@ -91,10 +91,11 @@ it('sin aceptación de WhatsApp o con el correo apagado queda registrado como om
         "insert into user_notification_prefs (company_id, user_id, channel, event_category, enabled) values (?, ?, 'email', 'acc', false)", [ANDINAS_ID, $this->uid]));
     $n = deliveryNotify($this->uid, 'acc.event_registered', 'critical');
 
-    expect(deliveryRun())->toBe(['email' => 0, 'whatsapp' => 0]);
-    Mail::assertNothingSent();
+    // Decisión del grupo B: el crítico pasa por encima de la preferencia personal (el caso no crítico está en DecisionesGrupoBTest).
+    expect(deliveryRun())->toBe(['email' => 1, 'whatsapp' => 0]);
+    Mail::assertSentCount(1);
     Http::assertNothingSent();
-    expect(array_map(fn ($r) => [$r->channel, $r->status, $r->error_code], deliveryRows($n)))->toBe([['email', 'suppressed', 'preference_off'], ['whatsapp', 'suppressed', 'no_opt_in']]);
+    expect(array_map(fn ($r) => [$r->channel, $r->status, $r->error_code], deliveryRows($n)))->toBe([['email', 'sent', null], ['whatsapp', 'suppressed', 'no_opt_in']]);
 });
 
 it('sin WhatsApp en vivo solo hay correo y la campana; el resumen diario va en un solo WhatsApp', function () {

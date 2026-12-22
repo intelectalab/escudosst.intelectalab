@@ -97,7 +97,13 @@ it('campaña de cargos: pide la lectura por sede, muestra recibidos vs. esperado
     // Repetir la campaña no duplica los avisos.
     $this->postJson("/api/v1/doc/documents/{$doc}/campaign", ['site_id' => $site], $h)->assertCreated()->assertJsonPath('data.new', 0);
 
-    $this->postJson('/api/v1/records/DOC/document_acknowledgements', ['document_version_id' => $v, 'worker_id' => $w[0], 'method' => 'in_person_assisted'], $h)->assertCreated();
+    // Decisión 22/12: el Jefe SST registra el cargo de otra persona solo con la hoja firmada escaneada adjunta.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    $sheet = DB::selectOne("insert into files (company_id, bucket, object_key, original_name, mime_type, size_bytes, status)
+                             values (?, 'local', ?, 'cargo-firmado.pdf', 'application/pdf', 15, 'available') returning id", [ANDINAS_ID, 'doc-cargo/'.uniqid().'.pdf'])->id;
+    $this->postJson('/api/v1/records/DOC/document_acknowledgements', ['document_version_id' => $v, 'worker_id' => $w[0], 'method' => 'in_person_assisted'], $h)
+        ->assertStatus(422)->assertJsonValidationErrors('method');
+    $this->postJson('/api/v1/records/DOC/document_acknowledgements', ['document_version_id' => $v, 'worker_id' => $w[0], 'method' => 'scanned_paper', 'evidence_file_id' => $sheet], $h)->assertCreated();
     $acks = $this->getJson("/api/v1/doc/documents/{$doc}/sheet", $h)->assertOk()->json('data.acks');
     expect($acks)->toMatchArray(['expected' => 2, 'received' => 1, 'pct' => 50])->and(count($acks['pending']))->toBe(1)->and($acks['pending'][0]['id'])->toBe($w[1]);
 

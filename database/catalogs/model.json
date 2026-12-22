@@ -7066,6 +7066,17 @@
     "comment": null
    },
    {
+    "name": "evidence_file_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "files.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -8982,6 +8993,17 @@
     "comment": null
    },
    {
+    "name": "signer_contractor_worker_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "contractor_workers.id",
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
     "name": "created_at",
     "type": "timestamptz",
     "not_null": true,
@@ -9302,6 +9324,17 @@
     "default": null,
     "values": null,
     "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "signer_contractor_worker_id",
+    "type": "uuid",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": "contractor_workers.id",
     "encrypted": false,
     "generated": null,
     "comment": null
@@ -45005,6 +45038,17 @@
    },
    {
     "name": "notes",
+    "type": "text",
+    "not_null": false,
+    "default": null,
+    "values": null,
+    "ref": null,
+    "encrypted": false,
+    "generated": null,
+    "comment": null
+   },
+   {
+    "name": "late_reason",
     "type": "text",
     "not_null": false,
     "default": null,

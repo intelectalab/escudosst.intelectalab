@@ -49,7 +49,7 @@ class SignatureController extends Controller
 
         $rows = DB::select(
             "select r.id, r.role_in_document, r.status, r.signer_user_id, r.signer_worker_id, r.expires_at, r.signed_at, r.declined_reason,
-                    coalesce(u.full_name, w.full_name) as signer_name, s.method, s.signer_name as signed_by_name, s.id as signature_id,
+                    coalesce(u.full_name, w.full_name, s.signer_name) as signer_name, s.method, s.signer_name as signed_by_name, s.id as signature_id,
                     exists (select 1 from signature_strokes k where k.signature_id = s.id) as has_image,
                     v.void_reason, v.signed_at as voided_at, v.signer_name as voided_by_name
                from signature_requests r left join users u on u.id = r.signer_user_id left join workers w on w.id = r.signer_worker_id

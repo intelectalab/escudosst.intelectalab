@@ -4,10 +4,11 @@
 // con el segundo factor (código de la app o de recuperación) y el motivo; la clave
 // dura unos minutos, se envía en la cabecera X-Medical-Reauth y cada acceso queda registrado a nombre de quien consulta.
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
+import { Modal } from "@/components/ui/Modal";
 
 export type MedKey = { id: string; expires: number };
 export type MedFetch = <T>(path: string, opts?: { method?: "GET" | "POST" | "PUT"; body?: unknown }) => Promise<T>;
@@ -121,6 +122,63 @@ export function MedNotice({ medical, text }: { medical: boolean; text?: string }
         ? "Datos de salud de la base separada. Ver el detalle exige confirmar tu contraseña y el código de tu app de autenticación, y cada acceso queda registrado."
         : text ?? "Ves solo información no sensible. El detalle de salud es exclusivo del personal médico."}
     </p>
+  );
+}
+
+/*
+ * Adjuntos médicos de /files (decisión de seguridad, grupo B): el servidor pide la misma clave médica que EMO, VMD y DES
+ * (401 reauth_required). fetchMedicalAware hace la petición y, si la pide, abre «Confirma tu identidad» (MedicalKeyHost,
+ * contra /auth/reauth) y repite la petición con la clave. La clave se guarda solo en memoria hasta que vence.
+ */
+const ASK_EVENT = "escudo:medical-key";
+let fileKey: MedKey | null = null;
+
+/** Pide la clave médica en una ventana; devuelve su id o null si la persona cancela. */
+export function askMedicalKey(): Promise<string | null> {
+  if (fileKey && fileKey.expires > Date.now()) return Promise.resolve(fileKey.id);
+  return new Promise((resolve) => window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: resolve })));
+}
+
+/** fetch que, ante 401 reauth_required, pide la clave médica y repite la petición con la cabecera X-Medical-Reauth. */
+export async function fetchMedicalAware(url: string, init: RequestInit & { headers: Record<string, string> }): Promise<Response> {
+  const send = (key: string | null) => fetch(url, { ...init, headers: key ? { ...init.headers, "X-Medical-Reauth": key } : init.headers });
+  const current = fileKey && fileKey.expires > Date.now() ? fileKey.id : null;
+  const res = await send(current);
+  if (res.status !== 401) return res;
+  const type = await res.clone().json().then((d: { type?: string }) => d.type).catch(() => undefined);
+  if (type !== "reauth_required") return res;
+  fileKey = null;
+  const key = await askMedicalKey();
+  return key ? send(key) : res;
+}
+
+/** Ventana «Confirma tu identidad» para abrir adjuntos médicos; va una sola vez en el layout raíz. */
+export function MedicalKeyHost() {
+  const [pending, setPending] = useState<{ resolve: (k: string | null) => void } | null>(null);
+  const current = useRef<{ resolve: (k: string | null) => void } | null>(null);
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      current.current?.resolve(null);   // otra petición en espera se da por cancelada
+      current.current = { resolve: (e as CustomEvent<(k: string | null) => void>).detail };
+      setPending(current.current);
+    };
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, []);
+  if (!pending) return null;
+  const close = (key: string | null) => {
+    pending.resolve(key);
+    current.current = null;
+    setPending(null);
+  };
+  return (
+    <Modal title="Adjunto de salud" size="sm" onClose={() => close(null)} z={60}>
+      <MedReauth endpoint="/auth/reauth" submitLabel="Abrir el archivo" onCancel={() => close(null)}
+        onOk={(k) => {
+          fileKey = k;
+          close(k.id);
+        }} />
+    </Modal>
   );
 }
 

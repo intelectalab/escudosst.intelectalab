@@ -1356,7 +1356,9 @@
   "risk_type": "Tipo de riesgo",
   "pets_review": "PETS actualizados",
   "training_review": "Capacitaciones actualizadas",
-  "during_working_hours": "¿En horario de trabajo?"
+  "during_working_hours": "¿En horario de trabajo?",
+  "late_reason": "Motivo de la notificación tardía",
+  "signer_contractor_worker_id": "Trabajador del contratista que firma"
  },
  "values": {
   "A": "Tipo A",

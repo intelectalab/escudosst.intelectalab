@@ -1,7 +1,7 @@
 <?php
 
 // M-ATS RN-ATS-02 (indicador de firmas tardías y de ATS firmados antes de iniciar, en DSH), RN-ATS-03 (ats_block_untrained también
-// para la firma cargada desde la ficha) y SCR-ATS-02 (foto del lugar en el ATS impreso).
+// para la firma asistida; desde la ficha ya no se firma a mano, decisión 22/12) y SCR-ATS-02 (foto del lugar en el ATS impreso).
 
 use App\Modules\DSH\Services\KpiService;
 use Illuminate\Http\UploadedFile;
@@ -55,14 +55,20 @@ it('con ats_block_untrained activo la firma cargada desde la ficha se rechaza si
     $w = aiWorker('81810004');
     $p = DB::selectOne("insert into ats_participants (company_id, ats_form_id, worker_id, role) values (?, ?, ?, 'executor') returning id", [HUAYLAS_ID, $ats, $w])->id;
 
-    // Sin el bloqueo: firma con advertencia (se registra).
+    // Decisión 22/12: desde la ficha (registro genérico) la firma del trabajador ya no se pone a mano, tenga o no la capacitación.
+    $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
     $free = aiWorker('81810005');
     $p2 = DB::selectOne("insert into ats_participants (company_id, ats_form_id, worker_id, role) values (?, ?, ?, 'executor') returning id", [HUAYLAS_ID, $ats, $free])->id;
-    $this->patchJson("/api/v1/records/ATS/ats_participants/{$p2}", ['signed_at' => now()->toIso8601String()], $this->h)->assertOk();
+    $this->patchJson("/api/v1/records/ATS/ats_participants/{$p2}", ['signed_at' => now()->toIso8601String()], $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors('signed_at');
+    // Sin el bloqueo: firma asistida con advertencia (se registra).
+    $this->postJson("/api/v1/ats/participants/{$p2}/sign", ['assisted' => true, 'image' => $png], $this->h)->assertCreated();
 
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     DB::insert("insert into legal_parameters (company_id, key, value, value_type, description, valid_from, to_confirm) values (?, 'ats_block_untrained', 'true', 'boolean', 'Bloqueo de prueba', '2000-01-01', false)", [HUAYLAS_ID]);
-    $this->patchJson("/api/v1/records/ATS/ats_participants/{$p}", ['signed_at' => now()->toIso8601String()], $this->h)
-        ->assertStatus(422)->assertJsonPath('errors.signed_at.0', 'Este trabajador no puede firmar el ATS: le falta la capacitación «Trabajo en altura».');
+    $this->postJson("/api/v1/ats/participants/{$p}/sign", ['assisted' => true, 'image' => $png], $this->h)
+        ->assertStatus(409)->assertJsonPath('detail', 'Este trabajador no puede firmar el ATS: le falta la capacitación «Trabajo en altura».');
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select signed_at from ats_participants where id = ?', [$p])->signed_at)->toBeNull();
 });
 

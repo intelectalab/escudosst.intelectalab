@@ -17,6 +17,7 @@ use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use App\Modules\SUS\Services\PlanLimits;
 use App\Modules\TRB\WorkerSelf;
+use App\Modules\VUL\MedicalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -34,7 +35,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *
  * - Tipos permitidos: PDF, imágenes (JPG, PNG, WEBP), Word, Excel; hasta file_max_size_mb (sin valor, 15 MB).
  * - Se guarda su huella SHA-256 (integridad) y quién lo subió. Las fotos se re-codifican sin EXIF (docs/10 §6).
- * - Los archivos de módulos médicos se marcan is_medical y solo los descargan roles con permiso sensible.
+ * - Los archivos de módulos médicos se marcan is_medical y solo los descargan roles con permiso sensible y la clave médica vigente.
  */
 class FilesController extends Controller
 {
@@ -111,9 +112,9 @@ class FilesController extends Controller
         return $id;
     }
 
-    public function show(string $id): StreamedResponse
+    public function show(Request $request, string $id): StreamedResponse
     {
-        return self::stream($this->readable($id));
+        return self::stream($this->readable($id, $request));
     }
 
     /**
@@ -123,7 +124,7 @@ class FilesController extends Controller
      */
     public function preview(Request $request, string $id): Response
     {
-        $f = $this->readable($id);
+        $f = $this->readable($id, $request);
         if ($f->mime_type !== 'application/pdf') {
             return self::stream($f);
         }
@@ -156,8 +157,13 @@ class FilesController extends Controller
         }
     }
 
-    /** El archivo, si existe en la empresa y el usuario lo puede ver (salud solo con permiso sensible; el trabajador solo lo suyo). */
-    private function readable(string $id): object
+    /**
+     * El archivo, si existe en la empresa y el usuario lo puede ver (salud solo con permiso sensible; el trabajador solo lo suyo).
+     * Decisión de seguridad (grupo B): un adjunto médico (is_medical) pide además la clave médica vigente, igual que los
+     * datos clínicos de EMO, VMD y DES (cabecera X-Reauth-Token o X-Medical-Reauth; sin ella, 401 reauth_required), y su
+     * apertura queda en sensitive_access_logs. Los archivos que no son médicos no cambian.
+     */
+    private function readable(string $id, Request $request): object
     {
         $f = Str::isUuid($id) ? DB::selectOne("select * from files where id = ? and deleted_at is null and status = 'available'", [$id]) : null;
         if (! $f) {
@@ -168,6 +174,10 @@ class FilesController extends Controller
         }
         if (app(CompanyContext::class)->roleCode === 'worker' ? ! $this->workerMayRead($f) : ! $this->memberMayRead($f)) {
             throw ApiProblem::forbidden('Este archivo no es tuyo.');
+        }
+        if ($f->is_medical) {
+            $reauth = MedicalAccess::reauthId($request);
+            MedicalAccess::audit('medical_file', $f->id, null, 'download', $reauth, 'Adjunto médico');
         }
 
         return $f;

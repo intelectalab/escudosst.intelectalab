@@ -18,7 +18,8 @@ use Illuminate\Support\Str;
  *  GET  /ctr/review?status=submitted|observed|approved|all&contractor_id=   bandeja con contadores
  *  POST /ctr/review/{document}   {decision: approve|observe|reject, comment?, expires_on?}
  *
- * Aprobar u observar exige ctr.contractor_documents.approve o .verify. Observar y rechazar exigen el motivo; un
+ * Revisar exige ctr.contractor_documents.approve o .verify: quien verifica (consultor, supervisor) observa o rechaza y la
+ * empresa aprueba (aprobar exige .approve). Observar y rechazar exigen el motivo; un
  * documento aprobado no se vuelve a revisar (RN-CTR-07: se reemplaza por uno nuevo). Se avisa al contratista.
  */
 class ReviewController extends Controller
@@ -69,6 +70,7 @@ class ReviewController extends Controller
             'data' => $rows,
             'counts' => ['submitted' => (int) $k->submitted, 'observed' => (int) $k->observed, 'approved_month' => (int) $k->approved_month, 'expired' => (int) $k->expired],
             'can_review' => $this->canReview(),
+            'can_approve' => $this->canReview() && in_array('ctr.contractor_documents.approve', Permissions::effective(), true),
         ]);
     }
 
@@ -91,6 +93,10 @@ class ReviewController extends Controller
         $status = ['approve' => 'approved', 'observe' => 'observed', 'reject' => 'rejected'][$decision] ?? null;
         if (! $status) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige aprobar u observar.', ['errors' => ['decision' => ['Elige aprobar u observar.']]]);
+        }
+        // El consultor verifica y la empresa aprueba: con solo .verify se observa o rechaza, no se aprueba.
+        if ($status === 'approved' && ! in_array('ctr.contractor_documents.approve', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol verifica los documentos (observar o rechazar); aprobarlos lo hace la empresa.');
         }
         $comment = trim((string) $request->input('comment'));
         if ($status !== 'approved' && mb_strlen($comment) < 3) {

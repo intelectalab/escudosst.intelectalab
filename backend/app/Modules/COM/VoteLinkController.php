@@ -19,7 +19,8 @@ use Illuminate\Support\Str;
  * Voto por enlace para los trabajadores sin usuario de la app (M-COM RN-COM-03, docs/07 §5.2) y tarjeta
  * «Elección del comité» del inicio del trabajador.
  *
- *  GET  /com/elections/{id}/credentials          lista de credenciales para imprimir (junta electoral)
+ *  GET  /com/elections/{id}/credentials          lista de credenciales para imprimir (quien organiza la elección:
+ *                                                com.elections.update); cada entrega de enlaces se anota en audit_logs
  *  POST /com/elections/{id}/credentials          emitir credenciales {roll_ids?: [...]}: sin roll_ids, a todos los
  *                                                electores habilitados sin usuario de la app y sin credencial;
  *                                                con roll_ids, emite o vuelve a emitir (anula el enlace anterior)
@@ -63,11 +64,17 @@ class VoteLinkController extends Controller
             ];
         }
         $co = DB::selectOne('select legal_name, trade_name, ruc from companies where id = ?', [$company]);
+        // Reimprimir entrega los enlaces de voto vigentes: solo quien organiza la elección (com.elections.update, en la
+        // ruta) y queda anotado quién lo hizo y cuántos enlaces recibió.
+        $delivered = count(array_filter($out, fn ($r) => $r['token']));
+        if ($delivered > 0) {
+            $this->accounts->audit((string) auth()->id(), 'vote_credentials_reprinted', 'elections', $id, ['count' => $delivered], null, app(CompanyContext::class)->roleCode);
+        }
 
         return response()->json(['data' => $out, 'meta' => [
             'election' => ['id' => $e->id, 'title' => $e->title, 'status' => $e->status, 'voting_opens_at' => $e->voting_opens_at, 'voting_closes_at' => $e->voting_closes_at],
             'company' => ['name' => $co->trade_name ?: $co->legal_name, 'ruc' => trim((string) $co->ruc)],
-            'issued' => count(array_filter($out, fn ($r) => $r['token'])),
+            'issued' => $delivered,
             'without_app_user' => count(array_filter($out, fn ($r) => ! $r['has_app_user'])),
         ]]);
     }

@@ -156,8 +156,11 @@ it('quien firma el ATS después de la hora de inicio del trabajo queda con firma
     $ats = DB::selectOne("insert into ats_forms (company_id, code, task, site_id, performed_on, started_at, status) values (?, ?, 'Cambio de luminarias', ?, current_date, now() - interval '1 hour', 'draft') returning id",
         [HUAYLAS_ID, 'ATS-LATE-'.random_int(1000, 999999), $this->site])->id;
     DB::select("select set_config('app.company_id', '', false)");
-    $p = $this->postJson('/api/v1/records/ATS/ats_participants', ['ats_form_id' => $ats, 'worker_id' => frWorker('62626291', 'Tardío'), 'role' => 'executor',
-        'signed_at' => now()->toIso8601String()], $this->h)->assertCreated()->json('data.id');
+    $p = $this->postJson('/api/v1/records/ATS/ats_participants', ['ats_form_id' => $ats, 'worker_id' => frWorker('62626291', 'Tardío'), 'role' => 'executor'], $this->h)
+        ->assertCreated()->json('data.id');
+    // Decisión 22/12: la firma del trabajador no se pone a mano; firma con la firma asistida (trazo) de «Firmas del equipo».
+    $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    $this->postJson("/api/v1/ats/participants/{$p}/sign", ['assisted' => true, 'image' => $png], $this->h)->assertCreated();
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     expect(DB::selectOne('select late_signature from ats_participants where id = ?', [$p])->late_signature)->toBeTrue();
 });

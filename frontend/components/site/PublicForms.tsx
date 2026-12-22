@@ -162,8 +162,11 @@ export function TrialForm() {
   if (sentTo)
     return (
       <Done icon="mail" title="¡Listo! Revisa tu correo">
+        {/* El mismo mensaje sirve para un correo nuevo o uno que ya tenía cuenta (a ese le llega un aviso para iniciar sesión):
+            la pantalla no revela si la dirección ya estaba registrada. */}
         <p>
-          Te enviamos un enlace a <b className="text-[var(--site-navy-title)]">{sentTo}</b> para crear tu contraseña y entrar a EscudoSST.
+          Te enviamos un correo a <b className="text-[var(--site-navy-title)]">{sentTo}</b> con los pasos para entrar a EscudoSST.
+          Si esa dirección ya tenía una cuenta, el correo te indica cómo iniciar sesión o recuperar tu contraseña.
         </p>
         <p className="text-sm">Si no lo ves en unos minutos, revisa la carpeta de spam o promociones.</p>
       </Done>

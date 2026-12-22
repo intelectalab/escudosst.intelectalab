@@ -488,6 +488,7 @@ export function RecordForm({
   hide: hideProp = [],
   fixed,
   childrenOf,
+  confirmSave,
 }: {
   code: string;
   res: RecordResource;
@@ -500,6 +501,8 @@ export function RecordForm({
   /** Valores fijos del registro hijo (el padre): se ponen solos y no se muestran. */
   fixed?: Record<string, string>;
   childrenOf?: (table: string) => { res: RecordResource; fk: string }[];
+  /** Pregunta antes de guardar (p. ej. si el cambio borra datos); si responde false no se guarda. */
+  confirmSave?: (body: Values) => boolean | Promise<boolean>;
 }) {
   const hide = fixed ? [...hideProp, ...Object.keys(fixed)] : hideProp;
   const [full, setFull] = useState<RecordRow | null>(row);
@@ -546,7 +549,7 @@ export function RecordForm({
   const foreign = !!full && res.hybrid && !full.own;
   const locked = !isNew && full ? lockedReason(res.table, full) : null;
   const canEdit = !readOnly && !foreign && !locked && (isNew ? res.can.create : res.can.update);
-  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name));
+  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name) && !hiddenByValues(res.table, f.name, values));
   const computed = res.fields.filter((f) => (f.readonly || (f.type === "json" && !isList(res.table, f)) || isReserved(full, f.name)) && !isNew && !hide.includes(f.name));
 
   const save = async () => {
@@ -570,6 +573,7 @@ export function RecordForm({
         setDetail("Adjunta el consentimiento firmado en papel.");
         return;
       }
+      if (confirmSave && !(await confirmSave(body))) return;
       // docs/08 §6: con la versión que se abrió; si otra persona cambió el registro entretanto, el servidor responde 409 y no se pisa.
       const saved = isNew ? await records.create(code, res.table, body)
         : await records.update(code, res.table, full!.id, typeof full?.row_version === "string" ? { ...body, row_version: full.row_version } : body);
@@ -805,6 +809,23 @@ export function RecordForm({
       </div>
     </Modal>
   );
+}
+
+/**
+ * Campos que solo aparecen según lo que se escribió en otros. Decisión 22/12 (ACC): el motivo de la notificación tardía
+ * se pide cuando la fecha notificada no es «ahora» (más de 10 minutos antes), como lo exige el servidor.
+ */
+function hiddenByValues(table: string, name: string, values: Values): boolean {
+  if (table === "event_notifications" && name === "late_reason") {
+    const at = values.notified_at ? new Date(String(values.notified_at)).getTime() : NaN;
+    return !(at < Date.now() - 10 * 60_000) && !values.late_reason;
+  }
+  // Decisión 22/12: la firma de un participante del ATS (de la empresa o de un contratista) no se pone a mano: firma desde su app
+  // o con la firma asistida de «Firmas del equipo».
+  if (table === "ats_participants" && name === "signed_at") return true;
+  // Decisión 22/12: el cargo registrado por otra persona va con la hoja firmada escaneada; el archivo se pide con «Papel escaneado».
+  if (table === "document_acknowledgements" && name === "evidence_file_id") return values.method !== "scanned_paper";
+  return false;
 }
 
 function initial(res: RecordResource, row: RecordRow | null): Values {

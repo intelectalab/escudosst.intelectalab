@@ -102,16 +102,11 @@ class AccountsService
     }
 
     /**
-     * Alta de cuenta con su primera empresa, la suscripción y el administrador de cuenta (invitado por correo).
-     *
-     * @param  array<string, mixed>  $data  validado en el controlador
-     * @return array{account_id: string, company_id: string, subscription_id: string, invitation: string}
+     * Revisiones del RUC antes de un alta: válido, sin otra empresa activa con él y, si es prueba, sin prueba ya usada.
+     * El registro público «Prueba gratis» también las hace cuando el correo ya tiene cuenta, para que el RUC dé el mismo
+     * resultado con un correo nuevo o uno existente y la respuesta no revele cuál es.
      */
-    /**
-     * Alta de cuenta + empresa + suscripción + administrador invitado.
-     * $actorUserId es null cuando la crea el propio cliente desde «Prueba gratis» del sitio (registro autoservicio).
-     */
-    public function create(array $data, ?string $actorUserId): array
+    public function assertRucAvailable(array $data, ?string $actorUserId): void
     {
         $ruc = $data['ruc'];
         if (! Ruc::isValid($ruc)) {
@@ -124,6 +119,22 @@ class AccountsService
         if ($data['start'] === 'trial' && $this->db()->selectOne('select 1 from accounts where tax_id = ? and trial_used_at is not null', [$ruc])) {
             throw $this->validation('ruc', 'Este RUC ya usó su prueba gratuita. Escríbenos para contratar un plan.');
         }
+    }
+
+    /**
+     * Alta de cuenta con su primera empresa, la suscripción y el administrador de cuenta (invitado por correo).
+     *
+     * @param  array<string, mixed>  $data  validado en el controlador
+     * @return array{account_id: string, company_id: string, subscription_id: string, invitation: string}
+     */
+    /**
+     * Alta de cuenta + empresa + suscripción + administrador invitado.
+     * $actorUserId es null cuando la crea el propio cliente desde «Prueba gratis» del sitio (registro autoservicio).
+     */
+    public function create(array $data, ?string $actorUserId): array
+    {
+        $this->assertRucAvailable($data, $actorUserId);
+        $ruc = $data['ruc'];
 
         $trial = $data['start'] === 'trial';
         $planCode = $trial ? 'P' : $data['plan'];   // docs/03 §9: la prueba es Profesional completo, sin complementos

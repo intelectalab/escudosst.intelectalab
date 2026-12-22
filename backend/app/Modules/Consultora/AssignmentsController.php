@@ -66,10 +66,10 @@ class AssignmentsController extends Controller
         $actor = (string) auth()->id();
         $account = $con->account_id;
 
-        $this->accounts->withCompany($company, function (ConnectionInterface $db) use ($company, $user, $assign, $lead, $actor, $account, $role) {
+        $this->accounts->withCompany($company, function (ConnectionInterface $db) use ($company, $user, $assign, $lead, $actor, $account, $role, $team) {
             $current = $db->selectOne("select id, is_lead, role_code from consultant_assignments where consultant_user_id = ? and status = 'active' and deleted_at is null", [$user]);
             if ($assign) {
-                $m = $db->selectOne('select m.id, m.status, r.code from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.user_id = ? and m.deleted_at is null', [$company, $user]);
+                $m = $db->selectOne('select m.id, m.status, m.updated_by, r.code from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.user_id = ? and m.deleted_at is null', [$company, $user]);
                 if (! $m) {
                     $mid = $db->selectOne(
                         "insert into memberships (company_id, user_id, role_id, status, invited_by, invited_at, accepted_at, created_by)
@@ -77,10 +77,15 @@ class AssignmentsController extends Controller
                         [$company, $user, $actor, $actor, $role])->id;
                 } else {
                     $mid = $m->id;
+                    // RN-CON-02: el acceso que quitó (suspendió o revocó) la empresa cliente solo lo devuelve ella. memberships.updated_by
+                    // es quien hizo el último cambio; si no es de la cuenta de la consultora, la consultora no lo reactiva.
+                    if ($m->status !== 'active' && $m->updated_by && ! isset($team[$m->updated_by])) {
+                        throw new ApiProblem(409, 'conflict', 'Acceso quitado por la empresa', 'La empresa cliente quitó este acceso; solo ella puede devolverlo.');
+                    }
                     // Solo se toca la membresía que dio la consultora (rol consultor, el rol de su asignación o una ya revocada);
                     // la que la empresa le haya dado por su cuenta y siga activa queda como está.
                     if ($m->status !== 'active' || in_array($m->code, array_unique(['consultant', $current->role_code ?? 'consultant']), true)) {
-                        $db->update("update memberships set status = 'active', role_id = (select id from roles where account_id is null and code = ?), updated_at = now() where id = ?", [$role, $mid]);
+                        $db->update("update memberships set status = 'active', role_id = (select id from roles where account_id is null and code = ?), updated_at = now(), updated_by = ? where id = ?", [$role, $actor, $mid]);
                     }
                 }
                 if ($lead) {
@@ -96,8 +101,9 @@ class AssignmentsController extends Controller
             } elseif ($current) {
                 $db->update("update consultant_assignments set status = 'ended', ends_on = current_date, is_lead = false, updated_at = now(), updated_by = ? where id = ?", [$actor, $current->id]);
                 // RN-CON-01: sin asignación vigente no entra. Solo se revoca el acceso que le dio la consultora (el rol de su asignación).
-                $db->update("update memberships m set status = 'revoked', updated_at = now() from roles r
-                              where r.id = m.role_id and r.code in ('consultant', ?) and m.company_id = ? and m.user_id = ? and m.status = 'active'", [$current->role_code, $company, $user]);
+                // updated_by = quien revoca (de la consultora): así la consultora puede volver a asignarlo más adelante.
+                $db->update("update memberships m set status = 'revoked', updated_at = now(), updated_by = ? from roles r
+                              where r.id = m.role_id and r.code in ('consultant', ?) and m.company_id = ? and m.user_id = ? and m.status = 'active'", [$actor, $current->role_code, $company, $user]);
             }
         });
         $this->accounts->audit($actor, $assign ? 'consultant_assigned' : 'consultant_unassigned', 'consultant_assignments', $company,

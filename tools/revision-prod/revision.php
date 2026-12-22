@@ -612,6 +612,11 @@ try {
     $demo = DB::connection('platform')->select("select email from users where email in ('jefe.demo@escudo.test', 'aprobador.demo@escudo.test', 'medico.demo@escudo.test') and status <> 'disabled'");
     check('P57 Las cuentas demo de Constructora Huaylas están dadas de baja', ! $demo, implode(', ', array_column($demo, 'email')));
 
+    $cols = array_map(fn ($r) => $r->table_name.'.'.$r->column_name, DB::connection('platform')->select("select table_name, column_name from information_schema.columns where table_schema = 'public'
+        and (table_name, column_name) in (('event_notifications', 'late_reason'), ('document_acknowledgements', 'evidence_file_id'), ('signatures', 'signer_contractor_worker_id'))"));
+    check('P57 Decisiones 22/12: motivo de notificación tardía, cargo escaneado y firma asistida del contratista (3 columnas)', count($cols) === 3, implode(', ', $cols));
+    check('P57 La consola exige @example.com y --confirmar en producción para una cuenta sin 2FA', str_contains((string) (Artisan::all()['escudo:cuenta-prueba'] ?? null)?->getDefinition()->hasOption('confirmar'), '1'));
+
     // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P58...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);

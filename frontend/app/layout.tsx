@@ -3,6 +3,7 @@ import { Atkinson_Hyperlegible, Lexend } from "next/font/google";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { DocumentPreviewHost } from "@/components/DocumentPreview";
+import { MedicalKeyHost } from "@/components/modules/MedicalGate";
 import { I18nProvider } from "@/components/I18nProvider";
 
 const body = Atkinson_Hyperlegible({
@@ -54,6 +55,7 @@ export default function RootLayout({
         <I18nProvider>
           {children}
           <DocumentPreviewHost />
+          <MedicalKeyHost />
         </I18nProvider>
       </body>
     </html>

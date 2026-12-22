@@ -20,6 +20,9 @@ interface SignatureProvider
     /** Firma asistida de un trabajador en el equipo del supervisor (trazo y evidencia). Devuelve el id de la firma. */
     public function signAssisted(Request $request, string $table, string $subjectId, string $workerId, string $role): string;
 
+    /** Firma asistida de un trabajador de contratista (su documento y su trazo; quien asiste es testigo). Devuelve el id de la firma. */
+    public function signAssistedContractor(Request $request, string $table, string $subjectId, string $contractorWorkerId, string $role): string;
+
     /** Nombre del método (para la evidencia y la salud del sistema). */
     public function name(): string;
 }

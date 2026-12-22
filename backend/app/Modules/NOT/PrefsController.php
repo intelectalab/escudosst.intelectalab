@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * SCR-NOT-03 «Mis preferencias» (M-NOT): interruptores por categoría (módulo) y canal, modo resumen diario y número de
- * WhatsApp verificado. La campana siempre recibe los avisos; los críticos (RN-NOT-05) llegan aunque se desactive el canal.
+ * WhatsApp verificado. La campana siempre recibe los avisos. RN-NOT-05: un aviso crítico (notifications.priority = 'critical')
+ * no espera las horas de silencio ni el resumen diario y llega por correo aunque la persona haya desactivado el correo o ese
+ * módulo aquí; lo que la EMPRESA desactivó en sus reglas de avisos (el aviso o el canal) no se envía, aunque sea crítico.
+ * WhatsApp sigue la aceptación y el interruptor de la persona también en los críticos (RN-NOT-04).
  *  GET /me/notification-prefs   categorías de los módulos activos de la empresa con su estado por canal
  *  PUT /me/notification-prefs   {digest_daily: bool, channels: {email: {MOD: bool, ...}, whatsapp: {MOD: bool, ...}}}
  */

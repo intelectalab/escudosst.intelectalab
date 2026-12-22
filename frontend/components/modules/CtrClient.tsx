@@ -36,7 +36,7 @@ type ReviewDoc = {
   uploaded_by_name: string | null;
   reviewed_by_name: string | null;
 };
-type ReviewResponse = { data: ReviewDoc[]; counts: { submitted: number; observed: number; approved_month: number; expired: number }; can_review: boolean };
+type ReviewResponse = { data: ReviewDoc[]; counts: { submitted: number; observed: number; approved_month: number; expired: number }; can_review: boolean; can_approve?: boolean };
 
 const SERVICES = ["Mantenimiento eléctrico", "Limpieza industrial", "Transporte", "Seguridad", "Obras civiles"];
 const RISKS: [string, string][] = [["", "Sin definir"], ["low", "Bajo"], ["medium", "Medio"], ["high", "Alto"], ["very_high", "Muy alto"]];
@@ -212,6 +212,7 @@ function ReviewInbox({ readOnly, reload }: { readOnly?: boolean; reload: number 
         <ReviewModal
           doc={open}
           canReview={!!res?.can_review && !readOnly && open.status !== "approved"}
+          canApprove={!!res?.can_approve}
           onClose={() => setOpen(null)}
           onDone={(msg) => {
             setOpen(null);
@@ -225,7 +226,8 @@ function ReviewInbox({ readOnly, reload }: { readOnly?: boolean; reload: number 
   );
 }
 
-function ReviewModal({ doc, canReview, onClose, onDone }: { doc: ReviewDoc; canReview: boolean; onClose: () => void; onDone: (msg: string) => void }) {
+// El consultor y el supervisor verifican (solo «Observar»); «Aprobar» lo ve quien tiene ctr.contractor_documents.approve.
+function ReviewModal({ doc, canReview, canApprove, onClose, onDone }: { doc: ReviewDoc; canReview: boolean; canApprove: boolean; onClose: () => void; onDone: (msg: string) => void }) {
   const [observing, setObserving] = useState(false);
   const [comment, setComment] = useState("");
   const [expires, setExpires] = useState(doc.expires_on ?? "");
@@ -265,9 +267,11 @@ function ReviewModal({ doc, canReview, onClose, onDone }: { doc: ReviewDoc; canR
           ) : (
             <>
               <Button onClick={() => setObserving(true)}>Observar</Button>
-              <Button variant="primary" icon="check" loading={busy} onClick={() => decide("approve")}>
-                Aprobar
-              </Button>
+              {canApprove && (
+                <Button variant="primary" icon="check" loading={busy} onClick={() => decide("approve")}>
+                  Aprobar
+                </Button>
+              )}
             </>
           )
         ) : (

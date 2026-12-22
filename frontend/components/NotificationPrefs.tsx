@@ -1,7 +1,7 @@
 "use client";
 
 // SCR-NOT-03 · Mis preferencias de avisos: por módulo, correo y WhatsApp; modo resumen diario; número de WhatsApp.
-// La campana siempre muestra todos los avisos y los críticos llegan aunque se apague un canal (RN-NOT-05).
+// La campana siempre muestra todos los avisos y los críticos llegan por correo aunque se apague aquí (RN-NOT-05), salvo que la empresa los haya desactivado en sus reglas.
 
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
@@ -38,7 +38,7 @@ export function NotificationPrefs() {
     <section id="avisos" className="scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-sm">
       <div>
         <h2 className="font-display text-lg font-semibold">Mis avisos</h2>
-        <p className="text-sm text-muted">Elige por dónde te avisamos de cada módulo. En la campana siempre verás todos tus avisos, y los críticos (como un accidente grave) te llegan igual.</p>
+        <p className="text-sm text-muted">Elige por dónde te avisamos de cada módulo. En la campana siempre verás todos tus avisos, y los críticos (como un accidente grave) te llegan igual por correo aunque lo apagues aquí, salvo que tu empresa haya desactivado ese aviso.</p>
       </div>
       <label className="flex items-center justify-between gap-3 rounded-xl border border-line p-3">
         <span>

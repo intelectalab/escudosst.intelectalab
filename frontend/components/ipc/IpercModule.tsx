@@ -466,6 +466,21 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
           row={{ id, own: true } as RecordRow}
           readOnly={readOnly}
           hide={["sector_pack_item_id"]}
+          confirmSave={async (body) => {
+            // RN-IPC-11: al cambiar los criterios se recalcula el borrador y se borra a propósito su riesgo residual. Se avisa antes.
+            // El formulario solo envía lo que cambió: si viene risk_criteria_id, los criterios cambian.
+            if (!("risk_criteria_id" in body)) return true;
+            const draftV = ws.versions.find((x) => x.status === "draft");
+            if (!draftV) return true;
+            const rows = draftV.id === ws.version_id ? ws.rows : (await ipc.workspace(id, draftV.id)).data.rows;
+            const withResidual = rows.filter((r) => r.residual_level || r.residual_probability !== null).length;
+            if (withResidual === 0) return true;
+            return window.confirm(
+              withResidual === 1
+                ? "Al cambiar los criterios se borra el riesgo residual de esta fila y habrá que volver a evaluarlo. ¿Continuar?"
+                : `Al cambiar los criterios se borra el riesgo residual de las ${withResidual} filas del borrador que lo tienen y habrá que volver a evaluarlo. ¿Continuar?`,
+            );
+          }}
           onClose={() => setDialog(null)}
           onSaved={(msg) => {
             setDialog(null);

@@ -2,7 +2,8 @@
 
 // Trabajo en campo:
 //  - AssistedSign: firma asistida en persona (M-FIR RN-FIR-05): el trabajador se identifica con su DNI y PIN o firma con su trazo
-//    en la pantalla de quien asiste, que queda como testigo.
+//    en la pantalla de quien asiste, que queda como testigo. El trabajador de un contratista (ATS) escribe su documento y firma con
+//    su trazo (no tiene app ni PIN).
 //  - TalkSignRound: M-CH5 SCR-CH5-02 «firma asistida uno tras otro» de los asistentes de una charla.
 //  - EppQuick: M-EPP SCR-EPP-03 entregar EPP buscando al trabajador por DNI o QR del fotocheck, con sus EPP exigidos y su estado,
 //    talla y la firma en el momento.
@@ -23,15 +24,33 @@ const errText = (e: unknown) => {
 };
 type SignBody = { assisted: true; image?: string; dni?: string; pin?: string };
 
-/** Firma asistida: DNI y PIN, o trazo; con la confirmación de que el trabajador está presente. */
-export function AssistedSign({ name, busy, label = "Firmar", onSign, onCancel }: { name: string; busy: boolean; label?: string; onSign: (b: SignBody) => void; onCancel?: () => void }) {
+/** Firma asistida: DNI y PIN, o trazo; con la confirmación de que el trabajador está presente. Contratista: documento y trazo. */
+export function AssistedSign({ name, busy, label = "Firmar", contractor = false, onSign, onCancel }: { name: string; busy: boolean; label?: string; contractor?: boolean; onSign: (b: SignBody) => void; onCancel?: () => void }) {
   const [image, setImage] = useState<string | null>(null);
   const [dni, setDni] = useState("");
   const [pin, setPin] = useState("");
   const [present, setPresent] = useState(false);
   // El lienzo se reinicia si cambia esta función: debe ser estable.
   const onPad = useCallback((img: string | null) => setImage(img), []);
-  const ready = present && (!!image || (dni.length >= 8 && pin.length >= 4));
+  const ready = present && (contractor ? !!image && dni.length >= 5 : !!image || (dni.length >= 8 && pin.length >= 4));
+  if (contractor)
+    return (
+      <div className="space-y-2 rounded-lg border border-line bg-bg p-3 text-sm">
+        <p className="font-semibold">Firma de {name}</p>
+        <p className="text-xs text-muted">El trabajador del contratista escribe su número de documento y firma con su trazo aquí. Tú quedas como testigo de la «firma asistida en persona».</p>
+        <SignaturePad height={140} onChange={onPad} />
+        <input className="input !w-48" placeholder="N.º de documento" aria-label="Número de documento del trabajador del contratista" value={dni}
+          onChange={(e) => setDni(e.target.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase().slice(0, 15))} />
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" checked={present} onChange={(e) => setPresent(e.target.checked)} />
+          <span>El trabajador está presente y está de acuerdo con firmar.</span>
+        </label>
+        <div className="flex gap-2">
+          <Button size="sm" variant="primary" loading={busy} disabled={!ready || busy} onClick={() => image && onSign({ assisted: true, image, dni })}>{label}</Button>
+          {onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>Cancelar</Button>}
+        </div>
+      </div>
+    );
   return (
     <div className="space-y-2 rounded-lg border border-line bg-bg p-3 text-sm">
       <p className="font-semibold">Firma de {name}</p>
@@ -101,7 +120,7 @@ export function TalkSignRound({ talkId, onClose }: { talkId: string; onClose: ()
   );
 }
 
-type AtsPart = { id: string; full_name: string; role: string; role_label: string; signed: boolean; late_signature: boolean; assisted: boolean };
+type AtsPart = { id: string; full_name: string; role: string; role_label: string; signed: boolean; late_signature: boolean; assisted: boolean; contractor?: boolean };
 
 /** SCR-ATS-03: los participantes firman uno tras otro en la pantalla del líder; al final firma el supervisor (el ATS queda «firmado»). */
 export function AtsSignRound({ atsId, canSignForm, onChanged }: { atsId: string; canSignForm: boolean; onChanged: () => void }) {
@@ -152,7 +171,8 @@ export function AtsSignRound({ atsId, canSignForm, onChanged }: { atsId: string;
       </div>
       {next ? (
         <>
-          <AssistedSign key={next.id} name={`${next.full_name} (${next.role_label})`} busy={busy} label="Firmar y pasar al siguiente" onSign={(b) => void sign(next, b)} />
+          <AssistedSign key={next.id} name={`${next.full_name} (${next.role_label}${next.contractor ? " · contratista" : ""})`} busy={busy} contractor={!!next.contractor}
+            label="Firmar y pasar al siguiente" onSign={(b) => void sign(next, b)} />
           <button type="button" className="text-xs text-muted underline" onClick={() => setSkipped((s) => new Set(s).add(next.id))}>No está presente: pasar al siguiente</button>
         </>
       ) : signed === rows.length ? (

@@ -21,6 +21,11 @@ final class SimpleSignatureProvider implements SignatureProvider
         return AssistedSignature::sign($request, $table, $subjectId, $workerId, $role);
     }
 
+    public function signAssistedContractor(Request $request, string $table, string $subjectId, string $contractorWorkerId, string $role): string
+    {
+        return AssistedSignature::signContractor($request, $table, $subjectId, $contractorWorkerId, $role);
+    }
+
     public function name(): string
     {
         return 'simple';

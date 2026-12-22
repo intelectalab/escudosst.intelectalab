@@ -14,7 +14,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Formularios públicos del sitio (sin sesión):
@@ -56,9 +55,18 @@ class PublicFormsController extends Controller
         ], $this->messages());
 
         $email = mb_strtolower(trim($data['email']));
-        // Por seguridad, el registro público no da acceso a un usuario que ya existe: debe iniciar sesión.
-        if (DB::connection('platform')->selectOne('select 1 from users where lower(email) = ? and deleted_at is null', [$email])) {
-            throw ValidationException::withMessages(['email' => 'Este correo ya tiene una cuenta en EscudoSST. Inicia sesión para continuar.']);
+        $started = hrtime(true);
+        // Por seguridad, el registro público no da acceso a un usuario que ya existe: debe iniciar sesión. Tampoco revela
+        // que el correo existe (decisión 22/12): se responde igual que un registro nuevo y al dueño de esa dirección le
+        // llega un aviso para que inicie sesión o recupere su contraseña. El RUC se revisa igual que en un alta nueva,
+        // para que un RUC ya registrado no dé un resultado distinto según el correo.
+        $existing = DB::connection('platform')->selectOne('select full_name from users where lower(email) = ? and deleted_at is null', [$email]);
+        if ($existing) {
+            $this->accounts->assertRucAvailable(['ruc' => $data['ruc'], 'start' => 'trial'], null);
+            $this->warnExistingEmail($email, (string) $existing->full_name);
+            $this->evenOutTiming($started);
+
+            return response()->json(['data' => ['email' => $email]], 201);
         }
 
         $created = $this->accounts->create([
@@ -79,8 +87,53 @@ class PublicFormsController extends Controller
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 300),
         ], null);
         PartnersController::attribute($data['ref'] ?? null, $created['account_id'], $data['ruc'], $email);   // RN-WEB-48
+        $this->evenOutTiming($started);
 
         return response()->json(['data' => ['email' => $email]], 201);
+    }
+
+    /**
+     * Aviso al dueño de un correo con el que alguien intentó registrarse otra vez. Usa el tope diario de correos del
+     * sitio por dirección (FormShield::visitorMail), para que el formulario no sirva para llenar el buzón de nadie.
+     */
+    private function warnExistingEmail(string $email, string $fullName): void
+    {
+        if (! FormShield::visitorMail($email)) {
+            return;
+        }
+        $site = rtrim(config('escudo.frontend_url'), '/');
+        $first = explode(' ', trim($fullName))[0] ?: 'Hola';
+        try {
+            app(MailChannel::class)->send($email, new SiteRequestMail(
+                $first,
+                'Alguien intentó registrarse con tu correo',
+                'Se envió el formulario «Prueba gratis» del sitio de EscudoSST con esta dirección, que ya tiene una cuenta. '
+                    .'No se creó nada nuevo. Si fuiste tú, inicia sesión con tu cuenta o recupera tu contraseña.',
+                [],
+                "¿Olvidaste tu contraseña? Recupérala en {$site}/recuperar\nSi no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.",
+                'Iniciar sesión',
+                "{$site}/login",
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo enviar el aviso de registro con un correo existente', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Iguala en lo razonable el tiempo de respuesta del registro: crear la cuenta tarda más que avisar a un correo
+     * existente, y esa diferencia revelaría si el correo ya tiene cuenta. Las dos respuestas esperan hasta un mínimo
+     * con una pequeña variación al azar. En las pruebas automáticas no se espera.
+     */
+    private function evenOutTiming(int $startedNs): void
+    {
+        if (app()->runningUnitTests()) {
+            return;
+        }
+        $targetMs = 1500 + random_int(0, 300);
+        $elapsedMs = intdiv(hrtime(true) - $startedNs, 1_000_000);
+        if ($elapsedMs < $targetMs) {
+            usleep(($targetMs - $elapsedMs) * 1000);
+        }
     }
 
     public function demoRequest(Request $request): JsonResponse

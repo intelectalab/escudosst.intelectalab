@@ -51,7 +51,7 @@ it('un accidente incapacitante calcula su plazo, abre la investigación y no se 
 
     // Notificar dentro del plazo.
     $this->patchJson("/api/v1/records/ACC/event_notifications/{$notif[0]['id']}", ['status' => 'sent', 'notified_at' => '2026-10-20T09:00:00-05:00',
-        'notification_number' => 'SAT-123'], $h)->assertOk()->assertJsonPath('data.notification_overdue', false);
+        'notification_number' => 'SAT-123', 'late_reason' => 'Se notificó en la fecha; se registra después.'], $h)->assertOk()->assertJsonPath('data.notification_overdue', false);
 
     // Investigación: sin causas no se aprueba.
     $this->patchJson("/api/v1/records/INV/investigations/{$inv[0]['id']}", ['status' => 'approved'], $h)
@@ -106,6 +106,9 @@ it('marca fuera de plazo la notificación tardía de un accidente mortal (24 h)'
     $this->patchJson("/api/v1/records/ACC/event_notifications/{$n}", ['status' => 'sent', 'notified_at' => '2026-09-30T10:00:00-05:00', 'notification_number' => 'SAT-9'], $h)
         ->assertStatus(422)->assertJsonValidationErrors('notified_at');
     $this->patchJson("/api/v1/records/ACC/event_notifications/{$n}", ['status' => 'sent', 'notified_at' => '2026-10-03T10:00:00-05:00', 'notification_number' => 'SAT-9'], $h)
+        ->assertStatus(422)->assertJsonValidationErrors('late_reason');
+    $this->patchJson("/api/v1/records/ACC/event_notifications/{$n}", ['status' => 'sent', 'notified_at' => '2026-10-03T10:00:00-05:00', 'notification_number' => 'SAT-9',
+        'late_reason' => 'La constancia llegó por correo y se registra después.'], $h)
         ->assertOk()->assertJsonPath('data.notification_overdue', true);
     $this->getJson("/api/v1/records/ACC/sst_events/{$id}", $h)->assertJsonPath('data.notification_overdue', true);
     $this->patchJson("/api/v1/records/ACC/event_notifications/{$n}", ['notified_at' => '2026-10-01T10:00:00-05:00'], $h)->assertStatus(409);

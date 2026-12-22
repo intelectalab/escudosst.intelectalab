@@ -91,8 +91,10 @@ Artisan::command('escudo:create-owner {email} {name}', function (AccountSecurity
 |   php artisan escudo:cuenta-prueba quitar prueba.duenio@example.com      (vuelve a pedir la verificación en dos pasos)
 |   php artisan escudo:cuenta-prueba borrar prueba.empresa@example.com      (da de baja la cuenta; si administra una empresa
 |        en la que todos son @example.com, la empresa se anonimiza, se cancela su suscripción y queda archivada)
+| «duenio» y «empresa» (crean la cuenta sin verificación en dos pasos) solo aceptan correos @example.com y, en producción,
+| exigen --confirmar (decisión de la dueña, 23/12/2026).
 */
-Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace, quitar o borrar} {email} {nombre?} {--razon=} {--ruc=} {--plan=C}',
+Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace, quitar o borrar} {email} {nombre?} {--razon=} {--ruc=} {--plan=C} {--confirmar : en producción, confirma crear la cuenta sin verificación en dos pasos}',
     function (AccountSecurityService $security, AccountsService $accountsService, InvitationService $invitations) {
         $accion = (string) $this->argument('accion');
         $email = Str::lower(trim((string) $this->argument('email')));
@@ -122,6 +124,17 @@ Artisan::command('escudo:cuenta-prueba {accion : duenio, empresa, enlace, quitar
 
         try {
             if ($accion === 'duenio' || $accion === 'empresa') {
+                // Solo cuentas de prueba (@example.com); en producción, además, hace falta confirmarlo con --confirmar.
+                if (! str_ends_with($email, '@example.com')) {
+                    $this->error('Solo se crean cuentas de prueba sin verificación en dos pasos con correo @example.com.');
+
+                    return 1;
+                }
+                if (app()->environment('production') && ! $this->option('confirmar')) {
+                    $this->error('Estás en producción: para crear una cuenta sin verificación en dos pasos agrega --confirmar.');
+
+                    return 1;
+                }
                 if ($user()) {
                     $this->error('Ese correo ya tiene una cuenta. Usa «enlace» para un enlace nuevo.');
 

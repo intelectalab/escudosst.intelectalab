@@ -628,6 +628,22 @@ class DocsFieldRules extends RecordRules
     private function atsChild(array &$values, ?object $current, bool $participant): void
     {
         unset($values['late_signature']);   // la marca la pone el sistema
+        // Decisión 22/12: la firma de un trabajador de la empresa no se registra a mano a su nombre desde el registro genérico.
+        // Firma él mismo desde su app (PIN) o con la firma asistida de «Firmas del equipo» (DNI y PIN o trazo; quien asiste
+        // queda como testigo): AtsSignController y WorkerSelfController escriben signed_at y signature_id directamente.
+        // Decisión 22/12 (2.ª parte): el trabajador de un contratista (contractor_worker_id) tampoco se anota a mano; firma con la
+        // firma asistida de «Firmas del equipo» (su documento y su trazo; quien asiste queda como testigo).
+        if ($participant && array_key_exists('signed_at', $values)) {
+            if ($values['signed_at'] !== null) {
+                $this->fail('signed_at', $this->value($values, $current, 'worker_id')
+                    ? 'La firma del trabajador no se registra a mano: que firme desde su app o con la firma asistida en «Firmas del equipo» del ATS (quien asiste queda como testigo).'
+                    : 'La firma del trabajador del contratista no se registra a mano: que firme con la firma asistida en «Firmas del equipo» del ATS (su documento y su trazo; quien asiste queda como testigo).');
+            }
+            // signature_id no es campo del registro: se lee de la fila.
+            if ($current && DB::selectOne('select signature_id from ats_participants where id = ?', [$current->id])?->signature_id) {
+                $this->invalidTransition('Esta firma ya está registrada: no se borra.');
+            }
+        }
         $ats = $this->value($values, $current, 'ats_form_id');
         $form = $ats ? DB::selectOne('select status, started_at from ats_forms where id = ?', [$ats]) : null;
         $st = $form?->status;
@@ -915,6 +931,29 @@ class DocsFieldRules extends RecordRules
         $version = $values['document_version_id'] ?? null;
         if ($version && DB::selectOne('select status from document_versions where id = ?', [$version])?->status !== 'current') {
             $this->fail('document_version_id', 'Solo se toma conocimiento de la versión vigente del documento.');
+        }
+        // Decisión 22/12: el cargo prueba que el trabajador recibió el documento, así que no se anota a su nombre sin respaldo.
+        //  - El propio trabajador (su usuario está vinculado a esa ficha) lo registra con «firma en app» o con su hoja escaneada.
+        //  - Otra persona (p. ej. el Jefe SST) solo lo registra con «papel escaneado» y la hoja firmada adjunta (evidence_file_id).
+        //  - «Presencial asistido» y «QR» no se aceptan desde el registro genérico: no hay aquí una firma asistida real que los
+        //    respalde (signature_id no es un campo del formulario). La firma con PIN del trabajador la escribe /me/worker/sign.
+        $method = $values['method'] ?? null;
+        $ctx = app(CompanyContext::class);
+        $self = DB::selectOne('select worker_id from memberships where id = ?', [$ctx->membershipId])?->worker_id;
+        $own = $self && ($values['worker_id'] ?? null) === (string) $self;
+        if ($own && $method === 'app_signature') {
+            $values['user_id'] = (string) auth()->id();
+        } elseif ($method !== 'scanned_paper') {
+            $this->fail('method', $own ? 'Registra tu cargo con «Firma en app» o adjunta la hoja firmada escaneada.'
+                : 'El cargo de otra persona solo se registra con la hoja firmada por el trabajador, escaneada («Papel escaneado»). Si está presente, que firme desde su app.');
+        } else {
+            $file = $values['evidence_file_id'] ?? null;
+            if (! $file || ! DB::selectOne('select 1 as ok from files where id = ? and company_id = ? and deleted_at is null', [$file, $ctx->companyId])) {
+                $this->fail('evidence_file_id', 'Adjunta la hoja del cargo firmada por el trabajador (escaneada o foto).');
+            }
+            if (! $own) {
+                unset($values['user_id']);   // quien registra queda en created_by; el cargo no se atribuye a otro usuario
+            }
         }
         $values['acknowledged_at'] ??= now()->toIso8601String();
     }

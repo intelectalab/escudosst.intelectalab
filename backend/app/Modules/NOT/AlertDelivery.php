@@ -24,8 +24,10 @@ use Throwable;
  *
  *  Correo inmediato (Laravel Mail, como el resumen diario): avisos críticos de cualquier módulo, accidente incapacitante
  *    (M-ACC §10), convocatoria a elecciones del comité (M-COM) y fallas de sincronización con Moodle (M-AUL). Respeta las
- *    preferencias de la persona (correo desactivado para todo o para ese módulo = «suppressed»). Los avisos del resumen
- *    diario (SstAlerts) ya salen en ese correo y no se repiten.
+ *    preferencias de la persona (correo desactivado para todo o para ese módulo = «suppressed»), salvo en los avisos
+ *    críticos (priority = 'critical'), que llegan igual. La regla de la empresa manda siempre: aviso o canal desactivado por
+ *    la empresa = «suppressed» también para los críticos. Los avisos del resumen diario (SstAlerts) ya salen en ese correo
+ *    y no se repiten.
  *  WhatsApp (API Cloud de Meta, solo si está «en vivo»): avisos críticos (accidente mortal o incidente peligroso, plazo de
  *    notificación obligatoria), convocatoria y apertura de la votación, enlace personal para votar y respuesta al reportante
  *    de un acto o condición; el resto del resumen diario SST va en un solo mensaje por persona y día. Solo a quien aceptó
@@ -194,7 +196,10 @@ final class AlertDelivery
 
                 continue;
             }
-            if ($this->optedOut($db, $company, $n->recipient_user_id, 'email', $n->event_code)) {
+            // RN-NOT-05 (decisión de seguridad, grupo B): un aviso crítico (priority = 'critical') pasa por encima de lo que la
+            // PERSONA apagó en sus preferencias (correo de todo o de ese módulo), pero no de la regla de la EMPRESA: si la empresa
+            // desactivó el aviso o el canal, allowed() ya lo dejó como «rule_off» arriba.
+            if ($n->priority !== 'critical' && $this->optedOut($db, $company, $n->recipient_user_id, 'email', $n->event_code)) {
                 $this->record($db, $company, $n->id, 'email', 'suppressed', null, 'preference_off', 'La persona desactivó estos avisos por correo.');
 
                 continue;

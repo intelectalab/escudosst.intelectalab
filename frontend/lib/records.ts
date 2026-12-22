@@ -190,7 +190,11 @@ export async function downloadFile(path: string, filename: string, extraHeaders:
   if (company) headers["X-Company-Id"] = company;
   Object.assign(headers, extraHeaders);
   if (post !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${API_URL}/api/v1${path}`, post === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(post) });
+  const init = post === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(post) };
+  // Un adjunto médico de /files pide la clave médica (401 reauth_required): se pide en una ventana y se repite la descarga.
+  const res = path.startsWith("/files/")
+    ? await (await import("@/components/modules/MedicalGate")).fetchMedicalAware(`${API_URL}/api/v1${path}`, init)
+    : await fetch(`${API_URL}/api/v1${path}`, init);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail ?? Object.values((data.errors ?? {}) as Record<string, string[]>)[0]?.[0]);

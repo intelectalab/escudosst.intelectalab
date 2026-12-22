@@ -5463,6 +5463,7 @@ CREATE TABLE IF NOT EXISTS event_notifications (
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'acknowledged', 'not_required', 'overdue')),
   notification_overdue boolean NOT NULL DEFAULT false,
   notes text,
+  late_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -5473,6 +5474,7 @@ CREATE TABLE IF NOT EXISTS event_notifications (
   CONSTRAINT ck_event_notifications_1 CHECK (status NOT IN ('sent','acknowledged') OR notified_at IS NOT NULL)
 );
 COMMENT ON TABLE event_notifications IS '[ACC] Notificación a la autoridad (MTPE/SAT, SUNAFIL, aseguradora) con plazo y alerta de vencimiento';
+COMMENT ON COLUMN event_notifications.late_reason IS 'motivo de registrar la notificación con una fecha anterior al momento del registro';
 
 -- INV · investigations (company)
 CREATE TABLE IF NOT EXISTS investigations (
@@ -18522,3 +18524,29 @@ ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_
 ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_delivery_company FOREIGN KEY (company_id, ppe_delivery_id) REFERENCES ppe_deliveries (company_id, id);
 ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_new_delivery_company FOREIGN KEY (company_id, new_delivery_id) REFERENCES ppe_deliveries (company_id, id);
 ALTER TABLE risst_deliveries ADD CONSTRAINT fk_risst_deliveries_contractor_worker_company FOREIGN KEY (company_id, contractor_worker_id) REFERENCES contractor_workers (company_id, id);
+
+-- 2026_12_23_000500_event_notifications_late_reason: motivo obligatorio si la notificación se registra con fecha pasada.
+ALTER TABLE event_notifications ADD COLUMN IF NOT EXISTS late_reason text;
+
+-- 2026_12_23_000600_document_acknowledgements_evidence: hoja del cargo firmada y escaneada (obligatoria si el cargo lo registra otra persona).
+ALTER TABLE document_acknowledgements ADD COLUMN IF NOT EXISTS evidence_file_id uuid;
+ALTER TABLE document_acknowledgements DROP CONSTRAINT IF EXISTS fk_document_acknowledgements_evidence_file_id;
+ALTER TABLE document_acknowledgements ADD CONSTRAINT fk_document_acknowledgements_evidence_file_id FOREIGN KEY (company_id, evidence_file_id) REFERENCES files (company_id, id);
+CREATE INDEX IF NOT EXISTS idx_document_acknowledgements_fk_evidence_file_id ON document_acknowledgements (company_id, evidence_file_id);
+COMMENT ON COLUMN document_acknowledgements.evidence_file_id IS 'hoja del cargo firmada por el trabajador, escaneada (obligatoria si el cargo lo registra otra persona)';
+
+-- 2026_12_23_000700_signatures_contractor_signer: el trabajador de un contratista firma el ATS con la firma asistida.
+ALTER TABLE signature_requests ADD COLUMN IF NOT EXISTS signer_contractor_worker_id uuid;
+ALTER TABLE signature_requests DROP CONSTRAINT IF EXISTS fk_signature_requests_signer_contractor_worker_id;
+ALTER TABLE signature_requests ADD CONSTRAINT fk_signature_requests_signer_contractor_worker_id FOREIGN KEY (company_id, signer_contractor_worker_id) REFERENCES contractor_workers (company_id, id);
+CREATE INDEX IF NOT EXISTS idx_signature_requests_fk_signer_contractor_worker_id ON signature_requests (company_id, signer_contractor_worker_id);
+ALTER TABLE signature_requests DROP CONSTRAINT IF EXISTS ck_signature_requests_1;
+ALTER TABLE signature_requests ADD CONSTRAINT ck_signature_requests_1 CHECK (signer_user_id IS NOT NULL OR signer_worker_id IS NOT NULL OR signer_contractor_worker_id IS NOT NULL);
+COMMENT ON COLUMN signature_requests.signer_contractor_worker_id IS 'firmante que es trabajador de un contratista (firma asistida)';
+ALTER TABLE signatures ADD COLUMN IF NOT EXISTS signer_contractor_worker_id uuid;
+ALTER TABLE signatures DROP CONSTRAINT IF EXISTS fk_signatures_signer_contractor_worker_id;
+ALTER TABLE signatures ADD CONSTRAINT fk_signatures_signer_contractor_worker_id FOREIGN KEY (company_id, signer_contractor_worker_id) REFERENCES contractor_workers (company_id, id);
+CREATE INDEX IF NOT EXISTS idx_signatures_fk_signer_contractor_worker_id ON signatures (company_id, signer_contractor_worker_id);
+ALTER TABLE signatures DROP CONSTRAINT IF EXISTS ck_signatures_1;
+ALTER TABLE signatures ADD CONSTRAINT ck_signatures_1 CHECK (signer_user_id IS NOT NULL OR signer_worker_id IS NOT NULL OR signer_contractor_worker_id IS NOT NULL);
+COMMENT ON COLUMN signatures.signer_contractor_worker_id IS 'firmante que es trabajador de un contratista (firma asistida)';

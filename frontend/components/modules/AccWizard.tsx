@@ -53,9 +53,13 @@ type Data = {
   notified: boolean;
   notification_number: string;
   notified_at: string;
+  late_reason: string;
 };
 
 const typeLabel = (v: string) => TYPES.find((t) => t.value === v)?.label ?? v;
+
+/** Decisión 22/12: una notificación con fecha de hace más de 10 minutos no es «ahora» y el servidor pide su motivo. */
+const isLateNotice = (local: string) => !!local && new Date(local).getTime() < Date.now() - 10 * 60_000;
 
 /** Plazo estimado (el definitivo lo calcula el sistema al guardar con los parámetros legales vigentes). */
 function estimate(type: string, occurred: string, diagnosed = ""): { at: Date | null; text: string } {
@@ -129,7 +133,7 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
   const initial: Data = {
     event_type: "minor_accident", occurred_at: toLocalInput(new Date().toISOString()), diagnosed_on: "", site_id: "", site_label: "", exact_location: "", latitude: null, longitude: null, photos: [], description: "",
     activity_at_time: "", immediate_actions: "", iperc_row_id: "", iperc_row_label: "", person: "worker", worker_id: "", worker_label: "", external_name: "", injury_type: "", body_part: "", injury_agent: "",
-    lost_days: "", medical_place: "", witnesses: [], notified: false, notification_number: "", notified_at: "",
+    lost_days: "", medical_place: "", witnesses: [], notified: false, notification_number: "", notified_at: "", late_reason: "",
   };
   const needsPerson = (d: Data) => TYPES.find((t) => t.value === d.event_type)?.person ?? false;
 
@@ -288,7 +292,10 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
     },
     {
       title: "Notificación",
-      validate: (d) => (d.notified && !d.notification_number.trim() ? "Escribe el número de la constancia de notificación." : null),
+      validate: (d) =>
+        d.notified && !d.notification_number.trim() ? "Escribe el número de la constancia de notificación."
+        : d.notified && isLateNotice(d.notified_at) && !d.late_reason.trim() ? "La fecha de notificación no es la de ahora: escribe el motivo de la notificación tardía."
+        : null,
       render: (d, set) => {
         const est = estimate(d.event_type, d.occurred_at, d.diagnosed_on);
         return (
@@ -312,6 +319,13 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
                 <FormField label="Fecha y hora de la notificación">
                   <input className="input" type="datetime-local" value={d.notified_at} max={toLocalInput(new Date().toISOString())} onChange={(e) => set({ notified_at: e.target.value })} />
                 </FormField>
+                {isLateNotice(d.notified_at) && (
+                  <div className="sm:col-span-2">
+                    <FormField label="Motivo de la notificación tardía" hint="La fecha no es la de ahora: explica por qué se registra después.">
+                      <textarea className="input" rows={2} maxLength={1000} value={d.late_reason} onChange={(e) => set({ late_reason: e.target.value })} />
+                    </FormField>
+                  </div>
+                )}
               </div>
             )}
             <p className="text-sm text-muted">Al guardar se registra el evento y su plazo; si el tipo lo exige, se abre la investigación.</p>
@@ -387,6 +401,7 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
             await records.update("ACC", "event_notifications", notes.data[0].id, {
               status: "sent", channel: "sat_online", notification_number: d.notification_number.trim(),
               notified_at: d.notified_at ? new Date(d.notified_at).toISOString() : new Date().toISOString(),
+              late_reason: isLateNotice(d.notified_at) ? d.late_reason.trim() : null,
             });
           } catch (e) {
             notifyError = (e as { detail?: string }).detail ?? "No se pudo registrar la constancia.";

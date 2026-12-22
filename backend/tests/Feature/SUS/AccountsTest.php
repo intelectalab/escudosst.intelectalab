@@ -385,9 +385,12 @@ it('«Prueba gratis» del sitio: la empresa se registra sola con su RUC, una pru
     $log = DB::connection('platform')->selectOne("select actor_type, changes->>'source' as source from audit_logs where action = 'account_created' and entity_id = (select account_id from companies where id = ?)", [$company->id]);
     expect($log->actor_type)->toBe('system')->and($log->source)->toBe('self_signup');
 
-    // El mismo RUC no se registra dos veces, ni un correo que ya tiene cuenta.
+    // El mismo RUC no se registra dos veces. Un correo que ya tiene cuenta no crea nada, pero la respuesta es la misma que
+    // la de un registro nuevo (no revela que el correo existe; decisión 22/12, ver DecisionesGrupoDTest).
     $this->postJson('/api/v1/public/trial', ['email' => 'otro.'.bin2hex(random_bytes(3)).'@prueba.test'] + $form)->assertStatus(422)->assertJsonValidationErrors('ruc');
-    $this->postJson('/api/v1/public/trial', ['ruc' => randomRuc()] + $form)->assertStatus(422)->assertJsonValidationErrors('email');
+    $otherRuc = randomRuc();
+    $this->postJson('/api/v1/public/trial', ['ruc' => $otherRuc] + $form)->assertCreated()->assertJsonPath('data.email', $email);
+    expect(DB::connection('platform')->selectOne('select 1 from companies where ruc = ?', [$otherRuc]))->toBeNull();
 
     // Campo trampa lleno (bot): responde igual pero no crea nada.
     $botRuc = randomRuc();

@@ -33,7 +33,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:COM'])->prefix('com')->gro
         Route::patch('elections/{id}/roll/{rollId}', [ElectionController::class, 'updateRoll'])->whereUuid('id');
         Route::post('elections/{id}/candidates', [ElectionController::class, 'addCandidate'])->whereUuid('id');
         Route::post('elections/{id}/candidates/{cid}/review', [ElectionController::class, 'review'])->whereUuid('id');
-        // Credenciales de voto por enlace para quienes no tienen usuario de la app (RN-COM-03).
+        // Credenciales de voto por enlace para quienes no tienen usuario de la app (RN-COM-03). Ver o reimprimir entrega
+        // los enlaces vigentes: queda en este grupo (quien organiza la elección) y cada entrega se anota en audit_logs.
         Route::get('elections/{id}/credentials', [VoteLinkController::class, 'credentials'])->whereUuid('id');
         Route::post('elections/{id}/credentials', [VoteLinkController::class, 'issue'])->whereUuid('id');
     });
