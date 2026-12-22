@@ -4,7 +4,7 @@
 // «Libre» descarga al momento; «Con registro» pide un formulario corto. La descarga usa un enlace que vence pronto.
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { assetUrl, STORY_SECTORS } from "@/lib/site";
@@ -34,11 +34,14 @@ export function ResourcesBrowser({ items }: { items: PublicResource[] }) {
     [items, type, q],
   );
 
+  // Misma clave en los reintentos: si se corta la conexión no se cuenta otra descarga ni se reenvía el correo.
+  const idem = useRef<string>(crypto.randomUUID());
+
   async function free(r: PublicResource) {
     setBusy(r.slug);
     setError(null);
     try {
-      const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(await shieldFields()) });
+      const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", "Idempotency-Key": idem.current }, body: JSON.stringify(await shieldFields()) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.detail ?? "No se pudo descargar.");
       track("resource_download", r.slug);
@@ -132,6 +135,8 @@ function GateForm({ r, onClose }: { r: PublicResource; onClose: () => void }) {
   const [done, setDone] = useState<string | null>(null);
   const err = (k: string) => errors[k]?.[0];
 
+  const idem = useRef<string>(crypto.randomUUID());
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -140,7 +145,7 @@ function GateForm({ r, onClose }: { r: PublicResource; onClose: () => void }) {
     try {
       const res = await fetch(`${API}/api/v1/public/resources/${r.slug}/download`, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: { Accept: "application/json", "Content-Type": "application/json", "Idempotency-Key": idem.current },
         body: JSON.stringify({ ...(await shieldFields()), ...f, sector: r.sector, privacy_consent: privacy, marketing_consent: marketing }),
       });
       const j = await res.json().catch(() => ({}));

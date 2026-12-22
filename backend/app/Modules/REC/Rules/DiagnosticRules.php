@@ -3,6 +3,7 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\ACR\AutoAction;
 use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
@@ -228,7 +229,8 @@ class DiagnosticRules extends RecordRules
             if (! $type || ! $rid || ! isset(self::EVIDENCE_TABLES[$type])) {
                 $this->fail('evidence_record_id', 'Elige el tipo y el registro del sistema que respalda el cumplimiento.');
             }
-            if (! Str::isUuid((string) $rid) || ! DB::selectOne("select 1 as ok from \"{$type}\" where id = ? and deleted_at is null", [$rid])) {
+            // Además de la RLS, el filtro explícito por la empresa activa (revisión del análisis externo n.º 13).
+            if (! Str::isUuid((string) $rid) || ! DB::selectOne("select 1 as ok from \"{$type}\" where id = ? and company_id = ? and deleted_at is null", [$rid, app(CompanyContext::class)->companyId])) {
                 $this->fail('evidence_record_id', 'Ese registro no existe en tu empresa.');
             }
         }

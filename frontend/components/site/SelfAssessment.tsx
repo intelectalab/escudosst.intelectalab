@@ -4,7 +4,7 @@
 // con puntaje total, puntaje por sección, nivel y lo que falta trabajar. El informe llega por correo.
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Check, Field, Honeypot, Submit } from "@/components/site/PublicForms";
 import { Icon } from "@/components/ui/Icon";
 import { track } from "@/lib/track";
@@ -40,6 +40,8 @@ export function SelfAssessment() {
 
   const total = useMemo(() => q?.sections.reduce((a, s) => a + s.questions.length, 0) ?? 0, [q]);
   const done = Object.keys(answers).length;
+  // Clave del envío: los reintentos de este mismo envío no repiten el informe ni el correo.
+  const idem = useRef<string>(crypto.randomUUID());
 
   if (q === undefined) return <div className="site-card h-96 animate-pulse" />;
   if (q === null)
@@ -63,6 +65,7 @@ export function SelfAssessment() {
   const section = sections[step];
   const sectionDone = section ? section.questions.every((x) => answers[x.id]) : true;
 
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!q) return;
@@ -72,7 +75,8 @@ export function SelfAssessment() {
     try {
       const r = await fetch(`${API}/api/v1/public/tools/self-assessment`, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        // Misma clave en los reintentos de este envío: si se corta la conexión, no se repite el informe ni el correo.
+        headers: { Accept: "application/json", "Content-Type": "application/json", "Idempotency-Key": idem.current },
         body: JSON.stringify({ ...(await shieldFields()), questionnaire_id: q.id, answers, ...f, privacy_consent: privacy, marketing_consent: marketing }),
       });
       const j = await r.json().catch(() => ({}));
