@@ -2,6 +2,7 @@
 
 namespace App\Modules\NOT;
 
+use App\Core\Auth\Scope;
 use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\DB;
 
@@ -57,21 +58,25 @@ final class Notify
     /**
      * Usuarios activos de la empresa con alguno de esos roles (por su rol base). Con $table e $id (aviso de un registro de
      * una sede o área), solo los que ven ese registro por el alcance de su membresía (M-NOT §4, App\Core\Auth\Scope).
+     *
      * @return list<string>
      */
     public static function roles(array $roles, ?string $table = null, ?string $id = null): array
     {
         $users = array_column(DB::select(
+            // memberships tiene RLS (FORCE) por empresa; el filtro explícito por la empresa del contexto es defensa adicional.
             "select distinct m.user_id from memberships m join roles r on r.id = m.role_id
-              where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[])",
+              where m.company_id = nullif(current_setting('app.company_id', true), '')::uuid
+                and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[])",
             ['{'.implode(',', $roles).'}']
         ), 'user_id');
 
-        return $table ? \App\Core\Auth\Scope::usersSeeing($users, $table, $id) : $users;
+        return $table ? Scope::usersSeeing($users, $table, $id) : $users;
     }
 
     /**
      * Usuarios con esos roles que ven la sede: sin alcance (ven todo) o con la sede (o un área de ella) en su alcance.
+     *
      * @return list<string>
      */
     public static function siteTeam(array $roles, ?string $siteId): array

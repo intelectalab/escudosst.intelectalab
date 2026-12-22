@@ -6,7 +6,7 @@
 // (event_people) y, si ya se notificó, registra la constancia en la notificación obligatoria que generó el sistema.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { records, recordsHref, toLocalInput, type RecordRow } from "@/lib/records";
 import { enqueue, uploadOrQueue } from "@/lib/offline";
 import { FormField } from "@/components/ui/Form";
@@ -123,6 +123,9 @@ function WorkerCard({ id }: { id: string }) {
 }
 
 export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  // Una clave por asistente abierto: si una llamada falla y se pulsa de nuevo «Guardar», el servidor devuelve el evento y
+  // las personas ya creados (Idempotency-Key) en vez de abrir un segundo evento.
+  const attempt = useRef<string>(crypto.randomUUID());
   const initial: Data = {
     event_type: "minor_accident", occurred_at: toLocalInput(new Date().toISOString()), diagnosed_on: "", site_id: "", site_label: "", exact_location: "", latitude: null, longitude: null, photos: [], description: "",
     activity_at_time: "", immediate_actions: "", iperc_row_id: "", iperc_row_label: "", person: "worker", worker_id: "", worker_label: "", external_name: "", injury_type: "", body_part: "", injury_agent: "",
@@ -357,11 +360,11 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           iperc_row_id: d.iperc_row_id || null,
           origin: "web",
           witnesses: d.witnesses.length ? d.witnesses.map((w) => w.label) : null,
-        });
+        }, attempt.current);
         const id = ev.data.id;
         // docs/16 (M-OFF §12): sin señal el evento quedó en el equipo con su id; sus personas van a la misma cola, después del evento.
         const queued = !!(ev.data as { offline_pending?: boolean }).offline_pending;
-        const addPerson = (payload: Record<string, unknown>) => (queued ? enqueue({ entity: "event_people", payload }) : records.create("ACC", "event_people", payload));
+        const addPerson = (payload: Record<string, unknown>, key: string) => (queued ? enqueue({ entity: "event_people", payload }) : records.create("ACC", "event_people", payload, `${attempt.current}:${key}`));
         const role = d.event_type === "occupational_disease" ? "ill" : d.event_type.includes("accident") ? "injured" : "affected";
         if (d.person !== "none") {
           await addPerson({
@@ -370,9 +373,9 @@ export function AccWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
             external_person_name: d.person === "external" ? d.external_name.trim() : d.worker_label || null,
             injury_type: d.injury_type.trim() || null, body_part: d.body_part || null, injury_agent: d.injury_agent.trim() || null,
             lost_days: d.lost_days ? Number(d.lost_days) : null, medical_attention_place: d.medical_place || null,
-          });
+          }, "p");
         }
-        for (const w of d.witnesses) await addPerson({ event_id: id, person_role: "witness", worker_id: w.id, external_person_name: w.label });
+        for (const [i, w] of d.witnesses.entries()) await addPerson({ event_id: id, person_role: "witness", worker_id: w.id, external_person_name: w.label }, `w${i}`);
         if (queued) {
           onDone();
           return <AccQueued notified={d.notified} />;

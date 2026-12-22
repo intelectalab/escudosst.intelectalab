@@ -4,7 +4,9 @@ namespace App\Modules\INV;
 
 use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\FIR\SignatureService;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
@@ -101,15 +103,32 @@ class ScatController extends Controller
 
         $res = Registry::resource('INV', 'investigation_causes');
         $this->records->authorize($res, 'create');
-        $existing = [];
-        foreach (DB::select('select id, scat_code, corrective_action_id from investigation_causes where investigation_id = ? and scat_code is not null and deleted_at is null', [$inv->id]) as $c) {
-            $existing[$c->scat_code] = $c;
+        $contact = array_values(array_unique($d['contact']));
+        // Revisión de seguridad: el tipo de contacto es un dato de la investigación: cambiarlo exige poder editarla.
+        if ($contact !== $this->contact($inv) && ! in_array('inv.investigations.update', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no puede cambiar el tipo de contacto de la investigación.');
         }
 
         $kept = [];
-        DB::transaction(function () use ($inv, $d, $want, $existing, $res, &$kept) {
+        DB::transaction(function () use ($inv, $want, $res, $contact, &$kept) {
+            // Revisión de seguridad (dos guardados a la vez, o guardar mientras se aprueba): la investigación se bloquea y su
+            // estado y causas se vuelven a leer dentro de la transacción; el segundo guardado ve las causas del primero.
+            $now = DB::selectOne('select status, scat_contact from investigations where id = ? for update', [$inv->id]);
+            if (in_array($now->status, self::LOCKED, true)) {
+                throw new ApiProblem(409, 'conflict', 'Investigación aprobada', 'La investigación ya está aprobada: el análisis SCAT no se cambia. Los nuevos hallazgos van como adenda.');
+            }
+            $inv->status = $now->status;
+            $existing = [];
+            foreach (DB::select('select id, scat_code, corrective_action_id from investigation_causes where investigation_id = ? and scat_code is not null and deleted_at is null', [$inv->id]) as $c) {
+                $existing[$c->scat_code] = $c;
+            }
             DB::update('update investigations set scat_contact = ?::jsonb, updated_by = ? where id = ?',
-                [json_encode(array_values(array_unique($d['contact']))), (string) auth()->id(), $inv->id]);
+                [json_encode($contact), (string) auth()->id(), $inv->id]);
+            if (json_decode((string) $now->scat_contact, true) !== $contact) {
+                $ctx = app(CompanyContext::class);
+                DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'INV', 'investigations', ?, ?::jsonb)",
+                    [$inv->company_id, (string) auth()->id(), $ctx->roleCode, $inv->id, json_encode(['scat_contact' => ['from' => json_decode((string) $now->scat_contact, true), 'to' => $contact]])]);
+            }
             if ($inv->status === 'open' && in_array('inv.investigations.update', Permissions::effective(), true)) {
                 $this->records->update(Registry::resource('INV', 'investigations'), $inv->id, ['status' => 'in_analysis']);
             }
@@ -176,7 +195,7 @@ class ScatController extends Controller
         $signatures = DB::select(
             "select s.signer_name, s.signed_at, s.method, k.mime_type, encode(k.image, 'base64') as image
                from signatures s left join signature_strokes k on k.signature_id = s.id
-              where s.subject_type = 'investigations' and s.subject_id = ? and ".\App\Modules\FIR\SignatureService::valid('s')." order by s.signed_at", [$inv->id]);
+              where s.subject_type = 'investigations' and s.subject_id = ? and ".SignatureService::valid('s').' order by s.signed_at', [$inv->id]);
         foreach ($signatures as $s) {
             $s->image = $s->image ? 'data:'.$s->mime_type.';base64,'.str_replace(["\n", "\r"], '', $s->image) : null;
             unset($s->mime_type);
@@ -241,8 +260,14 @@ class ScatController extends Controller
     private function investigation(string $id): object
     {
         $inv = Str::isUuid($id) ? DB::selectOne('select * from investigations where id = ? and deleted_at is null', [$id]) : null;
+        if (! $inv) {
+            throw ApiProblem::notFound('La investigación no existe o es de otra empresa.');
+        }
+        // Revisión de seguridad: el motor de registros aplica el alcance por sede o área (y el de contratista); fuera de
+        // alcance responde 404. Así el informe (con firmas y lesionados) y el asistente SCAT respetan el alcance.
+        $this->records->find(Registry::resource('INV', 'investigations'), $inv->id);
 
-        return $inv ?? throw ApiProblem::notFound('La investigación no existe o es de otra empresa.');
+        return $inv;
     }
 
     private function fail(string $field, string $msg): never

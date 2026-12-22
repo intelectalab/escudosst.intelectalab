@@ -102,8 +102,10 @@ class SetTenantContext
                     $fn();
                 }
             });
-        } catch (Throwable) {
-            // Nunca cambia la respuesta de la petición.
+        } catch (Throwable $e) {
+            // Nunca cambia la respuesta de la petición, pero queda en el registro técnico (p. ej. un acceso médico denegado
+            // que no se pudo anotar, RN-EMO-03).
+            report($e);
         }
     }
 }

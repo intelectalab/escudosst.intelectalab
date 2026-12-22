@@ -2,6 +2,7 @@
 
 namespace App\Modules\EST;
 
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
@@ -44,9 +45,9 @@ class MonthlyStatsController extends Controller
         $user = (string) auth()->id();
 
         // Con alcance por sede/área se calculan solo las sedes del alcance; el total de la empresa (sin sede) no se toca.
-        $sites = array_column(DB::select("select id from sites t where deleted_at is null and status = 'active'".\App\Core\Auth\Scope::andTable('sites')), 'id');
+        $sites = array_column(DB::select("select id from sites t where deleted_at is null and status = 'active'".Scope::andTable('sites')), 'id');
         $rows = [];
-        foreach ([...$sites, ...(\App\Core\Auth\Scope::restricted() ? [] : [null])] as $site) {
+        foreach ([...$sites, ...(Scope::restricted() ? [] : [null])] as $site) {
             $closed = DB::selectOne('select is_closed from monthly_statistics where period_year = ? and period_month = ? and site_id is not distinct from ? and deleted_at is null',
                 [$year, $month, $site]);
             if ($closed?->is_closed) {
@@ -107,6 +108,11 @@ class MonthlyStatsController extends Controller
 
     public function close(string $id): JsonResponse
     {
+        // Revisión de seguridad: cerrar el mes deja inmutables las filas de TODAS las sedes y el total de la empresa; quien
+        // tiene alcance por sede o área no lo hace (calcula solo sus sedes, pero el cierre es de toda la empresa).
+        if (Scope::restricted()) {
+            throw ApiProblem::forbidden('El cierre del mes es de toda la empresa: lo hace quien no tiene alcance por sede o área.');
+        }
         $m = DB::selectOne('select * from monthly_statistics where id = ? and deleted_at is null', [$id]);
         if (! $m) {
             throw ApiProblem::notFound('El mes no existe.');

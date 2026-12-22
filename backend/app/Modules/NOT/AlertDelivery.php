@@ -85,9 +85,11 @@ final class AlertDelivery
     private function allowed(ConnectionInterface $db, string $event, string $channel, string $priority): ?bool
     {
         if (! array_key_exists($event, $this->rules)) {
+            // Regla de la empresa del contexto o, si no tiene, la global. El filtro explícito es defensa adicional a la RLS.
             $this->rules[$event] = $db->selectOne(
-                'select is_active, channels, quiet_hours_start, quiet_hours_end from notification_rules
-                  where event_code = ? and deleted_at is null order by company_id nulls last limit 1', [$event]);
+                "select is_active, channels, quiet_hours_start, quiet_hours_end from notification_rules
+                  where event_code = ? and deleted_at is null and (company_id is null or company_id = nullif(current_setting('app.company_id', true), '')::uuid)
+                  order by company_id nulls last limit 1", [$event]);
         }
         $r = $this->rules[$event];
         if (! $r) {
@@ -135,6 +137,9 @@ final class AlertDelivery
     /** @return array{email: int, whatsapp: int} */
     public function forCompany(ConnectionInterface $db, string $company): array
     {
+        // RN-NOT-03 (revisión de seguridad): las reglas se guardan por evento mientras dura UNA empresa; run() usa la misma
+        // instancia para todas, así que al pasar a otra empresa se vacían (si no, la regla de la primera valdría para las demás).
+        $this->rules = [];
         $this->wa = app(MessagingChannel::class);
         $this->reportFeedback($db, $company);
         $front = rtrim((string) config('escudo.frontend_url'), '/');

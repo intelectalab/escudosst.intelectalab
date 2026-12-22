@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\CatalogsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -115,6 +116,9 @@ class FineCalculatorController extends Controller
         if (! empty($r['with_correction_discount'])) {
             $w = $r['with_correction_discount'];
             $rows[] = ["Si subsanas a tiempo (−{$w['pct']} %)", $pen($w['min_pen']).' a '.$pen($w['max_pen'])];
+        }
+        if (! FormShield::visitorMail($d['email'])) {
+            return;
         }
         try {
             app(MailChannel::class)->send($d['email'], new SiteRequestMail(

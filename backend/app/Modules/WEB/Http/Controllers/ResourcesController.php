@@ -8,6 +8,7 @@ use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -85,9 +86,13 @@ class ResourcesController extends Controller
             $data = $d + ['privacy_consent' => true, 'marketing_consent' => (bool) ($d['marketing_consent'] ?? false)];
         }
         $ipHash = hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'));   // nunca la IP en claro
+        // Reintento de la misma descarga (cabecera Idempotency-Key, un UUID): no registra otra descarga ni reenvía el correo.
+        // La clave se ata al recurso y a la IP: reusarla para otro recurso (p. ej. uno con registro) no salta el formulario.
+        $client = (string) $request->header('Idempotency-Key', '');
+        $key = Str::isUuid($client) ? hash_hmac('sha256', 'resource|'.$slug.'|'.$client.'|'.$ipHash, (string) config('app.key')) : Str::uuid7()->toString();
         $r = json_decode($this->db()->selectOne(
             "select public_download_resource(?, ?::jsonb, decode(?, 'hex'), ?) as r",
-            [$slug, json_encode($data, JSON_UNESCAPED_UNICODE), $ipHash, Str::uuid7()->toString()]
+            [$slug, json_encode($data, JSON_UNESCAPED_UNICODE), $ipHash, $key]
         )->r, true);
         if (($r['result'] ?? '') === 'lead_required') {
             throw new ApiProblem(422, 'validation_failed', 'Faltan tus datos', 'Este recurso pide tus datos antes de descargarlo.', ['errors' => ['email' => ['Completa tus datos para descargar.']]]);
@@ -97,7 +102,7 @@ class ResourcesController extends Controller
         }
 
         $url = URL::temporarySignedRoute('public.resources.file', now()->addMinutes(self::LINK_MINUTES), ['slug' => $slug]);
-        if ($item->is_gated) {
+        if ($item->is_gated && ! ($r['replay'] ?? false)) {
             $this->mailLink($data, $r['title'], $url, $slug);   // recurso con registro: el enlace firmado también va por correo (M-WEB §10)
         }
 
@@ -110,6 +115,9 @@ class ResourcesController extends Controller
 
     private function mailLink(array $d, string $title, string $url, string $slug): void
     {
+        if (! FormShield::visitorMail($d['email'] ?? null)) {
+            return;
+        }
         try {
             app(MailChannel::class)->send($d['email'], new SiteRequestMail(
                 explode(' ', trim((string) $d['full_name']))[0] ?: 'Hola', "Tu recurso: {$title}",

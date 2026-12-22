@@ -33,6 +33,11 @@ class InvitationController extends Controller
     public function index(): JsonResponse
     {
         $this->can('ctr.contractors.read');
+        // RN-CTR-04 (revisión de seguridad): la lista de todos los contratistas con sus administradores y correos es de la
+        // empresa principal; una membresía acotada a un contratista no la ve (igual que los resúmenes de CtrToolsController).
+        if (ContractorStatus::scopedContractorId() !== null) {
+            throw ApiProblem::forbidden('Esta lista es de la empresa principal.');
+        }
         $rows = DB::select(
             "select c.id, c.ruc, c.legal_name, c.services_description, c.risk_level, c.status,
                     (select json_agg(json_build_object('membership_id', m.id, 'email', u.email, 'full_name', u.full_name, 'status', m.status, 'invited_at', m.invited_at, 'accepted_at', m.accepted_at) order by m.invited_at)

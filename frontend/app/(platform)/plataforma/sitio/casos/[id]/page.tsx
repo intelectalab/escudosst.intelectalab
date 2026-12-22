@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
+import { inertBlob } from "@/lib/safeUrl";
 import { assetUrl, type PublicModule, STORY_SECTORS, type StoryResult } from "@/lib/site";
 import { STORY_STATUS, type StoryStatus } from "@/lib/stories";
 
@@ -208,7 +209,7 @@ export default function EditStoryPage() {
     try {
       const res = await fetch(`${API_URL}/api/v1/internal/site/success-stories/${id}/consents/${c.id}/file`, { headers: { Authorization: `Bearer ${session.getToken()}` } });
       if (!res.ok) throw new Error();
-      const url = URL.createObjectURL(await res.blob());
+      const url = URL.createObjectURL(inertBlob(await res.blob()));
       window.open(url, "_blank", "noopener");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {

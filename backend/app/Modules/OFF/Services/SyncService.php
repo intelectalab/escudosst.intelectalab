@@ -305,7 +305,26 @@ class SyncService
 
     // ── Una operación ─────────────────────────────────────────────────────────
 
+    /**
+     * Revisión de seguridad (idempotencia): dos lotes con la misma clave a la vez pasaban los dos el SELECT previo. La
+     * operación corre en una transacción con un candado por clave: el segundo espera, ve la operación ya guardada y responde
+     * «replay» (sin crear el registro dos veces ni chocar con uq_sync_operations_key y abortar el lote).
+     */
     private function operation(object $batch, object $device, array $op): array
+    {
+        $key = (string) ($op['idempotency_key'] ?? '');
+        if (mb_strlen($key) < 8 || mb_strlen($key) > 80) {
+            return ['idempotency_key' => $key, 'result' => 'rejected', 'reason' => 'La operación no trae una clave válida.'];
+        }
+
+        return DB::transaction(function () use ($batch, $device, $op, $key) {
+            DB::selectOne('select pg_advisory_xact_lock(hashtext(?)) as ok', ['off-sync:'.$key]);
+
+            return $this->operationLocked($batch, $device, $op);
+        });
+    }
+
+    private function operationLocked(object $batch, object $device, array $op): array
     {
         $key = (string) ($op['idempotency_key'] ?? '');
         $kind = $op['op'] ?? null;

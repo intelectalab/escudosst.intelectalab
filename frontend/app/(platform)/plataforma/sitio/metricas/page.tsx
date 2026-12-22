@@ -11,6 +11,7 @@ import { BarList, ColumnChart, SERIES_COLORS } from "@/components/ui/Charts";
 import { PageHeader, StatCard } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
 import { api, API_URL } from "@/lib/api";
+import { safeSitePath } from "@/lib/safeUrl";
 import { session } from "@/lib/session";
 import { CookieConsentReport, WebVitalsReport } from "@/components/site/SiteReports";
 
@@ -208,9 +209,13 @@ export default function MetricasSitioPage() {
                       {d.pages.map((p) => (
                         <tr key={p.path}>
                           <td className="max-w-[220px] truncate px-1 py-2 font-mono text-xs">
-                            <a href={p.path} target="_blank" rel="noopener" className="hover:text-brand hover:underline">
-                              {p.path}
-                            </a>
+                            {safeSitePath(p.path) ? (
+                              <a href={safeSitePath(p.path)} target="_blank" rel="noopener" className="hover:text-brand hover:underline">
+                                {p.path}
+                              </a>
+                            ) : (
+                              p.path
+                            )}
                           </td>
                           <td className="px-1 py-2 text-right tabular-nums">{p.visits}</td>
                           <td className="px-1 py-2 text-right tabular-nums">{p.visitors}</td>

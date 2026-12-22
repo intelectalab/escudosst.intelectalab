@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Http\Controllers\Concerns\SitePanelHelpers;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -57,12 +58,12 @@ class SavingsCalculatorController extends Controller
         $d['privacy_consent'] = ! empty($d['email']);
         $d['marketing_consent'] = (bool) ($d['marketing_consent'] ?? false);
         $r = json_decode($this->db()->selectOne("select public_calculate_savings(?::jsonb, decode(?, 'hex')) as r", [
-            json_encode($d, JSON_UNESCAPED_UNICODE), hash('sha256', (string) $request->ip()),
+            json_encode($d, JSON_UNESCAPED_UNICODE), hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')),
         ])->r, true);
         if (($r['result'] ?? '') !== 'ok') {
             $this->conflict('La calculadora aún no está disponible.');
         }
-        if (! empty($d['email'])) {
+        if (! empty($d['email']) && FormShield::visitorMail($d['email'])) {
             $rows = [['Horas que podrías ahorrar al mes', number_format((float) $r['result_hours_month'], 1).' h']];
             if ($r['result_cost_month'] !== null) {
                 $rows[] = ['Equivale aprox. a', 'S/ '.number_format((float) $r['result_cost_month'], 2).' al mes'];

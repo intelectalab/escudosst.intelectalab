@@ -3,6 +3,7 @@
 namespace App\Modules\AUL;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\UploadGuard;
 use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -120,7 +121,7 @@ class QuestionImport extends Controller
         $request->validate(['file' => ['required', 'file', 'max:5120']], ['file.required' => 'Elige el archivo de Excel.', 'file.max' => 'El archivo pesa más de 5 MB.']);
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.
-        \App\Core\Support\UploadGuard::spreadsheet($file, 'file', 'Sube la plantilla en Excel (.xlsx) o CSV.');
+        UploadGuard::spreadsheet($file, 'file', 'Sube la plantilla en Excel (.xlsx) o CSV.');
         try {
             $sheet = SheetReader::read($file->getRealPath(), $file->getClientOriginalName());
         } catch (\Throwable) {
@@ -270,8 +271,19 @@ class QuestionImport extends Controller
             throw ApiProblem::forbidden('Tu rol no administra el banco de preguntas.');
         }
         $b = Str::isUuid($id) ? DB::selectOne("select id, code, name, course_id from question_banks where id = ? and deleted_at is null and status = 'active'", [$id]) : null;
+        if (! $b) {
+            throw ApiProblem::notFound('El banco no existe, está archivado o es de otra empresa.');
+        }
+        // RN-AUL-02/03 (revisión de seguridad): el capacitador solo importa en bancos de sus cursos asignados y si tiene
+        // «gestionar bancos de preguntas».
+        if (TrainerAccess::isTrainer()) {
+            if ($b->course_id && ! DB::selectOne('select 1 as ok from trainer_permissions where course_id = ? and trainer_user_id = ? and deleted_at is null', [$b->course_id, (string) auth()->id()])) {
+                throw ApiProblem::notFound('El banco no existe, está archivado o es de otra empresa.');
+            }
+            TrainerAccess::require($b->course_id, 'can_manage_question_banks', 'No tienes permiso para gestionar los bancos de preguntas de este curso.');
+        }
 
-        return $b ?? throw ApiProblem::notFound('El banco no existe, está archivado o es de otra empresa.');
+        return $b;
     }
 
     private function norm(string $s): string

@@ -315,12 +315,14 @@ async function pinKey(raw: Uint8Array, pin: string, v: number): Promise<CryptoKe
 
 async function unlockWithPin(raw: Uint8Array, v: number, sessionKey: CryptoKey): Promise<CryptoKey> {
   const name = dbName(ctx!);
-  const check = await tx<{ id: string; v: number; iv: Uint8Array; data: ArrayBuffer } | undefined>("sync_state", "readonly", (s) => s.get("pin_check")).catch(() => undefined);
+  // Si la base no se puede leer, el error sube: no se toma como «primera vez», que volvería a cifrar y descartaría lo pendiente.
+  const check = await tx<{ id: string; v: number; iv: Uint8Array; data: ArrayBuffer } | undefined>("sync_state", "readonly", (s) => s.get("pin_check"));
   if (!check || check.v !== v) {
     // Primera vez en este equipo (o llave nueva de la sesión): se crea el PIN y lo guardado se vuelve a cifrar con él.
     const pin = await askPin({ mode: "create" });
     const k = await pinKey(raw, pin, v);
-    await reencrypt(sessionKey, k);
+    const lost = await reencrypt(sessionKey, k);
+    if (lost) emit({ lastError: `${lost} elemento(s) guardados en este equipo ya no se podían leer (cambió la llave de la sesión) y se descartaron. Revisa si falta algún registro y vuelve a registrarlo.` });
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(PIN_CHECK_TEXT));
     await tx("sync_state", "readwrite", (s) => s.put({ id: "pin_check", v, iv, data }));
@@ -354,8 +356,9 @@ async function unlockWithPin(raw: Uint8Array, v: number, sessionKey: CryptoKey):
   }
 }
 
-/** Vuelve a cifrar lo guardado en el equipo con la llave nueva. Lo que no se pueda leer se descarta (ya era ilegible). */
-async function reencrypt(from: CryptoKey, to: CryptoKey): Promise<void> {
+/** Vuelve a cifrar lo guardado en el equipo con la llave nueva. Lo que no se pueda leer se descarta (ya era ilegible) y se cuenta. */
+async function reencrypt(from: CryptoKey, to: CryptoKey): Promise<number> {
+  let lost = 0;
   for (const store of ["outbox", "files", "catalogs", "records", "signatures"] as const) {
     const rows = await tx<Record<string, unknown>[]>(store, "readonly", (s) => s.getAll()).catch(() => [] as Record<string, unknown>[]);
     for (const row of rows) {
@@ -368,9 +371,11 @@ async function reencrypt(from: CryptoKey, to: CryptoKey): Promise<void> {
         await tx(store, "readwrite", (s) => s.put({ ...row, iv, data }));
       } catch {
         await tx(store, "readwrite", (s) => s.delete(id));
+        if (store === "outbox" || store === "files" || store === "signatures") lost++;
       }
     }
   }
+  return lost;
 }
 
 // Bloqueo por inactividad: cada uso de la app marca la hora; pasado el plazo, la llave se olvida.
@@ -529,6 +534,16 @@ async function uploadResumable(row: LocalFile, bytes: ArrayBuffer): Promise<stri
   return (await api<{ data: { id: string } }>(`/files/uploads/${upload}/complete`, { method: "POST", withCompany: true })).data.id;
 }
 
+/**
+ * Fallo pasajero al subir una foto: sin señal, sesión vencida (401), tiempo agotado, límite de pedidos (429) o error del
+ * servidor (5xx). La foto se queda en el equipo y la operación sigue pendiente para el próximo intento.
+ */
+export const isTransientUploadError = (e: unknown): boolean =>
+  e instanceof TypeError || (e instanceof ApiError && (e.status === 0 || e.status === 401 || e.status === 408 || e.status === 425 || e.status === 429 || e.status >= 500));
+
+/** Fotos que el servidor rechazó de forma definitiva en esta sincronización (se avisan al terminar). */
+let rejectedFiles: string[] = [];
+
 /** Sube una foto guardada en el equipo y devuelve el id del archivo (null si ya no está o el servidor no la aceptó). */
 async function uploadLocal(ref: string): Promise<string | null> {
   const id = ref.slice(LOCAL_FILE.length);
@@ -539,8 +554,9 @@ async function uploadLocal(ref: string): Promise<string | null> {
   try {
     out = await uploadResumable(row, plain);
   } catch (e) {
-    if (e instanceof TypeError || isNetwork(e)) throw e;   // sin señal otra vez (fetch no llegó): se reintenta luego
-    out = null;   // el servidor no aceptó el archivo: el registro se envía sin la foto
+    if (isTransientUploadError(e)) throw e;   // pasajero: la foto se queda en el equipo y se reintenta luego
+    out = null;   // el servidor rechazó el archivo (tipo, tamaño, permiso): el registro se envía sin la foto y se avisa
+    rejectedFiles.push(`La foto «${row.name}» no se subió: ${e instanceof ApiError ? e.detail ?? e.title : "el servidor no la aceptó"}`);
   }
   await tx("files", "readwrite", (s) => s.delete(id));
   return out;
@@ -814,6 +830,7 @@ async function syncOutbox() {
     return;
   }
   emit({ syncing: true, lastError: null });
+  rejectedFiles = [];
   try {
     for (let i = 0; i < pending.length; i += 50) {
       const chunk: OutboxOp[] = [];
@@ -845,7 +862,7 @@ async function syncOutbox() {
     } catch {
       /* sin almacenamiento local: solo se pierde el aviso */
     }
-    emit({ lastSync: now, storageFull: false });
+    emit({ lastSync: now, storageFull: false, ...(rejectedFiles.length ? { lastError: rejectedFiles.join(" · ") } : {}) });
     await loadConflicts();
     // docs/08 §13: después de enviar lo pendiente, se traen los cambios del servidor para lo que guarda el equipo.
     await pullChanges().catch((e) => { if (e instanceof ApiError && e.type === "device_revoked") throw e; });

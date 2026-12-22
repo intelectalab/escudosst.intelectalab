@@ -40,7 +40,10 @@ export function fillTemplate(body: string, c: CertData): string {
     score: c.score === null ? "—" : String(c.score), grade_label: c.score === null ? "—" : String(c.score), issued_on: d(c.issued_on),
     expires_on: c.expires_on ? d(c.expires_on) : "sin vencimiento", certificate_number: c.certificate_code, verification_url: c.verify_url,
   };
-  return body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => (k in vars ? vars[k] : m));
+  // En una plantilla HTML los valores (nombre, curso…) se escapan: un nombre con etiquetas se ve como texto, no como marcado.
+  const html = isHtml(body);
+  const put = (v: string) => (html ? v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : v);
+  return body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => (k in vars ? put(vars[k]) : m));
 }
 
 /** Imagen de un archivo de la empresa (logo, fondo, firma) pedida con la sesión y mostrada como imagen local. */

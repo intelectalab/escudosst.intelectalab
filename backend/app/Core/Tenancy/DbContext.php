@@ -31,6 +31,13 @@ final class DbContext
         return $value ?: null;
     }
 
+    public static function userId(): ?string
+    {
+        $value = DB::selectOne("select nullif(current_setting('app.user_id', true), '') as v")->v;
+
+        return $value ?: null;
+    }
+
     private static function set(string $key, ?string $value, bool $local): void
     {
         DB::select('select set_config(?, ?, ?)', [$key, $value ?? '', $local]);

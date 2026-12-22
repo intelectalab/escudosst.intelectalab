@@ -410,6 +410,15 @@ class DocsFieldRules extends RecordRules
         if (in_array($from, ['current', 'review_required', 'obsolete'], true) && array_diff(array_keys($values), ['status']) !== []) {
             $this->invalidTransition('La versión ya está vigente u obsoleta: su contenido no cambia. Crea una nueva versión.');
         }
+        // Una versión aprobada (con su firma, p. ej. la OTP de gerencia en la política) no cambia su contenido: se publica tal
+        // cual o vuelve a borrador para corregirla y aprobarla de nuevo.
+        if ($from === 'approved' && $t !== 'procedure_versions' && self::commonState($t, $values['status'] ?? null) !== 'draft') {
+            foreach ($values as $k => $v) {
+                if (! in_array($k, ['status', 'effective_on'], true) && (is_array($v) || (string) $v !== (string) ($current->{$k} ?? ''))) {
+                    $this->invalidTransition('La versión ya está aprobada: su contenido no cambia. Devuélvela a borrador para corregirla y aprobarla de nuevo.');
+                }
+            }
+        }
         // M-PET RN-PET-02: una versión aprobada del PETS es inmutable (no se edita ni vuelve a borrador): se crea una nueva versión.
         if ($t === 'procedure_versions' && $from === 'approved') {
             if (array_diff(array_keys($values), ['status', 'effective_on']) !== []) {
@@ -506,7 +515,11 @@ class DocsFieldRules extends RecordRules
             }
         }
         if ($to === 'in_review' && $t === 'document_versions') {
-            $extra['submitted_by'] = ['?', [(string) auth()->id()]];
+            // submitted_by es el autor (se fija al crear la versión): si otra persona la envía a revisión, el autor no pasa a
+            // poder aprobarla. Solo se completa en versiones antiguas que no lo tenían.
+            if (empty($current->submitted_by)) {
+                $extra['submitted_by'] = ['?', [(string) auth()->id()]];
+            }
             $extra['submitted_at'] = ['now()', []];
         }
     }
@@ -515,6 +528,7 @@ class DocsFieldRules extends RecordRules
     {
         if ($op === 'create') {
             if (! isset($values['code'])) {
+                $this->lockSeries('substandard_reports');
                 $n = (int) DB::selectOne('select count(*) + 1 as n from substandard_reports where extract(year from created_at) = extract(year from now())')->n;
                 do {
                     $values['code'] = sprintf('REP-%s-%04d', date('Y'), $n++);

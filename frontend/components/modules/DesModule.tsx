@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, API_URL } from "@/lib/api";
 import { session } from "@/lib/session";
+import { inertBlob } from "@/lib/safeUrl";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
@@ -268,7 +269,7 @@ function DetailModal({ absence, med, reauthId, onClose, onSaved }: { absence: Ab
     try {
       const res = await fetch(`${API_URL}/api/v1/des/absences/${absence.id}/certificate`, { headers: authHeaders(reauthId) });
       if (!res.ok) throw new ApiError(res.status, "error", "No pudimos abrir el certificado.");
-      const url = URL.createObjectURL(await res.blob());
+      const url = URL.createObjectURL(inertBlob(await res.blob()));
       window.open(url, "_blank", "noopener");
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {

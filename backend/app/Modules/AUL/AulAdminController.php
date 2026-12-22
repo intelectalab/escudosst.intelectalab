@@ -281,6 +281,8 @@ class AulAdminController extends Controller
     public function addLesson(Request $request, string $id): JsonResponse
     {
         $c = $this->find($id);
+        // RN-AUL-02 (revisión de seguridad): el capacitador agrega actividades solo si tiene «editar contenidos» en este curso.
+        TrainerAccess::require($id, 'can_edit_content', 'No tienes permiso para editar los contenidos de este curso.');
         $d = $request->validate([
             'section_id' => ['nullable', 'uuid'],
             'lesson_type' => ['required', 'in:text,video,document,link,exam'],
@@ -358,6 +360,8 @@ class AulAdminController extends Controller
     public function order(Request $request, string $id): JsonResponse
     {
         $this->find($id);
+        // RN-AUL-02 (revisión de seguridad): el capacitador reordena solo si tiene «editar contenidos» en este curso.
+        TrainerAccess::require($id, 'can_edit_content', 'No tienes permiso para editar los contenidos de este curso.');
         $d = $request->validate(['sections' => ['present', 'array'], 'sections.*' => ['uuid'], 'lessons' => ['present', 'array'], 'lessons.*.id' => ['required', 'uuid'], 'lessons.*.section_id' => ['nullable', 'uuid']]);
         $secs = array_column(DB::select('select id from course_sections where course_id = ? and deleted_at is null', [$id]), 'id');
         $less = array_column(DB::select('select id from course_lessons where course_id = ? and deleted_at is null', [$id]), 'id');

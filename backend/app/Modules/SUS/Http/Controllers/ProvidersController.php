@@ -47,7 +47,9 @@ class ProvidersController extends Controller
             $out[] = [
                 'code' => $code, 'name' => $name, 'what' => $what, 'test_note' => $test, 'options' => $options, 'fields' => $fields, 'secret_fields' => $secretFields,
                 'provider' => $p['provider'], 'mode' => $p['mode'], 'settings' => $p['settings'], 'live' => $p['live'],
-                'secrets_set' => array_map(fn ($v) => $v ? '••••'.mb_substr((string) $v, -4) : null, array_intersect_key($p['secrets'], $secretFields)),
+                // Los 4 últimos caracteres solo ayudan a reconocer una llave larga; en una clave corta (p. ej. la del correo) serían
+                // una parte importante del secreto, así que se muestra solo que está guardada.
+                'secrets_set' => array_map(fn ($v) => $v ? '••••'.(mb_strlen((string) $v) >= 12 ? mb_substr((string) $v, -4) : '') : null, array_intersect_key($p['secrets'], $secretFields)),
                 'required' => $m['required'] ?? [], 'optional_secrets' => $m['optional_secrets'] ?? [], 'hints' => (object) ($m['hints'] ?? []), 'modes' => $m['modes'] ?? null,
                 'pending' => (bool) ($m['pending'] ?? false), 'questions' => $m['questions'] ?? [], 'setup_steps' => $m['setup_steps'] ?? [], 'notice' => $m['notice'] ?? null,
                 'webhook_url' => $code === 'email' ? EmailSuppressions::url() : (isset($m['webhook']) ? rtrim((string) config('app.url'), '/').$m['webhook'] : null), 'webhook_note' => $m['webhook_note'] ?? null,

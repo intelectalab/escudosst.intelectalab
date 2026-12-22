@@ -59,13 +59,21 @@ class MySubscriptionController extends Controller
         ] : null]);
     }
 
-    /** Comprobantes de la cuenta de la empresa activa (más recientes primero). Mientras la facturación sea manual pueden estar sin serie. */
+    /**
+     * Comprobantes (más recientes primero). Mientras la facturación sea manual pueden estar sin serie. El administrador de
+     * cuenta ve los de toda su cuenta (M-SUS §2: sus.invoices.view); el gestor SST, solo los de la suscripción de la
+     * empresa activa, no los de las otras empresas del grupo.
+     */
     private function invoices(string $company): array
     {
+        $onlyCompany = app(CompanyContext::class)->roleCode !== 'account_admin';
+
         return DB::connection('platform')->select(
             'select i.id, i.document_type, i.series, i.number, i.issue_on, i.due_on, i.currency, i.total, i.status, i.sunat_status
                from invoices i join companies c on c.account_id = i.account_id and c.id = ?
-              where i.deleted_at is null order by coalesce(i.issue_on, i.created_at::date) desc limit 50', [$company]);
+              where i.deleted_at is null
+                and (not ?::boolean or i.subscription_id in (select s.id from subscriptions s where s.company_id = c.id))
+              order by coalesce(i.issue_on, i.created_at::date) desc limit 50', [$company, $onlyCompany]);
     }
 
     /**
@@ -110,10 +118,16 @@ class MySubscriptionController extends Controller
         $subject = mb_substr('Solicitud de mejora'.($mod ? ": {$mod->code} · {$mod->name}" : ' del plan'), 0, 120);
         $msg = trim((string) ($d['message'] ?? '')) ?: ($mod ? "La empresa solicita activar el módulo {$mod->name}." : 'La empresa solicita mejorar su plan.');
         $db = DB::connection('platform');
-        $n = (int) $db->selectOne('select count(*) as n from support_tickets')->n + 1;
-        $code = 'CON-'.now('America/Lima')->format('Y').'-'.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
-        $row = $db->selectOne("insert into support_tickets (code, company_id, user_id, topic, subject, message, page) values (?, ?, ?, 'billing', ?, ?, '/cuenta/suscripcion') returning id, code, status",
-            [$code, $company, (string) auth()->id(), $subject, mb_substr($msg, 0, 4000)]);
+        // El mismo correlativo que Ayuda › Escribir al equipo (SupportTicketsController::store): por año y con candado.
+        $prefix = 'CON-'.now('America/Lima')->format('Y').'-';
+        $row = $db->transaction(function () use ($db, $prefix, $company, $subject, $msg) {
+            $db->select("select pg_advisory_xact_lock(hashtext('support_tickets_code'))");
+            $n = (int) $db->selectOne('select coalesce(max(substring(code from \'([0-9]+)$\')::int), 0) + 1 as n from support_tickets where code like ?', [$prefix.'%'])->n;
+            $code = $prefix.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+
+            return $db->selectOne("insert into support_tickets (code, company_id, user_id, topic, subject, message, page) values (?, ?, ?, 'billing', ?, ?, '/cuenta/suscripcion') returning id, code, status",
+                [$code, $company, (string) auth()->id(), $subject, mb_substr($msg, 0, 4000)]);
+        });
 
         return response()->json(['data' => $row], 201);
     }
@@ -155,12 +169,21 @@ class MySubscriptionController extends Controller
         $after = $to === 'pending_cancellation'
             ? ['status' => $to, 'cancel_at' => $sub->current_period_end, 'cancel_reason' => $reason]
             : ['status' => $to, 'cancel_at' => null, 'cancel_reason' => null];
-        $db->transaction(function () use ($db, $sub, $after, $action, $ctx) {
-            $db->update('update subscriptions set status = ?, cancel_at = ?, cancel_reason = ?, updated_by = ?, updated_at = now() where id = ?',
-                [$after['status'], $after['cancel_at'], $after['cancel_reason'], (string) auth()->id(), $sub->id]);
+        // Cambio condicional: si otra petición ya cambió el estado (doble clic, baja y revertir a la vez), esta no hace nada.
+        $done = $db->transaction(function () use ($db, $sub, $after, $action, $ctx, $from) {
+            $n = $db->update('update subscriptions set status = ?, cancel_at = ?, cancel_reason = ?, updated_by = ?, updated_at = now() where id = ? and status = ?',
+                [$after['status'], $after['cancel_at'], $after['cancel_reason'], (string) auth()->id(), $sub->id, $from]);
+            if ($n === 0) {
+                return false;
+            }
             app(AccountsService::class)->audit((string) auth()->id(), $action, 'subscriptions', $sub->id,
-                ['company_id' => $ctx->companyId, 'before' => ['status' => $sub->status], 'after' => $after]);
+                ['company_id' => $ctx->companyId, 'before' => ['status' => $sub->status], 'after' => $after], actorRole: $ctx->roleCode);
+
+            return true;
         });
+        if (! $done) {
+            throw new ApiProblem(409, 'conflict', 'No se puede', 'La suscripción cambió mientras tanto. Vuelve a cargar la página.');
+        }
         ReferralLifecycle::syncAccount($db->selectOne('select account_id from companies where id = ?', [$ctx->companyId])?->account_id);   // RN-WEB-48
         $renewal = app(RenewalService::class);
         if ($row = $renewal->row($sub->id)) {

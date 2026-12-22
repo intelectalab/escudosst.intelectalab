@@ -5,6 +5,7 @@ namespace App\Modules\HOM;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,10 @@ class HomController extends Controller
     public function scores(Request $request, string $id): JsonResponse
     {
         $this->can('hom.vendor_evaluations.update');
+        // «Calificar» es de SST: el administrador de contratista solo responde su autoevaluación (portal › homologaciones).
+        if (app(CompanyContext::class)->roleCode === 'contractor_admin') {
+            throw ApiProblem::forbidden('Como proveedor respondes tu autoevaluación desde el portal; la calificación la hace la empresa.');
+        }
         $e = $this->find('vendor_evaluations', $id, 'La evaluación no existe o es de otra empresa.');
         if (in_array($e->status, ['approved', 'rejected', 'expired'], true) && $e->rating) {
             throw new ApiProblem(409, 'conflict', 'Evaluación cerrada', 'La evaluación ya tiene resultado: crea una nueva para volver a evaluar.');

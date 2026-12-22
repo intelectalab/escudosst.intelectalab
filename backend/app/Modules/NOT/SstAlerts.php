@@ -128,9 +128,10 @@ final class SstAlerts
                 $owner = DB::connection('pgsql_owner');
                 $owner->transaction(function () use ($owner, $company, $retention) {
                     $owner->select("select set_config('app.company_id', ?, true), set_config('app.retention_purge', 'access', true)", [$company]);
-                    $owner->delete('delete from access_visits v using access_events e where e.company_id = v.company_id and e.id = v.access_event_id
-                                     and e.occurred_at < now() - make_interval(days => ?::int)', [$retention]);
-                    $owner->delete('delete from access_events where occurred_at < now() - make_interval(days => ?::int)', [$retention]);
+                    // La política rls_*_owner_purge (FORCE RLS) ya limita a la empresa fijada; el company_id explícito es defensa adicional.
+                    $owner->delete('delete from access_visits v using access_events e where v.company_id = ?::uuid and e.company_id = v.company_id and e.id = v.access_event_id
+                                     and e.occurred_at < now() - make_interval(days => ?::int)', [$company, $retention]);
+                    $owner->delete('delete from access_events where company_id = ?::uuid and occurred_at < now() - make_interval(days => ?::int)', [$company, $retention]);
                 });
             }
         }
@@ -222,8 +223,10 @@ final class SstAlerts
     {
         $n = 0;
         $lima = now('America/Lima');
-        $sst = array_column($db->select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.status = 'active' and m.deleted_at is null
-                                          and coalesce(r.base_role_code, r.code) = 'sst_manager'"), 'user_id');
+        // memberships, consultant_assignments y companies ya van por RLS de la empresa del contexto; el filtro explícito por
+        // $company en estas consultas es defensa adicional (revisión de seguridad).
+        $sst = array_column($db->select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.status = 'active' and m.deleted_at is null
+                                          and coalesce(r.base_role_code, r.code) = 'sst_manager'", [$company]), 'user_id');
         $ins = function (array $users, string $event, string $module, string $subject, string $title, string $body, string $link, string $dedupe, string $priority = 'normal') use ($db, $company, &$n) {
             foreach (array_unique(array_filter($users)) as $u) {
                 $n += $db->affectingStatement(
@@ -242,8 +245,8 @@ final class SstAlerts
                 }
                 if ((int) $lima->format('j') >= self::days('dsh_report_day', 5)) {
                     $c = array_count_values(array_filter(array_map(fn ($k) => $k['color'] ?? null, $kpis)));
-                    $mgmt = array_column($db->select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.status = 'active' and m.deleted_at is null
-                                                       and coalesce(r.base_role_code, r.code) = 'management'"), 'user_id');
+                    $mgmt = array_column($db->select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = ? and m.status = 'active' and m.deleted_at is null
+                                                       and coalesce(r.base_role_code, r.code) = 'management'", [$company]), 'user_id');
                     $ins($mgmt, 'dsh.monthly_summary', 'DSH', $company, 'Resumen mensual de indicadores SST',
                         'Indicadores del año: '.($c['green'] ?? 0).' en verde, '.($c['amber'] ?? 0).' en ámbar y '.($c['red'] ?? 0).' en rojo. El detalle está en el inicio de EscudoSST.',
                         '/inicio', 'dsh.monthly_summary:'.$lima->format('Y-m'), 'low');
@@ -253,7 +256,7 @@ final class SstAlerts
         }
         // M-CON §10: vencimientos de la semana de la empresa cliente → sus consultores asignados, el día con_digest_weekday.
         if ((int) $lima->format('N') === self::days('con_digest_weekday', 1)) {
-            $consultants = array_column($db->select("select consultant_user_id from consultant_assignments where status = 'active' and deleted_at is null"), 'consultant_user_id');
+            $consultants = array_column($db->select("select consultant_user_id from consultant_assignments where company_id = ? and status = 'active' and deleted_at is null", [$company]), 'consultant_user_id');
             if ($consultants) {
                 $due = (int) $db->selectOne("select count(*) as n from notifications where deleted_at is null and dismissed_at is null and due_at between now() and now() + interval '7 days'")->n;
                 $name = $db->selectOne('select coalesce(trade_name, legal_name) as n from companies where id = ?', [$company])?->n ?? 'tu cliente';
@@ -266,9 +269,9 @@ final class SstAlerts
         // M-USR §10: invitación sin aceptar → recordatorio invite_reminder_days después (una vez).
         foreach ($db->select("select m.id, m.user_id, u.email, u.full_name, r.name as role_name, c.legal_name, coalesce(c.trade_name, c.legal_name) as company_name
                                 from memberships m join users u on u.id = m.user_id join roles r on r.id = m.role_id join companies c on c.id = m.company_id
-                               where m.status = 'invited' and m.deleted_at is null and not m.is_support_session
+                               where m.company_id = ? and m.status = 'invited' and m.deleted_at is null and not m.is_support_session
                                  and m.invited_at < now() - make_interval(days => ?::int)
-                                 and not exists (select 1 from notifications x where x.dedupe_key = 'usr.invite_reminder:'||m.id and x.deleted_at is null)", [self::days('invite_reminder_days', 3)]) as $m) {
+                                 and not exists (select 1 from notifications x where x.dedupe_key = 'usr.invite_reminder:'||m.id and x.deleted_at is null)", [$company, self::days('invite_reminder_days', 3)]) as $m) {
             try {
                 app(InvitationService::class)->send($m->user_id, $m->email, $m->full_name, $company, $m->company_name, $m->id, true, $m->role_name);
                 $db->insert("insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, title, body, link, priority, dedupe_key, read_at)

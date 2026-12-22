@@ -75,14 +75,21 @@ class AppServiceProvider extends ServiceProvider
         // M-CAP RN-CAP-14: consultas de verificación pública por IP y minuto (parámetro certificate_verify_rate_limit).
         // SCR-CAP-13: desde la página de una empresa (?empresa=), rige el límite que fijó esa empresa (o el global).
         RateLimiter::for('cert-verify', function (Request $request) {
+            $global = max(1, (int) LegalParams::number('certificate_verify_rate_limit', 30));
             $company = (string) ($request->query('empresa') ?: $request->route('company') ?: '');
             if (Str::isUuid($company)) {
                 $v = LegalParams::forCompany($company, 'certificate_verify_rate_limit');
+                $own = max(1, is_numeric($v) ? (int) $v : 30);
 
-                return Limit::perMinute(max(1, is_numeric($v) ? (int) $v : 30))->by('cert-verify|'.$company.'|'.$request->ip());
+                // ?empresa= lo escribe el cliente: además del contador de esa empresa hay un tope por IP para todas juntas,
+                // así cambiar el UUID en cada consulta no da un contador nuevo (el tope respeta un límite de empresa mayor).
+                return [
+                    Limit::perMinute($own)->by('cert-verify|'.$company.'|'.$request->ip()),
+                    Limit::perMinute(max($own, $global))->by('cert-verify-ip|'.$request->ip()),
+                ];
             }
 
-            return Limit::perMinute(max(1, (int) LegalParams::number('certificate_verify_rate_limit', 30)))->by('cert-verify|'.$request->ip());
+            return Limit::perMinute($global)->by('cert-verify|'.$request->ip());
         });
         // M-FOT RN-FOT-06: consultas de verificación pública del fotocheck por IP y minuto (parámetro credential_verify_rate_limit).
         RateLimiter::for('cred-verify', fn (Request $request) => Limit::perMinute(max(1, (int) LegalParams::number('credential_verify_rate_limit', 30)))

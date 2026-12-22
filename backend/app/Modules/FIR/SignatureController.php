@@ -229,17 +229,25 @@ class SignatureController extends Controller
             + (isset($otpChannel) ? ['otp_channel' => $otpChannel] : []);
         [$lat, $lng, $device] = SignatureService::place($request, $uid);
         $evidence += ($lat !== null ? ['geo' => [$lat, $lng]] : []) + ($device ? ['device_id' => $device] : []);
-        $sigId = DB::selectOne(
-            "insert into signatures (company_id, signature_request_id, subject_type, subject_id, signer_user_id, signer_worker_id, signer_name, signer_document_masked, method,
-                document_hash, evidence_hash, evidence, ip, user_agent, signed_at, client_created_at, geo_lat, geo_lng, device_id, created_by, otp_channel)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), decode(?, 'hex'), ?::jsonb, ?::inet, ?, now(), ?, ?, ?, ?, ?, ?) returning id",
-            [$r->company_id, $r->id, $r->subject_type, $r->subject_id, $r->signer_user_id, $r->signer_worker_id, $name, $doc, $method, $current,
-                hash('sha256', json_encode($evidence)), json_encode($evidence, JSON_UNESCAPED_UNICODE), $request->ip(), mb_substr((string) $request->userAgent(), 0, 300),
-                $offline ? date(DATE_ATOM, strtotime((string) $offline)) : null, $lat, $lng, $device, $uid, $otpChannel ?? null]
-        )->id;
-        // Imagen de la firma en el documento: la guardada del usuario, o la que el trabajador dibujó en la pantalla.
-        SignatureImages::stamp($sigId, $r->company_id, $r->signer_user_id ? $uid : null, $request->input('image') ?: null);
-        DB::update("update signature_requests set status = 'signed', signed_at = now(), updated_by = ? where id = ?", [$uid, $r->id]);
+        // Revisión de seguridad (dos firmas, o firma y rechazo, a la vez): la solicitud se bloquea y se revisa dentro de la
+        // transacción; la segunda petición ve que ya no está pendiente y recibe 409. Si algo falla, no queda una firma suelta.
+        $otpUsed = $otpChannel ?? null;
+        DB::transaction(function () use ($r, $name, $doc, $method, $current, $evidence, $request, $offline, $lat, $lng, $device, $uid, $otpUsed) {
+            if (DB::selectOne('select status from signature_requests where id = ? for update', [$r->id])?->status !== 'pending') {
+                throw new ApiProblem(409, 'conflict', 'Firma cerrada', 'La solicitud de firma ya no está pendiente.');
+            }
+            $sigId = DB::selectOne(
+                "insert into signatures (company_id, signature_request_id, subject_type, subject_id, signer_user_id, signer_worker_id, signer_name, signer_document_masked, method,
+                    document_hash, evidence_hash, evidence, ip, user_agent, signed_at, client_created_at, geo_lat, geo_lng, device_id, created_by, otp_channel)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, decode(?, 'hex'), decode(?, 'hex'), ?::jsonb, ?::inet, ?, now(), ?, ?, ?, ?, ?, ?) returning id",
+                [$r->company_id, $r->id, $r->subject_type, $r->subject_id, $r->signer_user_id, $r->signer_worker_id, $name, $doc, $method, $current,
+                    hash('sha256', json_encode($evidence)), json_encode($evidence, JSON_UNESCAPED_UNICODE), $request->ip(), mb_substr((string) $request->userAgent(), 0, 300),
+                    $offline ? date(DATE_ATOM, strtotime((string) $offline)) : null, $lat, $lng, $device, $uid, $otpUsed]
+            )->id;
+            // Imagen de la firma en el documento: la guardada del usuario, o la que el trabajador dibujó en la pantalla.
+            SignatureImages::stamp($sigId, $r->company_id, $r->signer_user_id ? $uid : null, $request->input('image') ?: null);
+            DB::update("update signature_requests set status = 'signed', signed_at = now(), updated_by = ? where id = ? and status = 'pending'", [$uid, $r->id]);
+        });
         FichaEvents::signed($r->id);
         $accounts->audit($uid, 'signature_signed', $r->subject_type, $r->subject_id, ['request' => $r->id, 'method' => $method]);
 
@@ -271,7 +279,10 @@ class SignatureController extends Controller
         if ($reason === '') {
             $this->fail('reason', 'Indica por qué rechazas la firma.');
         }
-        DB::update("update signature_requests set status = 'declined', declined_reason = ?, updated_by = ? where id = ?", [$reason, (string) auth()->id(), $r->id]);
+        // Revisión de seguridad: solo se rechaza si sigue pendiente (no pisa una firma hecha al mismo tiempo).
+        if (DB::update("update signature_requests set status = 'declined', declined_reason = ?, updated_by = ? where id = ? and status = 'pending'", [$reason, (string) auth()->id(), $r->id]) === 0) {
+            throw new ApiProblem(409, 'conflict', 'Firma cerrada', 'La solicitud de firma ya no está pendiente.');
+        }
         $accounts->audit((string) auth()->id(), 'signature_declined', $r->subject_type, $r->subject_id, ['request' => $r->id]);
 
         return response()->json(['data' => ['status' => 'declined']]);

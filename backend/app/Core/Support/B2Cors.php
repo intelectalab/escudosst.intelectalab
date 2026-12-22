@@ -20,7 +20,7 @@ final class B2Cors
     public static function rules(array $extraOrigins = []): array
     {
         $origins = [];
-        foreach ([config('app.frontend_url'), env('FRONTEND_URL'), config('app.url'), ...$extraOrigins] as $raw) {
+        foreach ([config('escudo.frontend_url'), config('app.url'), ...$extraOrigins] as $raw) {
             $o = self::normalizeOrigin((string) $raw);
             if ($o !== null && ! in_array($o, $origins, true)) {
                 $origins[] = $o;

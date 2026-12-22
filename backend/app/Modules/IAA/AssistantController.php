@@ -2,7 +2,6 @@
 
 namespace App\Modules\IAA;
 
-use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -75,7 +74,7 @@ class AssistantController extends Controller
      *
      * @return array{0: list<array>, 1: string, 2: ?string, 3: bool} sugerencias, nota, tema encontrado y si faltó el tema (guía general)
      */
-    public function answer(string $feature, string $text): array
+    public function answer(string $feature, string $text, ?string $missText = null): array
     {
         $t = ' '.mb_strtolower($text).' ';
         $best = null;
@@ -100,9 +99,12 @@ class AssistantController extends Controller
 
             return [json_decode($best->items, true) ?: [], "Sugerencias del tema «{$best->title}» de la biblioteca de EscudoSST. Revísalas y adáptalas a tu realidad.", $best->title, false];
         }
-        // Sin respuesta: se anota para que el equipo le enseñe al asistente.
-        $q = mb_substr(trim(preg_replace('/\s+/', ' ', mb_strtolower($text))), 0, 300);
-        DB::statement('insert into assistant_misses (feature, question) values (?, ?) on conflict (feature, question) do update set times = assistant_misses.times + 1, last_at = now()', [$feature, $q]);
+        // Sin respuesta: se anota para que el equipo le enseñe al asistente. assistant_misses no es de una empresa: quien llama
+        // puede pasar en $missText solo la parte del texto que es seguro guardar ('' = no se anota).
+        $q = mb_substr(trim(preg_replace('/\s+/', ' ', mb_strtolower($missText ?? $text))), 0, 300);
+        if ($q !== '') {
+            DB::statement('insert into assistant_misses (feature, question) values (?, ?) on conflict (feature, question) do update set times = assistant_misses.times + 1, last_at = now()', [$feature, $q]);
+        }
 
         return [$this->general($feature, $text), 'Aún no tengo un tema para esto: te doy la guía general. El equipo de EscudoSST revisará tu pregunta para enseñarle al asistente.', null, true];
     }
@@ -123,12 +125,12 @@ class AssistantController extends Controller
             ],
             default => array_merge(array_map(fn ($h) => ['group' => 'Peligro del catálogo', 'title' => $h->hazard, 'detail' => "Riesgo: {$h->risk}. Consecuencia posible: {$h->possible_consequence}."],
                 DB::select('select hazard, risk, possible_consequence from hazard_catalog where deleted_at is null and is_active and (hazard ilike ? or risk ilike ?) limit 3', ["%{$text}%", "%{$text}%"])), [
-                ['group' => 'Eliminación', 'title' => '¿Se puede evitar la tarea o el peligro?', 'detail' => 'Cambia el método para que el peligro no exista.'],
-                ['group' => 'Sustitución', 'title' => 'Usa algo menos peligroso', 'detail' => 'Equipo, producto o método con menor riesgo.'],
-                ['group' => 'Ingeniería', 'title' => 'Aísla a las personas del peligro', 'detail' => 'Guardas, barreras, ventilación, sistemas de detección.'],
-                ['group' => 'Administrativo', 'title' => 'Procedimiento, capacitación y señalización', 'detail' => 'PETS, ATS, permisos, inspecciones y supervisión.'],
-                ['group' => 'EPP', 'title' => 'Equipo de protección personal', 'detail' => 'Como última barrera, adecuado al riesgo y con entrega registrada.'],
-            ]),
+                    ['group' => 'Eliminación', 'title' => '¿Se puede evitar la tarea o el peligro?', 'detail' => 'Cambia el método para que el peligro no exista.'],
+                    ['group' => 'Sustitución', 'title' => 'Usa algo menos peligroso', 'detail' => 'Equipo, producto o método con menor riesgo.'],
+                    ['group' => 'Ingeniería', 'title' => 'Aísla a las personas del peligro', 'detail' => 'Guardas, barreras, ventilación, sistemas de detección.'],
+                    ['group' => 'Administrativo', 'title' => 'Procedimiento, capacitación y señalización', 'detail' => 'PETS, ATS, permisos, inspecciones y supervisión.'],
+                    ['group' => 'EPP', 'title' => 'Equipo de protección personal', 'detail' => 'Como última barrera, adecuado al riesgo y con entrega registrada.'],
+                ]),
         };
     }
 }

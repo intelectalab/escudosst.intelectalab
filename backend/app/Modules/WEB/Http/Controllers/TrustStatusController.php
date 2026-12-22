@@ -12,6 +12,7 @@ use App\Modules\WEB\Services\NewsletterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -180,8 +181,13 @@ class TrustStatusController extends Controller
     {
         $d = $request->validate(['summary' => ['required', 'string', 'min:10', 'max:600']], self::MESSAGES);
         $emails = [];
-        $key = 'web.subprocessors_changed:'.now()->format('YmdHis');
         $body = mb_substr(strip_tags($d['summary']), 0, 480);
+        // La clave sale del día y del texto: un doble clic (o repetir el mismo aviso el mismo día) no vuelve a crear los avisos
+        // de la campana, y en los 10 minutos siguientes tampoco reenvía los correos.
+        $key = 'web.subprocessors_changed:'.now('America/Lima')->format('Ymd').':'.substr(hash('sha256', $body), 0, 16);
+        if (! Cache::add('notify:'.$key, true, now()->addMinutes(10))) {
+            throw new ApiProblem(409, 'conflict', 'Ya enviado', 'Este aviso se acaba de enviar. Si cambió la lista otra vez, escribe un resumen nuevo.');
+        }
         foreach ($this->db()->select("select id from companies where deleted_at is null and status = 'active'") as $c) {
             $admins = array_filter($accounts->companyAdmins($c->id), fn ($a) => $a['status'] === 'active');
             foreach ($admins as $a) {

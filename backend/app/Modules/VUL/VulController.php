@@ -212,7 +212,7 @@ class VulController extends Controller
         $rows = MedicalAccess::med($reauth, function ($db) use ($request) {
             MedicalAccess::log($db, 'vulnerability_record', null, null, 'read', $request->input('purpose') ?: 'Registros de condición');
 
-            return $db->select('select * from vulnerability_records where deleted_at is null'.\App\Core\Auth\Scope::andWorkers().' order by status, starts_on desc limit 300');
+            return $db->select('select * from vulnerability_records where deleted_at is null'.Scope::andWorkers().' order by status, starts_on desc limit 300');
         });
         $names = $rows ? collect(DB::select('select id, full_name, document_last4 from workers where id = any(?::uuid[])',
             ['{'.implode(',', array_unique(array_column($rows, 'worker_id'))).'}']))->keyBy('id') : collect();
@@ -479,6 +479,9 @@ class VulController extends Controller
         if (! $w) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige un trabajador válido.', ['errors' => ['worker_id' => ['Elige un trabajador válido.']]]);
         }
+        // docs/05 §4.4: con alcance por sede o área no se crean, cambian ni revisan adecuaciones (ni se ve el IPERC del puesto)
+        // de trabajadores de otra sede o área.
+        Scope::assertWorker($w->id);
 
         return $w;
     }

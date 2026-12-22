@@ -209,10 +209,17 @@ class InvitationsController extends Controller
     /** Vincula la empresa a la consultora, marca la invitación aceptada y deja a quien invitó como consultor líder. */
     private function link(object $i, string $companyId, string $actor, AccountsService $accounts): void
     {
+        // Revisión de seguridad (dos aceptaciones a la vez): la invitación solo se usa si sigue 'sent' y la empresa solo se
+        // vincula si nadie la vinculó antes; si cualquiera de los dos update no cambia una fila, se deshace todo y responde 409
+        // (así el consultor de otra consultora no recibe membresía ni asignación en una empresa que ya gestiona otra).
         $this->p()->transaction(function () use ($i, $companyId, $actor) {
-            $this->p()->update('update companies set managed_by_account_id = ?, updated_at = now() where id = ? and managed_by_account_id is null', [$i->consultancy_account_id, $companyId]);
-            $this->p()->update("update client_invitations set status = 'accepted', company_id = ?, responded_at = now(), responded_by = ?, updated_at = now() where id = ?",
-                [$companyId, $actor, $i->id]);
+            if ($this->p()->update("update client_invitations set status = 'accepted', company_id = ?, responded_at = now(), responded_by = ?, updated_at = now() where id = ? and status = 'sent'",
+                [$companyId, $actor, $i->id]) === 0) {
+                throw self::conflict('Esta invitación ya fue aceptada o anulada.');
+            }
+            if ($this->p()->update('update companies set managed_by_account_id = ?, updated_at = now() where id = ? and managed_by_account_id is null', [$i->consultancy_account_id, $companyId]) === 0) {
+                throw self::conflict('Tu empresa ya la gestiona otra consultora: primero quítale el acceso.');
+            }
         });
         // Quien invitó entra como consultor asignado (líder). Si ya tenía acceso, solo se registra la asignación.
         if ($i->invited_by_user_id) {

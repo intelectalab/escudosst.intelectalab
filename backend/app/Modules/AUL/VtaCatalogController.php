@@ -400,10 +400,9 @@ class VtaCatalogController extends Controller
             [$hash, $d['email'], $hash]
         );
         if ($found) {
-            if ($marketing) {
-                DB::update('update external_learners set marketing_consent = true, marketing_consent_at = coalesce(marketing_consent_at, now()), updated_at = now() where id = ?', [$found->id]);
-            }
-
+            // Revisión de seguridad: el pedido público no tiene sesión, así que quien escribe un documento o correo ajeno no
+            // puede activar la publicidad de esa persona. En un registro que ya existe, el consentimiento de publicidad no se
+            // cambia desde aquí: solo se guarda al crear el registro.
             return $found->id;
         }
 

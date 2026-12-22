@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\ACR\AutoAction;
 use App\Modules\REG\RegistersController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -220,11 +221,12 @@ class DiagnosisController extends Controller
         if ($a['action']) {
             throw new ApiProblem(409, 'conflict', 'Ya existe', "La brecha ya tiene la acción {$a['action']['code']} abierta.", ['action' => $a['action']]);
         }
-        if (isset($d['responsible_user_id']) && ! DB::selectOne("select 1 as ok from memberships where user_id = ? and status = 'active' and deleted_at is null", [$d['responsible_user_id']])) {
+        // memberships ya va por RLS de la empresa; el company_id explícito es defensa adicional (revisión de seguridad).
+        if (isset($d['responsible_user_id']) && ! DB::selectOne("select 1 as ok from memberships where company_id = nullif(current_setting('app.company_id', true), '')::uuid and user_id = ? and status = 'active' and deleted_at is null", [$d['responsible_user_id']])) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'El responsable no es usuario de la empresa.', ['errors' => ['responsible_user_id' => ['El responsable no es usuario de la empresa.']]]);
         }
         $desc = "{$a['detail']} Gravedad de la infracción: {$a['severity_label']}. Sugerida por el autodiagnóstico SUNAFIL del ".now('America/Lima')->format('d/m/Y').'.';
-        $id = \App\Modules\ACR\AutoAction::create(app(CompanyContext::class)->companyId, 'other', null, $a['suggested_action']['title'], $desc,
+        $id = AutoAction::create(app(CompanyContext::class)->companyId, 'other', null, $a['suggested_action']['title'], $desc,
             $d['responsible_user_id'] ?? null, $d['due_on'] ?? null, $a['suggested_action']['priority']);
 
         return response()->json(['data' => DB::selectOne('select id, code, title, status, priority, due_on from corrective_actions where id = ?', [$id])], 201);

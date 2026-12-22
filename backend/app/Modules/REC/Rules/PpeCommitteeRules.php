@@ -135,7 +135,9 @@ class PpeCommitteeRules extends RecordRules
             $t = DB::selectOne('select title from trainings where id = ?', [$item->training_id])?->title ?? 'de uso';
             $this->fail('worker_id', "«{$item->name}» exige la capacitación «{$t}» vigente y el trabajador no la tiene.");
         }
-        // RN-EPP-03: no hay stock negativo salvo que allow_negative_stock esté activo (entonces se alerta).
+        // RN-EPP-03: no hay stock negativo salvo que allow_negative_stock esté activo (entonces se alerta). Dos entregas a la vez
+        // del mismo EPP en la sede esperan su turno: la segunda ya cuenta la salida de la primera.
+        $this->lockSeries('ppe_stock:'.$values['ppe_item_id'].':'.($values['site_id'] ?? ''));
         $stock = self::stock($values['ppe_item_id'], $values['site_id']);
         if ($stock < (float) $values['quantity']) {
             if (! LegalParams::flag('allow_negative_stock', false)) {
@@ -155,6 +157,7 @@ class PpeCommitteeRules extends RecordRules
             $this->fail('quantity', 'La cantidad debe ser mayor que cero.');
         }
         $values['moved_at'] ??= now()->toIso8601String();
+        $this->lockSeries('ppe_stock:'.($values['ppe_item_id'] ?? '').':'.($values['site_id'] ?? ''));
         if (in_array($values['movement_type'] ?? '', ['out', 'disposal', 'transfer'], true)
             && self::stock($values['ppe_item_id'], $values['site_id'] ?? null) < (float) $values['quantity']) {
             $this->fail('quantity', 'No hay stock suficiente para esa salida.');
@@ -232,6 +235,7 @@ class PpeCommitteeRules extends RecordRules
     private function meeting(string $op, array &$values, ?object $current): void
     {
         if ($op === 'create' && ! isset($values['number'])) {
+            $this->lockSeries('committee_meetings:'.$values['committee_id']);
             $values['number'] = (int) DB::selectOne('select coalesce(max(number), 0) + 1 as n from committee_meetings where committee_id = ?', [$values['committee_id']])->n;
         }
         if ($current && $current->status === 'minutes_signed' && $values !== []) {
@@ -261,6 +265,9 @@ class PpeCommitteeRules extends RecordRules
             }
             if (! $m->quorum_reached) {
                 $this->fail('meeting_id', 'La sesión no tuvo quórum: no se adoptan acuerdos (RN-COM-08).');
+            }
+            if (! isset($values['number'])) {
+                $this->lockSeries('meeting_agreements:'.$values['meeting_id']);
             }
             $values['number'] ??= (int) DB::selectOne('select coalesce(max(number), 0) + 1 as n from meeting_agreements where meeting_id = ?', [$values['meeting_id']])->n;
         }

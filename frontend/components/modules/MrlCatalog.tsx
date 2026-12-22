@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { ModuleRecords } from "@/components/records/ModuleRecords";
 import { recordsHref } from "@/lib/records";
+import { safeHttpUrl } from "@/lib/safeUrl";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar";
@@ -496,7 +497,7 @@ export function MrlCatalog({ readOnly, onAdded }: { readOnly: boolean; onAdded?:
                         {n.requirements_count} requisito(s) en el catálogo{n.published_on ? ` · publicada el ${n.published_on.slice(0, 10).split("-").reverse().join("/")}` : ""}
                       </p>
                       <span className="flex flex-wrap gap-3">
-                        {n.official_url && <a href={n.official_url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand hover:underline">Ver texto oficial ↗</a>}
+                        {safeHttpUrl(n.official_url) && <a href={safeHttpUrl(n.official_url)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand hover:underline">Ver texto oficial ↗</a>}
                         {n.added_count > 0 && <a href={recordsHref("MRL", "legal_requirements", { filters: { legal_norm_id: n.id } })} className="text-xs font-semibold text-brand hover:underline">Ver sus requisitos en la matriz</a>}
                       </span>
                     </div>

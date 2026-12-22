@@ -9,6 +9,7 @@ import { useState } from "react";
 import { RefSelect } from "@/components/records/ModuleRecords";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
+import { useSingleFlight } from "@/lib/useSingleFlight";
 import { recordsHref, uploadFile, type RecordField } from "@/lib/records";
 
 const ref = (name: string, label: string, target: string): RecordField => ({ name, label, type: "ref", ref: target });
@@ -147,6 +148,7 @@ export function IaaDocument() {
   const [ocr, setOcr] = useState(false);
   const [docsText, setDocsText] = useState("");
   const [preview, setPreview] = useState("");
+  const once = useSingleFlight();
 
   const read = async (file?: File) => {
     if (!file) return;
@@ -167,10 +169,12 @@ export function IaaDocument() {
     const edit: Record<string, unknown> = Object.fromEntries(Object.entries(form).filter(([k, v]) => v !== "" && v !== String(p[k] ?? "").slice(0, k === "appearance_at" ? 16 : undefined)));
     const docs = docsText.split("\n").map((d) => d.trim()).filter(Boolean);
     if (docs.join("\n") !== ((p.requested_documents as string[] | undefined) ?? []).join("\n")) edit.requested_documents = docs;
-    try {
-      const r = await api<{ data: { dossier_id: string } }>(`/iaa/suggestions/${s.id}/accept`, { method: "POST", withCompany: true, body: Object.keys(edit).length ? { dossier: edit } : {} });
-      setDone(r.data.dossier_id);
-    } catch (e) { setMsg(err(e)); }
+    await once.run(async () => {
+      try {
+        const r = await api<{ data: { dossier_id: string } }>(`/iaa/suggestions/${s.id}/accept`, { method: "POST", withCompany: true, body: Object.keys(edit).length ? { dossier: edit } : {} });
+        setDone(r.data.dossier_id);
+      } catch (e) { setMsg(err(e)); }
+    });
   };
   const input = (k: string, label: string, type = "text") => (
     <label className="block text-xs">{label}<input className="input mt-1" type={type} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>
@@ -210,7 +214,7 @@ export function IaaDocument() {
               <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-[11px]">{preview}</pre>
             </details>
           )}
-          <Button variant="primary" size="sm" onClick={() => void accept()}>Crear el expediente con estos datos</Button>
+          <Button variant="primary" size="sm" loading={once.busy} onClick={() => void accept()}>Crear el expediente con estos datos</Button>
         </div>
       )}
       {done && <p className="text-ok">Expediente creado. <Link className="underline" href={recordsHref("SUN", "inspection_dossiers", { open: done })}>Ábrelo para armarlo</Link>.</p>}

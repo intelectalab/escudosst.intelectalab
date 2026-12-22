@@ -96,10 +96,18 @@ class VtaSalesController extends Controller
         if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
             throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
         }
-        $res = $this->executeRefund($o, Soles::of($r->amount), $r->reason, $r->seats === null ? null : (int) $r->seats);
-        DB::update("update refund_requests set status = 'confirmed', decided_by = ?, decided_at = now(), updated_at = now() where id = ?", [(string) auth()->id(), $r->id]);
-
-        return $res;
+        // Revisión de seguridad: dos aprobadores a la vez no ejecutan el mismo reembolso. La solicitud se toma con un update
+        // condicionado a 'pending'; si el reembolso no llega a hacerse, vuelve a quedar por confirmar.
+        if (DB::update("update refund_requests set status = 'confirmed', decided_by = ?, decided_at = now(), updated_at = now() where id = ? and status = 'pending'",
+            [(string) auth()->id(), $r->id]) === 0) {
+            throw new ApiProblem(409, 'conflict', 'Reembolso ya decidido', 'Otra persona ya confirmó o rechazó este reembolso.');
+        }
+        try {
+            return $this->executeRefund($o, Soles::of($r->amount), $r->reason, $r->seats === null ? null : (int) $r->seats);
+        } catch (\Throwable $e) {
+            DB::update("update refund_requests set status = 'pending', decided_by = null, decided_at = null, updated_at = now() where id = ? and status = 'confirmed'", [$r->id]);
+            throw $e;
+        }
     }
 
     public function rejectRefund(Request $request, string $id): JsonResponse
@@ -111,7 +119,10 @@ class VtaSalesController extends Controller
         if ($r->requested_by === $me) {
             throw ApiProblem::forbidden('El reembolso lo confirma o rechaza una persona distinta de quien lo registró.');
         }
-        DB::update("update refund_requests set status = 'rejected', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() where id = ?", [$me, trim($d['reason']), $r->id]);
+        if (DB::update("update refund_requests set status = 'rejected', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() where id = ? and status = 'pending'",
+            [$me, trim($d['reason']), $r->id]) === 0) {
+            throw new ApiProblem(409, 'conflict', 'Reembolso ya decidido', 'Otra persona ya confirmó o rechazó este reembolso.');
+        }
         $this->auditRefund($this->order($r->order_id), $me, ['refund_rejected' => Soles::str(Soles::of($r->amount)), 'reason' => trim($d['reason']), 'request_id' => $r->id]);
 
         return response()->json(['data' => ['status' => 'rejected']]);
@@ -134,23 +145,41 @@ class VtaSalesController extends Controller
     private function executeRefund(object $o, Money $amount, string $reason, ?int $seats): JsonResponse
     {
         $d = ['reason' => $reason, 'seats' => $seats];
-        $left = Soles::of($o->total)->minus(Soles::of($o->refunded_total));
-        if ($amount->isGreaterThan($left)) {
-            $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan '.Soles::format($left).' por devolver.');
-        }
-        $full = $amount->isEqualTo($left);
         $me = (string) auth()->id();
         $why = "Reembolso del pedido {$o->order_number}: ".trim($d['reason']);
-        // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
-        // pasarela no está integrada), se registra el reembolso manual.
-        $gw = Gateways::refund($o, $amount, trim($d['reason']));
-        if ($gw && $gw->status === 'failed') {
-            throw new ApiProblem(409, 'conflict', 'Reembolso rechazado', 'La pasarela rechazó el reembolso'.($gw->message ? ": {$gw->message}" : '.').' No se cambió el pedido.');
-        }
 
-        $out = DB::transaction(function () use ($o, $amount, $full, $me, $why, $d) {
-            $out = ['enrollments_cancelled' => 0, 'certificates_voided' => 0, 'seats_removed' => 0];
+        // Revisión de seguridad (carrera e idempotencia del reembolso): el pedido se bloquea con «for update» y el saldo y los
+        // cupos se revisan dentro de la transacción ANTES de llamar a la pasarela. Dos reembolsos a la vez se ordenan: el segundo
+        // ve el refunded_total ya sumado. Si algo falla después de la pasarela, se deshace también el registro de la transacción
+        // de reembolso, así que el reintento usa la misma clave de idempotencia y la pasarela no devuelve el dinero dos veces.
+        [$o, $full, $gw, $out] = DB::transaction(function () use ($o, $amount, $me, $why, $d) {
+            $o = DB::selectOne('select * from orders where id = ? and deleted_at is null for update', [$o->id]) ?? throw ApiProblem::notFound('El pedido no existe o es de otra empresa.');
+            if (! in_array($o->status, ['paid', 'fulfilled', 'partially_refunded'], true)) {
+                throw new ApiProblem(409, 'conflict', 'Sin cobro', 'Solo se reembolsa un pedido pagado.');
+            }
+            $left = Soles::of($o->total)->minus(Soles::of($o->refunded_total));
+            if ($amount->isGreaterThan($left)) {
+                $this->fail('amount', 'El reembolso no puede superar lo cobrado: quedan '.Soles::format($left).' por devolver.');
+            }
+            $full = $amount->isEqualTo($left);
             $items = DB::select('select * from order_items where order_id = ? and deleted_at is null', [$o->id]);
+            $it = $lic = null;
+            if (! $full && ! empty($d['seats'])) {
+                // Parcial con cupos: solo cupos todavía no asignados de la licencia; se revisa antes de devolver el dinero.
+                $it = collect($items)->firstWhere('course_license_id', '!=', null);
+                $lic = $it ? DB::selectOne('select * from course_licenses where id = ? for update', [$it->course_license_id]) : null;
+                if (! $lic || (int) $lic->seats_purchased - (int) $lic->seats_used < (int) $d['seats'] || (int) $lic->seats_purchased - (int) $d['seats'] < 1) {
+                    $this->fail('seats', 'Solo se pueden descontar cupos que aún no se asignaron.');
+                }
+            }
+            // RN-VTA-18: si el pedido se cobró en línea, el reembolso se ejecuta en la pasarela contra el cobro original; si no (o su
+            // pasarela no está integrada), se registra el reembolso manual.
+            $gw = Gateways::refund($o, $amount, trim($d['reason']));
+            if ($gw && $gw->status === 'failed') {
+                return [$o, $full, $gw, null];   // se guarda solo el intento rechazado; el pedido no cambia
+            }
+
+            $out = ['enrollments_cancelled' => 0, 'certificates_voided' => 0, 'seats_removed' => 0];
             if ($full) {
                 foreach ($items as $it) {
                     $enr = array_column(DB::select(
@@ -173,12 +202,7 @@ class VtaSalesController extends Controller
                     DB::update('update course_offers set seats_sold = greatest(seats_sold - ?, 0), updated_at = now() where id = ?', [$it->quantity, $it->course_offer_id]);
                 }
             } elseif (! empty($d['seats'])) {
-                // Parcial con cupos: se descuentan cupos todavía no asignados de la licencia.
-                $it = collect($items)->firstWhere('course_license_id', '!=', null);
-                $lic = $it ? DB::selectOne('select * from course_licenses where id = ?', [$it->course_license_id]) : null;
-                if (! $lic || (int) $lic->seats_purchased - (int) $lic->seats_used < (int) $d['seats'] || (int) $lic->seats_purchased - (int) $d['seats'] < 1) {
-                    $this->fail('seats', 'Solo se pueden descontar cupos que aún no se asignaron.');
-                }
+                // Parcial con cupos: $it y $lic ya se revisaron (y bloquearon) antes de la pasarela.
                 DB::update("update course_licenses set seats_purchased = seats_purchased - ?, status = case when seats_used >= seats_purchased - ? then 'exhausted' else status end, updated_at = now() where id = ?",
                     [$d['seats'], $d['seats'], $lic->id]);
                 DB::update('update order_items set refunded_quantity = refunded_quantity + ?, updated_at = now() where id = ?', [$d['seats'], $it->id]);
@@ -189,8 +213,11 @@ class VtaSalesController extends Controller
                                refund_reason = concat_ws(' | ', refund_reason, ?::text), updated_at = now(), updated_by = ? where id = ?",
                 [Soles::str($amount), $full ? 'refunded' : 'partially_refunded', $full ? 'true' : 'false', Soles::format($amount).': '.trim($d['reason']), $me, $o->id]);
 
-            return $out;
+            return [$o, $full, $gw, $out];
         });
+        if ($out === null) {
+            throw new ApiProblem(409, 'conflict', 'Reembolso rechazado', 'La pasarela rechazó el reembolso'.($gw->message ? ": {$gw->message}" : '.').' No se cambió el pedido.');
+        }
         $this->auditRefund($o, $me, ['refund' => Soles::str($amount), 'full' => $full, 'reason' => $d['reason'], 'gateway' => $gw ? 'refunded' : 'manual'] + $out);
         // RN-VTA-17: al confirmarse el reembolso se pide la nota de crédito ligada al comprobante original.
         try {
@@ -200,13 +227,18 @@ class VtaSalesController extends Controller
             $cn = ['document' => null, 'note' => 'No se pudo pedir la nota de crédito: inténtalo desde Comprobantes.'];
         }
         // M-VTA §10: «Reembolso confirmado» → comprador, por correo, al confirmarse.
+        // El reembolso ya quedó registrado: si el correo falla se informa en el registro, sin responder 500 (que invitaría a reintentar).
         if ($o->buyer_email) {
-            $seller = DB::selectOne('select coalesce(trade_name, legal_name) as name from companies where id = ?', [$o->company_id])?->name ?? 'la empresa';
-            app(MailChannel::class)->send($o->buyer_email, new SiteRequestMail(
-                explode(' ', trim((string) $o->buyer_name))[0] ?: 'Hola',
-                'Reembolso confirmado de tu pedido',
-                "{$seller} confirmó el reembolso de tu pedido. El abono se verá en tu medio de pago según los plazos de tu banco o billetera.",
-                [['Importe reembolsado', Soles::format($amount)], ['Tipo', $full ? 'Total' : 'Parcial'], ['Motivo', trim($d['reason'])]]));
+            try {
+                $seller = DB::selectOne('select coalesce(trade_name, legal_name) as name from companies where id = ?', [$o->company_id])?->name ?? 'la empresa';
+                app(MailChannel::class)->send($o->buyer_email, new SiteRequestMail(
+                    explode(' ', trim((string) $o->buyer_name))[0] ?: 'Hola',
+                    'Reembolso confirmado de tu pedido',
+                    "{$seller} confirmó el reembolso de tu pedido. El abono se verá en tu medio de pago según los plazos de tu banco o billetera.",
+                    [['Importe reembolsado', Soles::format($amount)], ['Tipo', $full ? 'Total' : 'Parcial'], ['Motivo', trim($d['reason'])]]));
+            } catch (\Throwable $e) {
+                report($e);
+            }
         }
 
         return response()->json(['data' => $out + ['status' => $full ? 'refunded' : 'partially_refunded', 'refunded' => Soles::num($amount), 'gateway' => $gw ? 'refunded' : 'manual',
@@ -361,6 +393,16 @@ class VtaSalesController extends Controller
         }
         if ((int) $lic->seats_used >= (int) $lic->seats_purchased) {
             throw new ApiProblem(409, 'conflict', 'Sin cupos', "Ya se asignaron los {$lic->seats_purchased} cupos comprados.");
+        }
+        // RN-VTA-16 (revisión de seguridad): el representante del comprador no puede «descubrir» a una persona ya registrada
+        // probando números de documento. Si el documento ya existe, el correo escrito tiene que coincidir con el guardado;
+        // si no, la asigna la empresa vendedora.
+        if (! in_array('vta.orders.update', Permissions::effective(), true)) {
+            $hash = hash_hmac('sha256', strtoupper(trim((string) $d['document_number'])), (string) config('app.key'));
+            $known = DB::selectOne("select lower(email) as email from external_learners where document_number_hash = decode(?, 'hex') and deleted_at is null", [$hash]);
+            if ($known && $known->email !== mb_strtolower(trim((string) $d['email']))) {
+                throw new ApiProblem(409, 'conflict', 'Persona ya registrada', 'Ese documento ya está registrado con otro correo. Pide a la empresa vendedora que asigne el cupo.');
+            }
         }
         $me = (string) auth()->id();
         $res = DB::transaction(function () use ($lic, $d, $me) {

@@ -238,8 +238,11 @@ class GuidedController extends Controller
             throw ApiProblem::notFound('La investigación no existe.');
         }
         $started = microtime(true);
-        $text = implode(' ', array_filter([$inv->description, $inv->activity_at_time, ...$answers]));
-        [$items, $note, $topic] = $this->library->answer('causes', $text);
+        // RN-IAA-03 (revisión de seguridad): la descripción del evento y la actividad no pasaron por noHealth ni por el
+        // Redactor. Se quitan los datos personales antes de buscar el tema y, si no hay tema, en la tabla global de
+        // preguntas sin respuesta (assistant_misses, sin empresa) solo se anotan las respuestas del equipo, ya revisadas.
+        $text = Redactor::redact(implode(' ', array_filter([$inv->description, $inv->activity_at_time, ...$answers])))[0];
+        [$items, $note, $topic] = $this->library->answer('causes', $text, Redactor::redact(implode(' ', $answers))[0]);
 
         $reqId = $this->request('investigation_guide', 'INV', 'investigations', $inv->id, "Investigación guiada {$inv->code} (evento {$inv->event_code})", $started);
         $out = [];

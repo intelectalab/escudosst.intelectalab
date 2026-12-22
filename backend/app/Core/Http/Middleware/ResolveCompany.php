@@ -2,6 +2,7 @@
 
 namespace App\Core\Http\Middleware;
 
+use App\Core\Auth\Permissions;
 use App\Core\Auth\Roles;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
@@ -40,7 +41,9 @@ class ResolveCompany
             throw ApiProblem::notFound('No tienes acceso a esta empresa.');
         }
 
-        \App\Core\Auth\Scope::flush();   // el alcance (sede/área/módulos) se relee en cada petición
+        // Permisos y alcance (sede/área/módulos) se releen en cada petición: en un proceso de larga vida (Octane, colas) un rol
+        // recortado o una membresía cambiada no siguen con lo que tenían antes.
+        Permissions::flush();
         app()->instance(CompanyContext::class, new CompanyContext(
             companyId: $membership->company_id,
             membershipId: $membership->membership_id,

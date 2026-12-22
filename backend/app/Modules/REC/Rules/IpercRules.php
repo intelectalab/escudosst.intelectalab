@@ -4,6 +4,7 @@ namespace App\Modules\REC\Rules;
 
 use App\Modules\IPC\Services\RiskEvaluator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -198,6 +199,7 @@ class IpercRules extends RecordRules
             $this->fail('position_id', 'El puesto no está activo.');
         }
         if ($current === null) {
+            $this->lockSeries('iperc_rows:'.$versionId);
             $next = (int) DB::selectOne('select coalesce(max(row_number), 0) + 1 as n from iperc_rows where iperc_version_id = ? and deleted_at is null', [$versionId])->n;
             $extra['row_number'] = ['?', [$next]];
         }
@@ -277,8 +279,9 @@ class IpercRules extends RecordRules
                 $ev = $this->eval->evaluate($c, (int) $r->probability_value, json_decode((string) $r->probability_detail, true), (int) $r->severity_value);
                 $level = $ev['level'];
                 $sig = $ev['significant'];
-            } catch (\Throwable) {
-                // La escala cambió y la fila ya no encaja: queda marcada para revisar con el nivel más alto.
+            } catch (\Throwable $e) {
+                // La escala cambió y la fila ya no encaja: queda marcada para revisar con el nivel más alto (y en el registro técnico).
+                Log::warning('iperc_reevaluate_row', ['row' => $r->id, 'criteria' => $criteriaId, 'error' => $e->getMessage()]);
                 $codes = array_column($c['bands'], 'code');
                 $level = end($codes);
                 $sig = true;

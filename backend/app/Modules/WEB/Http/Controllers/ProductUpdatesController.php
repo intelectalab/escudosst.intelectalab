@@ -88,6 +88,10 @@ class ProductUpdatesController extends Controller
     public function update(Request $request, string $id, AccountsService $accounts): Response
     {
         $current = $this->row('product_updates', $id, 'La novedad no existe.');
+        // Lo publicado sale al público al guardar: cambiarlo es como publicar, y eso lo hace el Dueño (Soporte prepara borradores).
+        if ($current->status === 'published' && ! PlatformAccess::canManage($request->user(), 'site')) {
+            throw ApiProblem::forbidden('Una novedad publicada la cambia el Dueño de la plataforma.');
+        }
         $row = $this->validated($request, $current);
         if ($current->status === 'published') {
             $this->assertAllowedText('body', $row['title'], $row['body']);
@@ -112,9 +116,13 @@ class ProductUpdatesController extends Controller
             throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica novedades.');
         }
         $this->assertAllowedText('body', $u->title, $u->body);
-        $first = $u->published_at === null;
-        $this->db()->transaction(function () use ($u, $actor, $first) {
-            $this->db()->update("update product_updates set status = 'published', published_at = coalesce(published_at, now()), updated_by = ?, updated_at = now() where id = ?", [$actor, $u->id]);
+        $first = false;
+        $this->db()->transaction(function () use ($u, $actor, &$first) {
+            // Solo una publicación encuentra published_at vacío (la segunda espera la fila y ya no lo ve): esa programa el aviso.
+            $first = $this->db()->update("update product_updates set status = 'published', published_at = now(), updated_by = ?, updated_at = now() where id = ? and published_at is null", [$actor, $u->id]) === 1;
+            if (! $first) {
+                $this->db()->update("update product_updates set status = 'published', updated_by = ?, updated_at = now() where id = ?", [$actor, $u->id]);
+            }
             // Aviso al boletín solo la primera vez que se publica (republicar no reenvía).
             if ($first && $u->notify_subscribers) {
                 $link = rtrim((string) config('escudo.frontend_url'), '/')."/novedades/{$u->slug}";

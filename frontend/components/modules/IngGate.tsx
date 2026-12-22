@@ -71,20 +71,30 @@ export function IngGate() {
     return () => clearInterval(t);
   }, [point]);
 
-  // Al volver la conexión se envían los ingresos registrados sin red.
+  // Al volver la conexión se envían los ingresos registrados sin red. Un solo envío a la vez; al terminar se quitan de la
+  // cola solo los enviados (se vuelve a leer), para no borrar un ingreso que se haya encolado mientras tanto.
+  const flushing = useRef(false);
   const flush = useCallback(async () => {
+    if (flushing.current) return;
     const q = store.get<Queued[]>(QUEUE_KEY, []);
     if (!q.length || !navigator.onLine) return;
-    const left: Queued[] = [];
-    for (const p of Array.from(new Set(q.map((x) => x.point)))) {
-      const mine = q.filter((x) => x.point === p);
-      try {
-        await api("/ing/gate/sync", { method: "POST", withCompany: true, body: { access_point_id: p, events: mine.map(({ hash, direction, occurred_at, client_id }) => ({ hash, direction, occurred_at, client_id })) } });
-      } catch { left.push(...mine); }
+    flushing.current = true;
+    try {
+      const sent = new Set<string>();
+      for (const p of Array.from(new Set(q.map((x) => x.point)))) {
+        const mine = q.filter((x) => x.point === p);
+        try {
+          await api("/ing/gate/sync", { method: "POST", withCompany: true, body: { access_point_id: p, events: mine.map(({ hash, direction, occurred_at, client_id }) => ({ hash, direction, occurred_at, client_id })) } });
+          mine.forEach((x) => sent.add(x.client_id));
+        } catch { /* queda en la cola para el próximo intento */ }
+      }
+      const left = store.get<Queued[]>(QUEUE_KEY, []).filter((x) => !sent.has(x.client_id));
+      store.set(QUEUE_KEY, left);
+      setQueued(left.length);
+      if (sent.size) { setOffline(false); setToast({ m: `Se enviaron ${sent.size} ingreso(s) registrados sin conexión.`, t: "ok" }); }
+    } finally {
+      flushing.current = false;
     }
-    store.set(QUEUE_KEY, left);
-    setQueued(left.length);
-    if (left.length < q.length) { setOffline(false); setToast({ m: `Se enviaron ${q.length - left.length} ingreso(s) registrados sin conexión.`, t: "ok" }); }
   }, []);
   useEffect(() => {
     void flush();

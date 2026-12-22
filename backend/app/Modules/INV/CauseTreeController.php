@@ -19,6 +19,9 @@ class CauseTreeController extends Controller
 {
     public function __invoke(string $id, RecordsService $records): JsonResponse
     {
+        // Revisión de seguridad: la investigación se busca con el motor de registros, que aplica el alcance por sede o área
+        // de la membresía (y el de contratista); fuera de alcance responde 404 como si no existiera.
+        $records->find(Registry::resource('INV', 'investigations'), $id);
         $inv = DB::selectOne(
             'select i.id, i.code, i.method, i.status, e.code as event_code, e.event_type, e.description as event_description
                from investigations i left join sst_events e on e.id = i.event_id

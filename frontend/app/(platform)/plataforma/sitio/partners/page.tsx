@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
+import { safeHttpUrl } from "@/lib/safeUrl";
 
 type Reward = { type?: string; value?: string; condition?: string | null };
 type App = {
@@ -287,7 +288,7 @@ function PartnerModal({
             {row("Correo", <a href={`mailto:${a.email}`} className="text-brand hover:underline">{a.email}</a>)}
             {row("Celular", a.phone)}
             {row("RUC", a.ruc)}
-            {row("Web", a.website && <a href={a.website} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">{a.website}</a>)}
+            {row("Web", a.website && (safeHttpUrl(a.website) ? <a href={safeHttpUrl(a.website)} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">{a.website}</a> : a.website))}
             {row("Recibida", date(a.created_at))}
             {row("Revisada", a.reviewed_at && `${date(a.reviewed_at)}${a.reviewed_by_name ? ` · ${a.reviewed_by_name}` : ""}`)}
             {row("Motivo", a.rejection_reason)}

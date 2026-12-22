@@ -9,6 +9,7 @@ use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use App\Modules\WEB\Services\FormShield;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -97,10 +98,14 @@ class SelfAssessmentController extends Controller
         }
         $payload = $d + ['privacy_consent' => true, 'marketing_consent' => $request->boolean('marketing_consent'), 'source_page' => '/herramientas/autodiagnostico'];
         $ipHash = hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'));
+        // Reintento del mismo envío (cabecera Idempotency-Key del navegador, un UUID): responde «replay» y no repite el PDF
+        // ni el correo. La clave se ata a la IP para que no sirva desde otro lugar; sin cabecera, cada envío es nuevo.
+        $client = (string) $request->header('Idempotency-Key', '');
+        $key = Str::isUuid($client) ? hash_hmac('sha256', 'self-assessment|'.$client.'|'.$ipHash, (string) config('app.key')) : (string) Str::uuid7();
         try {
             $r = json_decode($this->db()->selectOne(
                 "select public_submit_self_assessment(?::jsonb, decode(?, 'hex'), ?) as r",
-                [json_encode($payload, JSON_UNESCAPED_UNICODE), $ipHash, (string) Str::uuid7()]
+                [json_encode($payload, JSON_UNESCAPED_UNICODE), $ipHash, $key]
             )->r, true);
         } catch (QueryException $e) {
             throw new ApiProblem(422, 'validation_failed', 'Revisa tus respuestas', 'El cuestionario cambió o hay respuestas inválidas. Recarga la página.', ['errors' => ['answers' => ['Recarga la página e inténtalo de nuevo.']]]);
@@ -187,6 +192,9 @@ class SelfAssessmentController extends Controller
         }
         $note = ($todo ? "Lo que te falta trabajar:\n".implode("\n", array_slice($todo, 0, 15))."\n\n" : '')
             .'Resultado referencial'.(! empty($r['to_validate']) ? '; cuestionario en validación por especialista SST' : '').'. No es una auditoría ni asesoría legal.';
+        if (! FormShield::visitorMail($d['email'])) {
+            return;
+        }
         try {
             app(MailChannel::class)->send($d['email'], new SiteRequestMail(
                 explode(' ', trim($d['full_name']))[0], 'Tu autodiagnóstico de la Ley 29783',
@@ -235,11 +243,13 @@ class SelfAssessmentController extends Controller
     public function copy(Request $request, string $id, AccountsService $accounts): JsonResponse
     {
         $src = $this->find($id);
-        if ($this->db()->selectOne("select 1 from assessment_questionnaires where status = 'draft' and deleted_at is null")) {
-            $this->fail('id', 'Ya hay una versión en borrador: edítala o publícala antes de crear otra.');
-        }
         $actor = $request->user()->id;
         $newId = $this->db()->transaction(function () use ($src, $actor) {
+            // Una copia a la vez: dos clics simultáneos no crean dos borradores ni repiten el número de versión.
+            $this->db()->select("select pg_advisory_xact_lock(hashtext('assessment_questionnaires_copy'))");
+            if ($this->db()->selectOne("select 1 from assessment_questionnaires where status = 'draft' and deleted_at is null")) {
+                $this->fail('id', 'Ya hay una versión en borrador: edítala o publícala antes de crear otra.');
+            }
             $next = (int) $this->db()->selectOne('select coalesce(max(version), 0) + 1 as v from assessment_questionnaires')->v;
             $newId = $this->db()->selectOne(
                 "insert into assessment_questionnaires (title, version, description, status, to_validate, level_thresholds_json, created_by, updated_by)

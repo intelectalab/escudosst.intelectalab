@@ -3,6 +3,7 @@
 namespace App\Modules\NOT;
 
 use App\Core\Support\LegalParams;
+use App\Core\Tenancy\CompanyContext;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -22,18 +23,24 @@ final class AckCampaigns
     public static function documentPublished(string $versionId, ?string $title = null): int
     {
         try {
-            $v = DB::selectOne(
-                'select v.id, v.version_number, v.version_label, coalesce(v.requires_ack, c.requires_ack, false) as needs, d.code, d.title, d.scope_type, d.site_id, d.area_id, d.position_id
-                   from document_versions v join documents d on d.id = v.document_id left join document_categories c on c.id = d.category_id where v.id = ?', [$versionId]);
-            if (! $v || ! $v->needs) {
-                return 0;
-            }
-            [$where, $bind] = self::scope($v->scope_type, $v->site_id, $v->area_id, $v->position_id);
-            $workers = array_column(DB::select("select w.id from workers w where {$where}", $bind), 'id');
-            $label = "{$v->code} · {$v->title}".($v->version_label ? " ({$v->version_label})" : " (v{$v->version_number})");
+            // Revisión de seguridad: todo en una transacción propia (punto de guardado si ya hay una abierta). Si algo falla
+            // se deshace solo esto, la transacción de quien publica sigue sana y el error queda registrado.
+            return DB::transaction(function () use ($versionId, $title) {
+                $v = DB::selectOne(
+                    'select v.id, v.version_number, v.version_label, coalesce(v.requires_ack, c.requires_ack, false) as needs, d.code, d.title, d.scope_type, d.site_id, d.area_id, d.position_id
+                       from document_versions v join documents d on d.id = v.document_id left join document_categories c on c.id = d.category_id where v.id = ?', [$versionId]);
+                if (! $v || ! $v->needs) {
+                    return 0;
+                }
+                [$where, $bind] = self::scope($v->scope_type, $v->site_id, $v->area_id, $v->position_id);
+                $workers = array_column(DB::select("select w.id from workers w where {$where}", $bind), 'id');
+                $label = "{$v->code} · {$v->title}".($v->version_label ? " ({$v->version_label})" : " (v{$v->version_number})");
 
-            return self::askWorkers($versionId, $workers, $title ?? 'Documento pendiente de cargo', "Lee y firma el cargo de recepción de: {$label}.");
-        } catch (\Throwable) {
+                return self::askWorkers($versionId, $workers, $title ?? 'Documento pendiente de cargo', "Lee y firma el cargo de recepción de: {$label}.");
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
             return 0;
         }
     }
@@ -45,28 +52,34 @@ final class AckCampaigns
     public static function policyPublished(string $policyId): int
     {
         try {
-            $p = DB::selectOne('select id, company_id, version_number, title, content_html, file_id, approved_by, approved_at from sst_policies where id = ?', [$policyId]);
-            $cat = DB::selectOne("select id from document_categories where code = 'POLICY' and deleted_at is null order by company_id nulls last limit 1")?->id;
-            if (! $p || ! $cat) {
-                return 0;
-            }
-            $doc = DB::selectOne("select id from documents where code = 'POL-SST' and deleted_at is null")
-                ?? DB::selectOne("insert into documents (company_id, category_id, code, title, scope_type, status, is_public_to_workers) values (?, ?, 'POL-SST', 'Política de Seguridad y Salud en el Trabajo', 'company', 'active', true) returning id",
-                    [$p->company_id, $cat]);
-            DB::update("update document_versions set status = 'obsolete', obsoleted_at = now() where document_id = ? and status = 'current' and deleted_at is null", [$doc->id]);
-            $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from document_versions where document_id = ?', [$doc->id])->n;
-            $v = DB::selectOne(
-                "insert into document_versions (company_id, document_id, version_number, version_label, file_id, content_html, status, approved_by, approved_at, effective_on, requires_ack)
-                 values (?, ?, ?, ?, ?, ?, 'current', ?, coalesce(?::timestamptz, now()), (now() at time zone 'America/Lima')::date, true) returning id",
-                [$p->company_id, $doc->id, $n, 'Versión '.$p->version_number, $p->file_id, $p->content_html, $p->approved_by, $p->approved_at]
-            );
-            DB::update("update documents set current_version_id = ?, status = 'active' where id = ?", [$v->id, $doc->id]);
-            DB::update('update sst_policies set document_version_id = ? where id = ?', [$v->id, $p->id]);
-            [$where, $bind] = self::scope('company', null, null, null);
-            $workers = array_column(DB::select("select w.id from workers w where {$where}", $bind), 'id');
+            // Revisión de seguridad: todo en una transacción propia (punto de guardado si ya hay una abierta). Si algo falla
+            // se deshace solo esto, la transacción de quien publica sigue sana y el error queda registrado.
+            return DB::transaction(function () use ($policyId) {
+                $p = DB::selectOne('select id, company_id, version_number, title, content_html, file_id, approved_by, approved_at from sst_policies where id = ?', [$policyId]);
+                $cat = DB::selectOne("select id from document_categories where code = 'POLICY' and deleted_at is null order by company_id nulls last limit 1")?->id;
+                if (! $p || ! $cat) {
+                    return 0;
+                }
+                $doc = DB::selectOne("select id from documents where code = 'POL-SST' and deleted_at is null")
+                    ?? DB::selectOne("insert into documents (company_id, category_id, code, title, scope_type, status, is_public_to_workers) values (?, ?, 'POL-SST', 'Política de Seguridad y Salud en el Trabajo', 'company', 'active', true) returning id",
+                        [$p->company_id, $cat]);
+                DB::update("update document_versions set status = 'obsolete', obsoleted_at = now() where document_id = ? and status = 'current' and deleted_at is null", [$doc->id]);
+                $n = (int) DB::selectOne('select coalesce(max(version_number), 0) + 1 as n from document_versions where document_id = ?', [$doc->id])->n;
+                $v = DB::selectOne(
+                    "insert into document_versions (company_id, document_id, version_number, version_label, file_id, content_html, status, approved_by, approved_at, effective_on, requires_ack)
+                     values (?, ?, ?, ?, ?, ?, 'current', ?, coalesce(?::timestamptz, now()), (now() at time zone 'America/Lima')::date, true) returning id",
+                    [$p->company_id, $doc->id, $n, 'Versión '.$p->version_number, $p->file_id, $p->content_html, $p->approved_by, $p->approved_at]
+                );
+                DB::update("update documents set current_version_id = ?, status = 'active' where id = ?", [$v->id, $doc->id]);
+                DB::update('update sst_policies set document_version_id = ? where id = ?', [$v->id, $p->id]);
+                [$where, $bind] = self::scope('company', null, null, null);
+                $workers = array_column(DB::select("select w.id from workers w where {$where}", $bind), 'id');
 
-            return self::askWorkers($v->id, $workers, 'Política SST pendiente de cargo', "Lee y firma el cargo de la política de seguridad y salud en el trabajo: «{$p->title}».");
-        } catch (\Throwable) {
+                return self::askWorkers($v->id, $workers, 'Política SST pendiente de cargo', "Lee y firma el cargo de la política de seguridad y salud en el trabajo: «{$p->title}».");
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
             return 0;
         }
     }
@@ -132,14 +145,14 @@ final class AckCampaigns
                    from document_versions v join documents d on d.id = v.document_id
                    join notifications n on n.subject_id = v.id and n.event_code = 'doc.ack_requested' and n.deleted_at is null and n.recipient_worker_id is not null
                    left join document_acknowledgements a on a.document_version_id = v.id and a.worker_id = n.recipient_worker_id
-                  where v.status = 'current' and v.deleted_at is null
+                  where v.company_id = ? and v.status = 'current' and v.deleted_at is null
                   group by v.id, d.code, d.title
                  having min(n.created_at) < now() - make_interval(days => ?::int) and count(distinct a.worker_id) * 100 < ? * count(distinct n.recipient_worker_id)",
-                [$check, $min]
+                [$company, $check, $min]
             );
             foreach ($low as $l) {
                 $pct = (int) round($l->received * 100 / max(1, $l->expected));
-                $n += Notify::users(self::team($db, ['sst_manager']), 'doc.ack_campaign_low', 'DOC', $l->id, 'Campaña de cargos con avance bajo',
+                $n += Notify::users(self::team($db, ['sst_manager'], $company), 'doc.ack_campaign_low', 'DOC', $l->id, 'Campaña de cargos con avance bajo',
                     "{$l->code} · {$l->title}: van {$l->received} de {$l->expected} cargos ({$pct} %).", '/m/doc', 'normal', 'doc.ack_campaign_low:'.$l->id, $company);
             }
         }
@@ -158,13 +171,13 @@ final class AckCampaigns
             $late = $db->selectOne(
                 "select v.id, count(w.id) as n from risst_versions v
                    join workers w on w.status = 'active' and w.deleted_at is null and coalesce(w.hire_on, w.created_at::date) <= current_date - ?::int
-                  where v.status = 'effective' and v.deleted_at is null
+                  where v.company_id = ? and w.company_id = v.company_id and v.status = 'effective' and v.deleted_at is null
                     and not exists (select 1 from risst_deliveries d where d.worker_id = w.id and d.risst_version_id = v.id and d.status = 'delivered' and d.deleted_at is null)
                   group by v.id",
-                [$grace]
+                [$grace, $company]
             );
             if ($late && (int) $late->n > 0) {
-                $n += Notify::users(self::team($db, ['sst_manager', 'hr']), 'ris.grace_exceeded', 'RIS', $late->id, 'Trabajadores sin cargo del RISST',
+                $n += Notify::users(self::team($db, ['sst_manager', 'hr'], $company), 'ris.grace_exceeded', 'RIS', $late->id, 'Trabajadores sin cargo del RISST',
                     "{$late->n} trabajador(es) pasaron {$grace} días desde su ingreso sin el cargo del RISST vigente.", '/m/ris?t=risst_deliveries', 'normal',
                     'ris.grace_exceeded:'.$late->id.':'.$late->n, $company);
             }
@@ -196,7 +209,7 @@ final class AckCampaigns
         if ($workers === []) {
             return 0;
         }
-        $company = app(\App\Core\Tenancy\CompanyContext::class)->companyId;
+        $company = app(CompanyContext::class)->companyId;
         $n = 0;
         foreach (DB::select(
             "select w.id, coalesce(w.user_id, (select m.user_id from memberships m where m.worker_id = w.id and m.status = 'active' and m.deleted_at is null limit 1)) as user_id
@@ -217,6 +230,7 @@ final class AckCampaigns
     private static function scope(?string $type, ?string $site, ?string $area, ?string $position): array
     {
         $where = "w.deleted_at is null and w.status in ('active', 'on_leave')";
+
         return match ($type) {
             'site' => [$where.' and w.current_site_id = ?', [$site]],
             'area' => [$where.' and w.current_area_id = ?', [$area]],
@@ -225,11 +239,13 @@ final class AckCampaigns
         };
     }
 
-    private static function team(ConnectionInterface $db, array $roles): array
+    /** memberships ya tiene RLS (FORCE) por empresa; el filtro explícito por $company es defensa adicional. */
+    private static function team(ConnectionInterface $db, array $roles, string $company): array
     {
         return array_column($db->select(
-            "select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[])",
-            ['{'.implode(',', $roles).'}']
+            "select distinct m.user_id from memberships m join roles r on r.id = m.role_id
+              where m.company_id = ? and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[])",
+            [$company, '{'.implode(',', $roles).'}']
         ), 'user_id');
     }
 }

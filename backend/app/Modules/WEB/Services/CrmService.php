@@ -194,7 +194,7 @@ class CrmService
             $ext = is_scalar($ext) ? (string) $ext : null;
             $msg = $r->json('message');
 
-            return $r->successful() ? [true, $r->status(), $ext, null] : [false, $r->status(), $ext, 'El CRM respondió '.$r->status().': '.mb_substr(is_string($msg) ? $msg : $r->body(), 0, 300)];
+            return $r->successful() ? [true, $r->status(), $ext, null] : [false, $r->status(), $ext, 'El CRM respondió '.$r->status().': '.(is_string($msg) ? mb_substr($msg, 0, 300) : 'sin detalle')];
         } catch (\Throwable $e) {
             return [false, null, null, 'No se pudo conectar: '.mb_substr($e->getMessage(), 0, 300)];
         }
@@ -203,11 +203,17 @@ class CrmService
     /** Procesa la cola: pendientes y fallidos cuyo próximo intento ya tocó (con tope de intentos). */
     public function processDue(int $limit = 50): int
     {
+        // Los eventos se reservan al tomarlos (próximo intento corrido 15 minutos, con «skip locked»): si dos procesos o dos
+        // corridas del programador se solapan, cada evento lo envía uno solo. El resultado del envío fija el estado y el
+        // próximo intento real (web_crm_event_result); si el proceso se cae a la mitad, el evento vuelve a la cola sola.
         $events = $this->db()->select(
-            "select e.* from crm_sync_events e join crm_connections c on c.id = e.connection_id and c.status = 'active' and c.deleted_at is null
-              where (e.status = 'pending' or (e.status = 'failed' and e.attempts < ?)) and coalesce(e.next_attempt_at, now()) <= now()
-              order by e.created_at limit ?", [self::maxAttempts(), $limit]
+            "update crm_sync_events set next_attempt_at = now() + interval '15 minutes'
+              where id in (select e.id from crm_sync_events e join crm_connections c on c.id = e.connection_id and c.status = 'active' and c.deleted_at is null
+                            where (e.status = 'pending' or (e.status = 'failed' and e.attempts < ?)) and coalesce(e.next_attempt_at, now()) <= now()
+                            order by e.created_at limit ? for update of e skip locked)
+              returning *", [self::maxAttempts(), $limit]
         );
+        usort($events, fn ($a, $b) => strcmp((string) $a->created_at, (string) $b->created_at));
         $n = 0;
         foreach ($events as $e) {
             $this->sendOne($e);

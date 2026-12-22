@@ -23,7 +23,11 @@ type Prov = {
   testable?: boolean; test_input?: { key: string; label: string; placeholder?: string; hint?: string } | null; test_label?: string | null;
 };
 
-const lastFour = (v: string | null | undefined) => (v ? `Configurada · termina en ${v.replace(/^•+/, "")}` : null);
+const lastFour = (v: string | null | undefined) => {
+  if (!v) return null;
+  const tail = v.replace(/^•+/, "");
+  return tail ? `Configurada · termina en ${tail}` : "Configurada";   // las claves cortas no muestran su final
+};
 
 export default function ProveedoresPage() {
   const me = usePlatformUser();

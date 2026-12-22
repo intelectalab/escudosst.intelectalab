@@ -58,7 +58,11 @@ class TeamSignaturesController extends Controller
         $label = $inv->code ?: 'Investigación';
         $created = 0;
         $skipped = ['signed' => 0, 'pending' => 0, 'external' => 0];
-        DB::transaction(function () use ($members, $inv, $ctx, $uid, $hash, $label, &$created, &$skipped) {
+        DB::transaction(function () use ($inv, $ctx, $uid, $hash, $label, &$created, &$skipped) {
+            // Revisión de seguridad (doble clic en «Solicitar firmas»): la investigación se bloquea y los integrantes con su
+            // firma pendiente se leen dentro de la transacción; el segundo pedido ve las solicitudes del primero y no las duplica.
+            DB::selectOne('select id from investigations where id = ? for update', [$inv->id]);
+            $members = self::members($inv->id);
             $order = (int) DB::selectOne("select coalesce(max(sequence_order), 0) as n from signature_requests where subject_type = 'investigations' and subject_id = ? and deleted_at is null", [$inv->id])->n;
             foreach ($members as $m) {
                 $state = $this->state($m);
@@ -109,9 +113,9 @@ class TeamSignaturesController extends Controller
                     coalesce(s0.id, sg.id) as signature_id, coalesce(s0.signed_at, sg.signed_at) as signed_at, coalesce(s0.method, sg.method) as method,
                     pr.id as pending_request_id
                from investigation_team t left join workers w on w.id = t.worker_id left join users u on u.id = t.user_id
-               left join signatures s0 on s0.id = t.signature_id and ".\App\Modules\FIR\SignatureService::valid('s0')."
+               left join signatures s0 on s0.id = t.signature_id and ".SignatureService::valid('s0')."
                left join lateral (select s.id, s.signed_at, s.method from signatures s
-                                   where s.subject_type = 'investigations' and s.subject_id = t.investigation_id and ".\App\Modules\FIR\SignatureService::valid('s')."
+                                   where s.subject_type = 'investigations' and s.subject_id = t.investigation_id and ".SignatureService::valid('s')."
                                      and ((t.user_id is not null and s.signer_user_id = t.user_id) or (w.user_id is not null and s.signer_user_id = w.user_id)
                                           or (t.worker_id is not null and s.signer_worker_id = t.worker_id))
                                    order by s.signed_at desc limit 1) sg on true

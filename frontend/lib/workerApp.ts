@@ -3,6 +3,7 @@
 
 import { api, API_URL, ApiError } from "./api";
 import { toSafeHtml } from "./richText";
+import { inertBlob } from "./safeUrl";
 import { uuidv7 } from "./offline";
 import { session } from "./session";
 
@@ -97,7 +98,7 @@ export async function openProtectedFile(path: string, headers: Record<string, st
     const data = await res.json().catch(() => ({}));
     throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail);
   }
-  const url = URL.createObjectURL(await res.blob());
+  const url = URL.createObjectURL(inertBlob(await res.blob()));
   if (win) win.location.href = url;
   else window.location.href = url;
 }

@@ -146,6 +146,10 @@ class SitePagesController extends Controller
         }
         $db = DB::connection('platform');
         $db->transaction(function () use ($db, $id, $data, $p, $request) {
+            // Se vuelve a comparar la versión con la fila bloqueada: dos guardados simultáneos con la misma versión no se pisan.
+            if ((int) $db->selectOne('select version from site_pages where id = ? for update', [$id])->version !== (int) $data['version']) {
+                throw new ApiProblem(409, 'conflict', 'Alguien más cambió la página', 'Otra persona guardó cambios mientras editabas. Recarga para ver la última versión.');
+            }
             $this->save($id, $data, $request->user()->id);
             // Si la página ya está publicada y cambia su dirección, la anterior redirige (301) a la nueva.
             if ($p->status === 'published' && $p->slug !== $data['slug']) {

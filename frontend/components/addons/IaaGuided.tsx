@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { useSingleFlight } from "@/lib/useSingleFlight";
 import { bandOf, HIERARCHY, levelClass, type Criteria } from "@/lib/ipc";
 import { CAUSE_LEVEL, iaa, type CausePayload, type GuideResult, type HistoryRow, type IaaControl, type IpercPayload, type IpercSuggestResult, type Suggestion } from "@/lib/iaa";
 import type { RecordField, RecordRow } from "@/lib/records";
@@ -57,6 +58,7 @@ export function IpercSuggest({ positionId, positionLabel, matrixId, task, onAcce
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Suggestion<IpercPayload> | null>(null);
+  const once = useSingleFlight();
 
   async function generate() {
     setBusy(true);
@@ -76,14 +78,16 @@ export function IpercSuggest({ positionId, positionLabel, matrixId, task, onAcce
   }
 
   async function accept(s: Suggestion<IpercPayload>, body: Record<string, unknown> = {}) {
-    try {
-      const r = await iaa.accept(s.id, body);
-      setDone((d) => ({ ...d, [s.id]: `Aceptada · agregada al borrador v${res?.draft?.version_number ?? ""} como fila ${r.data.row_number ?? ""}${r.data.controls ? ` con ${r.data.controls} control(es)` : ""}` }));
-      setEditing(null);
-      onAccepted?.();
-    } catch (e) {
-      setError(errText(e));
-    }
+    await once.run(async () => {
+      try {
+        const r = await iaa.accept(s.id, body);
+        setDone((d) => ({ ...d, [s.id]: `Aceptada · agregada al borrador v${res?.draft?.version_number ?? ""} como fila ${r.data.row_number ?? ""}${r.data.controls ? ` con ${r.data.controls} control(es)` : ""}` }));
+        setEditing(null);
+        onAccepted?.();
+      } catch (e) {
+        setError(errText(e));
+      }
+    });
   }
 
   async function reject(s: Suggestion<IpercPayload>) {
@@ -135,7 +139,7 @@ export function IpercSuggest({ positionId, positionLabel, matrixId, task, onAcce
                     <Chip tone={state.startsWith("Acept") ? "ok" : "na"}>{state}</Chip>
                   ) : (
                     <div className="flex flex-wrap gap-2 pt-1">
-                      <Button size="sm" variant="primary" disabled={!canAccept} onClick={() => accept(s)}>Aceptar</Button>
+                      <Button size="sm" variant="primary" disabled={!canAccept || once.busy} onClick={() => accept(s)}>Aceptar</Button>
                       <Button size="sm" disabled={!canAccept} onClick={() => setEditing(s)}>Editar</Button>
                       <Button size="sm" variant="ghost" onClick={() => reject(s)}>Descartar</Button>
                     </div>

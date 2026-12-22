@@ -4,6 +4,7 @@ namespace App\Modules\DOC;
 
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Http\Middleware\ScanUploads;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -103,9 +104,12 @@ class UploadUrlsController extends Controller
         if ($sha !== '' && ! hash_equals($sha, hash_file('sha256', $local))) {
             throw new ApiProblem(422, 'validation_failed', 'El archivo cambió', 'La huella SHA-256 no coincide con la declarada: vuelve a subirlo.', ['errors' => ['sha256' => ['No coincide.']]]);
         }
-        $request->files->set('file', new UploadedFile($local, $meta['name'], $meta['type'], null, true));
+        $upload = new UploadedFile($local, $meta['name'], $meta['type'], null, true);
+        $request->files->set('file', $upload);
         $request->merge(['module' => $meta['module'], 'entity_type' => $meta['entity_type'] ?? null, 'entity_id' => $meta['entity_id'] ?? null]);
         try {
+            ScanUploads::check($request, 'file', $upload);   // la subida por URL firmada no pasa por el middleware: se revisa aquí
+
             return $files->store($request);
         } finally {
             @unlink($local);

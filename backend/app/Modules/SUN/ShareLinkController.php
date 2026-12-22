@@ -115,7 +115,7 @@ class ShareLinkController extends Controller
         if ($approval) {
             $approvers = array_column(DB::select(
                 "select m.user_id from memberships m join roles r on r.id = m.role_id
-                  where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[]) and m.user_id <> ?",
+                  where m.company_id = nullif(current_setting('app.company_id', true), '')::uuid and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = any(?::text[]) and m.user_id <> ?",
                 ['{'.implode(',', self::APPROVER_ROLES).'}', $me]), 'user_id');
             foreach (array_unique($approvers) as $u) {
                 DB::insert(
@@ -340,7 +340,7 @@ class ShareLinkController extends Controller
         if (in_array($action, ['view', 'download'], true) && $user === null) {
             try {
                 $l = DB::selectOne("select coalesce(recipient_name, 'el inspector') as who from dossier_share_links where id = ?", [$linkId]);
-                $to = array_column(DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'"), 'user_id');
+                $to = array_column(DB::select("select distinct m.user_id from memberships m join roles r on r.id = m.role_id where m.company_id = nullif(current_setting('app.company_id', true), '')::uuid and m.status = 'active' and m.deleted_at is null and coalesce(r.base_role_code, r.code) = 'sst_manager'"), 'user_id');
                 Notify::users($to, 'sun.inspector_access', 'SUN', $linkId, 'El inspector abrió el expediente', "{$l->who} entró hoy al expediente compartido.",
                     '/m/sun?t=dossier_share_links&open='.$linkId, 'normal', 'sun.inspector_access:'.$linkId.':'.now('America/Lima')->format('Ymd'), $company ?? app(CompanyContext::class)->companyId);
             } catch (\Throwable) {

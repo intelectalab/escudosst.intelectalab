@@ -99,7 +99,10 @@ class CompanyAuditController extends Controller
             "select distinct a.module_code as code, m.name from audit_logs a left join modules m on m.code = a.module_code and m.deleted_at is null
               where a.company_id = (select nullif(current_setting('app.company_id', true), '')::uuid) and a.module_code is not null order by 1"
         ) : [];
-        $sensitiveUsers = $sensitive ? DB::select('select distinct u.id, u.full_name from sensitive_access_logs s join users u on u.id = s.user_id order by u.full_name limit 300') : [];
+        $sensitiveUsers = $sensitive ? DB::select(
+            "select distinct u.id, u.full_name from sensitive_access_logs s join users u on u.id = s.user_id
+              where s.company_id = (select nullif(current_setting('app.company_id', true), '')::uuid) order by u.full_name limit 300"
+        ) : [];
 
         return response()->json(['data' => [
             'can' => ['general' => $general, 'sensitive' => $sensitive],
@@ -267,7 +270,8 @@ class CompanyAuditController extends Controller
     /** @return array{0: string, 1: array} from/where de los accesos sensibles con los filtros user_id, result, from, to. */
     private function sensitiveQuery(Request $request): array
     {
-        $where = ['true'];
+        // La RLS (FORCE) ya limita a la empresa activa; el filtro explícito es defensa adicional, igual que en audit_logs.
+        $where = ["s.company_id = (select nullif(current_setting('app.company_id', true), '')::uuid)"];
         $bind = [];
         if (($v = $request->query('user_id')) && Str::isUuid((string) $v)) {
             $where[] = 's.user_id = ?';

@@ -36,7 +36,10 @@ class IaaExtrasController extends Controller
         ], ['file_id.required' => 'Sube el documento PDF.']);
         $kind = $d['kind'] ?? 'sunafil';
         $module = self::KINDS[$kind];
-        $f = DB::selectOne('select id, bucket, object_key, original_name, mime_type, is_medical from files where id = ? and deleted_at is null', [$d['file_id']]);
+        // Revisión de seguridad: el asistente solo lee el PDF que la misma persona acaba de subir para esta lectura (así lo
+        // hace la pantalla). Conocer el id de otro archivo de la empresa (de SUN, CTR, contratos…) no basta para leerlo aquí.
+        $f = DB::selectOne('select id, bucket, object_key, original_name, mime_type, is_medical from files where id = ? and uploaded_by = ? and deleted_at is null',
+            [$d['file_id'], (string) auth()->id()]);
         if (! $f) {
             throw ApiProblem::notFound('El archivo no existe.');
         }
@@ -104,6 +107,8 @@ class IaaExtrasController extends Controller
     /** Aplica la lectura: crea el expediente en cola con los datos (editables por la persona antes de aceptar). */
     public static function applyDossier(object $s, array $payload, array $edit): array
     {
+        // Revisión de seguridad: igual que applyMonitoring y applyContractorDocument, aceptar exige poder crear el expediente.
+        app(RecordsService::class)->authorize(Registry::resource('SUN', 'inspection_dossiers'), 'create');
         $v = array_merge($payload, array_intersect_key($edit, array_flip(['inspection_order_number', 'inspector_name', 'appearance_at', 'period_from', 'period_to', 'title'])));
         $year = (int) date('Y');
         $row = app(RecordsService::class)->create(Registry::resource('SUN', 'inspection_dossiers'), array_filter([
@@ -472,6 +477,8 @@ class IaaExtrasController extends Controller
     /** Al aceptar: una recomendación «sugerida» por trabajador en la bandeja del aula; solo se envía cuando alguien la aprueba allí. */
     public static function applyCourse(object $s, array $payload): array
     {
+        // Revisión de seguridad: aceptar deja recomendaciones en la bandeja del aula; exige poder crearlas.
+        app(RecordsService::class)->authorize(Registry::resource('AUL', 'course_recommendations'), 'create');
         $ctx = app(CompanyContext::class);
         $uid = (string) auth()->id();
         $ids = [];

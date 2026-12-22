@@ -507,9 +507,10 @@ class ChatbotAssistant
         if ($new) {
             $db->update('update chatbot_aliases set uses = uses + 1, updated_at = now() where id = ?', [$a->id]);
         }
-        // 3 personas distintas (no 3 conversaciones de la misma persona).
+        // 3 personas distintas (no 3 conversaciones de la misma persona). El cambio es condicional (where status =
+        // 'suggested'): un alias que el Dueño desactivó mientras tanto no se vuelve a activar.
         if ($a->status === 'suggested' && (int) $db->selectOne('select count(distinct coalesce(voter_hash, conversation_id::text)) as n from chatbot_alias_votes where alias_id = ?', [$a->id])->n >= 3) {
-            $db->update("update chatbot_aliases set status = 'active', updated_at = now() where id = ?", [$a->id]);
+            $db->update("update chatbot_aliases set status = 'active', updated_at = now() where id = ? and status = 'suggested'", [$a->id]);
         }
 
         return $a->id;

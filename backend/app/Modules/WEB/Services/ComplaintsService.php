@@ -381,6 +381,7 @@ class ComplaintsService
             ));
         } catch (\Throwable $e) {
             Log::warning('No se pudo avisar la prórroga del Libro de Reclamaciones', ['code' => $c->complaint_code, 'error' => $e->getMessage()]);
+            $this->mailFailed($c, 'extension', 'No se pudo enviar al consumidor el correo de la prórroga. Comunícasela por otro medio antes de que venza el plazo.');
         }
     }
 
@@ -397,6 +398,23 @@ class ComplaintsService
             ));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar la respuesta del Libro de Reclamaciones', ['code' => $c->complaint_code, 'error' => $e->getMessage()]);
+            $this->mailFailed($c, 'answer', 'No se pudo enviar al consumidor el correo con la respuesta. Hazle llegar la respuesta por otro medio.');
+        }
+    }
+
+    /**
+     * La hoja ya quedó respondida o prorrogada, pero el correo al consumidor falló: queda una nota del sistema en el
+     * historial de la hoja para que el equipo lo vea en el panel (no solo en el log del servidor).
+     */
+    private function mailFailed(object $c, string $what, string $text): void
+    {
+        try {
+            $this->db()->insert(
+                "insert into complaint_events (consumer_complaint_id, event_type, reason, details, actor_type) values (?, 'note', ?, ?::jsonb, 'system')",
+                [$c->id, $text, json_encode(['mail_failed' => $what])]
+            );
+        } catch (\Throwable $e) {
+            report($e);
         }
     }
 

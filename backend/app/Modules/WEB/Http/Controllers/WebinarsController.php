@@ -63,7 +63,7 @@ class WebinarsController extends Controller
         ], self::MESSAGES);
         $d['privacy_consent'] = true;
         $d['marketing_consent'] = (bool) ($d['marketing_consent'] ?? false);
-        $r = $webinars->register($slug, $d, hash('sha256', (string) $request->ip()));
+        $r = $webinars->register($slug, $d, hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')));
         $messages = ['not_found' => 'El webinar no existe.', 'closed' => 'Las inscripciones ya cerraron.', 'full' => 'Ya no quedan cupos para este webinar.'];
         if (isset($messages[$r['result']])) {
             throw new ApiProblem($r['result'] === 'not_found' ? 404 : 409, 'conflict', 'No se pudo inscribir', $messages[$r['result']]);
@@ -113,6 +113,10 @@ class WebinarsController extends Controller
     public function update(Request $request, string $id, AccountsService $accounts, WebinarsService $webinars): Response
     {
         $current = $this->row('webinars', $id, 'El webinar no existe.');
+        // Fuera del borrador los cambios salen al público (y la grabación avisa a los inscritos): los hace el Dueño, como publicar.
+        if ($current->status !== 'draft' && ! PlatformAccess::canManage($request->user(), 'site')) {
+            throw ApiProblem::forbidden('Un webinar publicado lo cambia el Dueño de la plataforma.');
+        }
         $row = $this->validated($request, $current);
         $this->db()->table('webinars')->where('id', $id)->update($row + ['updated_by' => $request->user()->id, 'updated_at' => now()]);
         $accounts->audit($request->user()->id, 'webinar_updated', 'webinars', $id, ['title' => $row['title']]);
@@ -136,7 +140,14 @@ class WebinarsController extends Controller
             }
             $this->assertAllowedText('description', $w->title, (string) $w->description);
         }
-        $this->db()->update('update webinars set status = ?, updated_by = ?, updated_at = now() where id = ?', [$status, $request->user()->id, $id]);
+        // docs/06 §46: draft → published → live → finished; draft / published → cancelled (terminar también desde publicado,
+        // si nadie lo marcó en vivo). El cambio es condicional: si otra acción ya movió el estado, responde 409.
+        $from = ['publish' => ['draft'], 'live' => ['published'], 'finish' => ['published', 'live'], 'cancel' => ['draft', 'published']][$action];
+        $n = $this->db()->update('update webinars set status = ?, updated_by = ?, updated_at = now() where id = ? and status = any(?::text[])',
+            [$status, $request->user()->id, $id, '{'.implode(',', $from).'}']);
+        if ($n === 0) {
+            $this->conflict('Ese cambio no se puede hacer con el webinar en su estado actual. Vuelve a cargar la página.');
+        }
         $accounts->audit($request->user()->id, "webinar_{$action}", 'webinars', $id, ['title' => $w->title]);
         if ($action === 'cancel' && $w->status !== 'cancelled') {
             $webinars->notifyAll($id, 'cancelled');   // webinar cancelado: aviso a los inscritos (M-WEB §10)

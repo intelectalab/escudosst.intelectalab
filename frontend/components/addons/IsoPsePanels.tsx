@@ -147,13 +147,17 @@ export function PseApply({ onDone }: { onDone: () => void }) {
   }
 
   async function uninstall(p: Pack) {
+    if (busy) return;
     if (!window.confirm(`¿Desinstalar «${p.name}»? El contenido que ya usas (plantillas, capacitaciones, permisos) se conserva; solo deja de estar ligado al paquete.`)) return;
+    setBusy(true);
     try {
       await api(`/pse/packs/${p.id}/uninstall`, { method: "POST", withCompany: true });
       setMsg({ text: `${p.name}: desinstalado. Tu contenido se conservó.`, ok: true });
       load();
     } catch (e) {
       setMsg({ text: errText(e), ok: false });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -181,7 +185,7 @@ export function PseApply({ onDone }: { onDone: () => void }) {
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant={installed ? "secondary" : "primary"} onClick={() => openWizard(p)}>{installed ? "Agregar lo que falte" : "Instalar"}</Button>
                 {installed && <Button size="sm" variant="secondary" onClick={() => openUpdates(p)}>Actualizaciones</Button>}
-                {installed && <Button size="sm" variant="danger-ghost" onClick={() => uninstall(p)}>Desinstalar</Button>}
+                {installed && <Button size="sm" variant="danger-ghost" disabled={busy} onClick={() => uninstall(p)}>Desinstalar</Button>}
               </div>
             </div>
           );

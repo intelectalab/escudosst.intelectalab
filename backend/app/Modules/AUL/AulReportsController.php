@@ -106,6 +106,13 @@ class AulReportsController extends Controller
                left join workers w on w.id = e.worker_id left join areas a on a.id = w.current_area_id left join positions p on p.id = w.current_position_id
               where {$where}
               group by c.id, c.code, c.title, 3, 4 order by c.code, 4", $bind);
+        // RN-AUL-02 (revisión de seguridad): el capacitador solo ve los reportes de los cursos donde tiene «ver reportes».
+        if (TrainerAccess::isTrainer()) {
+            $allowed = [];
+            $rows = array_values(array_filter($rows, function ($r) use (&$allowed) {
+                return $allowed[$r->course_id] ??= TrainerAccess::can($r->course_id, 'can_view_reports');
+            }));
+        }
 
         return [$by, array_map(function ($r) {
             $closed = (int) $r->passed + (int) $r->failed;

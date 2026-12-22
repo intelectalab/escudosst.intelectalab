@@ -69,9 +69,10 @@ final class NormChanges
     private function forCompany(ConnectionInterface $db, string $company, object $norm, string $reason, string $stamp): array
     {
         $ids = $db->select(
+            // legal_requirements ya va por RLS de la empresa (withCompany); el company_id explícito es defensa adicional.
             "update legal_requirements set needs_review = true, review_reason = ?, review_flagged_at = now(), reviewed_at = null, reviewed_by = null
-              where legal_norm_id = ? and deleted_at is null and status = 'active' returning id",
-            [mb_substr($reason, 0, 500), $norm->id]
+              where company_id = ? and legal_norm_id = ? and deleted_at is null and status = 'active' returning id",
+            [mb_substr($reason, 0, 500), $company, $norm->id]
         );
         if ($ids === []) {
             return [0, 0];

@@ -97,9 +97,13 @@ class SiteAssetsController extends Controller
 
     public function show(string $id): StreamedResponse
     {
-        // Las autorizaciones y firmas de casos de éxito son privadas: no salen por aquí.
-        $a = DB::connection('platform')->selectOne("select disk, path, mime_type from site_assets where id = ? and kind not in ('story_consent', 'story_signature', 'report')
-              and not exists (select 1 from resource_items r where r.file_id = site_assets.id and r.is_gated and r.deleted_at is null)", [$id]);
+        // Lista blanca de lo público (logo, favicon, logos de casos y la biblioteca de medios). Lo privado (autorizaciones y
+        // firmas de casos y testimonios, reportes, PDF de cotizaciones, constancias de pago) y cualquier tipo nuevo no salen por
+        // aquí. El archivo de un recurso con registro tampoco, aunque el recurso se haya dado de baja, salvo que lo use otro
+        // recurso abierto vigente.
+        $a = DB::connection('platform')->selectOne("select disk, path, mime_type from site_assets where id = ? and kind in ('logo', 'logo_dark', 'favicon', 'story_logo', 'media')
+              and not (exists (select 1 from resource_items r where r.file_id = site_assets.id and r.is_gated)
+                       and not exists (select 1 from resource_items r where r.file_id = site_assets.id and not r.is_gated and r.deleted_at is null))", [$id]);
         if (! $a || ! app(FileStorage::class)->exists($a->disk, $a->path)) {
             throw ApiProblem::notFound('El archivo no existe.');
         }

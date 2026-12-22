@@ -416,7 +416,7 @@ it('solicitud de demo, consulta y cotización del sitio: respuesta al visitante 
 it('reserva de demo: solicitud al visitante y aviso al anfitrión', function () {
     qaMailPlatformTx();
     demoSetup();
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slot = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->assertOk()->json('data.slots.0.starts_at');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot, ['email' => 'ana.qa@visita.test']))->assertCreated();
 
@@ -432,7 +432,7 @@ it('reserva de demo: confirmación, recordatorio, cambio de horario y cancelaci�
     qaMailPlatformTx();
     demoSetup();
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slots = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slots[0]['starts_at'], ['email' => 'ana.qa@visita.test']))->assertCreated();
     $id = $this->getJson('/api/v1/internal/site/demos?from='.$day.'&to='.$day, $h)->assertOk()->json('data.meetings.0.id');

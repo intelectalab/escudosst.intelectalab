@@ -125,7 +125,7 @@ it('si Google no renueva el permiso del calendario avisa por correo una sola vez
 it('la campana avisa demos sin resultado, interesados por anonimizar, reseñas con error y campañas por terminar', function () {
     $db = DB::connection('platform');
     demoSetup();
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slot = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots.0.starts_at');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot, ['email' => 'demo.alertas@visita.test']))->assertCreated();
     $before = alertsBell();

@@ -23,13 +23,16 @@ final class IdlePolicy
         return Cache::remember("idle-policy:{$userId}", 60, function () use ($userId) {
             $general = (int) config('escudo.auth.idle_minutes');
             $medical = (int) config('escudo.auth.idle_minutes_medical');
+            // La empresa y el usuario de la conexión se dejan como estaban al terminar (con conexiones persistentes no
+            // sobreviven a esta consulta).
+            $prevUser = DbContext::userId();
+            $prev = DbContext::companyId();
             DbContext::setUser($userId);
             $rows = DB::select("select distinct m.company_id,
                     bool_or(m.role_code in ('occupational_doctor', 'health_staff')
                         or m.role_code in (select code from roles where base_role_code in ('occupational_doctor', 'health_staff'))) over (partition by m.company_id) as medical
                   from app_my_memberships() m");
             $limits = [];
-            $prev = DbContext::companyId();
             try {
                 foreach ($rows as $r) {
                     DbContext::setCompany($r->company_id, false);
@@ -41,6 +44,7 @@ final class IdlePolicy
                 }
             } finally {
                 DbContext::setCompany($prev, false);
+                DbContext::setUser($prevUser);
             }
             $limits = array_filter($limits ?: [$general], fn ($x) => $x > 0);
 

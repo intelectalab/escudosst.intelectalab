@@ -66,7 +66,10 @@ final class Webhooks
     {
         $db ??= DB::connection();
         try {
-            $hooks = $db->select('select id, company_id from webhooks where is_active and deleted_at is null and ? = any(event_codes)', [$code]);
+            // La RLS (FORCE) ya limita webhooks a la empresa del contexto; el filtro explícito es defensa adicional por si la
+            // conexión no tuviera app.company_id: sin empresa en el contexto no se encola nada.
+            $hooks = $db->select("select id, company_id from webhooks where is_active and deleted_at is null and ? = any(event_codes)
+                                     and company_id = nullif(current_setting('app.company_id', true), '')::uuid", [$code]);
         } catch (\Throwable) {
             return;   // sin módulo o sin permiso: no se interrumpe el registro
         }

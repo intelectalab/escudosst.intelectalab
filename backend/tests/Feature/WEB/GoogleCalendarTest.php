@@ -41,7 +41,7 @@ it('conecta el calendario, crea el Meet al confirmar y borra el evento al cancel
     expect($hostRow->calendar_provider)->toBe('google')->and($hostRow->calendar_secret_ref)->toBe("db://demo-calendar/{$host}");
     expect($db->selectOne('select refresh_token_encrypted from demo_calendar_tokens where host_id = ?', [$host])->refresh_token_encrypted)->not->toContain('refresco-1');
 
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slot = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots.0.starts_at');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot))->assertCreated();
     $list = $this->getJson("/api/v1/internal/site/demos?from={$day}&to={$day}", $h)->assertOk()->json('data');

@@ -115,6 +115,8 @@ final class RecordsService
      */
     public const APPROVAL_STATES = [
         'procedure_versions' => ['approved'], 'investigations' => ['approved'], 'change_requests' => ['approved'], 'measurements' => ['approved'], 'baseline_assessments' => ['approved'], 'risk_maps' => ['approved'], 'sst_objectives' => ['approved'],
+        // M-CTR §3: acreditar al contratista lo decide quien tiene ctr.contractor_accreditations.approve (Jefe SST); quien solo edita no acredita.
+        'contractor_accreditations' => ['accredited'],
     ];
 
     /**
@@ -219,6 +221,12 @@ final class RecordsService
         $deny = fn () => throw ApiProblem::forbidden('Esta revisión la hace la empresa: como contratista no puedes aprobar, acreditar ni habilitar el ingreso.');
         $allowed = ['contractor_documents' => ['pending', 'submitted'], 'contractor_accreditations' => ['draft', 'submitted']][$res['table']] ?? null;
         if ($allowed !== null && $changes('status') && ! in_array($input['status'], $allowed, true)) {
+            $deny();
+        }
+        // M-HOM: el proveedor solo responde su autoevaluación en borrador y la envía (puntajes y «enviada»); validarla
+        // («completed»), aprobarla o volver a calificar después lo hacen SST y gerencia.
+        if ($res['table'] === 'vendor_evaluations' && ($current === null || $current->status !== 'draft'
+            || array_diff(array_keys($input), ['scores', 'status']) !== [] || ($changes('status') && $input['status'] !== 'submitted'))) {
             $deny();
         }
         if ($res['table'] === 'contractor_workers') {
@@ -738,8 +746,10 @@ final class RecordsService
         $q = trim((string) ($query['q'] ?? ''));
         if ($q !== '') {
             $or = [];
+            // RN-ACT-08: la búsqueda libre tampoco mira los campos que el rol no ve (como en filter()), para no deducirlos.
+            $reserved = self::reservedFields($res['table']);
             foreach ($res['fields'] as $f) {
-                if (in_array($f['type'], ['text', 'longtext'], true) && empty($f['encrypted']) && empty($f['nosearch'])) {
+                if (in_array($f['type'], ['text', 'longtext'], true) && empty($f['encrypted']) && empty($f['nosearch']) && ! in_array($f['name'], $reserved, true)) {
                     $or[] = "t.\"{$f['name']}\" ilike ?";
                     $bind[] = '%'.addcslashes($q, '%_\\').'%';
                 }

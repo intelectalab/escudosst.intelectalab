@@ -158,6 +158,9 @@ class VoteLinkController extends Controller
     public function vote(Request $request, string $company, string $token): JsonResponse
     {
         return $this->withVoter($company, $token, function (object $r, object $e) use ($request, $company) {
+            // Revisión de seguridad (voto frente a cierre): la elección se bloquea y se vuelve a leer dentro de la transacción;
+            // un voto que llega mientras se escruta espera al cierre y luego se rechaza, así no queda fuera del conteo.
+            $e = DB::selectOne('select * from elections where id = ? and deleted_at is null for update', [$e->id]);
             if (! $this->open($e)) {
                 return new ApiProblem(409, 'conflict', 'Votación cerrada', 'La votación no está abierta en este momento.');
             }
@@ -176,10 +179,11 @@ class VoteLinkController extends Controller
             }
             $receipt = strtoupper(Str::random(4).'-'.Str::random(4).'-'.Str::random(4));
             DB::update("update election_roll set has_voted = true, voted_on = (now() at time zone 'America/Lima')::date, updated_at = now() where id = ?", [$roll->id]);
-            // Igual que en la app: el voto no lleva worker_id ni el token; su identificador es aleatorio.
+            // Igual que en la app: el voto no lleva worker_id ni el token; su identificador es aleatorio (uuid v4, sin hora) y
+            // su fecha va truncada al día, para que no coincida con la hora en que el padrón marcó al elector (secreto del voto).
             DB::insert(
-                "insert into election_ballots (company_id, election_id, voter_token_hash, candidate_id, is_blank, is_null_vote, channel, ballot_hash)
-                 values (?, ?, decode(?, 'hex'), ?, ?, false, 'web', decode(?, 'hex'))",
+                "insert into election_ballots (id, company_id, election_id, voter_token_hash, candidate_id, is_blank, is_null_vote, channel, ballot_hash, cast_at, created_at)
+                 values (gen_random_uuid(), ?, ?, decode(?, 'hex'), ?, ?, false, 'web', decode(?, 'hex'), date_trunc('day', now()), date_trunc('day', now()))",
                 [$company, $e->id, bin2hex(random_bytes(32)), $candidate, $blank, hash('sha256', $e->id.'|'.$receipt)]
             );
             DB::update('update elections set votes_cast = votes_cast + 1 where id = ?', [$e->id]);

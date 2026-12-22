@@ -2,8 +2,12 @@
 
 namespace App\Modules\REC;
 
+use App\Core\Auth\Permissions;
+use App\Core\Http\ApiProblem;
 use App\Core\Support\Xlsx;
+use App\Core\Tenancy\CompanyContext;
 use App\Modules\COM\CommitteeAnnualReport;
+use App\Modules\FIR\SignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -28,9 +32,9 @@ class RecordReportsController extends FieldReportsController
         $this->can('rvd.management_reviews.read');
         $r = $this->row('management_reviews', $id, 'La revisión no existe o es de otra empresa.');
         $outputs = DB::select(
-            "select o.output_type, o.description, o.due_on, o.status, u.full_name as responsible, a.code as action_code, a.status as action_status
+            'select o.output_type, o.description, o.due_on, o.status, u.full_name as responsible, a.code as action_code, a.status as action_status
                from management_review_outputs o left join users u on u.id = o.responsible_user_id left join corrective_actions a on a.id = o.corrective_action_id
-              where o.review_id = ? and o.deleted_at is null order by o.created_at", [$id]);
+              where o.review_id = ? and o.deleted_at is null order by o.created_at', [$id]);
 
         return response()->json(['data' => [
             'company' => $this->company(),
@@ -51,7 +55,7 @@ class RecordReportsController extends FieldReportsController
                from signatures s left join signature_requests r on r.id = s.signature_request_id left join users ru on ru.id = r.requested_by
               where s.id = ?", [$id]) : null;
         if (! $s) {
-            throw \App\Core\Http\ApiProblem::notFound('La firma no existe o es de otra empresa.');
+            throw ApiProblem::notFound('La firma no existe o es de otra empresa.');
         }
         $res = Registry::data()['resources'][$s->subject_type] ?? null;
         $evidence = $this->json($s->evidence) ?: [];
@@ -64,7 +68,7 @@ class RecordReportsController extends FieldReportsController
                 'requested_by' => $s->requested_by, 'document_hash' => $s->document_hex, 'evidence_hash' => $s->evidence_hex, 'hash_scope' => $evidence['hash_scope'] ?? null,
                 'ip' => $s->ip, 'user_agent' => $s->user_agent, 'otp_channel' => $s->otp_channel, 'geo' => $s->geo_lat ? [$s->geo_lat, $s->geo_lng] : null,
                 'subject' => ['table' => $s->subject_type, 'id' => $s->subject_id, 'title' => $res['title'] ?? $s->subject_type, 'module' => $res['module'] ?? $s->subject_module],
-                'image' => $this->stroke($s->id), 'void' => \App\Modules\FIR\SignatureService::voidOf($s->id)],
+                'image' => $this->stroke($s->id), 'void' => SignatureService::voidOf($s->id)],
         ]]);
     }
 
@@ -169,7 +173,7 @@ class RecordReportsController extends FieldReportsController
         $c = $this->row('committees', $id, 'El comité no existe o es de otra empresa.');
         $year = $request->filled('year') ? (int) $request->query('year') : (int) now('America/Lima')->format('Y');
         if ($year < 2000 || $year > 2100) {
-            throw new \App\Core\Http\ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Indica un año válido.', ['errors' => ['year' => ['Indica un año válido.']]]);
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Indica un año válido.', ['errors' => ['year' => ['Indica un año válido.']]]);
         }
 
         return [$c, $year];
@@ -178,18 +182,25 @@ class RecordReportsController extends FieldReportsController
     public function ppeWorker(string $id): JsonResponse
     {
         $this->can('epp.ppe_deliveries.read');
+        // Ley 29733: el trabajador solo ve su propia constancia de EPP (como en el motor de registros, SELF_ONLY_MODULES).
+        // El alcance por sede o área lo revisa ScopeRoutes con la ruta.
+        $ctx = app(CompanyContext::class);
+        if ($ctx->roleCode === 'worker'
+            && (string) DB::selectOne('select worker_id from memberships where id = ?', [$ctx->membershipId])?->worker_id !== $id) {
+            throw ApiProblem::notFound('El trabajador no existe o es de otra empresa.');
+        }
         $w = Str::isUuid($id) ? DB::selectOne(
             "select w.full_name, '****' || w.document_last4 as document, ps.name as position, a.name as area, s.name as site
                from workers w left join positions ps on ps.id = w.current_position_id left join areas a on a.id = w.current_area_id left join sites s on s.id = w.current_site_id
               where w.id = ? and w.deleted_at is null", [$id]) : null;
         if (! $w) {
-            throw \App\Core\Http\ApiProblem::notFound('El trabajador no existe o es de otra empresa.');
+            throw ApiProblem::notFound('El trabajador no existe o es de otra empresa.');
         }
         $rows = DB::select(
-            "select d.id, i.code, i.name as item, i.technical_standard, d.quantity, d.size, d.delivered_at, d.delivery_reason, d.expires_on, d.returned_at, d.return_condition, d.status,
+            'select d.id, i.code, i.name as item, i.technical_standard, d.quantity, d.size, d.delivered_at, d.delivery_reason, d.expires_on, d.returned_at, d.return_condition, d.status,
                     u.full_name as delivered_by
                from ppe_deliveries d join ppe_items i on i.id = d.ppe_item_id left join users u on u.id = d.delivered_by
-              where d.worker_id = ? and d.deleted_at is null order by d.delivered_at", [$id]);
+              where d.worker_id = ? and d.deleted_at is null order by d.delivered_at', [$id]);
         foreach ($rows as $r) {
             $r->signatures = $this->signatures('ppe_deliveries', $r->id);
             unset($r->id);
@@ -203,12 +214,12 @@ class RecordReportsController extends FieldReportsController
         $this->can('doc.documents.read');
         $d = $this->row('documents', $id, 'El documento no existe o es de otra empresa.');
         $versions = DB::select(
-            "select v.id, v.version_number, v.version_label, v.change_summary, v.status, v.submitted_at, su.full_name as submitted_by, ru.full_name as reviewed_by,
+            'select v.id, v.version_number, v.version_label, v.change_summary, v.status, v.submitted_at, su.full_name as submitted_by, ru.full_name as reviewed_by,
                     v.review_comments, v.approved_at, au.full_name as approved_by, v.effective_on, v.effective_until, v.obsoleted_at
                from document_versions v left join users su on su.id = v.submitted_by left join users ru on ru.id = v.reviewed_by left join users au on au.id = v.approved_by
-              where v.document_id = ? and v.deleted_at is null order by v.version_number", [$id]);
+              where v.document_id = ? and v.deleted_at is null order by v.version_number', [$id]);
         $acks = [];
-        if ($d->current_version_id && in_array('doc.document_acknowledgements.read', \App\Core\Auth\Permissions::effective(), true)) {
+        if ($d->current_version_id && in_array('doc.document_acknowledgements.read', Permissions::effective(), true)) {
             $acks = DB::select(
                 "select coalesce(w.full_name, u.full_name) as person, '****' || w.document_last4 as document, ps.name as position, k.method, k.acknowledged_at
                    from document_acknowledgements k left join workers w on w.id = k.worker_id left join users u on u.id = k.user_id

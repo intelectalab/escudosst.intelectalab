@@ -24,7 +24,7 @@ afterEach(function () {
 it('ofrece horarios libres y un mismo horario no se reserva dos veces', function () {
     $this->getJson('/api/v1/public/demo/slots')->assertOk()->assertJsonPath('data.result', 'disabled');
     demoSetup();
-    $from = now('America/Lima')->addDays(3)->toDateString();
+    $from = demoDay();
     $slots = $this->getJson("/api/v1/public/demo/slots?from={$from}&to={$from}")->assertOk()->json('data');
     expect($slots['duration_minutes'])->toBe(30)->and($slots['slots'])->toHaveCount(4);   // 9:00, 9:45, 10:30, 11:15
 
@@ -42,7 +42,7 @@ it('ofrece horarios libres y un mismo horario no se reserva dos veces', function
 
 it('el visitante gestiona su cita con el enlace; uno falso responde igual que uno vencido', function () {
     demoSetup();
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slots = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots');
     $token = $this->postJson('/api/v1/public/demo/book', bookingForm($slots[0]['starts_at']))->json('data.manage_token');
 
@@ -63,7 +63,7 @@ it('el visitante gestiona su cita con el enlace; uno falso responde igual que un
 it('el equipo confirma con enlace, los recordatorios salen una vez y Soporte solo ve lo suyo', function () {
     demoSetup();
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slot = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots.0.starts_at');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slot))->assertCreated();
     $id = $this->getJson('/api/v1/internal/site/demos?from='.$day.'&to='.$day, $h)->assertOk()->json('data.meetings.0.id');
@@ -97,7 +97,7 @@ it('el equipo confirma con enlace, los recordatorios salen una vez y Soporte sol
 it('al arrastrar una demo en la agenda no se pone encima de otra del mismo anfitrión', function () {
     demoSetup();
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $slots = $this->getJson("/api/v1/public/demo/slots?from={$day}&to={$day}")->json('data.slots');
     $this->postJson('/api/v1/public/demo/book', bookingForm($slots[0]['starts_at'], ['email' => 'uno@visita.test']))->assertCreated();
     $this->postJson('/api/v1/public/demo/book', bookingForm($slots[2]['starts_at'], ['email' => 'dos@visita.test']))->assertCreated();

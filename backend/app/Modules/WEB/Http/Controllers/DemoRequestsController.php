@@ -10,6 +10,7 @@ use App\Modules\WEB\Services\AssignmentNotice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -65,6 +66,21 @@ class DemoRequestsController extends Controller
 
     public function convert(Request $request, string $id): JsonResponse
     {
+        // Una conversión a la vez por solicitud: un doble clic no crea dos cuentas de prueba ni dos invitaciones.
+        // La solicitud se vuelve a leer ya con el candado puesto.
+        $lock = Cache::lock('demo_request_convert:'.$id, 120);
+        if (! $lock->get()) {
+            throw new ApiProblem(409, 'conflict', 'En curso', 'Esta solicitud ya se está convirtiendo. Espera un momento y vuelve a cargar.');
+        }
+        try {
+            return $this->convertLocked($request, $id);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function convertLocked(Request $request, string $id): JsonResponse
+    {
         $db = DB::connection('platform');
         $r = $db->selectOne('select * from demo_requests where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('La solicitud no existe.');
         if ($r->converted_account_id) {
@@ -86,11 +102,13 @@ class DemoRequestsController extends Controller
             'billing_email' => $d['admin_email'], 'notes' => 'Creada desde la solicitud del sitio del '.date('d/m/Y', strtotime((string) $r->created_at)).'.',
             'admin_name' => $d['admin_name'], 'admin_email' => $d['admin_email'],
         ], $request->user()->id);
-        $db->update("update demo_requests set status = 'converted', converted_account_id = ?, contacted_at = coalesce(contacted_at, now()), updated_by = ? where id = ?",
-            [$created['account_id'], $request->user()->id, $id]);
-        $db->update("update marketing_leads set status = 'converted', account_id = ?, updated_by = ? where email = lower(?) and deleted_at is null",
-            [$created['account_id'], $request->user()->id, $r->email]);
-        $this->accounts->audit($request->user()->id, 'demo_request_converted', 'demo_requests', $id, ['account_id' => $created['account_id'], 'company_id' => $created['company_id']]);
+        $db->transaction(function () use ($db, $request, $id, $r, $created) {
+            $db->update("update demo_requests set status = 'converted', converted_account_id = ?, contacted_at = coalesce(contacted_at, now()), updated_by = ? where id = ?",
+                [$created['account_id'], $request->user()->id, $id]);
+            $db->update("update marketing_leads set status = 'converted', account_id = ?, updated_by = ? where email = lower(?) and deleted_at is null",
+                [$created['account_id'], $request->user()->id, $r->email]);
+            $this->accounts->audit($request->user()->id, 'demo_request_converted', 'demo_requests', $id, ['account_id' => $created['account_id'], 'company_id' => $created['company_id']]);
+        });
 
         return response()->json(['data' => ['account_id' => $created['account_id'], 'company_id' => $created['company_id'], 'invitation' => $created['invitation']]], 201);
     }

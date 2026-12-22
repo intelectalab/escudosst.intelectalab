@@ -182,7 +182,9 @@ class NormCatalogController extends Controller
             $this->fail('items', 'Agrega hasta 200 requisitos a la vez.');
         }
         $responsible = (string) $request->input('responsible_user_id');
-        if (! Str::isUuid($responsible) || ! DB::selectOne("select 1 as ok from memberships where user_id = ? and status = 'active' and deleted_at is null", [$responsible])) {
+        // memberships ya va por RLS de la empresa; el company_id explícito es defensa adicional (revisión de seguridad).
+        if (! Str::isUuid($responsible) || ! DB::selectOne("select 1 as ok from memberships where company_id = nullif(current_setting('app.company_id', true), '')::uuid
+                                                              and user_id = ? and status = 'active' and deleted_at is null", [$responsible])) {
             $this->fail('responsible_user_id', 'Elige al responsable de los requisitos (RN-MRL-03).');
         }
         $months = (int) LegalParams::number('legal_evaluation_months', 12);

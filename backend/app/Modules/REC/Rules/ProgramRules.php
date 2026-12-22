@@ -437,12 +437,18 @@ class ProgramRules extends RecordRules
         if ($op === 'create') {
             $this->conflict('Los certificados se emiten desde la capacitación con «Emitir certificados».');
         }
-        if (($values['status'] ?? null) === 'validated' && $current?->status === 'pending_validation') {
+        // RN-CAP-11: validar exige el permiso de aprobar desde cualquier estado (no solo desde «pendiente de validación»).
+        if (($values['status'] ?? null) === 'validated' && $current?->status !== 'validated') {
             if (! in_array('cap.training_certificates.approve', Permissions::effective(), true)) {
                 $this->fail('status', 'Solo el Jefe SST valida certificados.');
             }
             $extra['validated_by'] = ['?', [(string) auth()->id()]];
             $extra['validated_at'] = ['now()', []];
+        }
+        // RN-CAP-09: anular tiene su propio permiso (cap.training_certificates.revoke), no basta con poder editar.
+        if (($values['status'] ?? null) === 'voided' && $current?->status !== 'voided'
+            && ! in_array('cap.training_certificates.revoke', Permissions::effective(), true)) {
+            $this->fail('status', 'Tu rol no anula certificados.');
         }
         if (($values['status'] ?? null) === 'voided') {
             if (! $this->value($values, $current, 'void_reason')) {

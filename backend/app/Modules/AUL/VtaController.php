@@ -127,9 +127,13 @@ class VtaController extends Controller
             VtaSales::assertNoActiveEnrollment($order->external_learner_id, $it->course_id, 'El comprador');
         }
         $result = DB::transaction(function () use ($order, $note, $p) {
-            DB::update("update orders set status = 'paid', paid_at = ?::date + (now()::time), notes = concat_ws(' ', notes, ?::text), manual_payment_method = ?, manual_payment_reference = ?,
-                               manual_payment_evidence_file_id = ?, updated_by = ? where id = ?",
-                [$p['paid_on'] ?? date('Y-m-d'), $note, $p['method'], $p['reference'] ?? null, $p['evidence_file_id'], (string) auth()->id(), $order->id]);
+            // Revisión de seguridad (doble pago): el update solo pasa si el pedido sigue pendiente; el segundo de dos pagos
+            // simultáneos no cambia ninguna fila, recibe 409 y no vuelve a entregar matrículas, cupos ni uso del cupón.
+            if (DB::update("update orders set status = 'paid', paid_at = ?::date + (now()::time), notes = concat_ws(' ', notes, ?::text), manual_payment_method = ?, manual_payment_reference = ?,
+                               manual_payment_evidence_file_id = ?, updated_by = ? where id = ? and status = 'pending_payment'",
+                [$p['paid_on'] ?? date('Y-m-d'), $note, $p['method'], $p['reference'] ?? null, $p['evidence_file_id'], (string) auth()->id(), $order->id]) === 0) {
+                throw new ApiProblem(409, 'conflict', 'Pedido cerrado', 'El pedido ya no está pendiente de pago.');
+            }
 
             // RN-VTA-11 y 13: uso del cupón, matrícula o cupos.
             return VtaSales::deliver($order, (string) auth()->id());

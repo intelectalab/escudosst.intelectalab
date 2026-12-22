@@ -4,6 +4,7 @@ namespace App\Core\Http\Middleware;
 
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
+use App\Modules\EMO\MedicalCipher;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *  - misma clave mientras la primera sigue en curso: 409 conflict (se puede reintentar en unos segundos).
  * Sin la cabecera la petición sigue como siempre (la clave es opcional salvo donde el módulo la exige).
  * El alcance es la sesión (token) o, sin sesión, la IP en hash: nadie puede leer la respuesta de otra persona con su clave.
+ * En las rutas de datos de salud (middleware no.store: EMO, VMD, DES, VUL) la respuesta guardada va cifrada con la llave
+ * médica: los datos clínicos no quedan en claro en la base de la plataforma.
+ * Una clave «en curso» por más de 10 minutos (el proceso murió sin terminar) se da por abandonada y se puede reintentar.
  * Las rutas que ya resuelven su propia idempotencia (API pública /api/public y su ruta anterior ext/, por cliente de la API;
  * sincronización offline; reserva de demo) no pasan por aquí.
  */
@@ -48,7 +52,8 @@ class Idempotency
         $body = hash('sha256', $request->getContent().'|'.json_encode(array_map(fn ($f) => is_array($f) ? count($f) : [$f->getClientOriginalName(), $f->getSize(), hash_file('sha256', $f->getRealPath())], $request->allFiles())));
         $hours = max(1, (int) LegalParams::number('idempotency_key_hours', 24));
 
-        $db->delete('delete from idempotency_keys where scope_hash = ? and expires_at < now()', [$scope]);
+        $db->delete("delete from idempotency_keys where scope_hash = ? and (expires_at < now() or (response_status is null and created_at < now() - interval '10 minutes'))", [$scope]);
+        $medical = in_array('no.store', $request->route()?->gatherMiddleware() ?? [], true);
         $inserted = $db->affectingStatement(
             'insert into idempotency_keys (scope_hash, idempotency_key, company_id, method, route, request_hash, expires_at)
              values (?, ?, ?, ?, ?, ?, now() + make_interval(hours => ?)) on conflict (scope_hash) do nothing',
@@ -60,7 +65,7 @@ class Idempotency
                 return (new ApiProblem(409, 'conflict', 'Clave repetida', 'Esa Idempotency-Key ya se usó con otros datos. Usa una clave nueva para otra petición.'))->toResponse();
             }
             if ($prev && $prev->response_status !== null) {
-                return response((string) $prev->response_body, (int) $prev->response_status, array_filter([
+                return response((string) ($medical ? MedicalCipher::decrypt($prev->response_body) : $prev->response_body), (int) $prev->response_status, array_filter([
                     'Content-Type' => $prev->response_content_type ?: 'application/json',
                     'Idempotent-Replay' => 'true',
                 ]));
@@ -82,7 +87,7 @@ class Idempotency
         if ($status >= 200 && $status < 300 && is_string($content) && strlen($content) <= 1_000_000) {
             $db->update(
                 'update idempotency_keys set response_status = ?, response_body = ?, response_content_type = ?, user_id = ?, completed_at = now() where scope_hash = ?',
-                [$status, $content, mb_substr((string) $response->headers->get('Content-Type'), 0, 120), $request->user()?->getAuthIdentifier(), $scope]
+                [$status, $medical ? MedicalCipher::encrypt($content) : $content, mb_substr((string) $response->headers->get('Content-Type'), 0, 120), $request->user()?->getAuthIdentifier(), $scope]
             );
         } else {
             // Un error (o una descarga) no se guarda: la misma clave puede reintentarse.

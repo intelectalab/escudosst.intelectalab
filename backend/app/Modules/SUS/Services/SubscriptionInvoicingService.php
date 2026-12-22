@@ -171,6 +171,8 @@ class SubscriptionInvoicingService
             $series = $row->series ?: ($row->document_type === 'receipt' ? $issuer['series_receipt'] : $issuer['series_invoice']);
             $number = $row->number;
             if (! $number) {
+                // Un correlativo por serie a la vez: dos emisiones simultáneas no toman el mismo número (SUNAT lo rechaza).
+                $this->db()->select('select pg_advisory_xact_lock(hashtext(?))', ['invoices_number:'.$series]);
                 $max = (int) ($this->db()->selectOne('select coalesce(max(number), 0) as n from invoices where series = ?', [$series])->n ?? 0);
                 $number = $max + 1;
             }

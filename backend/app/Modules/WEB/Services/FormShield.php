@@ -83,6 +83,30 @@ final class FormShield
         }
     }
 
+    /** Correos automáticos del sitio a una misma dirección por día (todos los formularios juntos). */
+    private const VISITOR_MAILS_PER_DAY = 5;
+
+    /**
+     * ¿Se envía la respuesta automática a la dirección que escribió el visitante? El sitio no verifica esa dirección:
+     * sin este tope, alguien podría usar los formularios para llenar de correos el buzón de otra persona desde nuestro
+     * dominio. La solicitud igual queda guardada; solo se deja de enviar el correo.
+     */
+    public static function visitorMail(?string $email): bool
+    {
+        $email = mb_strtolower(trim((string) $email));
+        if ($email === '') {
+            return false;
+        }
+        $key = 'shield:visitor:'.sha1($email).':'.now()->format('Ymd');
+        Cache::add($key, 0, now()->addDays(2));
+        $n = (int) Cache::increment($key);
+        if ($n === self::VISITOR_MAILS_PER_DAY + 1) {
+            Log::warning('Tope diario de correos automáticos a una misma dirección', ['email_hash' => substr(sha1($email), 0, 12)]);
+        }
+
+        return $n <= self::VISITOR_MAILS_PER_DAY;
+    }
+
     /** ¿Se avisa al equipo de esta solicitud? Evita que un robot o un envío repetido llene el correo. */
     public static function teamAlert(string $form, ?string $email): bool
     {

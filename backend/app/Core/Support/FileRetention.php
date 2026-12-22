@@ -67,8 +67,9 @@ final class FileRetention
         }
         $years = json_encode(array_map(fn ($k, $p) => ['key' => $k, 'years' => $p['years']], array_keys($params), $params));
 
-        // Archivo → plazo que le corresponde y fecha hasta la que se conserva (la mayor si el archivo está en varias versiones).
-        $source = "select v.file_id, max(p.key) as key,
+        // Archivo → plazos que le corresponden y fecha hasta la que se conserva (la mayor si el archivo está en varias versiones).
+        // Se borra solo si TODOS sus plazos están confirmados (no solo el de mayor nombre).
+        $source = "select v.file_id, string_agg(distinct p.key, ',') as keys,
                           max((coalesce(v.obsoleted_at::date, v.effective_until, current_date) + make_interval(years => p.years))::date) as until
                      from document_versions v
                      join documents d on d.id = v.document_id
@@ -85,12 +86,12 @@ final class FileRetention
         }
 
         $due = $db->select(
-            "select f.id, f.bucket, f.object_key, s.key from files f join ({$source}) s on s.file_id = f.id
+            "select f.id, f.bucket, f.object_key, s.keys from files f join ({$source}) s on s.file_id = f.id
               where f.retention_until < current_date and f.status <> 'deleted' and not f.is_medical",
             [$years]);
         $ok = [];
         foreach ($due as $f) {
-            if (! ($params[$f->key]['confirmed'] ?? false)) {
+            if (array_filter(explode(',', (string) $f->keys), fn ($k) => ! ($params[$k]['confirmed'] ?? false)) !== []) {
                 $out['waiting_confirmation']++;
 
                 continue;

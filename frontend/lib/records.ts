@@ -57,8 +57,10 @@ export const records = {
   },
   get: (code: string, table: string, id: string) => api<{ data: RecordRow }>(`${base(code, table)}/${id}`, { withCompany: true }),
   // Sin señal y con el complemento OFF, los registros de campo quedan en la cola del dispositivo (lib/offline.ts).
-  create: (code: string, table: string, body: Record<string, unknown>) =>
-    createOrQueue(table, () => api<{ data: RecordRow }>(base(code, table), { method: "POST", body, withCompany: true }), body),
+  // Con idempotencyKey (docs/08 §8), reintentar el mismo alta devuelve el registro ya creado en vez de duplicarlo.
+  create: (code: string, table: string, body: Record<string, unknown>, idempotencyKey?: string) =>
+    createOrQueue(table, () => api<{ data: RecordRow }>(base(code, table), { method: "POST", body, withCompany: true,
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}) }), body),
   // Con la versión del registro (baseVersion), una edición de campo sin señal queda en la cola (PETAR en campo, docs/16 §2).
   update: (code: string, table: string, id: string, body: Record<string, unknown>, baseVersion?: number | null) =>
     updateOrQueue(table, id, () => api<{ data: RecordRow }>(`${base(code, table)}/${id}`, { method: "PATCH", body, withCompany: true }), body, baseVersion),

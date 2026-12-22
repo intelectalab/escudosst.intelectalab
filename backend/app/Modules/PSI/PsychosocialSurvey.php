@@ -2,6 +2,7 @@
 
 namespace App\Modules\PSI;
 
+use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use Illuminate\Support\Facades\DB;
 
@@ -89,7 +90,7 @@ final class PsychosocialSurvey
             foreach ($d['items'] as $it) {
                 $v = $input[$it['id']] ?? null;
                 if (! is_numeric($v) || (int) $v < 0 || (int) $v > 4) {
-                    throw new \App\Core\Http\ApiProblem(422, 'validation_failed', 'Faltan respuestas', 'Responde todas las preguntas antes de enviar.',
+                    throw new ApiProblem(422, 'validation_failed', 'Faltan respuestas', 'Responde todas las preguntas antes de enviar.',
                         ['errors' => ['answers' => ['Responde todas las preguntas.']]]);
                 }
                 $out[$it['id']] = (int) $v;
@@ -104,7 +105,7 @@ final class PsychosocialSurvey
     {
         $token = self::respondentHash($survey->id, $worker->id);
         if (DB::selectOne("select 1 as ok from psychosocial_responses where survey_id = ? and respondent_token_hash = decode(?, 'hex')", [$survey->id, $token])) {
-            throw new \App\Core\Http\ApiProblem(409, 'conflict', 'Ya respondiste', 'Ya registramos tu respuesta a esta encuesta. Gracias por participar.');
+            throw new ApiProblem(409, 'conflict', 'Ya respondiste', 'Ya registramos tu respuesta a esta encuesta. Gracias por participar.');
         }
         DB::insert("insert into psychosocial_responses (company_id, survey_id, respondent_token_hash, site_id, area_id, answers) values (?, ?, decode(?, 'hex'), ?, ?, ?::jsonb)",
             [$survey->company_id, $survey->id, $token, $worker->current_site_id, $worker->current_area_id, json_encode($answers)]);
@@ -153,6 +154,13 @@ final class PsychosocialSurvey
                 continue;
             }
             $areas[] = ['area_id' => $key === 'none' ? null : $key, 'area' => $subset[0]->area ?? 'Sin área', 'responses' => count($subset), 'dimensions' => $score($subset)];
+        }
+        // RN-PSI-02 (supresión complementaria): si lo oculto suma menos del mínimo, restando las áreas visibles del total se
+        // despejaría ese grupo. Se ocultan también las áreas visibles más pequeñas hasta que lo oculto llegue al mínimo.
+        while ($hidden > 0 && $hidden < $min && $areas) {
+            $smallest = array_keys(array_column($areas, 'responses'), min(array_column($areas, 'responses')))[0];
+            $hidden += $areas[$smallest]['responses'];
+            array_splice($areas, $smallest, 1);
         }
 
         return [

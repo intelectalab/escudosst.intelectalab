@@ -69,8 +69,23 @@ final class IpercWorkflow
         ];
     }
 
-    /** Nueva versión en borrador copiando la vigente; la vigente sigue válida hasta aprobar la nueva. */
+    /**
+     * Nueva versión en borrador copiando la vigente; la vigente sigue válida hasta aprobar la nueva.
+     * Revisión de seguridad (dos clics a la vez): todo va en una transacción con la matriz bloqueada; la segunda petición
+     * ve el borrador de la primera y recibe 409, y si falla la copia no queda una versión a medias.
+     */
     public function newVersion(string $matrixId, ?string $reason): array
+    {
+        return DB::transaction(function () use ($matrixId, $reason) {
+            if (Str::isUuid($matrixId)) {
+                DB::selectOne('select id from iperc_matrices where id = ? for update', [$matrixId]);
+            }
+
+            return $this->newVersionLocked($matrixId, $reason);
+        });
+    }
+
+    private function newVersionLocked(string $matrixId, ?string $reason): array
     {
         $m = $this->matrix($matrixId);
         if (DB::selectOne("select 1 as ok from iperc_versions where iperc_matrix_id = ? and status in ('draft', 'in_review') and deleted_at is null", [$matrixId])) {
@@ -161,6 +176,19 @@ final class IpercWorkflow
      * próxima revisión = hoy + iperc_review_months; cada control propuesto con responsable y fecha abre una acción correctiva.
      */
     public function approve(string $versionId, ?string $meetingId = null): array
+    {
+        // Revisión de seguridad (dos aprobaciones a la vez): la versión se bloquea y su estado se revisa dentro de la
+        // transacción; la segunda ve que ya no está «en revisión» y recibe 409, sin duplicar acciones correctivas ni el PDF.
+        return DB::transaction(function () use ($versionId, $meetingId) {
+            if (Str::isUuid($versionId)) {
+                DB::selectOne('select id from iperc_versions where id = ? for update', [$versionId]);
+            }
+
+            return $this->approveLocked($versionId, $meetingId);
+        });
+    }
+
+    private function approveLocked(string $versionId, ?string $meetingId): array
     {
         $v = $this->version($versionId, 'in_review', 'Solo se aprueba una versión en revisión.');
         if ($v->prepared_by === (string) auth()->id()) {

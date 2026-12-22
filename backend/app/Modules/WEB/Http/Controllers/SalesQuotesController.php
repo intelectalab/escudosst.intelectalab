@@ -128,7 +128,7 @@ class SalesQuotesController extends Controller
     public function accept(Request $request, string $token): Response
     {
         $request->validate(['accept' => ['accepted']], ['accept.accepted' => 'Marca que aceptas la cotización y sus condiciones.']);
-        $this->quotes->accept($token, hash('sha256', (string) $request->ip()));
+        $this->quotes->accept($token, hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')));
 
         return response()->noContent();
     }

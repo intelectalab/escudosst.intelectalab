@@ -86,6 +86,17 @@ export const session = {
       const k = s?.key(i);
       if (k?.startsWith("escudo.off_key.")) s?.removeItem(k);
     }
+    // Lista de la portería para operar sin señal (nombres, empresa, hash del documento): no queda en el equipo al salir.
+    // La cola de ingresos sin conexión (escudo.garita.queue) sí se conserva para enviarse en la próxima sesión.
+    try {
+      const ls = typeof localStorage !== "undefined" ? localStorage : null;
+      for (let i = (ls?.length ?? 0) - 1; i >= 0; i--) {
+        const k = ls?.key(i);
+        if (k?.startsWith("escudo.garita.roster.")) ls?.removeItem(k);
+      }
+    } catch {
+      /* sin almacenamiento local */
+    }
     // Las respuestas de la API guardadas por el service worker tampoco quedan para la próxima persona del equipo.
     if (typeof navigator !== "undefined") navigator.serviceWorker?.controller?.postMessage({ type: "clear-api" });
   },

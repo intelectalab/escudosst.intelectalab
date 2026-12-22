@@ -215,6 +215,7 @@ class PeopleRules extends RecordRules
                 // M-PTR §12: la suspensión queda como reporte de condición subestándar en ACT (ya revisado, riesgo alto).
                 if (DB::selectOne("select 1 as ok from feature_flags where module_code = 'ACT' and mode = 'enabled' and deleted_at is null")) {
                     $w = DB::selectOne('select company_id, site_id, area_id, location_text from work_permits where id = ?', [$id]);
+                    $this->lockSeries('substandard_reports');
                     $n = (int) DB::selectOne('select count(*) + 1 as n from substandard_reports where extract(year from created_at) = extract(year from now())')->n;
                     do {
                         $code = sprintf('REP-%s-%04d', date('Y'), $n++);
@@ -485,7 +486,7 @@ class PeopleRules extends RecordRules
             $this->fail('observations', 'Para levantar la suspensión indica qué se corrigió.');
         }
         if ($to === 'accredited' && $current && (string) $current->reviewed_by === (string) auth()->id() && $current->status === 'observed') {
-            $this->fail('status', 'Tú registraste las observaciones: otra persona del área SST debe aprobar la acreditación (separación de funciones).'.Approvers::hint('ctr.contractor_accreditations.update'));
+            $this->fail('status', 'Tú registraste las observaciones: otra persona del área SST debe aprobar la acreditación (separación de funciones).'.Approvers::hint('ctr.contractor_accreditations.approve'));
         }
         if ($to === 'accredited' && $current) {
             $missing = DB::select(
@@ -503,7 +504,7 @@ class PeopleRules extends RecordRules
             $listed = trim((string) $this->value($values, $current, 'contractor_worker_ids'), '{}');
             $faltan = [];
             $workers = $listed !== ''
-                ? DB::select('select id, first_name, paternal_last_name from contractor_workers where id = any(?::uuid[])', ['{'.$listed.'}'])
+                ? DB::select('select id, first_name, paternal_last_name from contractor_workers where id = any(?::uuid[]) and contractor_id = ?', ['{'.$listed.'}', $current->contractor_id])
                 : DB::select("select id, first_name, paternal_last_name from contractor_workers where contractor_id = ? and status = 'active' and deleted_at is null", [$current->contractor_id]);
             foreach ($workers as $w) {
                 if ($m = CtrToolsController::workerMissing($w->id)) {
@@ -546,6 +547,7 @@ class PeopleRules extends RecordRules
                                  and status in ('issued', 'enabled', 'expiring', 'not_enabled') and deleted_at is null", [$type, $worker, $cworker])) {
                 $this->fail('credential_type_id', 'El trabajador ya tiene un fotocheck vigente de este tipo: revoca el anterior antes de emitir otro.');
             }
+            $this->lockSeries('credentials');
             $n = (int) DB::selectOne('select count(*) + 1 as n from credentials')->n;
             do {
                 $num = sprintf('FOT-%s-%05d', date('Y'), $n++);
@@ -698,8 +700,9 @@ class PeopleRules extends RecordRules
                 Notify::workers([$c->worker_id], 'fot.blocked', 'FOT', $c->id, 'Fotocheck no habilitado',
                     'Tu fotocheck quedó no habilitado: acércate a SST para ver qué requisito falta.', '/mi/fotocheck', 'normal', $dedupe.':w');
             }
-        } catch (\Throwable) {
-            // El aviso nunca impide la evaluación del fotocheck.
+        } catch (\Throwable $e) {
+            // El aviso nunca impide la evaluación del fotocheck, pero el fallo queda en el registro técnico.
+            report($e);
         }
     }
 
@@ -910,6 +913,7 @@ class PeopleRules extends RecordRules
     {
         if ($op === 'create') {
             if (! isset($values['code'])) {
+                $this->lockSeries('work_permits');
                 $n = (int) DB::selectOne('select count(*) + 1 as n from work_permits where extract(year from created_at) = extract(year from now())')->n;
                 do {
                     $values['code'] = sprintf('PTR-%s-%04d', date('Y'), $n++);
@@ -1227,6 +1231,14 @@ class PeopleRules extends RecordRules
 
     private function permitApproval(array &$values, ?object $current, array &$extra): void
     {
+        // RN-PTR-04: la cadena la arma el sistema al enviar el permiso; el paso, su orden y su rol no se cambian al decidir.
+        if ($current) {
+            foreach (['work_permit_id', 'step_order', 'approver_role'] as $f) {
+                if (array_key_exists($f, $values) && (string) $values[$f] !== (string) ($current->{$f} ?? '')) {
+                    $this->fail($f, 'El paso de la cadena de aprobación (permiso, orden y rol) no se cambia.');
+                }
+            }
+        }
         $permit = DB::selectOne('select status, requested_by from work_permits where id = ?', [$this->value($values, $current, 'work_permit_id')]);
         if (! in_array($permit?->status, ['draft', 'checks_passed', 'pending_approval'], true)) {
             $this->invalidTransition('Las aprobaciones se registran mientras el permiso espera aprobación.');
@@ -1281,6 +1293,8 @@ class PeopleRules extends RecordRules
             $this->fail('amount', 'El monto debe ser mayor que cero.');
         }
         // RN-PRE-04: un gasto que hace pasar la línea de su monto se confirma con un motivo y queda marcado como sobreejecución.
+        // Dos gastos a la vez en la misma línea esperan su turno: el segundo ya suma el primero.
+        $this->lockSeries('budget_line:'.$this->value($values, $current, 'budget_line_id'));
         $line = DB::selectOne('select planned_amount, (select coalesce(sum(amount), 0) from budget_executions e where e.budget_line_id = l.id and e.deleted_at is null
                                   and e.id <> coalesce(?::uuid, \'00000000-0000-0000-0000-000000000000\'::uuid)) as spent from budget_lines l where l.id = ?',
             [$current?->id, $this->value($values, $current, 'budget_line_id')]);

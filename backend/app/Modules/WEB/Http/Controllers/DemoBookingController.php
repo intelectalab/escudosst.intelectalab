@@ -466,9 +466,12 @@ class DemoBookingController extends Controller
             ?? throw ApiProblem::notFound('No eres anfitrión de demos: pide al Dueño que te agregue en la agenda.');
     }
 
-    public function deleteBlackout(Request $request, string $id): Response
+    public function deleteBlackout(Request $request, string $id, AccountsService $accounts): Response
     {
+        // Solo el Dueño (ruta con platform.owner). Queda en la auditoría con lo que se quitó.
+        $b = $this->db()->selectOne('select host_id, starts_at, ends_at from demo_blackouts where id = ?', [$id]) ?? throw ApiProblem::notFound('El bloqueo no existe.');
         $this->db()->delete('delete from demo_blackouts where id = ?', [$id]);
+        $accounts->audit($request->user()->id, 'demo_blackout_deleted', 'demo_blackouts', $id, ['host_id' => $b->host_id, 'starts_at' => $b->starts_at, 'ends_at' => $b->ends_at]);
 
         return response()->noContent();
     }

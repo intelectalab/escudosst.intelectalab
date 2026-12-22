@@ -139,6 +139,17 @@ function demoSetup(): string
     return $host;
 }
 
+/** Día para las pruebas de demo: desde dentro de 3 días, el primero que no es feriado nacional (los horarios saltan feriados). */
+function demoDay(): string
+{
+    $day = now('America/Lima')->addDays(3);
+    while (DB::connection('platform')->selectOne("select 1 as x from holidays where holiday_on = ? and scope = 'national' and is_non_working and deleted_at is null", [$day->toDateString()])) {
+        $day = $day->addDay();
+    }
+
+    return $day->toDateString();
+}
+
 function bookingForm(string $startsAt, array $extra = []): array
 {
     return $extra + ['starts_at' => $startsAt, 'full_name' => 'Ana Visitante', 'email' => 'ana@visita.test', 'company_name' => 'Obras Ejemplo SAC',

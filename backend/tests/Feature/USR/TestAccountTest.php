@@ -7,21 +7,25 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Testing\Fakes\MailFake;
 
-it('una cuenta marcada como de prueba entra sin verificación en dos pasos y al quitar la marca vuelve a pedirla', function () {
-    expect($this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])->json())->toMatchArray(['mfa_required' => true]);
-
+it('sin la marca de prueba, la cuenta pide la verificación en dos pasos', function () {
     $id = DB::selectOne('select id from app_auth_lookup_user(?)', [ESENCIAL_EMAIL])->id;
+    expect($this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])->json())->toMatchArray(['mfa_required' => true])
+        ->and(app(MfaService::class)->isRequired($id, true))->toBeTrue();
+});
+
+it('una cuenta marcada como de prueba entra sin verificación en dos pasos', function () {
+    $id = DB::selectOne('select id from app_auth_lookup_user(?)', [ESENCIAL_EMAIL])->id;
+    // La marca solo la cambia la consola (conexión de la plataforma): escudo_app no puede (2026_12_23_000100). Esa conexión
+    // confirma fuera de la transacción de la prueba, así que se marca ANTES de iniciar sesión (el login bloquea la fila
+    // dentro de la transacción) y se quita DESPUÉS de que la prueba deshace su transacción.
+    DB::connection('platform')->update('update users set mfa_exempt = true where id = ?', [$id]);
+    $this->beforeApplicationDestroyed(fn () => DB::connection('platform')->update('update users set mfa_exempt = false where id = ?', [$id]));
     DB::select("select set_config('app.company_id', ?, false)", [AGRO_ID]);
-    DB::update('update users set mfa_exempt = true where id = ?', [$id]);
 
     $this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])
         ->assertOk()->assertJsonMissing(['mfa_required' => true])->assertJsonStructure(['token']);
     // La marca manda también sobre el personal de la plataforma (Dueño de prueba).
     expect(app(MfaService::class)->isRequired($id, true))->toBeFalse();
-
-    DB::update('update users set mfa_exempt = false where id = ?', [$id]);
-    expect($this->postJson('/api/v1/auth/login', ['email' => ESENCIAL_EMAIL, 'password' => DEMO_PASSWORD])->json())->toMatchArray(['mfa_required' => true])
-        ->and(app(MfaService::class)->isRequired($id, true))->toBeTrue();
 });
 
 it('el comando crea un Dueño de prueba sin enviar correos, lo marca, deja bitácora y muestra el enlace de contraseña', function () {

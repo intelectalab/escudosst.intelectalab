@@ -18,6 +18,7 @@ use Brick\Money\Money;
 use Carbon\Carbon;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -280,6 +281,21 @@ class SalesQuotesService
      */
     public function confirmPayment(string $id, array $d, string $actor): array
     {
+        // Una confirmación a la vez por cotización: un doble clic o dos personas del equipo no crean dos cuentas ni
+        // registran el pago dos veces. El estado se vuelve a leer ya con el candado puesto.
+        $lock = Cache::lock('sales_quote_confirm:'.$id, 300);
+        if (! $lock->get()) {
+            throw $this->conflict('Otra persona del equipo está confirmando este pago. Espera un momento y vuelve a cargar.');
+        }
+        try {
+            return $this->confirmPaymentLocked($id, $d, $actor);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function confirmPaymentLocked(string $id, array $d, string $actor): array
+    {
         $q = $this->find($id);
         if (! in_array($q->status, ['accepted', 'payment_submitted'], true)) {
             throw $this->conflict('Solo se confirma el pago de una cotización aceptada.');
@@ -335,10 +351,15 @@ class SalesQuotesService
 
             // 2. El pago de esta empresa (abre su periodo y la deja activa), su plan y sus complementos.
             $subId = $companies[$i]['subscription_id'];
-            $this->subscriptions->registerPayment($subId, [
-                'amount' => $shares[$i], 'method' => $method, 'paid_at' => $d['paid_on'], 'reference' => $reference, 'periods' => 1,
-                'note' => $note.(count($companies) > 1 ? ' · '.$c['legal_name'] : ''),
-            ], $actor, notify: false);
+            // El pago queda marcado apenas se registra: si después falla el plan o un complemento, el reintento no lo repite.
+            if (empty($companies[$i]['paid'])) {
+                $this->subscriptions->registerPayment($subId, [
+                    'amount' => $shares[$i], 'method' => $method, 'paid_at' => $d['paid_on'], 'reference' => $reference, 'periods' => 1,
+                    'note' => $note.(count($companies) > 1 ? ' · '.$c['legal_name'] : ''),
+                ], $actor, notify: false);
+                $companies[$i]['paid'] = true;
+                $this->saveProgress($id, $companies, $accountId);
+            }
             if ($existing && $existing->plan_code !== $c['plan_code']) {
                 $this->subscriptions->changePlan($subId, $c['plan_code'], $note, $actor);
             }

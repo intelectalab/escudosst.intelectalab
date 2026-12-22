@@ -60,7 +60,7 @@ it('E4: lo ocupado en el Google Calendar del anfitrión no se ofrece ni se puede
     $host = demoSetup();
     DB::connection('platform')->insert("insert into demo_calendar_tokens (host_id, provider, refresh_token_encrypted, access_token_encrypted, access_expires_at) values (?, 'google', ?, ?, now() + interval '1 hour')",
         [$host, Crypt::encryptString('r'), Crypt::encryptString('a')]);
-    $day = now('America/Lima')->addDays(3)->toDateString();
+    $day = demoDay();
     $first = Carbon::parse($day.' 09:00', 'America/Lima');
     Http::fake(['www.googleapis.com/calendar/v3/freeBusy' => Http::response(['calendars' => ['primary' => ['busy' => [['start' => $first->toRfc3339String(), 'end' => $first->copy()->addMinutes(30)->toRfc3339String()]]]]])]);
 

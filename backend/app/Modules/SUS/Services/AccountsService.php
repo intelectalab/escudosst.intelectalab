@@ -12,6 +12,7 @@ use App\Modules\SUS\Support\BillingPeriods;
 use App\Modules\SUS\Support\Pricing;
 use App\Modules\USR\Services\InvitationService;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -133,7 +134,8 @@ class AccountsService
         $months = $this->periodMonths($plan, $data);
 
         $email = Str::lower(trim($data['admin_email']));
-        $result = $this->db()->transaction(function () use ($data, $ruc, $trial, $plan, $email, $actorUserId, $months) {
+        // Dos altas simultáneas con el mismo RUC: la revisión de arriba no las ve, el índice único sí (422, no 500).
+        $result = $this->rucTaken(fn () => $this->db()->transaction(function () use ($data, $ruc, $trial, $plan, $email, $actorUserId, $months) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId ?? '']);
 
             $accountId = $this->db()->selectOne(
@@ -206,18 +208,28 @@ class AccountsService
             }
 
             return compact('accountId', 'companyId', 'subscriptionId', 'userId', 'newUser') + ['adminName' => $user->full_name ?? trim($data['admin_name']), 'userActive' => $user?->status === 'active'];
-        });
+        }), $ruc, $actorUserId);
 
         // La membresía es dato de la empresa: va por la conexión de la app con app.company_id.
         // Un usuario que ya existe y está activo entra directo; uno nuevo queda invitado hasta crear su contraseña.
-        $membershipId = $this->withCompany($result['companyId'], fn (ConnectionInterface $db) => $db->selectOne(
-            'insert into memberships (company_id, user_id, role_id, status, invited_by, invited_at, accepted_at, created_by)
-             select ?, ?, r.id, ?, ?, now(), ?, ? from roles r where r.account_id is null and r.code = ? returning id',
-            [
-                $result['companyId'], $result['userId'], $result['userActive'] ? 'active' : 'invited', $actorUserId,
-                $result['userActive'] ? now() : null, $actorUserId, self::ADMIN_ROLE,
-            ]
-        )->id);
+        try {
+            $membershipId = $this->withCompany($result['companyId'], fn (ConnectionInterface $db) => $db->selectOne(
+                'insert into memberships (company_id, user_id, role_id, status, invited_by, invited_at, accepted_at, created_by)
+                 select ?, ?, r.id, ?, ?, now(), ?, ? from roles r where r.account_id is null and r.code = ? returning id',
+                [
+                    $result['companyId'], $result['userId'], $result['userActive'] ? 'active' : 'invited', $actorUserId,
+                    $result['userActive'] ? now() : null, $actorUserId, self::ADMIN_ROLE,
+                ]
+            )->id);
+        } catch (\Throwable $e) {
+            // Sin administrador la cuenta no sirve: se da de baja lo creado (libera el RUC y la prueba gratuita) y se avisa del error.
+            $this->db()->transaction(function () use ($result) {
+                $this->db()->update('update subscriptions set deleted_at = now() where id = ?', [$result['subscriptionId']]);
+                $this->db()->update('update companies set deleted_at = now() where id = ?', [$result['companyId']]);
+                $this->db()->update('update accounts set deleted_at = now(), trial_used_at = null where id = ?', [$result['accountId']]);
+            });
+            throw $e;
+        }
 
         $this->invitations->send(
             userId: $result['userId'],
@@ -287,8 +299,14 @@ class AccountsService
             }
         }
 
-        $ids = $this->db()->transaction(function () use ($accountId, $account, $data, $ruc, $plan, $actorUserId, $months) {
+        $ids = $this->rucTaken(fn () => $this->db()->transaction(function () use ($accountId, $account, $data, $ruc, $plan, $actorUserId, $months, $limit) {
             $this->db()->select("select set_config('app.user_id', ?, true)", [$actorUserId]);
+            // Dos altas a la vez en la misma cuenta: se atienden una tras otra y se vuelve a contar contra el límite del plan.
+            $this->db()->selectOne('select id from accounts where id = ? for update', [$accountId]);
+            if ($limit && (int) $limit->unlimited === 0 && $limit->m !== null
+                && (int) $this->db()->selectOne("select count(*) as n from companies where account_id = ? and deleted_at is null and status = 'active'", [$accountId])->n >= (int) $limit->m) {
+                throw $this->validation('plan', "El plan de la cuenta permite hasta {$limit->m} empresa(s) activa(s): mejora el plan para agregar otra.");
+            }
             $headcount = (int) $data['headcount'];
             $companyId = $this->db()->selectOne(
                 'insert into companies (account_id, ruc, legal_name, trade_name, economic_sector, headcount_declared, sst_model, created_by)
@@ -319,7 +337,7 @@ class AccountsService
             ]);
 
             return compact('companyId', 'subscriptionId');
-        });
+        }), $ruc, $actorUserId);
 
         // Los administradores de la cuenta entran también a esta empresa. Si aún no crean su contraseña, no pueden
         // iniciar sesión: al aceptar la invitación de la primera empresa ya ven todas.
@@ -558,14 +576,17 @@ class AccountsService
         ));
     }
 
-    /** Evento de plataforma en audit_logs. Sin actor = acción automática del sistema (proceso diario). */
-    public function audit(?string $actorUserId, string $action, string $entity, ?string $entityId, array $changes, ?string $reason = null): void
+    /**
+     * Evento de plataforma en audit_logs. Sin actor = acción automática del sistema (proceso diario).
+     * $actorRole: rol de quien actúa cuando no es el Dueño de la plataforma (p. ej. el account_admin que programa su baja).
+     */
+    public function audit(?string $actorUserId, string $action, string $entity, ?string $entityId, array $changes, ?string $reason = null, ?string $actorRole = null): void
     {
         $this->db()->insert(
             "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, reason)
              values (null, ?, ?, ?, ?, 'SUS', ?, ?, ?::jsonb, ?)",
             [
-                $actorUserId, $actorUserId ? 'platform_owner' : null, $actorUserId ? 'user' : 'system',
+                $actorUserId, $actorUserId ? ($actorRole ?? 'platform_owner') : null, $actorUserId ? 'user' : 'system',
                 $action, $entity, $entityId, json_encode($changes, JSON_UNESCAPED_UNICODE), $reason,
             ]
         );
@@ -755,6 +776,19 @@ class AccountsService
         );
 
         return (int) ($v->value ?? 20);
+    }
+
+    /** El índice único del RUC (uq_companies_1) atrapa la carrera entre dos altas: responde como la revisión previa. */
+    private function rucTaken(callable $fn, string $ruc, ?string $actorUserId): mixed
+    {
+        try {
+            return $fn();
+        } catch (UniqueConstraintViolationException $e) {
+            if (! str_contains($e->getMessage(), 'uq_companies_1')) {
+                throw $e;
+            }
+            throw $this->validation('ruc', $actorUserId ? "Ya existe una empresa con el RUC {$ruc}." : 'Esta empresa ya está registrada en EscudoSST. Si eres parte de ella, pide acceso a su administrador o inicia sesión.');
+        }
     }
 
     private function validation(string $field, string $message): ApiProblem

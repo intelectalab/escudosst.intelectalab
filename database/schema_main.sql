@@ -18473,3 +18473,52 @@ comment on column kpi_snapshots.status is 'provisional: mes en curso (se actuali
 ALTER TABLE platform_providers DROP CONSTRAINT IF EXISTS platform_providers_code_check;
 ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'));
 INSERT INTO platform_providers (code, provider, mode, settings) VALUES ('captcha', 'turnstile', 'test', '{}'::jsonb), ('antivirus', 'clamav', 'test', '{}'::jsonb) ON CONFLICT (code) DO NOTHING;
+
+-- 2026_12_23_000100_users_mfa_exempt_guard: users.mfa_exempt solo se cambia desde la consola (conexión de la plataforma),
+-- nunca con la conexión de la aplicación (escudo_app).
+create or replace function trg_users_mfa_exempt_guard() returns trigger
+language plpgsql as $$
+begin
+  if (tg_op = 'INSERT' and new.mfa_exempt)
+     or (tg_op = 'UPDATE' and new.mfa_exempt is distinct from old.mfa_exempt) then
+    if pg_has_role(current_user, 'escudo_app', 'MEMBER')
+       and not coalesce((select rolsuper from pg_roles where rolname = current_user), false) then
+      raise exception 'users.mfa_exempt solo se cambia desde la consola del servidor (escudo:cuenta-prueba)'
+        using errcode = 'insufficient_privilege';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_users_mfa_exempt_guard on users;
+create trigger trg_users_mfa_exempt_guard before insert or update of mfa_exempt on users
+  for each row execute function trg_users_mfa_exempt_guard();
+
+-- 2026_12_23_000200_immutable_tables_no_truncate: las tablas inalterables que faltaban rechazan también TRUNCATE.
+DROP TRIGGER IF EXISTS trg_dossier_share_accesses_no_truncate ON dossier_share_accesses;
+CREATE TRIGGER trg_dossier_share_accesses_no_truncate BEFORE TRUNCATE ON dossier_share_accesses FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+DROP TRIGGER IF EXISTS trg_activity_reschedules_no_truncate ON activity_reschedules;
+CREATE TRIGGER trg_activity_reschedules_no_truncate BEFORE TRUNCATE ON activity_reschedules FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+DROP TRIGGER IF EXISTS trg_access_visits_no_truncate ON access_visits;
+CREATE TRIGGER trg_access_visits_no_truncate BEFORE TRUNCATE ON access_visits FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+
+-- 2026_12_23_000300_composite_fks_same_company: referencias de la misma empresa (y del mismo presupuesto en los traslados).
+ALTER TABLE budget_transfers DROP CONSTRAINT IF EXISTS fk_budget_transfers_from_line_company;
+ALTER TABLE budget_transfers DROP CONSTRAINT IF EXISTS fk_budget_transfers_to_line_company;
+ALTER TABLE budget_transfers DROP CONSTRAINT IF EXISTS fk_budget_transfers_from_line_budget;
+ALTER TABLE budget_transfers DROP CONSTRAINT IF EXISTS fk_budget_transfers_to_line_budget;
+ALTER TABLE ppe_replacement_requests DROP CONSTRAINT IF EXISTS fk_ppe_replacement_requests_worker_company;
+ALTER TABLE ppe_replacement_requests DROP CONSTRAINT IF EXISTS fk_ppe_replacement_requests_item_company;
+ALTER TABLE ppe_replacement_requests DROP CONSTRAINT IF EXISTS fk_ppe_replacement_requests_delivery_company;
+ALTER TABLE ppe_replacement_requests DROP CONSTRAINT IF EXISTS fk_ppe_replacement_requests_new_delivery_company;
+ALTER TABLE risst_deliveries DROP CONSTRAINT IF EXISTS fk_risst_deliveries_contractor_worker_company;
+ALTER TABLE budget_lines DROP CONSTRAINT IF EXISTS uq_budget_lines_budget_id_id;
+ALTER TABLE budget_lines ADD CONSTRAINT uq_budget_lines_budget_id_id UNIQUE (budget_id, id);
+ALTER TABLE budget_transfers ADD CONSTRAINT fk_budget_transfers_from_line_company FOREIGN KEY (company_id, from_line_id) REFERENCES budget_lines (company_id, id);
+ALTER TABLE budget_transfers ADD CONSTRAINT fk_budget_transfers_to_line_company FOREIGN KEY (company_id, to_line_id) REFERENCES budget_lines (company_id, id);
+ALTER TABLE budget_transfers ADD CONSTRAINT fk_budget_transfers_from_line_budget FOREIGN KEY (budget_id, from_line_id) REFERENCES budget_lines (budget_id, id);
+ALTER TABLE budget_transfers ADD CONSTRAINT fk_budget_transfers_to_line_budget FOREIGN KEY (budget_id, to_line_id) REFERENCES budget_lines (budget_id, id);
+ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_worker_company FOREIGN KEY (company_id, worker_id) REFERENCES workers (company_id, id);
+ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_item_company FOREIGN KEY (company_id, ppe_item_id) REFERENCES ppe_items (company_id, id);
+ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_delivery_company FOREIGN KEY (company_id, ppe_delivery_id) REFERENCES ppe_deliveries (company_id, id);
+ALTER TABLE ppe_replacement_requests ADD CONSTRAINT fk_ppe_replacement_requests_new_delivery_company FOREIGN KEY (company_id, new_delivery_id) REFERENCES ppe_deliveries (company_id, id);
+ALTER TABLE risst_deliveries ADD CONSTRAINT fk_risst_deliveries_contractor_worker_company FOREIGN KEY (company_id, contractor_worker_id) REFERENCES contractor_workers (company_id, id);

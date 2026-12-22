@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { API_URL } from "@/lib/api";
+import { inertBlob } from "@/lib/safeUrl";
 import { session } from "@/lib/session";
 import { Chip, type Tone } from "./Summary";
 
@@ -58,14 +59,14 @@ export function FileViewer({ fileId, name, mime }: { fileId: string; name?: stri
     fetch(`${API_URL}/api/v1/files/${fileId}`, { headers })
       .then(async (r) => {
         if (!r.ok) throw new Error("No se pudo abrir el archivo.");
-        revoke = URL.createObjectURL(await r.blob());
+        revoke = URL.createObjectURL(inertBlob(await r.blob(), mime));
         setUrl(revoke);
       })
       .catch((e: Error) => setError(e.message));
     return () => {
       if (revoke) URL.revokeObjectURL(revoke);
     };
-  }, [fileId]);
+  }, [fileId, mime]);
 
   if (error) return <p className="rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad">{error}</p>;
   if (!url) return <div className="h-72 animate-pulse rounded-lg bg-bg" />;

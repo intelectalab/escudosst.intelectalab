@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\RichText;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
@@ -58,7 +59,7 @@ class GlobalCatalogsController extends Controller
         $me = (string) auth()->id();
         if ($id) {
             $this->exists('iso_standards', $id);
-            $sets = implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($d)));
+            $sets = self::sets($d);
             $this->p()->update("update iso_standards set {$sets}, updated_at = now(), updated_by = ? where id = ?", [...array_values($d), $me, $id]);
         } else {
             $id = $this->p()->selectOne('insert into iso_standards (code, name, version_year, description, created_by) values (?, ?, ?, ?, ?) returning id',
@@ -95,7 +96,7 @@ class GlobalCatalogsController extends Controller
         }
         if ($id) {
             $this->exists('iso_clauses', $id);
-            $sets = implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($d)));
+            $sets = self::sets($d);
             $this->p()->update("update iso_clauses set {$sets}, updated_at = now(), updated_by = ? where id = ?", [...array_values($d), $me, $id]);
         } else {
             $this->exists('iso_standards', $d['iso_standard_id']);
@@ -137,7 +138,7 @@ class GlobalCatalogsController extends Controller
         }
         if ($id) {
             $this->exists('kpi_definitions', $id, 'company_id is null');
-            $sets = implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($d)));
+            $sets = self::sets($d);
             $this->p()->update("update kpi_definitions set {$sets}, updated_at = now(), updated_by = ? where id = ?", [...array_values($d), $me, $id]);
         } else {
             if ($this->p()->selectOne('select 1 as ok from kpi_definitions where company_id is null and code = ? and deleted_at is null', [$d['code']])) {
@@ -161,12 +162,22 @@ class GlobalCatalogsController extends Controller
     }
 
     /** La descripción de la norma o la cláusula se escribe con la barra de formato: se guarda el HTML limpio, hasta 2000 caracteres de texto. */
+    /** «col = ?, …» del PATCH. Sin ningún campo válido responde 422 (no arma un UPDATE vacío que termina en 500). */
+    private static function sets(array $d): string
+    {
+        if ($d === []) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'No llegó ningún dato para cambiar.', ['errors' => ['data' => ['No llegó ningún dato para cambiar.']]]);
+        }
+
+        return implode(', ', array_map(fn ($k) => "{$k} = ?", array_keys($d)));
+    }
+
     private static function richDescription(array $d): array
     {
         if (array_key_exists('description', $d)) {
             $raw = trim((string) $d['description']);
-            $d['description'] = $raw === '' || \App\Core\Support\RichText::textLength($raw) === 0 ? null
-                : \App\Core\Support\RichText::forSave($raw, 0, 2000, fn (string $m) => throw ValidationException::withMessages(['description' => $m]));
+            $d['description'] = $raw === '' || RichText::textLength($raw) === 0 ? null
+                : RichText::forSave($raw, 0, 2000, fn (string $m) => throw ValidationException::withMessages(['description' => $m]));
         }
 
         return $d;

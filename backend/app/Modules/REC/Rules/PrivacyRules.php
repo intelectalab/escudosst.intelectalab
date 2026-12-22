@@ -153,7 +153,10 @@ class PrivacyRules extends RecordRules
                 }
                 $days = (int) LegalParams::number('arco_extension_business_days', 0);
                 if ($days > 0) {
-                    $values['due_on'] = DB::selectOne('select add_business_days(?::date, ?) as d', [$current->due_on, $days])->d;
+                    // La prórroga se aplica una sola vez: se cuenta desde el plazo legal original (por tipo y recepción), no desde
+                    // el ya prorrogado; volver a revisión y pedir otra no alarga más el plazo.
+                    [, $base] = $this->arcoDue((string) $current->request_type, date('Y-m-d', strtotime((string) $current->received_at)));
+                    $values['due_on'] = DB::selectOne('select add_business_days(?::date, ?) as d', [$base, $days])->d;
                 }
             }
             if (in_array($to, ['resolved', 'rejected'], true)) {
@@ -200,7 +203,8 @@ class PrivacyRules extends RecordRules
             $values['legal_parameter_key'] = 'data_breach_notification_hours';
             $values['anpd_due_at'] = date(DATE_ATOM, strtotime($at) + $hours($at) * 3600);
             $year = date('Y', strtotime($at));
-            $n = (int) DB::selectOne("select count(*) as n from data_breaches where code like ?", ["BRE-{$year}-%"])->n + 1;
+            $this->lockSeries('data_breaches');
+            $n = (int) DB::selectOne('select count(*) as n from data_breaches where code like ?', ["BRE-{$year}-%"])->n + 1;
             do {
                 $values['code'] = sprintf('BRE-%s-%03d', $year, $n++);
             } while (DB::selectOne('select 1 as ok from data_breaches where code = ?', [$values['code']]));

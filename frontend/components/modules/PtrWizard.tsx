@@ -6,7 +6,7 @@
 // código PTR-AAAA-NNNN, vigencia según el tipo y cadena de aprobaciones), sus verificaciones y lo pasa a «pendiente».
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { records, recordsHref, toLocalInput } from "@/lib/records";
 import { FormField } from "@/components/ui/Form";
 import { RefSelect } from "./RefSelect";
@@ -90,6 +90,9 @@ function Executors({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
 }
 
 export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  // Una clave por asistente abierto: si una llamada falla y se pulsa de nuevo «Enviar a aprobación», el servidor devuelve el
+  // permiso y las verificaciones ya creados (Idempotency-Key) en vez de abrir un segundo permiso.
+  const attempt = useRef<string>(crypto.randomUUID());
   const now = new Date();
   now.setMinutes(0, 0, 0);
   now.setHours(now.getHours() + 1);
@@ -248,11 +251,11 @@ export function PtrWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
           valid_from: new Date(d.valid_from).toISOString(),
           ...(d.valid_until ? { valid_until: new Date(d.valid_until).toISOString() } : {}),
           ...(d.ats_form_id ? { ats_form_id: d.ats_form_id } : {}),
-        });
+        }, attempt.current);
         const id = p.data.id;
-        for (const q of d.checklist) {
+        for (const [i, q] of d.checklist.entries()) {
           const a = d.answers[q.code];
-          if (a?.answer) await records.create("PTR", "permit_checks", { work_permit_id: id, check_phase: "pre_start", item_code: q.code, question: q.question, answer: a.answer, comment: a.comment?.trim() || null });
+          if (a?.answer) await records.create("PTR", "permit_checks", { work_permit_id: id, check_phase: "pre_start", item_code: q.code, question: q.question, answer: a.answer, comment: a.comment?.trim() || null }, `${attempt.current}:c${i}`);
         }
         const sent = await records.update("PTR", "work_permits", id, { status: "pending_approval" });
         onDone();

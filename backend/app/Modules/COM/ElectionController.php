@@ -184,6 +184,9 @@ class ElectionController extends Controller
         $e = $this->election($id);
         $this->expect($e, ['voting_open'], 'Solo se escruta una votación abierta.');
         DB::transaction(function () use ($e) {
+            // Revisión de seguridad: con la fila bloqueada, los votos en curso terminan antes del conteo y dos cierres no cuentan dos veces.
+            $e = DB::selectOne('select * from elections where id = ? and deleted_at is null for update', [$e->id]) ?? throw ApiProblem::notFound('La elección no existe.');
+            $this->expect($e, ['voting_open'], 'Solo se escruta una votación abierta.');
             DB::update("update elections set status = 'voting_closed', voting_closes_at = greatest(least(coalesce(voting_closes_at, now()), now()), voting_opens_at + interval '1 second'), updated_by = ? where id = ?",
                 [(string) auth()->id(), $e->id]);
             $this->count($e);
@@ -369,6 +372,12 @@ class ElectionController extends Controller
         }
         $receipt = strtoupper(Str::random(4).'-'.Str::random(4).'-'.Str::random(4));
         DB::transaction(function () use ($id, $worker, $candidate, $blank, $receipt) {
+            // Revisión de seguridad (voto frente a cierre): la elección se bloquea y se revalida dentro de la transacción; un voto
+            // que llega mientras se escruta espera al cierre y luego se rechaza, así ningún voto queda fuera del conteo.
+            $e = DB::selectOne('select * from elections where id = ? and deleted_at is null for update', [$id]);
+            if (! $e || ! $this->votingWindowOpen($e)) {
+                throw new ApiProblem(409, 'conflict', 'Votación cerrada', 'La votación no está abierta en este momento.');
+            }
             $roll = DB::selectOne('select id, excluded, has_voted from election_roll where election_id = ? and worker_id = ? for update', [$id, $worker]);
             if (! $roll || $roll->excluded) {
                 throw ApiProblem::forbidden('No estás en el padrón electoral de esta elección.');
@@ -377,10 +386,11 @@ class ElectionController extends Controller
                 throw new ApiProblem(409, 'already_voted', 'Ya votaste', 'Ya emitiste tu voto en esta elección: el voto es único y no se puede cambiar.');
             }
             DB::update("update election_roll set has_voted = true, voted_on = (now() at time zone 'America/Lima')::date, updated_at = now() where id = ?", [$roll->id]);
-            // Sin worker_id ni usuario: el identificador del voto es aleatorio y el comprobante solo se guarda como hash.
+            // Sin worker_id ni usuario: el identificador del voto es aleatorio (uuid v4, sin hora) y el comprobante solo se guarda
+            // como hash. La fecha del voto va truncada al día para que no coincida con la hora en que el padrón marcó al elector.
             DB::insert(
-                "insert into election_ballots (company_id, election_id, voter_token_hash, candidate_id, is_blank, is_null_vote, channel, ballot_hash)
-                 values (?, ?, decode(?, 'hex'), ?, ?, false, 'app', decode(?, 'hex'))",
+                "insert into election_ballots (id, company_id, election_id, voter_token_hash, candidate_id, is_blank, is_null_vote, channel, ballot_hash, cast_at, created_at)
+                 values (gen_random_uuid(), ?, ?, decode(?, 'hex'), ?, ?, false, 'app', decode(?, 'hex'), date_trunc('day', now()), date_trunc('day', now()))",
                 [$this->company(), $id, bin2hex(random_bytes(32)), $candidate, $blank, hash('sha256', $id.'|'.$receipt)]
             );
             DB::update('update elections set votes_cast = votes_cast + 1 where id = ?', [$id]);

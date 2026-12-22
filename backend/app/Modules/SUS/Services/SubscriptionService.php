@@ -209,6 +209,23 @@ class SubscriptionService
         }
 
         $result = $this->db()->transaction(function () use ($sub, $data, $actor, $months, $current) {
+            // Se bloquea la suscripción y se vuelve a leer: dos registros a la vez se atienden uno tras otro y el segundo
+            // parte del periodo ya extendido por el primero.
+            $locked = $this->db()->selectOne('select status, trial_ends_at, current_period_end from subscriptions where id = ? for update', [$sub->id]);
+            if (in_array($locked->status, ['cancelled', 'pending_cancellation'], true)) {
+                throw $this->conflict('Esta suscripción no admite pagos desde aquí.');
+            }
+            $sub = (object) array_merge((array) $sub, (array) $locked);
+            // Doble envío del formulario: el mismo pago (monto, fecha, medio y referencia) ya se registró hace instantes.
+            $twin = $this->db()->selectOne(
+                "select 1 from payments p join invoices i on i.id = p.invoice_id
+                  where i.subscription_id = ? and p.status = 'confirmed' and p.deleted_at is null and p.amount = ?::numeric
+                    and p.method = ? and p.paid_at = ?::date and p.reference is not distinct from ? and p.created_at > now() - interval '5 minutes'",
+                [$sub->id, Soles::str(Soles::of((string) $data['amount'])), $data['method'], $data['paid_at'], $data['reference'] ?? null]
+            );
+            if ($twin) {
+                throw $this->conflict('Ese pago ya quedó registrado hace un momento. Recarga la página para verlo.');
+            }
             $period = $this->db()->selectOne(
                 "select base, base + make_interval(months => ?) as until from (
                     select case

@@ -206,6 +206,9 @@ class WorkerSelfController extends Controller
         if (! in_array($kind, self::KINDS, true) || ! Str::isUuid($id)) {
             throw ApiProblem::notFound('No encontramos ese pendiente.');
         }
+        // Doble toque o reintento: la segunda firma del mismo pendiente espera a que termine la primera (el bloqueo dura hasta
+        // el fin de la transacción de la petición) y entonces ya lo ve firmado (409), sin firmas ni cargos duplicados.
+        DB::select('select pg_advisory_xact_lock(hashtext(?))', ["firma-app:{$w->id}:{$kind}:{$id}"]);
         [$table, $row, $meta] = $this->subject($kind, $id, $w);
         if ($meta['signed'] ?? false) {
             throw new ApiProblem(409, 'conflict', 'Ya firmaste', 'Este pendiente ya está firmado.');

@@ -62,6 +62,11 @@ class MoodleController extends Controller
             $this->fail('token', 'Pega el token del servicio web de Moodle.');
         }
         $url = rtrim(trim($d['base_url']), '/');
+        // Revisión de seguridad: el token guardado no viaja a otra dirección. Si cambia la dirección de Moodle hay que pegar
+        // el token de nuevo; así nadie lo desvía a un servidor propio cambiando solo la dirección.
+        if ($c && $token === '' && $c->base_url !== $url) {
+            $this->fail('token', 'Cambiaste la dirección de Moodle: pega de nuevo el token del servicio web.');
+        }
         $status = ($d['enabled'] ?? true) ? ($c && $c->status === 'active' && $token === '' && $c->base_url === $url ? 'active' : 'draft') : 'disabled';
         $me = (string) auth()->id();
         if ($c) {

@@ -189,6 +189,9 @@ class PublicFormsController extends Controller
             }
         }
 
+        if (! FormShield::visitorMail($d['email'])) {
+            return;
+        }
         try {
             app(MailChannel::class)->send($d['email'], new SiteRequestMail($first, $title, $intro, $rows, $note, $btnText, $btnUrl));
         } catch (\Throwable $e) {

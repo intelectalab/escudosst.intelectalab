@@ -679,8 +679,12 @@ class ImprovementRules extends RecordRules
             $this->invalidTransition('La revisión ya fue registrada: no se modifica.');
         }
         if (array_key_exists('decision', $values) && $values['decision'] !== null) {
-            $reviewer = $this->value($values, $current, 'reviewer_user_id');
-            if ($reviewer && (string) $reviewer !== (string) auth()->id() && ! in_array('moc.change_reviews.approve', Permissions::effective(), true)) {
+            // Cuenta el revisor ya asignado (guardado), no el que llega en la misma petición: nadie se asigna a sí mismo para
+            // decidir. Sin revisor asignado decide solo quien aprueba revisiones.
+            $reviewer = $current?->reviewer_user_id;
+            $changes = array_key_exists('reviewer_user_id', $values) && (string) $values['reviewer_user_id'] !== (string) $reviewer;
+            if (! in_array('moc.change_reviews.approve', Permissions::effective(), true)
+                && (! $reviewer || (string) $reviewer !== (string) auth()->id() || $changes)) {
                 $this->fail('decision', 'Esta revisión la registra el revisor asignado.');
             }
             if ($values['decision'] === 'approve_with_conditions' && ! trim((string) $this->value($values, $current, 'conditions'))) {
@@ -708,6 +712,11 @@ class ImprovementRules extends RecordRules
         }
         if ($op === 'create') {
             return;
+        }
+        // RN-MOC-03: el nivel de impacto se fija al enviar el cambio (desde borrador); después no se cambia, así no se baja a
+        // «bajo» en la misma petición que lo aprueba para saltarse a gerencia.
+        if ($current->status !== 'draft' && array_key_exists('impact_level', $values) && (string) $values['impact_level'] !== (string) $current->impact_level) {
+            $this->fail('impact_level', 'El nivel de impacto se define al enviar el cambio: ya no se modifica.');
         }
         // RN-MOC-04: un cambio temporal en curso que se vuelve permanente pasa por una nueva revisión (vuelve a «en revisión»
         // y se aprueba de nuevo con una revisión posterior a su implementación).

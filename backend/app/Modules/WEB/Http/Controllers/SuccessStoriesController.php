@@ -193,8 +193,18 @@ class SuccessStoriesController extends Controller
     public function act(Request $request, string $id, AccountsService $accounts): Response
     {
         $action = $request->validate(['action' => ['required', 'in:approve,publish,hide,withdraw_consent']], self::MESSAGES)['action'];
-        $s = $this->find($id);
         $actor = $request->user()->id;
+        // El estado se lee y se cambia con la fila bloqueada, en una sola transacción: dos acciones simultáneas (p. ej. publicar
+        // y retirar la autorización) se atienden una tras otra y la segunda decide con el estado que dejó la primera.
+        DB::connection('platform')->transaction(fn () => $this->actLocked($id, $action, $actor, $accounts));
+
+        return response()->noContent();
+    }
+
+    private function actLocked(string $id, string $action, string $actor, AccountsService $accounts): void
+    {
+        DB::connection('platform')->selectOne('select id from success_stories where id = ? for update', [$id]);
+        $s = $this->find($id);
         $backed = $s->consent_file_id !== null || $s->is_example;
         $noBacking = 'Adjunta la autorización escrita del cliente o marca el caso como «Ejemplo».';
 
@@ -230,8 +240,6 @@ class SuccessStoriesController extends Controller
             );
         }
         $accounts->audit($actor, "success_story_{$action}", 'success_stories', $id, ['from' => $s->status, 'to' => $change['status'] ?? $s->status]);
-
-        return response()->noContent();
     }
 
     /** Logo del cliente (imagen pública) o autorización escrita (privada). */

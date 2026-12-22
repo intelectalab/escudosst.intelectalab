@@ -49,8 +49,9 @@ class ImportWorkersJob implements ShouldBeEncrypted, ShouldQueue
             Permissions::flush();
         }
         try {
-            $run = function () {
-                if (! Auth::id()) {
+            $run = function () use ($inRequest) {
+                // En la cola el usuario es siempre el de esta carga (no el que dejó un trabajo anterior en el mismo proceso).
+                if (! $inRequest || ! Auth::id()) {
                     $u = User::query()->find($this->userId);
                     if ($u) {
                         Auth::setUser($u);
@@ -77,6 +78,8 @@ class ImportWorkersJob implements ShouldBeEncrypted, ShouldQueue
                 Permissions::flush();
                 if ($prevUser) {
                     Auth::setUser($prevUser);
+                } else {
+                    Auth::forgetUser();   // el proceso de la cola no queda con el usuario de esta carga
                 }
             }
         }

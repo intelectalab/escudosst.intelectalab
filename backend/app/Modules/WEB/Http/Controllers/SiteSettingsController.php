@@ -124,6 +124,8 @@ class SiteSettingsController extends Controller
         $db->table('site_settings')->where('singleton', true)->update(['hero_video_urls' => json_encode($list, JSON_UNESCAPED_UNICODE), 'updated_by' => $userId]);
     }
 
+    private const SOCIAL_KEYS = ['linkedin', 'facebook', 'instagram', 'youtube', 'tiktok', 'x'];
+
     public function update(Request $request, AccountsService $accounts): Response
     {
         $email = ['nullable', 'email:rfc', 'max:160'];
@@ -148,7 +150,8 @@ class SiteSettingsController extends Controller
             'social_links.*' => ['nullable', 'url', 'starts_with:https://', 'max:250'],
             'announcement_bar' => ['nullable', 'array'],
             'announcement_bar.text' => ['nullable', 'string', 'max:140'],
-            'announcement_bar.link' => ['nullable', 'string', 'max:250'],
+            // Ruta del sitio («/planes») o enlace https://: nunca javascript:, data: ni «//otro-sitio».
+            'announcement_bar.link' => ['nullable', 'string', 'max:250', 'regex:~^(/(?![/\\\\])\S*|https://\S+)$~'],
             'announcement_bar.active' => ['boolean'],
             'announcement_bar.until' => ['nullable', 'date'],
         ], [
@@ -160,6 +163,7 @@ class SiteSettingsController extends Controller
             'interactive_demo_url.starts_with' => 'El enlace debe empezar con https://.',
             'social_links.*.starts_with' => 'Los enlaces deben empezar con https://.',
             'social_links.*.url' => 'El enlace no es válido.',
+            'announcement_bar.link.regex' => 'Escribe una ruta del sitio (por ejemplo: /planes) o un enlace que empiece con https://.',
         ]);
 
         $db = DB::connection('platform');
@@ -182,8 +186,10 @@ class SiteSettingsController extends Controller
                 continue;
             }
             $v = $data[$f];
+            // Solo las claves conocidas (site_settings.social_links: {linkedin, facebook, instagram, youtube, tiktok, x}).
             $row[$f] = in_array($f, ['social_links', 'announcement_bar'], true)
-                ? json_encode($f === 'social_links' ? (object) array_filter($v ?? []) : $v, JSON_UNESCAPED_UNICODE)
+                ? json_encode($f === 'social_links' ? (object) array_filter(array_intersect_key($v ?? [], array_flip(self::SOCIAL_KEYS)))
+                    : ($v === null ? null : array_intersect_key($v, array_flip(['text', 'link', 'active', 'until']))), JSON_UNESCAPED_UNICODE)
                 : (is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v);
         }
         $db->table('site_settings')->where('singleton', true)->update($row + ['updated_by' => $request->user()->id]);

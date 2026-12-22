@@ -3,6 +3,8 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Reglas de negocio propias de una tabla, encima de la validación común del motor.
@@ -173,6 +175,16 @@ abstract class RecordRules
     protected function invalidTransition(string $message): never
     {
         throw ApiProblem::invalidTransition($message);
+    }
+
+    /**
+     * Correlativos y saldos sin carreras: dos altas a la vez de la misma serie (código, número, fila, stock de un EPP)
+     * esperan su turno. El bloqueo dura hasta el fin de la transacción de la petición, así la segunda ya ve la primera.
+     */
+    protected function lockSeries(string $series): void
+    {
+        $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : '';
+        DB::select('select pg_advisory_xact_lock(hashtext(?))', ["serie:{$company}:{$series}"]);
     }
 
     /** Valor final del campo: el nuevo si se envía, si no el actual. */

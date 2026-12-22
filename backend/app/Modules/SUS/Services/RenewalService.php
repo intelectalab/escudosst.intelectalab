@@ -2,6 +2,7 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Auth\FeatureFlags;
 use App\Core\Support\LegalParams;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
@@ -64,26 +65,30 @@ class RenewalService
         $grace = (int) config('escudo.subscriptions.grace_days');
         foreach ($this->rows("s.status = 'active' and s.current_period_end <= now()") as $sub) {
             $graceUntil = $this->db()->selectOne('select (?::timestamptz + make_interval(days => ?)) as g', [$sub->current_period_end, $grace])->g;
-            $this->transition($sub, 'past_due', 'subscription_past_due', ['grace_until' => $graceUntil], 'past_due', ['end' => $sub->current_period_end, 'grace_until' => $graceUntil]);
-            $summary['past_due']++;
+            if ($this->transition($sub, 'past_due', 'subscription_past_due', ['grace_until' => $graceUntil], 'past_due', ['end' => $sub->current_period_end, 'grace_until' => $graceUntil])) {
+                $summary['past_due']++;
+            }
         }
 
         // 3. Prueba terminada.
         foreach ($this->rows("s.status = 'trialing' and s.trial_ends_at <= now()") as $sub) {
-            $this->transition($sub, 'trial_expired', 'subscription_trial_expired', [], 'trial_expired', ['end' => $sub->trial_ends_at]);
-            $summary['trial_expired']++;
+            if ($this->transition($sub, 'trial_expired', 'subscription_trial_expired', [], 'trial_expired', ['end' => $sub->trial_ends_at])) {
+                $summary['trial_expired']++;
+            }
         }
 
         // 4. Gracia terminada sin pago: solo lectura.
         foreach ($this->rows("s.status = 'past_due' and s.grace_until <= now()") as $sub) {
-            $this->transition($sub, 'read_only', 'subscription_blocked', ['cancel_reason' => 'Pago no registrado al terminar el periodo de gracia'], 'blocked', ['end' => $sub->current_period_end]);
-            $summary['blocked']++;
+            if ($this->transition($sub, 'read_only', 'subscription_blocked', ['cancel_reason' => 'Pago no registrado al terminar el periodo de gracia'], 'blocked', ['end' => $sub->current_period_end])) {
+                $summary['blocked']++;
+            }
         }
 
         // 5. Baja programada: termina el periodo pagado.
         foreach ($this->rows("s.status = 'pending_cancellation' and coalesce(s.cancel_at, s.current_period_end) <= now()") as $sub) {
-            $this->cancel($sub, 'subscription_cancelled');
-            $summary['cancelled']++;
+            if ($this->cancel($sub, 'subscription_cancelled')) {
+                $summary['cancelled']++;
+            }
         }
 
         // 6. Fin de retención de una empresa en solo lectura o con la prueba terminada.
@@ -92,8 +97,9 @@ class RenewalService
             $where = "(s.status = 'read_only' and coalesce(s.grace_until, s.current_period_end) + make_interval(days => ?) <= now())
                       or (s.status = 'trial_expired' and s.trial_ends_at + make_interval(days => ?) <= now())";
             foreach ($this->rows($where, [(int) $inactive, (int) $inactive]) as $sub) {
-                $this->cancel($sub, 'subscription_retention_ended');
-                $summary['cancelled']++;
+                if ($this->cancel($sub, 'subscription_retention_ended')) {
+                    $summary['cancelled']++;
+                }
             }
         }
 
@@ -125,38 +131,55 @@ class RenewalService
     }
 
     /** → cancelled: solo lectura y exportación; fecha de fin de la retención si el parámetro tiene valor. */
-    private function cancel(object $sub, string $action): void
+    private function cancel(object $sub, string $action): bool
     {
         $days = LegalParams::number('subscription_cancelled_retention_days', -1);
         $until = $days >= 0 ? now('America/Lima')->addDays((int) $days)->toDateString() : null;
-        $this->db()->transaction(function () use ($sub, $until) {
-            $this->db()->update('update companies set data_retention_until = ?::date where id = ?', [$until, $sub->company_id]);
-        });
-        $this->transition($sub, 'cancelled', $action, ['cancelled_at' => now()->toIso8601String()], 'cancelled',
-            ['end' => (string) ($sub->cancel_at ?? $sub->current_period_end ?? $sub->trial_ends_at ?? now()->toIso8601String()), 'retention_until' => $until]);
+
+        // La fecha de fin de la retención se graba en la misma transacción y solo si la baja se aplicó.
+        return $this->transition($sub, 'cancelled', $action, ['cancelled_at' => now()->toIso8601String()], 'cancelled',
+            ['end' => (string) ($sub->cancel_at ?? $sub->current_period_end ?? $sub->trial_ends_at ?? now()->toIso8601String()), 'retention_until' => $until],
+            fn () => $this->db()->update('update companies set data_retention_until = ?::date where id = ?', [$until, $sub->company_id]));
     }
 
-    private function transition(object $sub, string $status, string $action, array $extra, string $kind, array $data): void
+    /**
+     * Cambio de estado condicional: solo si la suscripción sigue como se leyó (estado y fechas del periodo). Si entre la
+     * lectura y el cambio el Dueño registró un pago o cambió el estado, no se toca ni se avisa. Devuelve si se aplicó.
+     */
+    private function transition(object $sub, string $status, string $action, array $extra, string $kind, array $data, ?callable $also = null): bool
     {
-        $this->db()->transaction(function () use ($sub, $status, $action, $extra) {
+        $done = $this->db()->transaction(function () use ($sub, $status, $action, $extra, $also) {
             $sets = ['status = ?'];
             $bindings = [$status];
             foreach ($extra as $col => $value) {
                 $sets[] = "{$col} = ?";
                 $bindings[] = $value;
             }
-            $bindings[] = $sub->id;
-            $this->db()->update('update subscriptions set '.implode(', ', $sets).' where id = ?', $bindings);
+            array_push($bindings, $sub->id, $sub->status, $sub->current_period_end, $sub->trial_ends_at);
+            $n = $this->db()->update('update subscriptions set '.implode(', ', $sets).' where id = ? and status = ?
+                                        and current_period_end is not distinct from ?::timestamptz and trial_ends_at is not distinct from ?::timestamptz', $bindings);
+            if ($n === 0) {
+                return false;
+            }
+            if ($also) {
+                $also();
+            }
             $this->db()->select('select refresh_feature_flags(?)', [$sub->company_id]);
-            \App\Core\Auth\FeatureFlags::forget($sub->company_id);
+            FeatureFlags::forget($sub->company_id);
             $this->accounts->audit(null, $action, 'subscriptions', $sub->id, [
                 'account_id' => $sub->account_id,
                 'company' => $sub->company_name,
                 'before' => ['status' => $sub->status],
                 'after' => ['status' => $status] + $extra,
             ]);
+
+            return true;
         });
-        $this->notifier->notify($sub, $kind, $data, "{$kind}:".substr($data['end'], 0, 10));
+        if ($done) {
+            $this->notifier->notify($sub, $kind, $data, "{$kind}:".substr($data['end'], 0, 10));
+        }
+
+        return $done;
     }
 
     private function alreadySent(string $subscriptionId, string $key): bool

@@ -1069,8 +1069,9 @@ function NotifyNow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boole
       <Button
         variant="primary"
         onClick={() =>
+          // La hora de la notificación la fija el servidor (now()), no el reloj del equipo.
           records
-            .update("ACC", "event_notifications", row.id, { status: "sent", notification_number: number || null, notified_at: new Date().toISOString() })
+            .update("ACC", "event_notifications", row.id, { status: "sent", notification_number: number || null })
             .then(onChanged)
             .catch((e: ApiError) => setMsg(e.detail ?? e.title))
         }
