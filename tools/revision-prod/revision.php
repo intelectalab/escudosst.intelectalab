@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Queue;
 
 define('HUAYLAS', getenv('PC_H') ?: '01900000-0000-7000-8000-00000000d102');
@@ -594,7 +595,24 @@ try {
     $pruebas = DB::connection('platform')->select("select lower(email) as email from users where lower(email) like '%@example.com' and deleted_at is null");
     check('P56 No quedan cuentas de prueba @example.com activas en producción', ! $pruebas, implode(', ', array_column($pruebas, 'email')));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P57...).
+    // ------------------------------------------------ P57: correcciones del análisis externo n.º 13.
+    $trg = DB::connection('platform')->selectOne("select count(*) as n from pg_trigger where tgname in ('trg_users_mfa_exempt_guard') and not tgisinternal")->n;
+    check('P57 Solo la consola del servidor marca una cuenta sin verificación en dos pasos (mfa_exempt)', (int) $trg === 1);
+    $nombres = ['fk_budget_transfers_from_line_company', 'fk_budget_transfers_to_line_company', 'fk_budget_transfers_from_line_budget', 'fk_budget_transfers_to_line_budget',
+        'fk_ppe_replacement_requests_worker_company', 'fk_ppe_replacement_requests_item_company', 'fk_ppe_replacement_requests_delivery_company',
+        'fk_ppe_replacement_requests_new_delivery_company', 'fk_risst_deliveries_contractor_worker_company'];
+    $fks = DB::connection('platform')->select('select conname, convalidated from pg_constraint where conname = any(?::text[])', ['{'.implode(',', $nombres).'}']);
+    $sinValidar = array_column(array_filter($fks, fn ($f) => ! $f->convalidated), 'conname');
+    check('P57 Llaves de la misma empresa en presupuestos, reposición de EPP y entregas de RISST (9, validadas)', count($fks) >= 9 && ! $sinValidar, implode(', ', $sinValidar));
+    $med = app(App\Core\Contracts\MedicalRepository::class)->db()->selectOne("select count(*) as n from medical_migrations where migration = '2026_12_22_000001_bitacora_y_notas_inalterables'")->n;
+    check('P57 Base médica: bitácora fiable y notas clínicas inalterables (migración aplicada)', (int) $med === 1);
+    $mw = fn (string $uri, string $method = 'GET') => collect(Route::getRoutes()->getRoutes())->first(fn ($r) => $r->uri() === $uri && in_array($method, $r->methods(), true))?->gatherMiddleware() ?? [];
+    check('P57 El asistente IA exige sus permisos en el servidor', in_array('permission:iaa.ai_requests.read', $mw('api/v1/iaa/history'), true));
+    check('P57 Armar el expediente SUNAFIL exige su permiso', in_array('permission:sun.inspection_dossiers.generate', $mw('api/v1/sun/dossiers/{dossier}/build', 'POST'), true));
+    $demo = DB::connection('platform')->select("select email from users where email in ('jefe.demo@escudo.test', 'aprobador.demo@escudo.test', 'medico.demo@escudo.test') and status <> 'disabled'");
+    check('P57 Las cuentas demo de Constructora Huaylas están dadas de baja', ! $demo, implode(', ', array_column($demo, 'email')));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P58...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
