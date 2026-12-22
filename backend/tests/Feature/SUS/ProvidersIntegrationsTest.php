@@ -94,25 +94,29 @@ it('WhatsApp (Meta): pide ID del número y plantilla para «en vivo», verifica 
     $this->postJson('/api/v1/internal/providers/whatsapp/test', [], authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertStatus(403);
 });
 
-it('pagos, facturación y firma digital: guardan los datos pero siguen en prueba hasta definir el proveedor, con las preguntas', function () {
+it('pagos y firma digital siguen en prueba hasta definir el proveedor, con las preguntas; la facturación ya está lista para Nubefact (apagada)', function () {
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
     Http::fake();
     $list = collect($this->getJson('/api/v1/internal/providers', $h)->assertOk()->json('data'));
-    foreach (['payments', 'einvoice', 'esign'] as $code) {
+    foreach (['payments', 'esign'] as $code) {
         $p = $list->firstWhere('code', $code);
         expect($p['pending'])->toBeTrue()->and($p['questions'])->not->toBeEmpty();
     }
+    // Punto 4 (20/12): Nubefact ya está programado; queda apagado (modo manual) con su guía paso a paso.
+    expect($list->firstWhere('code', 'einvoice')['pending'])->toBeFalse()
+        ->and($list->firstWhere('code', 'einvoice')['setup_steps'][0])->toContain('Nubefact');
     expect($list->firstWhere('code', 'payments')['questions'][0])->toContain('Culqi, Niubiz, Izipay o Mercado Pago')
         ->and($list->firstWhere('code', 'payments')['webhook_url'])->toEndWith('/api/v1/webhooks/payments/platform')
-        ->and($list->firstWhere('code', 'einvoice')['questions'][0])->toContain('Nubefact')
         ->and($list->firstWhere('code', 'esign')['questions'][0])->toContain('INDECOPI');
 
     $this->putJson('/api/v1/internal/providers/payments', ['provider' => 'culqi', 'mode' => 'live', 'settings' => ['public_key' => 'pk'], 'secrets' => ['secret_key' => 'sk_live_x']], $h)
         ->assertStatus(422)->assertJsonValidationErrors('mode');
-    $this->putJson('/api/v1/internal/providers/einvoice', ['provider' => 'nubefact', 'mode' => 'test', 'settings' => ['ruc' => '20123456789'], 'secrets' => ['token' => 'tok-ose-1234']], $h)
+    $this->putJson('/api/v1/internal/providers/einvoice', ['provider' => 'nubefact', 'mode' => 'test', 'settings' => ['ruc' => '20123456786', 'series_invoice' => 'F001', 'api_url' => 'https://api.nubefact.test/api/v1/demo'], 'secrets' => ['token' => 'tok-ose-1234']], $h)
         ->assertOk()->assertJsonPath('data.live', false);
-    $this->postJson('/api/v1/internal/providers/einvoice/test', [], $h)->assertOk()->assertJsonPath('data.ok', null);
-    Http::assertNothingSent();
+    // «Verificar configuración» solo consulta a Nubefact; nunca emite un comprobante.
+    $this->postJson('/api/v1/internal/providers/einvoice/test', [], $h)->assertOk()->assertJsonPath('data.ok', true);
+    Http::assertSent(fn ($r) => $r['operacion'] === 'consultar_comprobante');
+    Http::assertNotSent(fn ($r) => ($r['operacion'] ?? null) === 'generar_comprobante');
 
     // La app de la empresa no ve el proveedor interno de copias.
     $s = $this->getJson('/api/v1/providers/status', authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertOk()->json('data');

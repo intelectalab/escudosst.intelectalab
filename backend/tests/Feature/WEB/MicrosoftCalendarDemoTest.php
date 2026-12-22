@@ -3,6 +3,7 @@
 // Punto 7 (M-WEB RN-WEB-74): Microsoft 365 / Teams en la agenda de demos, apagado por defecto en Proveedores y claves,
 // OAuth v2.0 con tokens cifrados (solo referencia en demo_hosts), creación automática de reunión Teams y desconexión.
 
+use App\Core\Support\FieldCipher;
 use App\Modules\WEB\Services\MicrosoftCalendarService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -13,6 +14,9 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    // El anfitrión que crea la prueba se da de baja aunque falle a mitad: si queda activo, choca con el de las otras
+    // pruebas de demos (un anfitrión activo por usuario). La plataforma no borra anfitriones, los da de baja.
+    DB::connection('platform')->update("update demo_hosts set deleted_at = now() where display_name = 'Asesor Teams' and deleted_at is null");
     DB::connection('platform')->update("update platform_providers set provider = 'microsoft', mode = 'test', settings = '{}'::jsonb, secret_enc = null where code = 'microsoft'");
 });
 
@@ -85,7 +89,7 @@ it('mantiene Microsoft 365 apagado por defecto y conecta OAuth, crea enlace Team
     $tok = DB::connection('platform')->selectOne('select provider, account_email, refresh_token_encrypted from demo_calendar_tokens where host_id = ?', [$hostId]);
     expect($tok->provider)->toBe('microsoft')
         ->and($tok->account_email)->toBe('asesor.teams@empresa.com')
-        ->and($tok->refresh_token_encrypted)->toStartWith(\App\Core\Support\FieldCipher::PREFIX);
+        ->and($tok->refresh_token_encrypted)->toStartWith(FieldCipher::PREFIX);
 
     // Crear evento con enlace Teams automático vía MicrosoftCalendarService.
     $svc = app(MicrosoftCalendarService::class);
@@ -108,8 +112,4 @@ it('mantiene Microsoft 365 apagado por defecto y conecta OAuth, crea enlace Team
     $hostAfter = DB::connection('platform')->selectOne('select calendar_provider, calendar_secret_ref from demo_hosts where id = ?', [$hostId]);
     expect($hostAfter->calendar_provider)->toBe('none')
         ->and($hostAfter->calendar_secret_ref)->toBeNull();
-    if (! $existing) {
-        DB::connection('pgsql_owner')->delete('delete from demo_availability_rules where host_id = ?', [$hostId]);
-        DB::connection('pgsql_owner')->delete('delete from demo_hosts where id = ?', [$hostId]);
-    }
 });
