@@ -549,7 +549,7 @@ export function RecordForm({
   const foreign = !!full && res.hybrid && !full.own;
   const locked = !isNew && full ? lockedReason(res.table, full) : null;
   const canEdit = !readOnly && !foreign && !locked && (isNew ? res.can.create : res.can.update);
-  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name) && !hiddenByValues(res.table, f.name, values));
+  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name) && !hiddenByValues(res.table, f.name, values)).map((f) => narrowOptions(res.table, f, row));
   const computed = res.fields.filter((f) => (f.readonly || (f.type === "json" && !isList(res.table, f)) || isReserved(full, f.name)) && !isNew && !hide.includes(f.name));
 
   const save = async () => {
@@ -826,6 +826,19 @@ function hiddenByValues(table: string, name: string, values: Values): boolean {
   // Decisión 22/12: el cargo registrado por otra persona va con la hoja firmada escaneada; el archivo se pide con «Papel escaneado».
   if (table === "document_acknowledgements" && name === "evidence_file_id") return values.method !== "scanned_paper";
   return false;
+}
+
+/**
+ * Opciones que el servidor ya no acepta desde este formulario. Decisión 22/12: el cargo de un documento registrado aquí
+ * (por otra persona) solo vale como «Papel escaneado» con la hoja firmada; la firma en app la hace el trabajador desde su
+ * app. Si la fila ya tenía otro método, se sigue mostrando para no perderlo al editar.
+ */
+function narrowOptions<F extends { name: string; options?: { value: string; label: string; disabled?: boolean }[] }>(table: string, f: F, row: RecordRow | null): F {
+  if (table === "document_acknowledgements" && f.name === "method" && f.options) {
+    const current = row ? String(row.method ?? "") : "";
+    return { ...f, options: f.options.filter((o) => o.value === "scanned_paper" || o.value === current) };
+  }
+  return f;
 }
 
 function initial(res: RecordResource, row: RecordRow | null): Values {

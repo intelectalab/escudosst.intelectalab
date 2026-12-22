@@ -31,7 +31,8 @@ use Throwable;
  *  WhatsApp (API Cloud de Meta, solo si está «en vivo»): avisos críticos (accidente mortal o incidente peligroso, plazo de
  *    notificación obligatoria), convocatoria y apertura de la votación, enlace personal para votar y respuesta al reportante
  *    de un acto o condición; el resto del resumen diario SST va en un solo mensaje por persona y día. Solo a quien aceptó
- *    WhatsApp (workers.whatsapp_opt_in, con celular) y no lo desactivó en sus preferencias (RN-NOT-04). Las variables
+ *    WhatsApp (workers.whatsapp_opt_in, con celular) y no lo desactivó en sus preferencias (RN-NOT-04); un aviso crítico llega
+ *    aunque lo haya desactivado, pero nunca sin la aceptación de WhatsApp. Las variables
  *    no llevan datos médicos: el detalle se ve en la app con el enlace.
  * Sin WhatsApp en vivo no se intenta nada: los avisos quedan en la app (y en el correo) como siempre.
  */
@@ -284,7 +285,7 @@ final class AlertDelivery
 
                 continue;
             }
-            $phone = $this->phoneFor($db, $company, $n->recipient_user_id, $n->recipient_worker_id, $n->event_code);
+            $phone = $this->phoneFor($db, $company, $n->recipient_user_id, $n->recipient_worker_id, $n->event_code, $n->priority === 'critical');
             if (! $phone) {
                 $this->record($db, $company, $n->id, 'whatsapp', 'suppressed', null, 'no_opt_in', 'Sin aceptación de WhatsApp o sin celular.');
 
@@ -375,10 +376,12 @@ final class AlertDelivery
     /**
      * Celular de WhatsApp de quien recibe, solo si aceptó el canal (trabajador con whatsapp_opt_in y celular) y no lo
      * desactivó en sus preferencias. Para un usuario se usa el trabajador vinculado en esta empresa.
+     * Decisión 22/12: un aviso crítico pasa por encima del interruptor personal (igual que en el correo), pero nunca de la
+     * aceptación de WhatsApp del trabajador (whatsapp_opt_in): sin ese consentimiento no se le escribe por WhatsApp.
      */
-    private function phoneFor(ConnectionInterface $db, string $company, ?string $user, ?string $worker, string $event): ?string
+    private function phoneFor(ConnectionInterface $db, string $company, ?string $user, ?string $worker, string $event, bool $critical = false): ?string
     {
-        if ($user && $this->optedOut($db, $company, $user, 'whatsapp', $event)) {
+        if ($user && ! $critical && $this->optedOut($db, $company, $user, 'whatsapp', $event)) {
             return null;
         }
         $w = $worker

@@ -42,6 +42,11 @@ it('la notificación con fecha pasada pide el motivo; con el motivo se registra'
 
     // Editar después las notas de la notificación ya registrada no vuelve a pedir el motivo.
     $this->patchJson("/api/v1/records/ACC/event_notifications/{$n}", ['notes' => 'Constancia en el archivo físico.'], $h)->assertOk();
+
+    // El motivo aparece en el reporte de notificaciones del evento.
+    $event = $this->getJson("/api/v1/records/ACC/event_notifications/{$n}", $h)->json('data.event_id');
+    $row = collect($this->getJson("/api/v1/reports/sst_events/{$event}/notifications", $h)->assertOk()->json('data.notifications'))->firstWhere('notification_number', 'SAT-C-1');
+    expect($row['late_reason'])->toBe('Se notificó en la SAT ayer; la constancia se registra hoy.');
 });
 
 it('la notificación registrada «ahora» no pide motivo', function () {

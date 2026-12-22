@@ -228,3 +228,20 @@ it('M-EPP §10: el trabajador sin usuario recibe el resumen diario por WhatsApp 
     Http::assertSent(fn (Request $r) => $r['to'] === '51987333444' && $r['template']['name'] === 'resumen_sst' && $r['template']['components'][0]['parameters'][0]['text'] === 'Lucho');
     expect(deliveryRows($n)[0]->provider_message_id)->toBe('wamid.EPPW');
 });
+
+it('un aviso crítico llega por WhatsApp aunque la persona apagó WhatsApp; uno no crítico respeta su preferencia (decisión 22/12)', function () {
+    deliveryWaLive();
+    deliveryWorker($this->uid, true);
+    Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.CRIT2']]], 200)]);
+    app(AccountsService::class)->withCompany(ANDINAS_ID, fn ($db) => $db->insert(
+        "insert into user_notification_prefs (company_id, user_id, channel, event_category, enabled) values (?, ?, 'whatsapp', 'acc', false), (?, ?, 'whatsapp', 'com', false)", [ANDINAS_ID, $this->uid, ANDINAS_ID, $this->uid]));
+
+    $crit = deliveryNotify($this->uid, 'acc.event_registered', 'critical');
+    deliveryRun();
+    expect(collect(deliveryRows($crit))->firstWhere('channel', 'whatsapp')->status)->toBe('sent');
+
+    // Un aviso de WhatsApp que no es crítico (convocatoria a elecciones) sigue el interruptor de la persona.
+    $normal = deliveryNotify($this->uid, 'com.election_called', 'high', 'Convocatoria a elecciones');
+    deliveryRun();
+    expect(collect(deliveryRows($normal))->firstWhere('channel', 'whatsapp')?->status)->not->toBe('sent');
+});

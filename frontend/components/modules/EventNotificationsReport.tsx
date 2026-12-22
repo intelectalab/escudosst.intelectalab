@@ -6,7 +6,7 @@
 import { cell, Facts, fmtDT, ReportLoading, Section, Sheet, useReport, type Company } from "./FieldReports";
 
 type Row = { authority: string; notification_type: string; deadline_at: string | null; notified_at: string | null; notification_number: string | null; channel: string | null;
-  status: string; notes: string | null; has_receipt: boolean; notified_by: string | null };
+  status: string; notes: string | null; late_reason: string | null; has_receipt: boolean; notified_by: string | null };
 type Report = { company: Company; event: { code: string; event_type: string; occurred_at: string; site: string | null; description: string | null }; notifications: Row[] };
 
 const AUTH: Record<string, string> = { mtpe_sat: "MTPE (SAT)", sunafil: "SUNAFIL", essalud: "EsSalud", eps: "EPS", insurer_sctr: "Aseguradora del SCTR", osinergmin: "Osinergmin",
@@ -37,7 +37,7 @@ export function EventNotificationsReport({ id }: { id: string }) {
                 <td className={cell}>{AUTH[n.authority] ?? n.authority}{n.notes && <span className="block text-gray-600">{n.notes}</span>}</td>
                 <td className={cell}>{TYPE[n.notification_type] ?? n.notification_type}</td>
                 <td className={cell}>{n.deadline_at ? fmtDT(n.deadline_at) : "Por confirmar"}</td>
-                <td className={cell}>{fmtDT(n.notified_at)}</td>
+                <td className={cell}>{fmtDT(n.notified_at)}{n.late_reason && <span className="block text-gray-600">Registrada con fecha pasada: {n.late_reason}</span>}</td>
                 <td className={cell}>{n.notification_number ?? "—"}{n.has_receipt && <span className="block text-gray-600">Con evidencia adjunta</span>}</td>
                 <td className={cell}>{n.channel ? CHANNEL[n.channel] ?? n.channel : "—"}</td>
                 <td className={cell}>{STATUS[n.status] ?? n.status}</td>

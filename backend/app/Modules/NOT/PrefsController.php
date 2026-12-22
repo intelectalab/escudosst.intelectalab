@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  * WhatsApp verificado. La campana siempre recibe los avisos. RN-NOT-05: un aviso crítico (notifications.priority = 'critical')
  * no espera las horas de silencio ni el resumen diario y llega por correo aunque la persona haya desactivado el correo o ese
  * módulo aquí; lo que la EMPRESA desactivó en sus reglas de avisos (el aviso o el canal) no se envía, aunque sea crítico.
- * WhatsApp sigue la aceptación y el interruptor de la persona también en los críticos (RN-NOT-04).
+ * WhatsApp: un aviso crítico también pasa por encima del interruptor de la persona, pero nunca de su aceptación de WhatsApp (RN-NOT-04).
  *  GET /me/notification-prefs   categorías de los módulos activos de la empresa con su estado por canal
  *  PUT /me/notification-prefs   {digest_daily: bool, channels: {email: {MOD: bool, ...}, whatsapp: {MOD: bool, ...}}}
  */

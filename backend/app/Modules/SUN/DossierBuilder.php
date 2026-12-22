@@ -203,11 +203,14 @@ class DossierBuilder extends Controller
         $add('13', "Inspecciones internas realizadas ({$insp}; hallazgos: {$fd->n}, abiertos: {$fd->open})", 'INS', 'inspections', null, $insp > 0 ? 'included' : 'missing',
             $insp === 0 ? 'No hay inspecciones realizadas en el periodo.' : ((int) $fd->open > 0 ? "{$fd->open} hallazgo(s) aún sin atender." : null));
 
-        $ev = $one("select count(*) as n, count(*) filter (where notification_overdue) as late from event_notifications where deleted_at is null and status <> 'not_required'
+        $ev = $one("select count(*) as n, count(*) filter (where notification_overdue) as late,
+                      count(*) filter (where nullif(trim(late_reason), '') is not null) as backdated from event_notifications where deleted_at is null and status <> 'not_required'
                       and deadline_at::date between ? and ?", [$from, $to]);
         $pending = (int) $one("select count(*) as n from event_notifications where deleted_at is null and status = 'pending'")->n;
         $add('14', "Notificaciones de accidentes e incidentes ({$ev->n}, fuera de plazo: {$ev->late})", 'ACC', 'event_notifications', null,
-            $pending > 0 ? 'missing' : 'included', $pending > 0 ? "{$pending} notificación(es) pendiente(s)." : null);
+            $pending > 0 ? 'missing' : 'included', trim(($pending > 0 ? "{$pending} notificación(es) pendiente(s). " : '')
+                // Decisión 22/12: la notificación registrada con fecha pasada lleva su motivo; el expediente dice cuántas hay.
+                .((int) $ev->backdated > 0 ? "{$ev->backdated} registrada(s) con fecha pasada, con su motivo en el reporte de notificaciones del evento." : '')) ?: null);
 
         $acr = (int) $one("select count(*) as n from corrective_actions where deleted_at is null and status in ('open','in_progress','overdue') and due_on < current_date")->n;
         $add('15', 'Acciones correctivas sin vencer', 'ACR', 'corrective_actions', null, $acr === 0 ? 'included' : 'expired', $acr === 0 ? null : "{$acr} acción(es) vencida(s).");

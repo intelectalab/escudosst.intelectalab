@@ -2,7 +2,9 @@
 
 namespace App\Modules\REC;
 
+use App\Core\Support\Xlsx;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,9 +23,9 @@ class PlanningReportsController extends FieldReportsController
         $this->can('pol.sst_policies.read');
         $p = $this->row('sst_policies', $id, 'La política no existe o es de otra empresa.');
         $objectives = DB::select(
-            "select o.id, o.code, o.title, o.indicator, o.baseline_value, o.target_value, o.unit, o.status, u.full_name as responsible
+            'select o.id, o.code, o.title, o.indicator, o.baseline_value, o.target_value, o.unit, o.status, u.full_name as responsible
                from sst_objectives o left join users u on u.id = o.responsible_user_id
-              where o.deleted_at is null and (o.policy_id = ? or (o.policy_id is null and o.year = extract(year from now()))) order by o.code", [$id]);
+              where o.deleted_at is null and (o.policy_id = ? or (o.policy_id is null and o.year = extract(year from now()))) order by o.code', [$id]);
         foreach ($objectives as $o) {
             $o->targets = DB::select('select period_label, target_on, target_value, actual_value, achievement_pct, status from objective_targets where objective_id = ? and deleted_at is null order by target_on', [$o->id]);
             unset($o->id);
@@ -65,10 +67,10 @@ class PlanningReportsController extends FieldReportsController
         $this->can('acc.event_notifications.read');
         $e = $this->row('sst_events', $id, 'El evento no existe o es de otra empresa.');
         $rows = DB::select(
-            "select n.authority, n.notification_type, n.deadline_at, n.notified_at, n.notification_number, n.channel, n.status, n.notes, n.receipt_file_id is not null as has_receipt,
+            'select n.authority, n.notification_type, n.deadline_at, n.notified_at, n.notification_number, n.channel, n.status, n.notes, n.late_reason, n.receipt_file_id is not null as has_receipt,
                     u.full_name as notified_by
                from event_notifications n left join users u on u.id = n.notified_by
-              where n.event_id = ? and n.deleted_at is null order by n.deadline_at nulls last, n.created_at", [$id]);
+              where n.event_id = ? and n.deleted_at is null order by n.deadline_at nulls last, n.created_at', [$id]);
 
         return response()->json(['data' => [
             'company' => $this->company(),
@@ -83,9 +85,9 @@ class PlanningReportsController extends FieldReportsController
         $this->can('pla.annual_plans.read');
         $p = $this->row('annual_plans', $id, 'El plan no existe o es de otra empresa.');
         $items = DB::select(
-            "select i.code, i.description, i.goal, i.indicator, i.resources, i.starts_on, i.ends_on, u.full_name as responsible, o.code as objective_code, o.title as objective
+            'select i.code, i.description, i.goal, i.indicator, i.resources, i.starts_on, i.ends_on, u.full_name as responsible, o.code as objective_code, o.title as objective
                from annual_plan_items i left join users u on u.id = i.responsible_user_id left join sst_objectives o on o.id = i.objective_id
-              where i.annual_plan_id = ? and i.deleted_at is null order by o.code nulls last, i.sort_order, i.code", [$id]);
+              where i.annual_plan_id = ? and i.deleted_at is null order by o.code nulls last, i.sort_order, i.code', [$id]);
         $meeting = $p->committee_meeting_id ? DB::selectOne('select number, meeting_type, held_at, scheduled_at from committee_meetings where id = ?', [$p->committee_meeting_id]) : null;
 
         return response()->json(['data' => [
@@ -159,7 +161,7 @@ class PlanningReportsController extends FieldReportsController
     }
 
     /** M-PCA §11: cumplimiento por tema, puesto y trabajador (Excel). */
-    public function trainingProgramXlsx(string $id): \Illuminate\Http\Response
+    public function trainingProgramXlsx(string $id): Response
     {
         $this->can('pca.training_programs.read');
         $p = $this->row('training_programs', $id, 'El programa no existe o es de otra empresa.');
@@ -179,7 +181,7 @@ class PlanningReportsController extends FieldReportsController
             $out[] = [$r->topic, $r->position, $r->full_name, $r->doc, $r->attended_at ? 'Sí' : 'No', $r->attended_at ? date('d/m/Y', strtotime($r->attended_at)) : ''];
         }
 
-        return response(\App\Core\Support\Xlsx::build('Cumplimiento', $out, 5), 200, [
+        return response(Xlsx::build('Cumplimiento', $out, 5), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="cumplimiento-capacitacion-'.$p->year.'.xlsx"',
         ]);
@@ -194,9 +196,9 @@ class PlanningReportsController extends FieldReportsController
                     count(*) filter (where result = 'partial') as partial, count(*) filter (where result = 'non_compliant') as non_compliant
                from baseline_items where assessment_id = ? and deleted_at is null group by lineament_code, lineament_name order by lineament_code", [$id]);
         $gaps = DB::select(
-            "select g.description, g.priority, g.due_on, g.status, u.full_name as responsible, c.code as action_code
+            'select g.description, g.priority, g.due_on, g.status, u.full_name as responsible, c.code as action_code
                from baseline_gaps g left join users u on u.id = g.responsible_user_id left join corrective_actions c on c.id = g.corrective_action_id
-              where g.assessment_id = ? and g.deleted_at is null order by g.due_on nulls last", [$id]);
+              where g.assessment_id = ? and g.deleted_at is null order by g.due_on nulls last', [$id]);
 
         return response()->json(['data' => [
             'company' => $this->company(),
