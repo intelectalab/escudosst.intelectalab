@@ -2,11 +2,11 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Support\SafeHttp;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 
 /**
  * GET /public/blog-posts — M-WEB (bloque «últimos artículos del blog»): con «show_latest_blog_posts» activo y el enlace del blog
@@ -28,7 +28,8 @@ class BlogPostsController extends Controller
         $n = max(1, min(12, (int) ($s['latest_blog_posts_count'] ?? 3)));
         $posts = Cache::remember('web.blog_posts:'.md5($url.$n), now()->addHour(), function () use ($url, $n) {
             try {
-                $r = Http::timeout(5)->acceptJson()->get($url.'/wp-json/wp/v2/posts', ['per_page' => $n, '_fields' => 'title,link,date,excerpt']);
+                $api = $url.'/wp-json/wp/v2/posts';
+                $r = SafeHttp::for($api, 5)->acceptJson()->get($api, ['per_page' => $n, '_fields' => 'title,link,date,excerpt']);
                 if (! $r->ok() || ! is_array($r->json())) {
                     self::failed();
 
