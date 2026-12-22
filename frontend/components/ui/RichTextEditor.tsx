@@ -62,7 +62,8 @@ const toEditorHtml = (v: string | null | undefined) => (!v ? "" : isHtml(v) ? v 
 
 /** Lo que entrega Quill, limpio: sin espacios duros de más y vacío si no hay texto ni imagen. */
 function output(html: string): string {
-  const clean = html.replace(/&nbsp;/g, " ").replace(/ /g, " ");
+  // getSemanticHTML de quill 2.0.3 tiene un aviso de XSS (GHSA-v3m3-f69x-jf25) sin versión corregida: su salida se limpia aquí.
+  const clean = sanitizeHtml(html.replace(/&nbsp;/g, " ").replace(/ /g, " "));
   return htmlToText(clean) === "" && !/<img\b/i.test(clean) ? "" : clean;
 }
 

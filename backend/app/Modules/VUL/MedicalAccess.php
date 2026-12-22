@@ -3,6 +3,7 @@
 namespace App\Modules\VUL;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\SetTenantContext;
@@ -145,6 +146,7 @@ final class MedicalAccess
     /** Registro inalterable en la base médica. */
     public static function log($db, string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $purpose = null): void
     {
+        Scope::assertWorker($workerId);   // dato médico de un trabajador fuera de la sede o el área: 404
         $db->select('select med_log_access(?, ?::uuid, ?, ?::uuid, ?, ?, ?::inet)',
             [$resource, $resourceId, $action, $workerId, app(CompanyContext::class)->roleCode, self::purpose($purpose), request()->ip()]);
     }
@@ -183,6 +185,7 @@ final class MedicalAccess
     /** Registro en sensitive_access_logs de la base principal (previo a la lectura). */
     public static function audit(string $resource, ?string $resourceId, ?string $workerId, string $action, string $reauth, ?string $purpose = null): void
     {
+        Scope::assertWorker($workerId);
         DB::insert("insert into sensitive_access_logs (company_id, user_id, role_code, worker_id, resource, resource_id, action, purpose, reauth_session_id, result, ip, user_agent, created_by)
                     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'granted', ?::inet, ?, ?)",
             [self::company(), self::uid(), app(CompanyContext::class)->roleCode, $workerId, $resource, $resourceId, $action, self::purpose($purpose), $reauth,

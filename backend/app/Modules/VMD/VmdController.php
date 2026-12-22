@@ -4,6 +4,7 @@ namespace App\Modules\VMD;
 
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
+use App\Core\Auth\Scope;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
@@ -110,6 +111,9 @@ class VmdController extends Controller
             $p->target_positions = $this->uuids($p->target_positions);
             $all = WorkerExposures::active();
             $ids = $this->programWorkers($p, $all);
+            if (($inScope = Scope::workerIds()) !== null) {
+                $ids = array_values(array_intersect($ids, $inScope));
+            }
             $open = $this->openCaseWorkers($db, $p->id, $ids);
             $this->log($db, 'surveillance_program', $p->id, null, 'read', 'Expuestos del programa');
             $out = [];
@@ -252,7 +256,7 @@ class VmdController extends Controller
             return $db->select('select c.id, c.program_id, p.name as program, c.worker_id, c.opened_on, c.reason, c.risk_classification, c.next_control_on,
                                        c.closed_on, c.status, (c.status <> \'closed\' and c.next_control_on < current_date) as overdue
                                   from surveillance_cases c join surveillance_programs p on p.id = c.program_id
-                                 where '.implode(' and ', $where).' order by (c.status = \'closed\'), c.next_control_on nulls last limit 500', $bind);
+                                 where '.implode(' and ', $where).Scope::andWorkers('c.worker_id').' order by (c.status = \'closed\'), c.next_control_on nulls last limit 500', $bind);
         });
 
         return response()->json(['data' => $this->withWorkers($rows)]);
@@ -393,7 +397,7 @@ class VmdController extends Controller
             $db->select('select med_log_access(?, null, ?, null, ?, ?, ?::inet)', ['surveillance_program', 'read', app(CompanyContext::class)->roleCode, $reason, request()->ip()]);
 
             return $db->select('select p.name as program, c.worker_id, c.status, c.risk_classification, (c.next_control_on < current_date) as overdue
-                                  from surveillance_cases c join surveillance_programs p on p.id = c.program_id where c.deleted_at is null and p.deleted_at is null');
+                                  from surveillance_cases c join surveillance_programs p on p.id = c.program_id where c.deleted_at is null and p.deleted_at is null'.Scope::andWorkers('c.worker_id'));
         });
         $where = collect(DB::select("select w.id, coalesce(a.name, 'Sin área') as area, coalesce(s.name, 'Sin sede') as site
                                        from workers w left join areas a on a.id = w.current_area_id left join sites s on s.id = coalesce(a.site_id, w.current_site_id)
@@ -542,7 +546,7 @@ class VmdController extends Controller
             $this->log($db, 'clinical_note', null, $workerId, 'read', 'Lista de notas clínicas');
 
             return $db->select('select id, surveillance_case_id, worker_id, note_type, noted_at, author_user_id, subjective, objective, assessment, plan, amended_note_id, not is_confidential as shared
-                                  from clinical_notes where '.implode(' and ', $where)." order by noted_at desc limit {$limit}", $bind);
+                                  from clinical_notes where '.implode(' and ', $where).Scope::andWorkers()." order by noted_at desc limit {$limit}", $bind);
         });
         $this->attachAuthors($notes);
 
@@ -620,6 +624,8 @@ class VmdController extends Controller
     /** Registro inalterable del acceso (función med_log_access de la base médica, con la sesión de re-autenticación fijada). */
     private function log($db, string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $purpose): void
     {
+        // Todo dato clínico de un trabajador pasa por aquí: el médico con alcance por sede o área no ve los de otras.
+        Scope::assertWorker($workerId);
         $db->select('select med_log_access(?, ?::uuid, ?, ?::uuid, ?, ?, ?::inet)',
             [$resource, $resourceId, $action, $workerId, app(CompanyContext::class)->roleCode, MedicalAccess::purpose($purpose), request()->ip()]);
     }

@@ -3,6 +3,7 @@
 namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
@@ -11,6 +12,7 @@ use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Programación de EMO (M-EMO SCR-EMO-01), sin datos clínicos:
@@ -30,13 +32,13 @@ class EmoScheduleController extends Controller
         $where = '';
         foreach (['site_id' => 'w.current_site_id', 'position_id' => 'w.current_position_id'] as $q => $col) {
             $v = (string) $request->query($q, '');
-            if (\Illuminate\Support\Str::isUuid($v)) {
+            if (Str::isUuid($v)) {
                 $where .= " and {$col} = ?";
                 $bind[] = $v;
             }
         }
         // Alcance por sede y área del usuario (docs/05 §4.4): solo los trabajadores que le corresponden.
-        if ($c = \App\Core\Auth\Scope::condition('workers', 'w')) {
+        if ($c = Scope::condition('workers', 'w')) {
             $where .= ' and '.$c[0];
             array_push($bind, ...$c[1]);
         }
@@ -77,7 +79,7 @@ class EmoScheduleController extends Controller
         $created = 0;
         $skipped = [];
         foreach (array_unique($d['worker_ids']) as $w) {
-            $name = DB::selectOne('select full_name from workers where id = ? and deleted_at is null', [$w])?->full_name;
+            $name = DB::selectOne('select full_name from workers w where id = ? and deleted_at is null'.Scope::andTable('workers', 'w'), [$w])?->full_name;
             if (! $name) {
                 continue;
             }

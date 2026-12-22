@@ -367,6 +367,38 @@ final class Scope
         return ' and '.$sql;
     }
 
+    /**
+     * Datos médicos (EMO, VMD, DES) por sede: viven en la base médica y se unen al trabajador por worker_id. Lista de
+     * trabajadores dentro del alcance de la membresía, o null si no tiene recorte (ve toda la empresa).
+     *
+     * @return list<string>|null
+     */
+    public static function workerIds(): ?array
+    {
+        $c = self::condition('workers', 'w');
+
+        return $c ? array_column(DB::select("select w.id from workers w where {$c[0]}", $c[1]), 'id') : null;
+    }
+
+    /** Condición «worker_id dentro del alcance» para una consulta de la base médica ('' si no hay recorte). */
+    public static function andWorkers(string $column = 'worker_id'): string
+    {
+        $ids = self::workerIds();
+
+        return $ids === null ? '' : " and {$column} = any('".self::arr($ids ?: [self::NONE])."'::uuid[])";
+    }
+
+    /** 404 si el trabajador del dato médico está fuera de la sede o el área de quien consulta. */
+    public static function assertWorker(?string $workerId): void
+    {
+        if ($workerId === null || ! ($c = self::condition('workers', 'w'))) {
+            return;
+        }
+        if (! DB::selectOne("select 1 as ok from workers w where w.id = ?::uuid and {$c[0]}", [$workerId, ...$c[1]])) {
+            throw ApiProblem::notFound('El registro no existe o es de un trabajador fuera de tu sede o área.');
+        }
+    }
+
     /** Como condition() pero como texto « and (...)» con los valores ya escritos (tablas del registro, incluidas las hijas). */
     public static function andTable(string $table, string $alias = 't', bool $strict = false): string
     {

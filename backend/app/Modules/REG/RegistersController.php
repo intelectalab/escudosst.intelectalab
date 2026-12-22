@@ -162,7 +162,7 @@ class RegistersController extends Controller
             MedicalAccess::log($db, 'medical_export', null, null, 'export', "Registro de EMO completo {$from} a {$to}");
 
             return $db->select("select worker_id, exam_on, exam_type, clinic_name, examining_doctor_name, examining_doctor_cmp, diagnoses, fitness_result, work_restrictions, recommendations, fitness_valid_until
-                                  from medical_exams where deleted_at is null and status <> 'annulled' and exam_on between ? and ? order by exam_on", [$from, $to]);
+                                  from medical_exams where deleted_at is null and status <> 'annulled' and exam_on between ? and ?".\App\Core\Auth\Scope::andWorkers().' order by exam_on', [$from, $to]);
         });
         $names = collect(DB::select('select w.id, w.full_name, w.document_last4, p.name as position from workers w left join positions p on p.id = w.current_position_id where w.id = any(?::uuid[])',
             ['{'.implode(',', array_unique(array_column($exams, 'worker_id'))).'}']))->keyBy('id');

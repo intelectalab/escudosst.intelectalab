@@ -201,7 +201,7 @@ class DesController extends Controller
         $rows = MedicalAccess::med($reauth, function ($db) use ($where, $bind, $limit, $workerId, $request) {
             MedicalAccess::log($db, 'leave_detail', null, $workerId, 'read', $request->input('purpose') ?: 'Lista de detalles de descansos médicos');
 
-            return $db->select('select * from medical_leave_details where '.implode(' and ', $where)." order by starts_on desc, created_at desc limit {$limit}", $bind);
+            return $db->select('select * from medical_leave_details where '.implode(' and ', $where).Scope::andWorkers()." order by starts_on desc, created_at desc limit {$limit}", $bind);
         });
         $workers = $rows ? collect(DB::select('select id, full_name, document_last4 from workers where id = any(?::uuid[])',
             ['{'.implode(',', array_unique(array_column($rows, 'worker_id'))).'}']))->keyBy('id') : collect();

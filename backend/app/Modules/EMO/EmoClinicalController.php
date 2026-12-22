@@ -3,6 +3,7 @@
 namespace App\Modules\EMO;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
@@ -79,7 +80,7 @@ class EmoClinicalController extends Controller
         $this->audit('medical_exam', null, $workerId, 'read', $reauth, $request->input('purpose') ?: 'Lista de resultados EMO');
         $exams = $this->med($reauth, function ($db) use ($where, $bind, $limit, $workerId, $request) {
             $this->log($db, 'medical_exam', null, $workerId, 'read', $request->input('purpose') ?: 'Lista de resultados EMO');
-            $rows = $db->select('select * from medical_exams where '.implode(' and ', $where)." order by exam_on desc, created_at desc limit {$limit}", $bind);
+            $rows = $db->select('select * from medical_exams where '.implode(' and ', $where).Scope::andWorkers()." order by exam_on desc, created_at desc limit {$limit}", $bind);
             $files = $rows ? $this->filesOf($db, array_column($rows, 'id')) : [];
 
             return array_map(fn ($e) => $this->examOut($e, $files), $rows);
@@ -569,6 +570,8 @@ class EmoClinicalController extends Controller
     /** Registro inalterable en la base médica (med_log_access exige la re-autenticación fijada en la sesión). */
     private function log($db, string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $purpose): void
     {
+        // Todo dato clínico de un trabajador pasa por aquí: el médico con alcance por sede o área no ve los de otras.
+        Scope::assertWorker($workerId);
         $db->select('select med_log_access(?, ?::uuid, ?, ?::uuid, ?, ?, ?::inet)',
             [$resource, $resourceId, $action, $workerId, app(CompanyContext::class)->roleCode, MedicalAccess::purpose($purpose), request()->ip()]);
     }
@@ -576,6 +579,7 @@ class EmoClinicalController extends Controller
     /** Registro en sensitive_access_logs de la base principal (previo a la lectura: si falla, la petición falla). */
     private function audit(string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $reauth, ?string $purpose): void
     {
+        Scope::assertWorker($workerId);
         DB::insert("insert into sensitive_access_logs (company_id, user_id, role_code, worker_id, resource, resource_id, action, purpose, reauth_session_id, result, ip, user_agent, created_by)
                     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'granted', ?::inet, ?, ?)",
             [$this->company(), $this->uid(), app(CompanyContext::class)->roleCode, $workerId, $resource, $resourceId, $action, MedicalAccess::purpose($purpose), $reauth,
