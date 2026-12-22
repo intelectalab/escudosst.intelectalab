@@ -365,6 +365,9 @@ case "${1:-}" in
     ensure_field_key
     prepare_images
     "${DC[@]}" up -d --remove-orphans
+    # El proxy recibe docker/nginx/escudo.conf montado como archivo: git lo reemplaza por uno nuevo y el contenedor seguiría
+    # viendo el anterior. Se recrea para que tome la configuración al día (corte de 1–2 segundos).
+    "${DC[@]}" up -d --force-recreate --no-deps proxy
     # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
     "${DC[@]}" exec -T -u root api sh -c 'chown www-data:www-data storage/app/private/medical && chmod 700 storage/app/private/medical'
     "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
