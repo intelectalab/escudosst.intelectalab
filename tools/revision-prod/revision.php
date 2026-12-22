@@ -612,8 +612,10 @@ try {
     $demo = DB::connection('platform')->select("select email from users where email in ('jefe.demo@escudo.test', 'aprobador.demo@escudo.test', 'medico.demo@escudo.test') and status <> 'disabled'");
     check('P57 Las cuentas demo de Constructora Huaylas están dadas de baja', ! $demo, implode(', ', array_column($demo, 'email')));
 
-    $cols = array_map(fn ($r) => $r->table_name.'.'.$r->column_name, DB::connection('platform')->select("select table_name, column_name from information_schema.columns where table_schema = 'public'
-        and (table_name, column_name) in (('event_notifications', 'late_reason'), ('document_acknowledgements', 'evidence_file_id'), ('signatures', 'signer_contractor_worker_id'))"));
+    $cols = array_map(fn ($r) => $r->table_name.'.'.$r->column_name, DB::connection('platform')->select("select c.relname as table_name, a.attname as column_name from pg_attribute a join pg_class c on c.oid = a.attrelid
+        join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public' where not a.attisdropped
+        and (c.relname, a.attname) in (('event_notifications', 'late_reason'), ('document_acknowledgements', 'evidence_file_id'), ('signatures', 'signer_contractor_worker_id'))"));
+    // pg_attribute y no information_schema: este último solo muestra columnas de tablas sobre las que el rol tiene permisos.
     check('P57 Decisiones 22/12: motivo de notificación tardía, cargo escaneado y firma asistida del contratista (3 columnas)', count($cols) === 3, implode(', ', $cols));
     check('P57 La consola exige @example.com y --confirmar en producción para una cuenta sin 2FA', str_contains((string) (Artisan::all()['escudo:cuenta-prueba'] ?? null)?->getDefinition()->hasOption('confirmar'), '1'));
 
