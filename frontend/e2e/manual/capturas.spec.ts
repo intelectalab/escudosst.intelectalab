@@ -146,7 +146,8 @@ test("cada módulo y sus pestañas", async ({ browser }) => {
       append(await inspect(page, m.code, [...errors]));
       // Cada pestaña de registros del módulo.
       const tabs = page.getByRole("tablist", { name: "Registros del módulo" }).getByRole("tab");
-      const n = await tabs.count();
+      // MANUAL_TABS=0: solo la primera pantalla de cada módulo (más rápido).
+      const n = process.env.MANUAL_TABS === "0" ? 1 : await tabs.count();
       for (let i = 1; i < n; i++) {
         errors.length = 0;
         const label = ((await tabs.nth(i).innerText()).trim().split("\n")[0] ?? `t${i}`).replace(/[^\p{L}\p{N} ]/gu, "").trim();
