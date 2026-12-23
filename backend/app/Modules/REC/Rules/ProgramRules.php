@@ -179,6 +179,9 @@ class ProgramRules extends RecordRules
             if ($model === 'committee' && ! $this->value($values, $current, 'committee_meeting_id')) {
                 $this->fail('committee_meeting_id', 'La empresa tiene Comité SST: indica la sesión en que se aprobó el programa.');
             }
+            if ($model === 'committee') {
+                $this->meetingWithQuorum($this->value($values, $current, 'committee_meeting_id'), 'el programa');
+            }
             // RN-PCA-05 y M-PAS §4: sin comité, el programa (de capacitación o el PASST) se aprueba con la firma del supervisor SST.
             if ($model !== 'committee' && in_array($table, ['training_programs', 'annual_programs'], true) && ! DB::selectOne(
                 "select 1 as ok from signatures s join memberships m on m.user_id = s.signer_user_id and m.company_id = s.company_id and m.status = 'active' and m.deleted_at is null
@@ -405,6 +408,12 @@ class ProgramRules extends RecordRules
     /** RN-CAP-02: la evaluación final tiene un número máximo de intentos (parámetro training_max_attempts). */
     private function evaluation(array &$values, ?object $current): void
     {
+        // «Aprobado» sale de la nota y de la nota mínima de la capacitación (la misma cuenta que usa el certificado).
+        $score = $this->value($values, $current, 'score');
+        $min = DB::selectOne('select passing_score from trainings where id = ?', [$this->value($values, $current, 'training_id')])?->passing_score;
+        if ($score !== null && $min !== null) {
+            $values['passed'] = (float) $score >= (float) $min;
+        }
         if ($current !== null || ($values['evaluation_type'] ?? 'post') !== 'post') {
             return;
         }
@@ -428,7 +437,7 @@ class ProgramRules extends RecordRules
             $this->invalidTransition('La sesión está anulada: no admite asistencias.');
         }
         if ($st === 'held' || $st === 'closed') {
-            $this->invalidTransition('La sesión ya se marcó como realizada: su lista de asistencia quedó cerrada (RN-CAP-19).');
+            $this->invalidTransition('La sesión ya se marcó como realizada: su lista de asistencia quedó cerrada.');
         }
     }
 

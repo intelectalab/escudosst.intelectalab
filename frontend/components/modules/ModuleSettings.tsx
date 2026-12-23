@@ -12,7 +12,6 @@ type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" 
   min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
 const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA"];
-export const hasModuleSettings = (code: string) => SETTINGS_MODULES.includes(code) || code === "VUL";
 
 const errText = (e: unknown, fallback: string) =>
   e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : fallback;
@@ -52,8 +51,8 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
   const ro = !s.can_edit;
 
   return (
-    <div className="space-y-1 border-t border-line pt-2 first:border-t-0 first:pt-0">
-      <p className="font-medium">{s.label}</p>
+    <div className={`space-y-2 rounded-xl border border-line p-4 ${s.type === "kpi_list" ? "md:col-span-2" : ""}`}>
+      <p className="font-semibold">{s.label}</p>
       <p className="text-xs text-muted">{s.help}</p>
       {s.type === "boolean" && (
         <select className="input w-auto min-w-40" aria-label={s.label} disabled={ro} title={ro ? "Solo lectura" : undefined} value={bool === null ? "" : bool ? "1" : "0"} onChange={(e) => setBool(e.target.value === "" ? null : e.target.value === "1")}>
@@ -120,7 +119,7 @@ function VulMinorJobs() {
     api<{ data: { id: string; label: string }[] }>("/records/VUL/work_adjustments/options/new_position_id", { withCompany: true })
       .then((r) => setPositions(r.data)).catch(() => setPositions([]));
   }, []);
-  if (!data) return null;
+  if (!data) return <p className="text-sm text-muted">Tu rol no ve estos ajustes.</p>;
   const mark = async () => {
     try {
       await api("/vul/minor-jobs/marks", { method: "POST", withCompany: true, body: form });
@@ -167,20 +166,25 @@ function VulMinorJobs() {
   );
 }
 
-export function ModuleSettings({ code }: { code: string }) {
-  const [rows, setRows] = useState<Setting[] | null>(null);
-  const load = () => api<{ data: Setting[] }>(`/company-settings/${code}`, { withCompany: true }).then((r) => setRows(r.data)).catch(() => setRows([]));
-  useEffect(() => { if (SETTINGS_MODULES.includes(code)) void load(); }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
+/** Ajustes que la empresa y el rol pueden ver en el módulo; el botón solo sale si hay alguno. */
+export function useModuleSettings(code: string) {
+  const [rows, setRows] = useState<Setting[]>([]);
+  const reload = () => {
+    if (SETTINGS_MODULES.includes(code)) api<{ data: Setting[] }>(`/company-settings/${code}`, { withCompany: true }).then((r) => setRows(r.data)).catch(() => setRows([]));
+  };
+  useEffect(reload, [code]);
+  return { rows, reload, available: rows.length > 0 || code === "VUL" };
+}
 
+export function ModuleSettings({ code, rows, reload }: { code: string; rows: Setting[]; reload: () => void }) {
   return (
-    <>
+    <div className="space-y-4">
       {code === "VUL" && <VulMinorJobs />}
-      {rows && rows.length > 0 && (
-        <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
-          <p className="font-semibold">Ajustes de la empresa</p>
-          {rows.map((s) => <SettingRow key={`${s.key}:${JSON.stringify(s.value)}`} s={s} onSaved={() => void load()} />)}
-        </section>
+      {rows.length > 0 && (
+        <div className="grid items-start gap-4 text-sm md:grid-cols-2">
+          {rows.map((s) => <SettingRow key={`${s.key}:${JSON.stringify(s.value)}`} s={s} onSaved={reload} />)}
+        </div>
       )}
-    </>
+    </div>
   );
 }

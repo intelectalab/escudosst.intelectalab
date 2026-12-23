@@ -7,6 +7,7 @@
 // «Capacitadores» (permisos y disponibilidad), «Escalas» (SCR-AUL-10) y «Por calificar». Todo lo demás se trabaja
 // dentro del curso (/m/aul/<id>).
 
+import { useCreateFlow } from "@/lib/createFlows";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -121,6 +122,7 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
   const [category, setCategory] = useState("");
   const [trainer, setTrainer] = useState("");
   const [creating, setCreating] = useState(false);
+  useCreateFlow("aul", () => setCreating(true), !readOnly && !!data?.can.create_course);
   const [trainers, setTrainers] = useState(false);
   const [moodle, setMoodle] = useState(false);
 

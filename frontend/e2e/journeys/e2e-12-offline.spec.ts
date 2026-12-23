@@ -21,6 +21,8 @@ async function openNew(page: Page, tab: string, button: string) {
   const section = main.locator(`section[data-records]:not([data-nested])[aria-label="${tab}"]`);
   await expect(section).toBeVisible();
   await section.locator("> div").first().getByRole("button", { name: button, exact: true }).click();
+  const form = page.getByRole("menuitem", { name: /^(Formulario completo|Llenar el formulario)/ });
+  if (await form.isVisible().catch(() => false)) await form.click();
   const dialog = page.getByRole("dialog", { name: /^Nuevo · / });
   await expect(dialog).toBeVisible();
   return dialog;

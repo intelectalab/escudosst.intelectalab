@@ -158,9 +158,24 @@ export function VerifyResult({ v, showSubject = true, onVoided }: { v: Verificat
 
 export function FirTools({ readOnly }: { readOnly: boolean }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <VerifyTool />
-      <PendingRequests readOnly={readOnly} />
+    <div className="space-y-4">
+      <section className="rounded-xl border border-line bg-surface p-4">
+        <h3 className="mb-3 font-display text-base font-semibold">Cómo se firma en EscudoSST</h3>
+        <ol className="grid gap-4 text-sm md:grid-cols-3">
+          {[["Se pide la firma", "Desde el registro: una charla, un ATS, una entrega de EPP, un acta… Aquí no se crea nada."],
+            ["La persona firma", "Con su contraseña, con su PIN en la app o con su trazo en la pantalla."],
+            ["Queda la prueba", "El sistema crea un código. Con él se comprueba quién firmó, cuándo y que nada cambió."]].map(([t, d], i) => (
+            <li key={t} className="flex gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand-strong">{i + 1}</span>
+              <span><b className="block">{t}</b><span className="text-muted">{d}</span></span>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <VerifyTool />
+        <PendingRequests readOnly={readOnly} />
+      </div>
     </div>
   );
 }

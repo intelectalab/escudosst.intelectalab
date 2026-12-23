@@ -4,6 +4,8 @@
 // envío y aprobación (SCR-IPC-05), historial de versiones (SCR-IPC-06) y mapa de calor (SCR-IPC-07).
 // El catálogo de peligros y los criterios usan las pantallas comunes de registros.
 
+import { ImportDialog, recordsSource } from "@/components/records/ImportDialog";
+import { CreateMenu } from "@/components/ui/CreateMenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { records, type ModuleSchema, type RecordField, type RecordRow } from "@/lib/records";
@@ -194,6 +196,7 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
   const [version, setVersion] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [row, setRow] = useState<IpercRow | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<"submit" | "return" | "new" | "edit" | "approve" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -333,9 +336,10 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
                 </Button>
               )}
               {editable && (
-                <Button icon="plus" onClick={() => setRow("new")}>
-                  Agregar fila
-                </Button>
+                <CreateMenu label="Agregar fila" options={[
+                  { key: "form", title: "Llenar el formulario", detail: "Para agregar una fila.", icon: "pen", onSelect: () => setRow("new") },
+                  { key: "excel", title: "Importar desde Excel", detail: "Para agregar varias filas de una vez, con una plantilla.", icon: "download", onSelect: () => setImporting(true) },
+                ]} />
               )}
               {draft && ws.can.submit && !readOnly && (
                 <Button variant="primary" onClick={() => setDialog("submit")} disabled={ws.rows.length === 0}>
@@ -405,6 +409,9 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
         </>
       )}
 
+      {importing && (
+        <ImportDialog title={`Filas de ${ws.matrix.code}`} source={recordsSource("IPC", "iperc_rows", `iperc-${ws.matrix.code}`, { iperc_version_id: v.id })} onClose={() => setImporting(false)} onDone={load} />
+      )}
       {row && (
         <RowModal
           ws={ws}

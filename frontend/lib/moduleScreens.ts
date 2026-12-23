@@ -170,6 +170,13 @@ export const NEW_LABEL: Record<string, string> = {
   sst_objectives: "Nuevo objetivo",
   audits: "Programar auditoría",
   drills: "Programar simulacro",
+  credentials: "Emitir fotocheck",
+  annual_plans: "Armar el plan",
+  inspection_dossiers: "Generar expediente",
+  elections: "Nueva elección",
+  behavior_observations: "Registrar observación",
+  ergonomic_assessments: "Nueva evaluación",
+  ppe_items: "Nuevo EPP",
 };
 
 export const NO_SIGN = new Set([

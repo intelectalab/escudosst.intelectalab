@@ -36,8 +36,7 @@ import { PcaOverview } from "@/components/modules/PcaOverview";
 import { FotIssue } from "@/components/modules/FotIssue";
 import { CapTools, EmoDue, FotMatrix, VmdIndicators } from "@/components/modules/PeoplePanels";
 import { RegRegisters } from "@/components/modules/RegRegisters";
-import { hasModuleReports, ModuleReports } from "@/components/modules/ModuleReports";
-import { hasModuleSettings, ModuleSettings } from "@/components/modules/ModuleSettings";
+import { ModuleActions } from "@/components/modules/ModuleActions";
 import { SctReconcile } from "@/components/modules/SctReconcile";
 import { SctCoverage } from "@/components/modules/SctCoverage";
 import { Ch5Talks } from "@/components/modules/Ch5Talks";
@@ -136,7 +135,8 @@ export default function ModulePage() {
   const displayName = moduleName(m.code, m.name);
   const displayDesc = moduleDesc(m.code, MODULE_DESCRIPTIONS[m.code] ?? m.solves ?? "");
   const header = (
-    <div className="space-y-1">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="min-w-0 flex-1 basis-80 space-y-1">
       <nav aria-label="Migas de pan" className="text-xs text-muted">
         EscudoSST{group ? ` › ${groupTitle(group)}` : ""} › <span className="text-fg">{displayName}</span>
       </nav>
@@ -147,6 +147,8 @@ export default function ModulePage() {
           {m.number} · {plan}
         </span>
       </p>
+    </div>
+    {m.mode !== "locked" && <ModuleActions key={m.code} code={m.code} name={displayName} />}
     </div>
   );
 
@@ -181,8 +183,6 @@ export default function ModulePage() {
         </div>
       )}
       {m.code !== "DSH" && header}
-      {hasModuleReports(m.code) && <ModuleReports code={m.code} />}
-      {hasModuleSettings(m.code) && <ModuleSettings code={m.code} />}
       {m.code === "IAA" ? (
         <IaaModule />
       ) : m.code === "IPC" ? (
@@ -291,11 +291,7 @@ export default function ModulePage() {
       ) : m.code === "REG" ? (
         <RegRegisters readOnly={m.mode === "read_only"} />
       ) : m.code === "LBA" ? (
-        <div className="space-y-6">
-          <LbaSummary />
-          <BaselineCompare />
-          <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
-        </div>
+        <LbaPage readOnly={m.mode === "read_only"} />
       ) : m.code === "VUL" || m.code === "DES" ? (
         <div className="space-y-6">
           {m.code === "VUL" ? <VulModule readOnly={m.mode === "read_only"} /> : <DesModule />}
@@ -319,8 +315,10 @@ export default function ModulePage() {
         <div className="space-y-5">
           <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-4 text-sm">
             <span>
-              <b className="block">Uso de la API</b>
-              <span className="text-xs text-muted">Consultas por cliente y recurso del mes, rechazadas por permiso y webhooks fallidos. Permisos: read, workers.read, workers.write, trainings.read, trainings.write (capacitaciones, sesiones y asistencias), credentials.read, access_events.read… API en /api/public/v1; token OAuth2 en POST /api/public/v1/oauth/token (client_credentials); las altas aceptan Idempotency-Key.</span>
+              <b className="block">Conectar otro sistema con EscudoSST</b>
+              <span className="text-xs text-muted">Esta parte la usa el área de sistemas. Con un «cliente» otro sistema (por ejemplo, la planilla) lee o envía datos. Con un «webhook», EscudoSST le avisa cuando pasa algo.</span>
+              <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer font-semibold text-brand">Datos técnicos</summary>
+                Dirección: /api/public/v1. Token OAuth2: POST /api/public/v1/oauth/token (client_credentials). Las altas aceptan Idempotency-Key.</details>
             </span>
             <ReportButton path="/api-clients/usage.xlsx" file="uso-api.xlsx" label="Uso de la API en Excel" />
           </section>
@@ -391,6 +389,18 @@ function Ch5Page({ readOnly }: { readOnly: boolean }) {
   );
 }
 
+/** M-LBA: resumen, comparación y lista; la lista se recarga al terminar el asistente. */
+function LbaPage({ readOnly }: { readOnly: boolean }) {
+  const [v, setV] = useState(0);
+  return (
+    <div className="space-y-6">
+      <LbaSummary onChanged={() => setV((x) => x + 1)} />
+      <BaselineCompare key={`c${v}`} />
+      <ModuleRecords key={v} code="LBA" readOnly={readOnly} />
+    </div>
+  );
+}
+
 /** M-SIM: ejecutar simulacro (cronómetro y asistencia) encima de la lista; la lista se recarga al guardar. */
 function SimPage({ readOnly }: { readOnly: boolean }) {
   const [v, setV] = useState(0);
@@ -447,19 +457,19 @@ function PsiPage({ readOnly }: { readOnly: boolean }) {
   const [v, setV] = useState(0);
   return (
     <div className="space-y-6">
-      <details className="rounded-xl border border-line bg-surface">
+      <details id="crear-reba" className="scroll-mt-20 rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Nueva evaluación REBA (con cálculo)</summary>
         <div className="border-t border-line p-4"><RebaForm readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>
-      <details className="rounded-xl border border-line bg-surface">
+      <details id="crear-rula" className="scroll-mt-20 rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Nueva evaluación RULA (con cálculo)</summary>
         <div className="border-t border-line p-4"><RulaForm readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>
-      <details className="rounded-xl border border-line bg-surface">
+      <details id="crear-owas" className="scroll-mt-20 rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Nueva evaluación OWAS (con cálculo)</summary>
         <div className="border-t border-line p-4"><OwasForm readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>
-      <details className="rounded-xl border border-line bg-surface">
+      <details id="crear-rm375" className="scroll-mt-20 rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Lista de verificación R.M. 375-2008-TR</summary>
         <div className="border-t border-line p-4"><Rm375Form readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>

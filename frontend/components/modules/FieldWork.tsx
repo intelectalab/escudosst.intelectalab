@@ -242,7 +242,7 @@ export function EppQuick({ onSaved }: { onSaved?: () => void }) {
   const missingSize = chosen.some((i) => i.sizes.length > 0 && !pick[i.ppe_item_id].size);
 
   return (
-    <Card title="Entrega rápida de EPP">
+    <Card id="crear-epp" title="Entrega rápida de EPP">
       <div className="flex flex-wrap items-center gap-2">
         <input className="input max-w-xs" inputMode="numeric" placeholder="DNI o código del fotocheck" aria-label="DNI o código del fotocheck" value={code}
           onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void find(code); }} />

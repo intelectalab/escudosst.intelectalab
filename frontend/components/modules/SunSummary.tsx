@@ -4,6 +4,7 @@
 // los datos reales de los módulos (puntaje en anillo y una fila por área con semáforo, barra, % y enlace), la tarjeta
 // «¿Llegó un inspector?» que crea el expediente y lo abre para armarlo, y los expedientes recientes.
 
+import { useCreateFlow } from "@/lib/createFlows";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
@@ -167,6 +168,7 @@ export function SunSummary({ readOnly }: { readOnly: boolean }) {
 
   // «Generar expediente» abre el asistente (SCR-SUN-03): crea el expediente y lo arma.
   const [wizard, setWizard] = useState(false);
+  useCreateFlow("sun", () => setWizard(true), !readOnly);
   const reloadRecent = () => records.list("SUN", "inspection_dossiers", { page: 1 }).then((r) => setRecent(r.data.slice(0, 3))).catch(() => undefined);
 
   const score = diag?.score ?? null;

@@ -4,8 +4,12 @@
 // se listan las cargas anteriores; modo «cesar» con fecha y motivo.
 
 use App\Core\Support\Xlsx;
+use App\Core\Tenancy\CompanyContext;
+use App\Modules\TRB\ImportWorkersJob;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -82,22 +86,37 @@ it('M-TRB §7: con la cola real, la carga responde «importando» y el trabajo e
     $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
     $this->postJson('/api/v1/records/TEN/sites', ['code' => 'BQ-S', 'name' => 'Planta cola'], $h)->assertCreated();
     $this->postJson('/api/v1/records/TEN/positions', ['code' => 'BQ-P', 'name' => 'Operario cola'], $h)->assertCreated();
-    \Illuminate\Support\Facades\Queue::fake();
+    Queue::fake();
     $rows = [['DNI', '72225555', 'Rita', 'Cola', '', '', 'F', '', '', '01/02/2024', 'Propio', 'BQ-S', '', 'BQ-P', '']];
     $r = $this->post('/api/v1/trb/imports', ['file' => biSheet($rows), 'mode' => 'create'], $h)->assertStatus(202)->json('data');
     expect($r['status'])->toBe('importing');
     $job = null;
-    \Illuminate\Support\Facades\Queue::assertPushed(\App\Modules\TRB\ImportWorkersJob::class, function ($j) use (&$job, $r) {
+    Queue::assertPushed(ImportWorkersJob::class, function ($j) use (&$job, $r) {
         $job = $j;
 
-        return $j->importId === $r['import_id'] && $j instanceof \Illuminate\Contracts\Queue\ShouldBeEncrypted;
+        return $j->importId === $r['import_id'] && $j instanceof ShouldBeEncrypted;
     });
     $this->getJson("/api/v1/trb/imports/{$r['import_id']}", $h)->assertOk()->assertJsonPath('data.status', 'importing');
 
     // El trabajador de la cola corre sin la petición: arma la empresa y el usuario de quien la pidió.
-    app()->forgetInstance(\App\Core\Tenancy\CompanyContext::class);
+    app()->forgetInstance(CompanyContext::class);
     $job->handle();
     $this->getJson("/api/v1/trb/imports/{$r['import_id']}", $h)->assertOk()->assertJsonPath('data.status', 'completed')->assertJsonPath('data.options.created', 1);
     DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
     expect(DB::selectOne("select created_by is not null as ok from workers where first_name = 'Rita' and paternal_last_name = 'Cola'")->ok)->toBeTrue();
+});
+
+it('al reimportar, deja como están a los que ya existen si así se elige', function () {
+    $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
+    $this->postJson('/api/v1/records/TEN/sites', ['code' => 'BI-S', 'name' => 'Planta BI'], $h)->assertCreated();
+    $this->postJson('/api/v1/records/TEN/positions', ['code' => 'BI-P', 'name' => 'Operario BI'], $h)->assertCreated();
+    $row = fn (string $dni, string $name) => ['DNI', $dni, $name, 'Repite', '', '', '', '', '', '', 'Propio', 'BI-S', '', 'BI-P', ''];
+    $this->post('/api/v1/trb/imports', ['file' => biSheet([$row('72225555', 'Elsa')]), 'mode' => 'upsert'], $h)->assertOk()->assertJsonPath('data.created', 1);
+
+    $again = [$row('72225555', 'Elsa Cambiada'), $row('72226666', 'Nora')];
+    $this->post('/api/v1/trb/imports/preview', ['file' => biSheet($again), 'mode' => 'upsert'], $h)->assertOk()
+        ->assertJsonPath('data.can_update', true)->assertJsonPath('data.rows.0.action', 'update')->assertJsonPath('data.rows.1.action', 'create');
+    $r = $this->post('/api/v1/trb/imports', ['file' => biSheet($again), 'mode' => 'upsert', 'existing' => 'skip'], $h)->assertOk()->json('data');
+    expect($r)->toMatchArray(['created' => 1, 'updated' => 0, 'skipped' => 1, 'failed' => 0, 'status' => 'completed'])->and($r['rows'][0]['result'])->toBe('skipped');
+    expect(DB::selectOne("select count(*) as n from workers where first_name = 'Elsa' and paternal_last_name = 'Repite'")->n)->toBe(1);
 });

@@ -63,7 +63,7 @@ it('una categoría del comité no la aprueba el Jefe SST; se devuelve con coment
     [, $v] = docInReview($this, 'MINUTES', 'ACTA-T1');
     $h2 = docSecond('sst_manager');
     $this->postJson("/api/v1/doc/versions/{$v}/approve", ['password' => DEMO_PASSWORD], $h2)->assertForbidden()
-        ->assertJsonPath('detail', 'Esta categoría la aprueba el Comité SST (un miembro del comité).');
+        ->assertJsonPath('detail', fn (string $d) => str_starts_with($d, 'Esta categoría la aprueba el Comité SST (un miembro del comité). '));
     $this->postJson("/api/v1/doc/versions/{$v}/return", ['reason' => ''], $h2)->assertStatus(422)->assertJsonValidationErrors('reason');
     $this->postJson("/api/v1/doc/versions/{$v}/return", ['reason' => 'Falta la firma del secretario'], $h2)->assertOk()->assertJsonPath('data.status', 'draft');
     $this->getJson("/api/v1/records/DOC/document_versions/{$v}", docH())->assertJsonPath('data.review_comments', 'Falta la firma del secretario');

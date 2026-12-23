@@ -120,6 +120,38 @@ final class RecordsService
     ];
 
     /**
+     * Estados con los que puede nacer un registro que sigue un proceso. Los demás se alcanzan con los botones del registro, que
+     * revisan lo que falta: así nadie crea una investigación ya cerrada o un documento ya vigente. Las tablas que no están aquí
+     * fijan su estado inicial en sus propias reglas o no siguen un proceso.
+     */
+    public const START_STATES = [
+        'investigations' => ['open'], 'baseline_assessments' => ['draft'], 'committees' => ['forming'], 'committee_meetings' => ['scheduled', 'held'],
+        'documents' => ['draft'], 'trainings' => ['draft', 'scheduled'], 'inspections' => ['scheduled', 'in_progress'],
+        'contractor_documents' => ['pending', 'submitted'], 'contractor_accreditations' => ['draft', 'submitted'],
+    ];
+
+    /** M-COM RN-COM-02 a 06: padrón, votos y resultados solo los mueve el proceso electoral (COM/ElectionController), nunca un formulario. */
+    private const PROCESS_ONLY = ['elections', 'election_candidates'];
+
+    private static function assertNotProcessOnly(array $res): void
+    {
+        if (in_array($res['table'], self::PROCESS_ONLY, true)) {
+            throw new ApiProblem(409, 'conflict', 'Se hace desde la elección', 'La elección, sus candidatos y sus votos se manejan en Comité SST › Elección, no desde esta lista.');
+        }
+    }
+
+    private function assertStartState(array $res, ?string $status): void
+    {
+        $start = self::START_STATES[$res['table']] ?? null;
+        if ($start === null || $status === null || in_array($status, $start, true)) {
+            return;
+        }
+        $names = array_column(Registry::field($res, 'status')['options'] ?? [], 'label', 'value');
+        $msg = 'Un registro nuevo empieza como «'.implode('» o «', array_map(fn ($x) => $names[$x] ?? $x, $start)).'». Después se cambia con los botones del registro.';
+        throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['status' => [$msg]]]);
+    }
+
+    /**
      * M-FIR RN-FIR-03: campos que acompañan a una transición de estado y no cuentan como edición del registro firmado
      * (tabla => «origen>destino», con * para cualquier origen => campos). M-PTR RN-PTR-06: suspender con su motivo y reanudar con la nueva medición de gases.
      */
@@ -281,6 +313,8 @@ final class RecordsService
 
         $workerReadOnly = in_array(app(CompanyContext::class)->roleCode, ['worker', 'external_learner'], true) && in_array($res['table'], self::WORKER_READ_ONLY, true);
 
+        $workerReadOnly = $workerReadOnly || in_array($res['table'], self::PROCESS_ONLY, true);
+
         return [
             'read' => $can('read'),
             'create' => $can('create') && ! $workerReadOnly,
@@ -289,7 +323,7 @@ final class RecordsService
             'update' => ($can('update') || (in_array($res['table'], ['corrective_actions', 'sst_objectives'], true) && $can('approve'))) && ! $res['immutable'] && ! $workerReadOnly,
             'approve' => $can('approve'),
             'delete' => $can('delete') && ! $res['immutable'] && ! $workerReadOnly,
-            'export' => $can('export') && ! $workerReadOnly,
+            'export' => $can('export') && (! $workerReadOnly || in_array($res['table'], self::PROCESS_ONLY, true)),
         ];
     }
 
@@ -383,6 +417,25 @@ final class RecordsService
         return $this->present($res, $row, decrypt: $decrypt);
     }
 
+    /** true mientras se revisa una fila de Excel: corre todas las validaciones y reglas, y se detiene antes de guardar. */
+    private bool $checking = false;
+
+    /**
+     * Revisa un alta (sin $id) o una edición con las mismas reglas que al guardar, sin dejar nada escrito. Si algo no
+     * cumple lanza el mismo ApiProblem que lanzaría al guardar.
+     */
+    public function check(array $res, ?string $id, array $input): void
+    {
+        $this->checking = true;
+        DB::beginTransaction();
+        try {
+            $id === null ? $this->create($res, $input) : $this->update($res, $id, $input);
+        } finally {
+            DB::rollBack();
+            $this->checking = false;
+        }
+    }
+
     public function create(array $res, array $input): array
     {
         if (app(CompanyContext::class)->roleCode === 'contractor_admin') {
@@ -392,9 +445,15 @@ final class RecordsService
             }
             $input['contractor_id'] = $cid;
         }
+        self::assertNotProcessOnly($res);
         $this->assertContractorFields($res, $input, null);
         $rules = RecordRules::for($res['table']);
+        $input = AutoCode::fill($res, $input);
+        if ($res['table'] === 'course_recommendations') {
+            $input['dedupe_key'] ??= 'manual:'.Str::uuid();   // clave interna: no se pide en el formulario
+        }
         $values = $this->validate($res, $input, creating: true);
+        $this->assertStartState($res, $values['status'] ?? null);
         $this->assertCanApprove($res, $values['status'] ?? null, null);
         $extra = [];
         $rules?->prepare('create', $res, $values, null, $extra);
@@ -404,6 +463,9 @@ final class RecordsService
         }
         $this->assertInScope($res, $extra + $values, null);
         $this->checkUniques($res, $values, null);
+        if ($this->checking) {
+            return [];
+        }
 
         $ctx = app(CompanyContext::class);
         $user = (string) auth()->id();
@@ -442,6 +504,7 @@ final class RecordsService
     /** @param ?string $expectedVersion versión que la persona tenía al editar (If-Match o row_version): si cambió → 409 */
     public function update(array $res, string $id, array $input, ?string $expectedVersion = null): array
     {
+        self::assertNotProcessOnly($res);
         $current = $this->row($res, $id);
         if ($expectedVersion !== null && $expectedVersion !== '') {
             // Bloquea la fila hasta terminar la escritura: nadie la cambia entre la comparación y el guardado.
@@ -482,6 +545,9 @@ final class RecordsService
             $this->assertNotFullySigned($res['table'], $id);
         }
         $this->checkUniques($res, $values, $current);
+        if ($this->checking) {
+            return [];
+        }
 
         $sets = [];
         $bind = [];
@@ -563,6 +629,7 @@ final class RecordsService
 
     public function delete(array $res, string $id): void
     {
+        self::assertNotProcessOnly($res);
         $current = $this->row($res, $id);
         if ($res['hybrid'] && $current->company_id === null) {
             throw ApiProblem::forbidden('Este registro es del catálogo general de EscudoSST: no se puede archivar.');
@@ -583,7 +650,7 @@ final class RecordsService
     }
 
     /** Opciones para un campo de referencia: [{id, label}] de la tabla destino (RLS aplica). */
-    public function options(array $res, string $fieldName, ?string $q, ?string $id = null): array
+    public function options(array $res, string $fieldName, ?string $q, ?string $id = null, int $limit = 50): array
     {
         $f = Registry::field($res, $fieldName);
         if (! $f || ! in_array($f['type'], ['ref', 'refs'], true)) {
@@ -675,7 +742,7 @@ final class RecordsService
         }
 
         return array_map(fn ($r) => ['id' => $r->id, 'label' => (string) $r->label],
-            DB::select($sql.' order by 2 limit 50', $bind));
+            DB::select($sql.' order by 2 limit '.$limit, $bind));
     }
 
     // ── Lectura ───────────────────────────────────────────────────────────────
@@ -704,7 +771,9 @@ final class RecordsService
         }
         foreach ($res['fields'] as $f) {
             $c = $f['name'];
-            if ($forList && empty($f['list']) && ! in_array($f['type'], ['enum', 'bool', 'ref'], true)) {
+            // Los obligatorios (p. ej. el código) también viajan en la lista: la exportación a Excel los muestra.
+            $exportable = ! empty($f['required']) && ! in_array($f['type'], ['json', 'file'], true) && ! RichText::isRichField($c);
+            if ($forList && empty($f['list']) && ! $exportable && ! in_array($f['type'], ['enum', 'bool', 'ref'], true)) {
                 continue;
             }
             if ($forList && ! empty($f['encrypted'])) {
@@ -719,13 +788,13 @@ final class RecordsService
                 $parts[] = "(select r.original_name from files r where r.id = t.\"{$c}\") as \"{$c}__label\"";
             }
             // Varias referencias (p. ej. puestos objetivo): sus nombres, en el orden guardado.
-            if ($f['type'] === 'refs' && (! $forList || ! empty($f['list']))) {
+            if ($f['type'] === 'refs' && (! $forList || ! empty($f['list']) || $exportable)) {
                 $target = $f['ref'];
                 $label = $target === 'users' ? 'full_name' : (Registry::labelColumn($target) ?? 'id');
                 $expr = self::labelSql($target, 'r') ?? "r.\"{$label}\"::text";
                 $parts[] = "(select json_agg(json_build_object('id', r.id, 'label', {$expr}) order by array_position(t.\"{$c}\", r.id)) from \"{$target}\" r where r.id = any(t.\"{$c}\")) as \"{$c}__labels\"";
             }
-            if ($f['type'] === 'ref' && (! $forList || ! empty($f['list']))) {
+            if ($f['type'] === 'ref' && (! $forList || ! empty($f['list']) || $exportable)) {
                 $target = $f['ref'];
                 $label = $target === 'users' ? 'full_name' : (Registry::labelColumn($target) ?? 'id');
                 $expr = self::labelSql($target, 'r') ?? "r.\"{$label}\"::text";

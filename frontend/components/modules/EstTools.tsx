@@ -79,7 +79,7 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
   };
 
   return (
-    <Card title="Herramientas de estadísticas">
+    <Card id="crear-est" title="Herramientas de estadísticas">
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <input type="month" className="input w-52" aria-label="Mes" value={`${ym.y}-${String(ym.m).padStart(2, "0")}`} onChange={(e) => { const [y, m] = e.target.value.split("-").map(Number); if (y && m) setYm({ y, m }); }} />
         <div role="tablist" className="flex flex-wrap gap-2">

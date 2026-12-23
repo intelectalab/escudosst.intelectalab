@@ -31,7 +31,7 @@ class ApprovalController extends Controller
 {
     /** requires_approval_by de la categoría => roles que pueden aprobar y texto para el usuario. */
     public const APPROVERS = [
-        'sst' => [['sst_manager', 'consultant'], 'el Jefe SST'],
+        'sst' => [['sst_manager', 'account_admin', 'consultant'], 'el Jefe SST o el administrador'],
         'committee' => [['committee_member'], 'el Comité SST (un miembro del comité)'],
         'management' => [['management'], 'la Gerencia'],
     ];
@@ -134,14 +134,28 @@ class ApprovalController extends Controller
             return [false, 'Tu rol no aprueba versiones de documentos.'];
         }
         if ($author && (string) $author === (string) auth()->id()) {
-            return [false, 'Tú elaboraste esta versión: la aprueba otra persona.'];
+            return [false, 'Tú elaboraste esta versión: la aprueba otra persona.'.$this->whoCan($requiredBy)];
         }
         [$roles, $label] = self::APPROVERS[$requiredBy] ?? self::APPROVERS['sst'];
         if (! in_array(app(CompanyContext::class)->roleCode, $roles, true)) {
-            return [false, "Esta categoría la aprueba {$label}."];
+            return [false, "Esta categoría la aprueba {$label}.".$this->whoCan($requiredBy)];
         }
 
         return [true, null];
+    }
+
+    /** Nombres de quienes pueden aprobar, o cómo resolverlo si no hay nadie. */
+    private function whoCan(string $requiredBy): string
+    {
+        [$roles] = self::APPROVERS[$requiredBy] ?? self::APPROVERS['sst'];
+        $names = array_column(DB::select(
+            "select distinct u.full_name from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
+              where m.company_id = ? and m.user_id <> ? and m.status = 'active' and m.deleted_at is null and r.code = any(?::text[]) order by u.full_name limit 3",
+            [app(CompanyContext::class)->companyId, (string) auth()->id(), '{'.implode(',', $roles).'}']
+        ), 'full_name');
+
+        return $names ? ' Puede hacerlo: '.implode(', ', $names).'.'
+            : ' Hoy nadie más en tu empresa puede hacerlo: da ese rol a otra persona en Configuración › Usuarios, roles y permisos.';
     }
 
     private function inReview(string $id): object

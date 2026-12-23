@@ -501,6 +501,9 @@ class DocsFieldRules extends RecordRules
                 if ($model === 'committee' && ! $this->value($values, $current, 'committee_meeting_id')) {
                     $this->fail('committee_meeting_id', 'El RISST lo aprueba el Comité SST: indica la sesión de aprobación.');
                 }
+                if ($model === 'committee') {
+                    $this->meetingWithQuorum($this->value($values, $current, 'committee_meeting_id'), 'el RISST');
+                }
             }
             $extra['approved_by'] = ['?', [(string) auth()->id()]];
             $extra['approved_at'] = ['now()', []];

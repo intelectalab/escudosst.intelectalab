@@ -103,7 +103,7 @@ export function FotIssue({ readOnly }: { readOnly: boolean }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card title="Emitir fotocheck">
+        <Card id="crear-fot" title="Emitir fotocheck">
           <div className="mb-3 grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-semibold text-muted">
               Trabajador

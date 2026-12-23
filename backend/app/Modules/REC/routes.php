@@ -26,6 +26,7 @@ use App\Modules\REC\PolicyOverviewController;
 use App\Modules\REC\PpeMatrixController;
 use App\Modules\REC\PpeQuickController;
 use App\Modules\REC\RebaController;
+use App\Modules\REC\RecordImport;
 use App\Modules\REC\RecordReportsController;
 use App\Modules\REC\RecordsController;
 use App\Modules\REC\RecurrentConditionsController;
@@ -43,6 +44,10 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('records')->group(functio
     Route::get('{module}', [RecordsController::class, 'schema'])->where('module', $m);
     Route::get('{module}/{table}', [RecordsController::class, 'index'])->where(['module' => $m, 'table' => $t]);
     Route::post('{module}/{table}', [RecordsController::class, 'store'])->where(['module' => $m, 'table' => $t]);
+    // Importar desde Excel: plantilla, revisión sin guardar y carga.
+    Route::get('{module}/{table}/import/template', [RecordImport::class, 'template'])->where(['module' => $m, 'table' => $t]);
+    Route::post('{module}/{table}/import/preview', [RecordImport::class, 'preview'])->where(['module' => $m, 'table' => $t]);
+    Route::post('{module}/{table}/import', [RecordImport::class, 'import'])->where(['module' => $m, 'table' => $t]);
     Route::get('{module}/{table}/options/{field}', [RecordsController::class, 'options'])->where(['module' => $m, 'table' => $t, 'field' => $t]);
     Route::get('{module}/{table}/{id}/trace', [RecordsController::class, 'trace'])->where(['module' => $m, 'table' => $t])->whereUuid('id');
     Route::get('{module}/{table}/{id}/history', [RecordsController::class, 'history'])->where(['module' => $m, 'table' => $t])->whereUuid('id');

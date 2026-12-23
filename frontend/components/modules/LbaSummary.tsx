@@ -4,11 +4,11 @@
 // las cuatro tarjetas (línea base %, ítems evaluados, brechas abiertas y cerradas) y la tabla por lineamiento
 // (ítems, cumplimiento con barra, brechas y estado). Cada fila y tarjeta abre los registros de donde sale.
 
+import { useCreateFlow } from "@/lib/createFlows";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { records, type RecordRow } from "@/lib/records";
 import { useApp } from "@/components/AppContext";
-import { Button } from "@/components/ui/Button";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { LbaWizard } from "./LbaWizard";
 
@@ -24,10 +24,11 @@ async function all(table: string, filters: Record<string, string>): Promise<Reco
   return out;
 }
 
-export function LbaSummary() {
+export function LbaSummary({ onChanged }: { onChanged?: () => void }) {
   const { modules } = useApp();
   const canEdit = modules.find((x) => x.code === "LBA")?.mode === "enabled";
   const [wizard, setWizard] = useState(false);
+  useCreateFlow("lba", () => setWizard(true), canEdit);
   const [reload, setReload] = useState(0);
   const [list, setList] = useState<RecordRow[] | null>(null);
   const [sel, setSel] = useState<string>("");
@@ -74,17 +75,12 @@ export function LbaSummary() {
   }, [items, gaps]);
   const shown = status ? rows.filter((r) => r.st === status) : rows;
 
-  // «Nuevo diagnóstico» abre el asistente (SCR-LBA-02).
-  const toolbar = canEdit ? (
-    <div className="flex justify-end">
-      <Button variant="primary" icon="plus" onClick={() => setWizard(true)}>Nuevo diagnóstico</Button>
-    </div>
-  ) : null;
+  // El asistente (SCR-LBA-02) se abre con el único botón «Nuevo diagnóstico», el de la lista.
   // El asistente va siempre en el mismo lugar del árbol: si la lista pasa de vacía a tener diagnósticos mientras está
   // abierto, no se vuelve a montar (perdía los pasos y las respuestas).
-  const wizardEl = canEdit && wizard ? <LbaWizard onClose={() => setWizard(false)} onDone={() => setReload((n) => n + 1)} /> : null;
+  const wizardEl = canEdit && wizard ? <LbaWizard onClose={() => setWizard(false)} onDone={() => { setReload((n) => n + 1); onChanged?.(); }} /> : null;
   if (list === null) return <div className="h-40 animate-pulse rounded-xl bg-surface" />;
-  if (list.length === 0) return <>{toolbar}{wizardEl}</>;
+  if (list.length === 0) return wizardEl;
   const open = gaps.filter((g) => g.status === "open" || g.status === "in_progress").length;
   const closed = gaps.filter((g) => g.status === "closed" || g.status === "accepted_risk").length;
   const href = (filters: Record<string, string>) => `/m/lba?t=baseline_assessments&open=${sel}${Object.entries(filters).map(([k, v]) => `&f[${k}]=${v}`).join("")}`;
@@ -96,7 +92,6 @@ export function LbaSummary() {
   return (
     <>
     <section className="space-y-4" aria-label="Resultado del diagnóstico">
-      {toolbar}
       {list.length > 1 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">Diagnóstico</span>

@@ -1480,6 +1480,10 @@ CREATE TABLE IF NOT EXISTS baseline_items (
   score numeric(6,2),
   evidence_notes text,
   evidence_file_id uuid,
+  evidence_status text CHECK (evidence_status IN ('pending', 'accepted', 'observed')),
+  evidence_review_notes text,
+  evidence_reviewed_by uuid,
+  evidence_reviewed_at timestamptz,
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
@@ -1490,6 +1494,7 @@ CREATE TABLE IF NOT EXISTS baseline_items (
   CONSTRAINT uq_baseline_items_company_id_id UNIQUE (company_id, id)
 );
 COMMENT ON TABLE baseline_items IS '[LBA] Ítem de la lista de verificación de línea base';
+COMMENT ON COLUMN baseline_items.evidence_status IS 'revisión humana del archivo de evidencia: por revisar, conforme u observada';
 COMMENT ON COLUMN baseline_items.lineament_code IS 'I a VIII según R.M. 050-2013-TR';
 
 -- LBA · baseline_gaps (company)
@@ -9276,6 +9281,7 @@ ALTER TABLE baseline_items ADD CONSTRAINT fk_baseline_items_assessment_id FOREIG
 CREATE INDEX IF NOT EXISTS idx_baseline_items_fk_assessment_id ON baseline_items (company_id, assessment_id);
 ALTER TABLE baseline_items ADD CONSTRAINT fk_baseline_items_evidence_file_id FOREIGN KEY (company_id, evidence_file_id) REFERENCES files (company_id, id);
 CREATE INDEX IF NOT EXISTS idx_baseline_items_fk_evidence_file_id ON baseline_items (company_id, evidence_file_id);
+ALTER TABLE baseline_items ADD CONSTRAINT fk_baseline_items_evidence_reviewed_by FOREIGN KEY (evidence_reviewed_by) REFERENCES users (id);
 ALTER TABLE baseline_items ADD CONSTRAINT fk_baseline_items_created_by FOREIGN KEY (created_by) REFERENCES users (id);
 ALTER TABLE baseline_items ADD CONSTRAINT fk_baseline_items_updated_by FOREIGN KEY (updated_by) REFERENCES users (id);
 ALTER TABLE baseline_gaps ADD CONSTRAINT fk_baseline_gaps_company_id FOREIGN KEY (company_id) REFERENCES companies (id);

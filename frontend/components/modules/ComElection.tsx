@@ -71,13 +71,13 @@ function Avatar({ name }: { name: string }) {
   return <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-soft text-sm font-bold text-brand-strong" aria-hidden="true">{initials(name)}</span>;
 }
 
-export function ComElection({ readOnly, canCreate }: { readOnly?: boolean; canCreate: boolean }) {
+export function ComElection({ readOnly, canCreate, startNew = false }: { readOnly?: boolean; canCreate: boolean; startNew?: boolean }) {
   const [list, setList] = useState<{ id: string; status: string }[] | null>(null);
   const [e, setE] = useState<Election | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ m: string; tone?: "ok" | "bad" } | null>(null);
-  const [modal, setModal] = useState<null | "new" | "edit" | "roll" | "candidate" | "voting" | "cancel" | "close" | "credentials">(null);
+  const [modal, setModal] = useState<null | "new" | "edit" | "roll" | "candidate" | "voting" | "cancel" | "close" | "credentials">(startNew ? "new" : null);
 
   const load = useCallback(async () => {
     try {

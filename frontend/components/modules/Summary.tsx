@@ -75,9 +75,9 @@ export function Ring({ pct, label, size = 112 }: { pct: number | null; label: st
   );
 }
 
-export function Card({ title, action, children, className = "" }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ id, title, action, children, className = "" }: { id?: string; title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-line bg-surface p-4 ${className}`}>
+    <section id={id} className={`scroll-mt-20 rounded-xl border border-line bg-surface p-4 ${className}`}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && <h3 className="font-display text-base font-semibold">{title}</h3>}

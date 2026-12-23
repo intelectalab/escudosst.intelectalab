@@ -116,6 +116,13 @@ class DiagnosticRules extends RecordRules
             if ($pending > 0) {
                 $this->fail('status', "Faltan {$pending} ítem(s) por evaluar.");
             }
+            // El sistema no sabe si un archivo es el correcto: antes de aprobar, una persona da su conformidad a cada evidencia.
+            $review = $to === 'approved' ? (int) DB::selectOne("select count(*) as n from baseline_items where assessment_id = ? and deleted_at is null
+                and evidence_file_id is not null and result in ('compliant', 'partial') and coalesce(evidence_status, 'pending') <> 'accepted'", [$current->id])->n : 0;
+            if ($review > 0) {
+                $this->fail('status', $review === 1 ? 'Falta 1 evidencia por dar conforme. Ábrela en «Revisar evidencias» y confirma que es el archivo correcto.'
+                    : "Faltan {$review} evidencias por dar conformes. Ábrelas en «Revisar evidencias» y confirma que son los archivos correctos.");
+            }
         }
         if ($to === 'approved') {
             $extra['approved_by'] = ['?', [(string) auth()->id()]];
@@ -134,6 +141,20 @@ class DiagnosticRules extends RecordRules
         if ($result === 'compliant' && LegalParams::number('require_evidence_on_compliance', 0) > 0
             && ! $this->value($values, $current, 'evidence_file_id') && ! trim((string) $this->value($values, $current, 'evidence_notes'))) {
             $this->fail('evidence_file_id', 'Para marcar «cumple» adjunta la evidencia o indica en las notas el registro que lo demuestra.');
+        }
+        if ($review = request()->attributes->get('lba_evidence_review')) {
+            if ($current && $review['item'] === $current->id) {
+                $extra['evidence_status'] = ['?', [$review['decision']]];
+                $extra['evidence_review_notes'] = ['?', [$review['notes']]];
+                $extra['evidence_reviewed_by'] = ['?', [(string) auth()->id()]];
+                $extra['evidence_reviewed_at'] = ['now()', []];
+            }
+        } elseif (array_key_exists('evidence_file_id', $values) && $values['evidence_file_id'] !== ($current->evidence_file_id ?? null)) {
+            // Un archivo nuevo o cambiado vuelve a quedar por revisar.
+            $extra['evidence_status'] = $values['evidence_file_id'] ? ["'pending'", []] : ['null', []];
+            $extra['evidence_review_notes'] = ['null', []];
+            $extra['evidence_reviewed_by'] = ['null', []];
+            $extra['evidence_reviewed_at'] = ['null', []];
         }
         // RN-LBA-01: el puntaje de cada respuesta es el parámetro baseline_scores (por confirmar); si falta, 1 / 0,5 / 0.
         $scores = (json_decode(LegalParams::text('baseline_scores', ''), true) ?: []) + self::SCORE;

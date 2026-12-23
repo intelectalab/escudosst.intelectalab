@@ -3,6 +3,7 @@
 // Accidentes (plazo de notificación, investigación obligatoria, cierre), EPP (vencimiento y stock),
 // Comité (paridad, quórum y acuerdos) y acción correctiva desde cualquier registro de origen.
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -123,7 +124,7 @@ it('entrega EPP con vencimiento por vida útil y controla el stock', function ()
         ->assertCreated()->json('data.id');
 
     $this->postJson('/api/v1/records/EPP/ppe_deliveries', ['worker_id' => $worker, 'ppe_item_id' => $item, 'quantity' => 1], $h)
-        ->assertStatus(422)->assertJsonPath('errors.quantity.0', 'No hay stock suficiente de «Casco de seguridad» en la sede (quedan 0). Registra primero el ingreso en «Movimientos de stock».');
+        ->assertStatus(422)->assertJsonPath('errors.quantity.0', 'No hay stock suficiente de «Casco de seguridad» en la sede (quedan 0). Registra primero el ingreso en «Stock».');
 
     $this->postJson('/api/v1/records/EPP/ppe_stock_movements', ['ppe_item_id' => $item, 'site_id' => $site, 'movement_type' => 'in', 'quantity' => 10], $h)->assertCreated();
     $del = $this->postJson('/api/v1/records/EPP/ppe_deliveries', ['worker_id' => $worker, 'ppe_item_id' => $item, 'quantity' => 1, 'delivered_at' => '2026-11-01T09:00:00-05:00'], $h)
@@ -160,7 +161,7 @@ it('el comité exige titulares pares y mitad por lado, y sin quórum no hay acue
     $m1 = $this->postJson('/api/v1/records/COM/committee_meetings', ['committee_id' => $com, 'meeting_type' => 'ordinary', 'scheduled_at' => now()->toIso8601String(),
         'status' => 'held', 'quorum_reached' => false], $h)->assertCreated()->assertJsonPath('data.number', 1)->json('data.id');
     $this->postJson('/api/v1/records/COM/meeting_agreements', ['meeting_id' => $m1, 'description' => 'Comprar extintores'], $h)
-        ->assertStatus(422)->assertJsonPath('errors.meeting_id.0', 'La sesión no tuvo quórum: no se adoptan acuerdos (RN-COM-08).');
+        ->assertStatus(422)->assertJsonPath('errors.meeting_id.0', 'La sesión no tuvo quórum: no se adoptan acuerdos.');
 
     $m2 = $this->postJson('/api/v1/records/COM/committee_meetings', ['committee_id' => $com, 'meeting_type' => 'ordinary', 'scheduled_at' => now()->toIso8601String(),
         'status' => 'held', 'quorum_reached' => true], $h)->assertJsonPath('data.number', 2)->json('data.id');
@@ -173,6 +174,9 @@ it('el comité exige titulares pares y mitad por lado, y sin quórum no hay acue
 
     // El acta se firma con su texto (o el acta escaneada).
     $this->patchJson("/api/v1/records/COM/committee_meetings/{$m2}", ['status' => 'minutes_signed'], $h)->assertStatus(422)->assertJsonValidationErrors('minutes_html');
-    $this->patchJson("/api/v1/records/COM/committee_meetings/{$m2}", ['status' => 'minutes_signed', 'minutes_html' => '<p>Se acordó comprar extintores.</p>'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/COM/committee_meetings/{$m2}", ['status' => 'minutes_signed', 'minutes_html' => '<p>Se acordó comprar extintores.</p>'], $h)
+        ->assertStatus(422)->assertJsonValidationErrors('minutes_file_id');
+    $scan = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('acta.jpg'), 'module' => 'COM'], $h)->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/records/COM/committee_meetings/{$m2}", ['status' => 'minutes_signed', 'minutes_html' => '<p>Se acordó comprar extintores.</p>', 'minutes_file_id' => $scan], $h)->assertOk();
     $this->patchJson("/api/v1/records/COM/committee_meetings/{$m2}", ['location' => 'Otra'], $h)->assertStatus(409);
 });

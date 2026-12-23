@@ -113,7 +113,7 @@ class PeopleRules extends RecordRules
     {
         $st = DB::selectOne('select status from budgets where id = ?', [$this->value($values, $current, 'budget_id')])?->status;
         if (in_array($st, ['approved', 'in_execution', 'closed'], true) && array_diff(array_keys($values), ['executed_amount']) !== []) {
-            $this->invalidTransition('El presupuesto ya está aprobado: sus líneas no se cambian. Registra los gastos en «Ejecución».');
+            $this->invalidTransition('El presupuesto ya está aprobado: sus líneas no se cambian. Registra los gastos en «Gastos ejecutados».');
         }
         if ((float) ($values['planned_amount'] ?? 0) < 0) {
             $this->fail('planned_amount', 'El monto no puede ser negativo.');
@@ -1104,15 +1104,13 @@ class PeopleRules extends RecordRules
             }
         }
         $cw = $this->value($values, $current, 'executor_leader_contractor_worker_id');
-        if ($cw && $needSctr) {
-            $kinds = (int) DB::selectOne("select count(distinct p.coverage_kind) as n from sctr_coverages c join sctr_policies p on p.id = c.sctr_policy_id
-                                           where c.contractor_worker_id = ? and c.status = 'covered' and c.deleted_at is null
-                                             and (c.covered_from is null or c.covered_from <= current_date) and (c.covered_until is null or c.covered_until >= current_date)
-                                             and p.deleted_at is null and p.status in ('active', 'expiring') and (p.ends_on is null or p.ends_on >= current_date)
-                                             and p.coverage_kind in ('health', 'pension')", [$cw])->n;
-            if ($kinds < 2) {
+        // RN-PTR-01 vale para cualquier ejecutor: al de un contratista se le revisa lo que la empresa le exige para entrar (sus
+        // documentos aprobados y vigentes, con la constancia de aptitud y los cursos que correspondan) y su SCTR.
+        if ($cw) {
+            $bad = array_values(array_filter(CtrToolsController::workerMissing((string) $cw), fn ($m) => $needSctr || ! str_starts_with($m, 'SCTR ')));
+            if ($bad !== []) {
                 $name = DB::selectOne("select concat_ws(' ', first_name, paternal_last_name) as n from contractor_workers where id = ?", [$cw])?->n ?? 'Trabajador de contratista';
-                $out[] = "{$name} (SCTR salud y pensión vigentes del contratista)";
+                $out[] = $name.' ('.implode(', ', $bad).')';
             }
         }
 
@@ -1257,7 +1255,7 @@ class PeopleRules extends RecordRules
             $role = $this->value($values, $current, 'approver_role');
             $mine = app(CompanyContext::class)->roleCode;
             if ($role && $role !== $mine && ! in_array($mine, ['sst_manager', 'account_admin'], true)) {
-                $this->fail('decision', 'Este paso lo aprueba el rol «'.$role.'».');
+                $this->fail('decision', 'Este paso lo aprueba el rol «'.(DB::selectOne('select name from roles where code = ? order by account_id nulls first limit 1', [$role])?->name ?? $role).'».');
             }
             // RN-PTR-04: los pasos se aprueban en orden; una misma persona no firma dos pasos ni aprueba si es ejecutante.
             $step = (int) $this->value($values, $current, 'step_order');

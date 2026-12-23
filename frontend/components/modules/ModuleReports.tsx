@@ -10,6 +10,7 @@ import { api, type ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { openDocumentPreview } from "@/components/DocumentPreview";
+import { ReportButton } from "./CtrExtras";
 import { Kpi } from "./Summary";
 import { EmoReports, FotReports } from "./FotEmoReports";
 
@@ -24,7 +25,7 @@ const EXCEL: Record<string, [string, string, string]> = {
   PET: ["/reports/procedures.xlsx", "lista-maestra-pets.xlsx", "Lista maestra de PETS (Excel)"],
 };
 
-export const hasModuleReports = (code: string) => code in EXCEL || code === "INV" || code === "MRL" || code === "FOT" || code === "EMO";
+export const hasModuleReports = (code: string) => code in EXCEL || ["ACC", "PTR", "ACT", "INV", "MRL"].includes(code) || code === "FOT" || code === "EMO";
 
 export function ModuleReports({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
@@ -42,22 +43,37 @@ export function ModuleReports({ code }: { code: string }) {
     }
   };
   return (
-    <details className="rounded-xl border border-line bg-surface">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Reportes</summary>
-      <div className="space-y-4 border-t border-line p-4">
+      <div className="space-y-5">
         {x && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button icon="download" loading={busy} onClick={download}>{x[2]}</Button>
+            <Button variant="primary" icon="download" loading={busy} onClick={download}>{x[2]}</Button>
             {msg && <span role="alert" className="text-sm text-bad">{msg}</span>}
           </div>
         )}
+        {code === "ACC" && <AccReport />}
+        {code === "PTR" && <ReportButton path="/ptr/stats.xlsx" file={`permisos-${new Date().getFullYear()}.xlsx`} label="Estadísticas y suspensiones en Excel" />}
+        {code === "ACT" && <ReportButton path="/act/report.xlsx" file={`reportes-${new Date().getFullYear()}.xlsx`} label="Reporte por sede, área, tipo y tiempo de atención" />}
         {code === "ACR" && <ActionsReport />}
         {code === "INV" && <CausesPareto />}
         {code === "MRL" && <LegalPeriodReport />}
         {code === "FOT" && <FotReports />}
         {code === "EMO" && <EmoReports />}
       </div>
-    </details>
+  );
+}
+
+/** M-ACC §11: reporte agrupado del periodo que elige el usuario (por defecto, del 1 de enero a hoy). */
+function AccReport() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [p, setP] = useState({ from: `${today.slice(0, 4)}-01-01`, to: today });
+  const ok = !!p.from && !!p.to && p.from <= p.to;
+  return (
+    <span className="flex flex-wrap items-end gap-3 text-sm font-semibold">
+      <label className="block">Desde<input type="date" className="input mt-1 block !w-40" value={p.from} max={p.to || undefined} onChange={(e) => setP({ ...p, from: e.target.value })} /></label>
+      <label className="block">Hasta<input type="date" className="input mt-1 block !w-40" value={p.to} min={p.from || undefined} onChange={(e) => setP({ ...p, to: e.target.value })} /></label>
+      {ok ? <ReportButton path={`/acc/report.xlsx?from=${p.from}&to=${p.to}`} file={`eventos-${p.from}-${p.to}.xlsx`} label="Reporte de eventos en Excel" />
+        : <span className="text-bad">La fecha «Desde» debe ser anterior o igual a «Hasta».</span>}
+    </span>
   );
 }
 

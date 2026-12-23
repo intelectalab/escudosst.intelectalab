@@ -1,5 +1,7 @@
 <?php
 
+use App\Modules\LBA\BaselineToolsController;
+use App\Modules\LBA\EvidenceReviewController;
 use App\Modules\LBA\LoadBaseQuestions;
 use Illuminate\Support\Facades\Route;
 
@@ -10,6 +12,12 @@ Route::middleware(['auth:sanctum', 'company', 'module:LBA', 'permission:lba.base
 
 // Comparativo entre dos diagnósticos y lista de verificación del Anexo 3 en Excel (M-LBA SCR-LBA-05).
 Route::middleware(['auth:sanctum', 'company', 'module:LBA'])->prefix('lba')->group(function () {
-    Route::get('compare', [\App\Modules\LBA\BaselineToolsController::class, 'compare']);
-    Route::get('assessments/{id}.xlsx', [\App\Modules\LBA\BaselineToolsController::class, 'xlsx'])->whereUuid('id');
+    Route::get('compare', [BaselineToolsController::class, 'compare']);
+    Route::get('assessments/{id}.xlsx', [BaselineToolsController::class, 'xlsx'])->whereUuid('id');
+});
+
+// Revisión de los archivos de evidencia del diagnóstico: conforme u observada.
+Route::middleware(['auth:sanctum', 'company', 'module:LBA'])->prefix('lba')->group(function () {
+    Route::get('assessments/{id}/evidence', [EvidenceReviewController::class, 'index'])->whereUuid('id')->middleware('permission:lba.baseline_items.read');
+    Route::post('items/{id}/evidence-review', [EvidenceReviewController::class, 'review'])->whereUuid('id')->middleware('permission:lba.baseline_assessments.update');
 });

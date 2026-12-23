@@ -50,7 +50,8 @@ it('valida campos obligatorios, opciones y códigos repetidos con mensajes claro
 
     $this->postJson('/api/v1/records/TEN/sites', ['site_type' => 'nave'], $h)
         ->assertStatus(422)
-        ->assertJsonPath('errors.code.0', 'Completa «Código».')
+        ->assertJsonPath('errors.name.0', 'Completa «Nombre».')
+        ->assertJsonMissingPath('errors.code')
         ->assertJsonStructure(['errors' => ['name', 'site_type']]);
 
     $this->postJson('/api/v1/records/TEN/sites', ['code' => 'DUP-1', 'name' => 'Uno'], $h)->assertCreated();

@@ -43,8 +43,10 @@ it('calcula el cumplimiento de inspecciones con su numerador y denominador (RN-D
     $year = now('America/Lima')->year;
     $day = now('America/Lima')->subDay()->toDateString();
     foreach (['completed', 'completed', 'completed', 'scheduled'] as $i => $status) {
-        $this->postJson('/api/v1/records/INS/inspections', ['code' => "INS-D{$i}", 'title' => "Inspección {$i}", 'inspection_type' => 'planned',
-            'site_id' => $site, 'scheduled_on' => $day, 'status' => $status], $h)->assertCreated();
+        // Una inspección nace programada; la ejecución la completa después.
+        $id = $this->postJson('/api/v1/records/INS/inspections', ['code' => "INS-D{$i}", 'title' => "Inspección {$i}", 'inspection_type' => 'planned',
+            'site_id' => $site, 'scheduled_on' => $day, 'status' => 'scheduled'], $h)->assertCreated()->json('data.id');
+        DB::update('update inspections set status = ? where id = ?', [$status, $id]);
     }
 
     $k = kpi($this->getJson("/api/v1/dsh/overview?year={$year}&site_id={$site}", $h)->assertOk()->json('data.kpis'), 'inspection_compliance');

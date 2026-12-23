@@ -299,6 +299,7 @@
  "resources": {
   "sites": {
    "columns": [
+    "code",
     "name",
     "site_type",
     "address",
@@ -329,7 +330,8 @@
      "name": "code",
      "label": "Código",
      "type": "text",
-     "required": true
+     "required": true,
+     "list": true
     },
     {
      "name": "name",
@@ -494,6 +496,7 @@
   },
   "areas": {
    "columns": [
+    "code",
     "name",
     "site_id",
     "parent_area_id",
@@ -536,7 +539,8 @@
      "name": "code",
      "label": "Código",
      "type": "text",
-     "required": true
+     "required": true,
+     "list": true
     },
     {
      "name": "name",
@@ -579,6 +583,7 @@
   },
   "positions": {
    "columns": [
+    "code",
     "name",
     "area_id",
     "occupational_group",
@@ -613,7 +618,8 @@
      "name": "code",
      "label": "Código",
      "type": "text",
-     "required": true
+     "required": true,
+     "list": true
     },
     {
      "name": "name",
@@ -688,6 +694,7 @@
   },
   "work_shifts": {
    "columns": [
+    "code",
     "name",
     "start_time",
     "end_time",
@@ -722,7 +729,8 @@
      "name": "code",
      "label": "Código",
      "type": "text",
-     "required": true
+     "required": true,
+     "list": true
     },
     {
      "name": "name",
@@ -1079,10 +1087,12 @@
   },
   "worker_assignments": {
    "columns": [
-    "change_reason",
-    "worker_id",
     "site_id",
-    "starts_on"
+    "area_id",
+    "position_id",
+    "is_primary",
+    "starts_on",
+    "ends_on"
    ],
    "module": "TRB",
    "tab": "Asignaciones",
@@ -1106,8 +1116,7 @@
      "label": "Trabajador",
      "type": "ref",
      "ref": "workers",
-     "required": true,
-     "list": true
+     "required": true
     },
     {
      "name": "site_id",
@@ -1121,14 +1130,16 @@
      "name": "area_id",
      "label": "Área",
      "type": "ref",
-     "ref": "areas"
+     "ref": "areas",
+     "list": true
     },
     {
      "name": "position_id",
      "label": "Puesto",
      "type": "ref",
      "ref": "positions",
-     "required": true
+     "required": true,
+     "list": true
     },
     {
      "name": "work_shift_id",
@@ -1146,19 +1157,20 @@
     {
      "name": "ends_on",
      "label": "Fecha de fin",
-     "type": "date"
+     "type": "date",
+     "list": true
     },
     {
      "name": "is_primary",
      "label": "Principal",
      "type": "bool",
-     "default": true
+     "default": true,
+     "list": true
     },
     {
      "name": "change_reason",
      "label": "Motivo del cambio",
-     "type": "longtext",
-     "list": true
+     "type": "longtext"
     }
    ]
   },
@@ -1592,7 +1604,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -1842,7 +1854,7 @@
     },
     {
      "name": "owner_user_id",
-     "label": "Propietario (usuario)",
+     "label": "Propietario",
      "type": "ref",
      "ref": "users"
     },
@@ -2369,7 +2381,7 @@
     },
     {
      "name": "recipient_user_id",
-     "label": "Destinatario (usuario)",
+     "label": "Destinatario (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
@@ -2955,7 +2967,7 @@
     },
     {
      "name": "owner_user_id",
-     "label": "Propietario (usuario)",
+     "label": "Propietario",
      "type": "ref",
      "ref": "users",
      "list": true
@@ -3110,7 +3122,7 @@
     },
     {
      "name": "signer_user_id",
-     "label": "Firmante (usuario)",
+     "label": "Firmante (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
@@ -3296,13 +3308,13 @@
     },
     {
      "name": "evaluator_user_id",
-     "label": "Evaluador (usuario)",
+     "label": "Evaluador (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
     {
      "name": "evaluator_name",
-     "label": "Evaluador",
+     "label": "Evaluador (sin cuenta)",
      "type": "text"
     },
     {
@@ -3407,7 +3419,8 @@
     "lineament_name",
     "item_code",
     "question",
-    "result"
+    "result",
+    "evidence_status"
    ],
    "module": "LBA",
    "tab": "Ítems evaluados",
@@ -3511,6 +3524,33 @@
      "type": "file"
     },
     {
+     "name": "evidence_status",
+     "label": "Revisión de la evidencia",
+     "readonly": true,
+     "type": "enum",
+     "options": [
+      {
+       "value": "pending",
+       "label": "Por revisar"
+      },
+      {
+       "value": "accepted",
+       "label": "Conforme"
+      },
+      {
+       "value": "observed",
+       "label": "Observada"
+      }
+     ],
+     "list": true
+    },
+    {
+     "name": "evidence_review_notes",
+     "label": "Observación de la evidencia",
+     "readonly": true,
+     "type": "longtext"
+    },
+    {
      "name": "sort_order",
      "label": "Orden",
      "type": "int",
@@ -3606,7 +3646,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -3877,7 +3917,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users",
      "list": true
@@ -4251,7 +4291,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users",
      "list": true
@@ -4360,7 +4400,7 @@
     },
     {
      "name": "evaluator_user_id",
-     "label": "Evaluador (usuario)",
+     "label": "Evaluador",
      "type": "ref",
      "ref": "users"
     },
@@ -4657,7 +4697,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -4749,7 +4789,7 @@
     "status"
    ],
    "module": "PAS",
-   "tab": "Programas",
+   "tab": "Programa de actividades",
    "title": "Programa del año",
    "hybrid": false,
    "immutable": false,
@@ -4977,7 +5017,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -5222,7 +5262,7 @@
     "status"
    ],
    "module": "PCA",
-   "tab": "Programas",
+   "tab": "Programa de cursos",
    "title": "Programa anual de capacitación",
    "hybrid": false,
    "immutable": false,
@@ -5462,7 +5502,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -6511,13 +6551,13 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
     {
      "name": "responsible_worker_id",
-     "label": "Responsable",
+     "label": "Responsable (trabajador)",
      "type": "ref",
      "ref": "workers"
     },
@@ -6671,12 +6711,14 @@
      "name": "approved_by",
      "label": "Aprobado por",
      "type": "ref",
-     "ref": "users"
+     "ref": "users",
+     "readonly": true
     },
     {
      "name": "approved_at",
      "label": "Aprobado el",
-     "type": "datetime"
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "total_approved",
@@ -7686,7 +7728,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -8309,7 +8351,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -8617,7 +8659,7 @@
     },
     {
      "name": "assessor_user_id",
-     "label": "Evaluador (usuario)",
+     "label": "Evaluador",
      "type": "ref",
      "ref": "users"
     },
@@ -9508,7 +9550,7 @@
     },
     {
      "name": "reviewer_user_id",
-     "label": "Revisor (usuario)",
+     "label": "Revisor",
      "type": "ref",
      "ref": "users",
      "required": true,
@@ -9975,7 +10017,7 @@
     },
     {
      "name": "inspector_user_id",
-     "label": "Inspector (usuario)",
+     "label": "Inspector (con cuenta)",
      "type": "ref",
      "ref": "users",
      "list": true
@@ -10414,7 +10456,8 @@
     {
      "name": "token_last4",
      "label": "Últimos 4 del token",
-     "type": "text"
+     "type": "text",
+     "readonly": true
     },
     {
      "name": "qr_file_id",
@@ -10444,18 +10487,21 @@
      "label": "Cantidad de reportes",
      "type": "int",
      "default": 0,
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "last_used_at",
      "label": "Último uso",
      "type": "datetime",
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "revoked_at",
      "label": "Revocado el",
-     "type": "datetime"
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "token_rotation",
@@ -10621,7 +10667,7 @@
     },
     {
      "name": "reporter_user_id",
-     "label": "Reportante (usuario)",
+     "label": "Reportante (con cuenta)",
      "readonly": true,
      "type": "ref",
      "ref": "users"
@@ -10821,7 +10867,7 @@
     },
     {
      "name": "speaker_user_id",
-     "label": "Expositor (usuario)",
+     "label": "Expositor (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
@@ -11022,7 +11068,7 @@
     },
     {
      "name": "supervisor_user_id",
-     "label": "Supervisor (usuario)",
+     "label": "Supervisor",
      "type": "ref",
      "ref": "users",
      "list": true
@@ -11847,7 +11893,7 @@
     },
     {
      "name": "approver_user_id",
-     "label": "Aprobador (usuario)",
+     "label": "Aprobador",
      "type": "ref",
      "ref": "users"
     },
@@ -11916,7 +11962,7 @@
     },
     {
      "name": "observer_user_id",
-     "label": "Observador (usuario)",
+     "label": "Observador (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
@@ -11975,14 +12021,16 @@
      "label": "Cantidad segura",
      "type": "int",
      "default": 0,
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "at_risk_count",
      "label": "Cantidad en riesgo",
      "type": "int",
      "default": 0,
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "comments",
@@ -13968,13 +14016,13 @@
     },
     {
      "name": "instructor_user_id",
-     "label": "Instructor (usuario)",
+     "label": "Instructor (con cuenta)",
      "type": "ref",
      "ref": "users"
     },
     {
      "name": "instructor_name",
-     "label": "Instructor",
+     "label": "Instructor (sin cuenta)",
      "type": "text"
     },
     {
@@ -15056,7 +15104,7 @@
     },
     {
      "name": "modality",
-     "label": "Modalidad",
+     "label": "Uso del curso",
      "type": "enum",
      "options": [
       {
@@ -15076,7 +15124,7 @@
     },
     {
      "name": "delivery_mode",
-     "label": "Modalidad",
+     "label": "Forma de dictado",
      "type": "enum",
      "options": [
       {
@@ -16262,7 +16310,7 @@
    "fields": [
     {
      "name": "trainer_user_id",
-     "label": "Capacitador (usuario)",
+     "label": "Capacitador",
      "type": "ref",
      "ref": "users",
      "required": true,
@@ -16368,7 +16416,7 @@
    "fields": [
     {
      "name": "trainer_user_id",
-     "label": "Capacitador (usuario)",
+     "label": "Capacitador",
      "type": "ref",
      "ref": "users",
      "required": true,
@@ -16674,7 +16722,7 @@
     },
     {
      "name": "accepted_by_user_id",
-     "label": "Aceptado por (usuario)",
+     "label": "Aceptado por",
      "type": "ref",
      "ref": "users"
     },
@@ -18693,7 +18741,8 @@
      "label": "Cupos vendidos",
      "type": "int",
      "default": 0,
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "allows_company_purchase",
@@ -18715,7 +18764,8 @@
     {
      "name": "published_at",
      "label": "Publicado el",
-     "type": "datetime"
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "status",
@@ -19207,12 +19257,14 @@
      "name": "paid_at",
      "label": "Pagado el",
      "type": "datetime",
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "voided_at",
      "label": "Anulado el",
-     "type": "datetime"
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "void_reason",
@@ -19222,7 +19274,8 @@
     {
      "name": "refunded_at",
      "label": "Reembolsado el",
-     "type": "datetime"
+     "type": "datetime",
+     "readonly": true
     },
     {
      "name": "notes",
@@ -19559,7 +19612,7 @@
     },
     {
      "name": "manager_user_id",
-     "label": "Administrador (usuario)",
+     "label": "Administrador",
      "type": "ref",
      "ref": "users"
     },
@@ -19581,7 +19634,8 @@
      "label": "Licencias usadas",
      "type": "int",
      "default": 0,
-     "list": true
+     "list": true,
+     "readonly": true
     },
     {
      "name": "access_days",
@@ -20211,7 +20265,7 @@
     },
     {
      "name": "reporter_user_id",
-     "label": "Reportante (usuario)",
+     "label": "Reportante",
      "readonly": true,
      "type": "ref",
      "ref": "users"
@@ -21287,14 +21341,14 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable (con cuenta)",
      "type": "ref",
      "ref": "users",
      "list": true
     },
     {
      "name": "responsible_worker_id",
-     "label": "Responsable",
+     "label": "Responsable (trabajador)",
      "type": "ref",
      "ref": "workers"
     },
@@ -21433,12 +21487,14 @@
     {
      "name": "original_due_on",
      "label": "Fecha meta original",
-     "type": "date"
+     "type": "date",
+     "readonly": true
     },
     {
      "name": "extension_count",
      "label": "Cantidad de prórrogas",
-     "type": "int"
+     "type": "int",
+     "readonly": true
     },
     {
      "name": "extension_reason",
@@ -21455,7 +21511,8 @@
      "name": "extension_approved_by",
      "label": "Ampliación aprobada por",
      "type": "ref",
-     "ref": "users"
+     "ref": "users",
+     "readonly": true
     }
    ]
   },
@@ -22426,7 +22483,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },
@@ -24023,7 +24080,7 @@
     },
     {
      "name": "evaluator_user_id",
-     "label": "Evaluador (usuario)",
+     "label": "Evaluador",
      "type": "ref",
      "ref": "users"
     },
@@ -24413,7 +24470,7 @@
    "fields": [
     {
      "name": "dossier_id",
-     "label": "Dossier",
+     "label": "Expediente",
      "type": "ref",
      "ref": "inspection_dossiers",
      "required": true,
@@ -24563,7 +24620,7 @@
    "fields": [
     {
      "name": "dossier_id",
-     "label": "Dossier",
+     "label": "Expediente",
      "type": "ref",
      "ref": "inspection_dossiers",
      "required": true,
@@ -25418,7 +25475,7 @@
    "fields": [
     {
      "name": "consultant_user_id",
-     "label": "Consultor (usuario)",
+     "label": "Consultor",
      "type": "ref",
      "ref": "users",
      "required": true,
@@ -25610,7 +25667,7 @@
     },
     {
      "name": "responsible_user_id",
-     "label": "Responsable (usuario)",
+     "label": "Responsable",
      "type": "ref",
      "ref": "users"
     },

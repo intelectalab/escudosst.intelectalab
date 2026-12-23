@@ -30,7 +30,7 @@ const CUSTOM: Record<string, Custom> = {
   CTR: { texts: ["Revisión de documentos"], buttons: ["Invitar contratista"], tabs: ["Observados", "Aprobados", "Todos", "Por revisar"] },
   ING: { texts: [/^Quiénes están dentro/] },
   AUL: { texts: ["Cursos publicados", "Matrículas activas", "Banco de preguntas"], buttons: ["Capacitadores", "Nuevo curso"] },
-  PAS: { texts: ["Programas"], buttons: ["Nuevo programa"] },
+  PAS: { texts: ["Programa de actividades"], buttons: ["Nuevo programa"] },
   DOC: { texts: [/^Versiones en revisión/], buttons: ["Subir documento"], tabs: ["Campaña de cargos", "Bandeja de aprobación"] },
   FIR: { texts: ["Verificar una firma", /^Firmas pendientes( · \d+)?$/] },
   AUD: { texts: ["Bitácora de la empresa"] },

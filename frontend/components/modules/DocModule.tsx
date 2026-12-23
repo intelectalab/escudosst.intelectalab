@@ -83,6 +83,7 @@ function ApprovalInbox({ readOnly }: { readOnly: boolean }) {
   if (!rows) return <div className="h-32 animate-pulse rounded-xl bg-surface" />;
   return (
     <Card title={`Versiones en revisión · ${rows.length}`}>
+      <p className="mb-3 text-sm text-muted">Cuando alguien envía un documento a revisión, aparece aquí. Quien tiene el rol lo aprueba o lo devuelve; quien lo elaboró no puede aprobar el suyo.</p>
       {rows.length === 0 ? (
         <EmptyState icon="check" text="No hay versiones esperando aprobación." />
       ) : (
@@ -119,7 +120,7 @@ function ApprovalInbox({ readOnly }: { readOnly: boolean }) {
                     <Button size="sm" variant="danger-ghost" onClick={() => setAct({ row: r, kind: "return" })}>Devolver</Button>
                   </>
                 )}
-                {!r.can_approve && r.cannot_reason && <span className="text-xs text-muted">{r.cannot_reason}</span>}
+                {!r.can_approve && r.cannot_reason && <p className="w-full rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink"><b>No puedes aprobar ni devolver esta versión.</b> {r.cannot_reason}</p>}
               </div>
             </li>
           ))}
@@ -308,6 +309,7 @@ export function DocFicha({ documentId, readOnly, showCampaign = true }: { docume
             {showCampaign && !readOnly && (
               <div className="space-y-3 rounded-lg border border-dashed border-line p-3">
                 <p className="text-sm font-semibold">Pedir la lectura a un grupo</p>
+                <p className="text-xs text-muted">El «cargo de lectura» es la constancia de que cada trabajador recibió y leyó este documento. Elige a quiénes les toca; si dejas todo vacío, se pide a todos.</p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <FormField label="Sede">
                     <RefSelect module="DOC" table="documents" field="site_id" label="Sede" placeholder="Todas las sedes" value={target.site_id} onChange={(id) => setTarget({ ...target, site_id: id })} />

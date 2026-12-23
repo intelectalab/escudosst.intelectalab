@@ -19,6 +19,11 @@ import { api, ApiError } from "@/lib/api";
 import { displayValue, downloadFile, isReserved, records, statusTone, toLocalInput, validityTone, type ModuleSchema, type RecordField, type RecordPage, type RecordResource, type RecordRow } from "@/lib/records";
 import { isQueuedFile, uploadOrQueue } from "@/lib/offline";
 import { Button } from "@/components/ui/Button";
+import { CreateMenu, type CreateOption } from "@/components/ui/CreateMenu";
+import { CREATE_FLOWS, startCreate } from "@/lib/createFlows";
+import { TAG_OPTIONS } from "@/lib/tagOptions";
+import { MODULE_NAMES } from "@/lib/moduleNames";
+import { ImportDialog, recordsSource } from "./ImportDialog";
 import { Chip, EmptyState } from "@/components/ui/Display";
 import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar";
 import { FormField } from "@/components/ui/Form";
@@ -33,7 +38,12 @@ import { session } from "@/lib/session";
 import { KitMovements } from "@/components/modules/KitMovements";
 import { CHILDREN, HIDDEN, NEW_LABEL, NO_SIGN, TAB_LABEL, TAB_ORDER } from "@/lib/moduleScreens";
 
-export function ModuleRecords({ code, readOnly }: { code: string; readOnly: boolean }) {
+export function ModuleRecords({ code, readOnly, createExtra }: {
+  code: string;
+  readOnly: boolean;
+  /** Otras formas de crear en una lista (p. ej. la carga de trabajadores), que se suman al botón de crear. */
+  createExtra?: { table: string; options: CreateOption[] };
+}) {
   const [schema, setSchema] = useState<ModuleSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>(null);
@@ -119,6 +129,7 @@ export function ModuleRecords({ code, readOnly }: { code: string; readOnly: bool
         initialFilters={current.table === urlTab ? urlFilters : {}}
         openId={current.table === urlTab ? urlOpen : null}
         childrenOf={childrenOf}
+        createExtra={createExtra?.table === current.table ? createExtra.options : undefined}
         onDataChanged={() => setKpiTick((t) => t + 1)}
       />
     </div>
@@ -144,6 +155,7 @@ export function ResourcePanel({
   fixed,
   nested = false,
   childrenOf,
+  createExtra,
   onDataChanged,
 }: {
   code: string;
@@ -156,6 +168,7 @@ export function ResourcePanel({
   /** Lista dentro de la ficha del padre: cabecera compacta. */
   nested?: boolean;
   childrenOf?: (table: string) => { res: RecordResource; fk: string }[];
+  createExtra?: CreateOption[];
   /** Se avisa al cerrar o guardar la ficha (p. ej. para volver a contar los indicadores). */
   onDataChanged?: () => void;
 }) {
@@ -188,6 +201,7 @@ export function ResourcePanel({
   const [data, setData] = useState<RecordPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RecordRow | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ table: string; value: string } | null>(null);
 
@@ -224,6 +238,16 @@ export function ResourcePanel({
   useEffect(load, [load]);
 
   const canCreate = res.can.create && !readOnly && !NO_CREATE.has(res.table);
+  // Un solo botón de crear por lista: asistente, formulario y Excel van dentro del mismo.
+  const createLabel = nested ? "Agregar" : (NEW_LABEL[res.table] ?? "Nuevo");
+  const flow = nested ? undefined : CREATE_FLOWS[res.table];
+  const createOptions: CreateOption[] = !canCreate ? [] : [
+    // Si el asistente no está en esta página, se usa el formulario.
+    ...(flow?.flows ?? []).map((w) => ({ key: w.id, title: w.title, detail: w.detail, icon: w.icon, onSelect: () => { if (!startCreate(w.id)) setEditing("new"); } })),
+    ...(flow && !flow.form ? [] : [{ key: "form", title: flow?.form?.title ?? "Llenar el formulario", detail: flow?.form?.detail ?? "Para registrar uno.", icon: "pen", onSelect: () => setEditing("new") }]),
+    ...(createExtra ?? []),
+    ...(res.importable ? [{ key: "excel", title: "Importar desde Excel", detail: "Para registrar varios de una vez, con una plantilla.", icon: "download", onSelect: () => setImporting(true) }] : []),
+  ];
   // Filtros que no se ven en los selectores (vienen de un enlace): se muestran como chips que se pueden quitar.
   const extraFilters = Object.entries(filters).filter(
     ([k, v]) => v && !(fixed && k in fixed) && !filterFields.some((f) => f.name === k && (f.options ?? []).some((o) => o.value === v)),
@@ -237,6 +261,7 @@ export function ResourcePanel({
         <div>
           <h2 className={nested ? "text-base font-semibold" : "text-lg font-semibold"}>{TAB_LABEL[res.table] ?? res.tab}</h2>
           {!nested && res.hybrid && <p className="text-sm text-muted">Incluye el catálogo general de EscudoSST (solo lectura) y los registros propios de tu empresa.</p>}
+          {res.intro && <p className="max-w-3xl text-sm text-muted">{res.intro}</p>}
           {res.immutable && <p className="text-sm text-muted">Registro inalterable: una vez guardado no se edita ni se borra.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -246,11 +271,7 @@ export function ResourcePanel({
               Exportar a Excel
             </Button>
           )}
-          {canCreate && (
-            <Button variant={nested ? "secondary" : "primary"} size={nested ? "sm" : undefined} icon="plus" onClick={() => setEditing("new")}>
-              {nested ? "Agregar" : (NEW_LABEL[res.table] ?? "Nuevo")}
-            </Button>
-          )}
+          <CreateMenu label={createLabel} options={createOptions} compact={nested} />
         </div>
       </div>
 
@@ -294,7 +315,7 @@ export function ResourcePanel({
       {data && data.data.length === 0 && !error && (
         <EmptyState
           icon={active ? "search" : "clipboard"}
-          text={active ? "No hay registros con esos filtros." : canCreate ? "Aún no hay registros. Usa «Nuevo» para crear el primero." : "Aún no hay registros."}
+          text={active ? "No hay registros con esos filtros." : createOptions.length ? `Aún no hay registros. Usa «${createLabel}» para crear el primero.` : "Aún no hay registros."}
           onClear={active ? clearAll : undefined}
         />
       )}
@@ -332,7 +353,7 @@ export function ResourcePanel({
               <Button size="sm" icon="download" onClick={() => exportCsv(code, res, query, filters, data.data.filter((r) => selected.has(r.id))).catch((e: ApiError) => setError(e.detail ?? e.title))}>Exportar seleccionados</Button>
               {res.can.delete && !readOnly && !nested && (
                 <Button size="sm" variant="danger-ghost" icon="trash" loading={bulkBusy} onClick={async () => {
-                  if (!window.confirm(`¿Archivar ${selected.size} registro(s)? Se quitan de la lista y quedan en la bitácora.`)) return;
+                  if (!window.confirm(`¿Archivar ${selected.size} registro(s)? Salen de las listas, pero no se borran del historial.`)) return;
                   setBulkBusy(true);
                   let ok = 0;
                   const fails: string[] = [];
@@ -438,6 +459,10 @@ export function ResourcePanel({
           }}
         />
       )}
+      {importing && (
+        <ImportDialog title={TAB_LABEL[res.table] ?? res.tab} source={recordsSource(code, res.table, TAB_LABEL[res.table] ?? res.tab, fixed)} onClose={() => setImporting(false)}
+          onDone={() => { load(); onDataChanged?.(); }} />
+      )}
       {secret && <OneTimeSecret table={secret.table} secret={secret.value} onClose={() => setSecret(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </section>
@@ -477,6 +502,8 @@ function Cell({ f, row, table }: { f: RecordField; row: RecordRow; table?: strin
 }
 
 type Values = Record<string, unknown>;
+
+const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
 
 export function RecordForm({
   code,
@@ -549,11 +576,27 @@ export function RecordForm({
   const foreign = !!full && res.hybrid && !full.own;
   const locked = !isNew && full ? lockedReason(res.table, full) : null;
   const canEdit = !readOnly && !foreign && !locked && (isNew ? res.can.create : res.can.update);
-  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name) && !hiddenByValues(res.table, f.name, values)).map((f) => narrowOptions(res.table, f, row));
+  const editable = res.fields.filter((f) => !f.readonly && (f.type !== "json" || isList(res.table, f)) && f.type !== "source" && !hide.includes(f.name) && !isReserved(full, f.name) && !hiddenByValues(res.table, f.name, values) && !INTERNAL.has(f.name) && !INTERNAL.has(`${res.table}.${f.name}`) && (row || f.start?.length !== 1)).map((f) => (!row && f.start ? { ...f, options: f.options?.filter((o) => f.start!.includes(o.value)) } : narrowOptions(res.table, f, row)));
   const computed = res.fields.filter((f) => (f.readonly || (f.type === "json" && !isList(res.table, f)) || isReserved(full, f.name)) && !isNew && !hide.includes(f.name));
+
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  /** Muestra el aviso arriba del formulario y lleva la vista hasta él. */
+  const showProblem = (text: string, fields: Record<string, string[]>) => {
+    setErrors(fields);
+    setDetail(text);
+    setFtab("detalle");
+    setTimeout(() => errorBox.current?.scrollIntoView({ block: "center" }), 0);
+  };
 
   const save = async () => {
     if (!loaded) return;
+    // Lo obligatorio se revisa antes de enviar: se dice qué falta y se marca en rojo.
+    const missing = editable.filter((f) => f.required && f.type !== "bool" && isBlank(values[f.name]) && (isNew || !isBlank(full?.[f.name])));
+    if (missing.length > 0) {
+      showProblem(`No se puede guardar: ${missing.length === 1 ? "falta" : "faltan"} ${missing.map((f) => `«${f.label}»`).join(", ")}.`,
+        Object.fromEntries(missing.map((f) => [f.name, ["Este dato es obligatorio."]])));
+      return;
+    }
     setBusy(true);
     setErrors({});
     setDetail(null);
@@ -592,9 +635,16 @@ export function RecordForm({
       onSaved(isNew ? `Registro creado.${note}` : `Cambios guardados.${note}`, saved.data);
     } catch (e) {
       const err = e as ApiError;
-      setErrors(err.errors ?? {});
-      setDetail(err.detail ?? err.title);
-      if (err.errors && Object.keys(err.errors).length) setFtab("detalle");
+      const byField = err.errors ?? {};
+      const texts = [...new Set(Object.values(byField).flat())];
+      // «Hay campos por corregir» no dice cuáles: se muestran los mensajes de cada campo.
+      const text = texts.length > 0 ? `No se puede guardar: ${texts.join(" ")}` : (err.detail ?? err.title);
+      if (texts.length > 0) showProblem(text, byField);
+      else {
+        setErrors({});
+        setDetail(text);
+        setTimeout(() => errorBox.current?.scrollIntoView({ block: "center" }), 0);
+      }
     } finally {
       setBusy(false);
     }
@@ -645,7 +695,7 @@ export function RecordForm({
             {!isNew && canEdit && res.can.delete && full && (
               confirmDelete ? (
                 <span className="flex items-center gap-2 text-sm">
-                  ¿Archivar este registro?
+                  ¿Archivar? Sale de las listas; no se borra del historial.
                   <Button size="sm" variant="danger" loading={busy} onClick={remove}>
                     Sí, archivar
                   </Button>
@@ -654,7 +704,7 @@ export function RecordForm({
                   </Button>
                 </span>
               ) : (
-                <Button variant="danger-ghost" icon="trash" onClick={() => setConfirmDelete(true)}>
+                <Button variant="danger-ghost" icon="trash" title="Lo quita de las listas. Queda guardado en el historial." onClick={() => setConfirmDelete(true)}>
                   Archivar
                 </Button>
               )
@@ -672,10 +722,11 @@ export function RecordForm({
       }
     >
       <div className="space-y-4">
+        {isNew && res.intro && <p className="rounded-lg bg-brand-soft/50 px-4 py-3 text-sm">{res.intro}</p>}
         {locked && <p className="rounded-lg bg-bg px-4 py-3 text-sm text-muted">{locked}</p>}
         {foreign && <p className="rounded-lg bg-bg px-4 py-3 text-sm text-muted">Es parte del catálogo general de EscudoSST: puedes consultarlo, pero no editarlo. Crea uno propio si necesitas cambiarlo.</p>}
         {detail && (
-          <p role="alert" className="rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad">
+          <p ref={errorBox} role="alert" className="rounded-lg bg-bad-soft px-4 py-3 text-sm font-medium text-bad">
             {detail}
           </p>
         )}
@@ -815,6 +866,11 @@ export function RecordForm({
  * Campos que solo aparecen según lo que se escribió en otros. Decisión 22/12 (ACC): el motivo de la notificación tardía
  * se pide cuando la fecha notificada no es «ahora» (más de 10 minutos antes), como lo exige el servidor.
  */
+/** Claves que usa el sistema por dentro: no se piden en ningún formulario. */
+const INTERNAL = new Set(["quorum_param_key", "dedupe_key", "min_trainings_param", "emo_periodicity_param", "push_token", "worker_documents.source_module"]);
+/** Campos de texto que guardan el código de un módulo: se eligen por su nombre. */
+const MODULE_FIELDS = new Set(["module_code", "target_module", "linked_module", "source_module", "subject_module"]);
+
 function hiddenByValues(table: string, name: string, values: Values): boolean {
   if (table === "event_notifications" && name === "late_reason") {
     const at = values.notified_at ? new Date(String(values.notified_at)).getTime() : NaN;
@@ -909,9 +965,35 @@ function Input({
   if (f.type === "bool") {
     return (
       <div className="flex h-full items-center justify-between gap-3 rounded-lg border border-line px-4 py-3">
-        <span className="text-sm font-semibold">{f.label}</span>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold">{f.label}</span>
+          {f.help && <span className="mt-0.5 block text-xs text-muted">{f.help}</span>}
+          {error && <span className="mt-0.5 block text-xs font-medium text-bad">{error}</span>}
+        </span>
         <Switch checked={!!value} onChange={onChange} disabled={disabled} label={f.label} />
       </div>
+    );
+  }
+
+  // Códigos internos (permisos de API, eventos de webhook): se marcan con su explicación.
+  const tagOptions = TAG_OPTIONS[`${table}.${f.name}`];
+  if (tagOptions) {
+    const picked = str.split(",").map((x) => x.trim()).filter(Boolean);
+    return (
+      <fieldset className="space-y-2 sm:col-span-2" aria-invalid={error ? true : undefined}>
+        <legend className="text-sm font-semibold">{label}</legend>
+        {f.help && <p className="text-xs text-muted">{f.help}</p>}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {tagOptions.map((o) => (
+            <label key={o.value} className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm ${picked.includes(o.value) ? "border-brand bg-brand-soft/50" : "border-line"}`}>
+              <input type="checkbox" className="mt-0.5" disabled={disabled} checked={picked.includes(o.value)}
+                onChange={(e) => onChange((e.target.checked ? [...picked, o.value] : picked.filter((x) => x !== o.value)).join(", "))} />
+              <span><span className="block font-medium">{o.title}</span>{o.detail && <span className="block text-xs text-muted">{o.detail}</span>}</span>
+            </label>
+          ))}
+        </div>
+        {error && <p className="text-xs font-medium text-bad">{error}</p>}
+      </fieldset>
     );
   }
 
@@ -970,6 +1052,16 @@ function Input({
       control = <input {...common} type="time" value={str.slice(0, 5)} onChange={(e) => onChange(e.target.value)} />;
       break;
     default:
+      if (MODULE_FIELDS.has(f.name)) {
+        control = (
+          <select {...common} value={str} onChange={(e) => onChange(e.target.value)}>
+            <option value="">—</option>
+            {str && !MODULE_NAMES[str] && <option value={str}>{str}</option>}
+            {Object.entries(MODULE_NAMES).sort((a, b) => a[1].localeCompare(b[1], "es")).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        );
+        break;
+      }
       control = isRichField(f.name)
         ? (
           <RichTextEditor
@@ -989,7 +1081,11 @@ function Input({
     <FormField
       label={label}
       error={error}
-      hint={f.type === "json" ? "Escribe uno por línea." : f.type === "tags" ? "Separa los valores con comas." : f.encrypted ? "Se guarda cifrado." : f.type === "file" ? "PDF, imagen, Word o Excel; hasta 15 MB." : undefined}
+      hint={[
+        f.auto ? "Si lo dejas vacío, el sistema lo genera." : null,
+        f.auto && f.help === "Un código corto para reconocerlo." ? null : f.help,
+        f.type === "json" && !JSON_EDITORS[`${table}.${f.name}`] ? "Escribe uno por línea." : f.type === "tags" ? "Separa los valores con comas." : f.encrypted ? "Se guarda cifrado." : f.type === "file" ? "PDF, imagen, Word o Excel; hasta 15 MB." : null,
+      ].filter(Boolean).join(" ") || undefined}
     >
       {control}
     </FormField>
@@ -1250,7 +1346,7 @@ export function refTarget(res: RecordResource, field: string): string | undefine
 
 /** «Exportar»: descarga la lista filtrada (hasta 2 000 filas) en Excel, con los nombres de columna en español. */
 async function exportCsv(code: string, res: RecordResource, q: string, filters: Record<string, string>, only?: RecordRow[]) {
-  const cols = res.fields.filter((f) => f.list || f.required);
+  const cols = res.fields.filter((f) => (f.list || f.required || f.auto) && !f.encrypted && f.type !== "json" && f.type !== "file" && !f.name.endsWith("_html"));
   const rows: RecordRow[] = only ? [...only] : [];
   for (let page = 1; !only && page <= 40; page++) {
     const r = await records.list(code, res.table, { q, page, filters, exporting: page === 1 });

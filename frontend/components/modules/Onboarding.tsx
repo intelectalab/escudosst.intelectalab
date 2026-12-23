@@ -136,7 +136,7 @@ export function Onboarding() {
                   {st.code === "workers" && (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm text-muted">{s.counts.workers} trabajador(es) registrados.</span>
-                      {s.can.workers && <Button variant="primary" icon="download" disabled={!s.counts.sites || !s.counts.positions} onClick={() => setWizard("trb")}>Cargar desde Excel</Button>}
+                      {s.can.workers && <Button variant="primary" icon="download" disabled={!s.counts.sites || !s.counts.positions} onClick={() => setWizard("trb")}>Importar desde Excel</Button>}
                       <Link className={BTN} href="/m/trb">Ver trabajadores</Link>
                       {(!s.counts.sites || !s.counts.positions) && <p className="w-full text-xs text-amber-ink">Primero crea al menos una sede y un puesto.</p>}
                     </div>

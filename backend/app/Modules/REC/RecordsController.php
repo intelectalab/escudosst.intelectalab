@@ -50,8 +50,10 @@ class RecordsController extends Controller
                 'immutable' => $res['immutable'],
                 'label' => $res['label'],
                 'columns' => $res['columns'] ?? [],
-                'fields' => self::approvalOptions($res, $can),
+                'fields' => self::formFields($res, self::approvalOptions($res, $can)),
                 'can' => $can,
+                'intro' => FieldHelp::intro($table),
+                'importable' => RecordImport::allows($table) && $can['create'],
             ];
         }
         $mode = DB::selectOne('select mode from feature_flags where module_code = ? and deleted_at is null', [strtoupper($module)])?->mode;
@@ -61,6 +63,27 @@ class RecordsController extends Controller
         }
 
         return response()->json(['module' => strtoupper($module), 'mode' => $mode, 'resources' => $out]);
+    }
+
+    /** Lo que el formulario necesita saber de cada campo: el código es opcional porque el sistema lo genera si se deja vacío. */
+    private static function formFields(array $res, array $fields): array
+    {
+        $auto = AutoCode::field($res);
+
+        return array_map(function ($f) use ($auto, $res) {
+            if ($help = FieldHelp::for($res['table'], $f['name'])) {
+                $f['help'] = $help;
+            }
+            if ($f['name'] === $auto) {
+                unset($f['required']);
+                $f['auto'] = true;
+            }
+            if ($f['name'] === 'status' && isset(RecordsService::START_STATES[$res['table']])) {
+                $f['start'] = RecordsService::START_STATES[$res['table']];
+            }
+
+            return $f;
+        }, $fields);
     }
 
     public function index(Request $request, string $module, string $table): JsonResponse
@@ -220,7 +243,7 @@ class RecordsController extends Controller
             fn ($o) => in_array($o['value'], $states, true) ? array_merge($o, ['disabled' => true, 'label' => $o['label'].' (lo aprueba otro rol)']) : $o, $f['options'] ?? [])] + $f, $res['fields']);
     }
 
-    private function resource(Request $request, string $module, string $table, string $action): array
+    public function resource(Request $request, string $module, string $table, string $action): array
     {
         $res = Registry::resource($module, $table);
         $this->gate($request, $module);
@@ -230,7 +253,7 @@ class RecordsController extends Controller
     }
 
     /** Mismo control de plan que el middleware module:XXX (habilitado / solo lectura / bloqueado). */
-    private function gate(Request $request, string $module): void
+    public function gate(Request $request, string $module): void
     {
         if (Registry::tables($module) === []) {
             throw ApiProblem::notFound('Ese módulo no tiene registros.');

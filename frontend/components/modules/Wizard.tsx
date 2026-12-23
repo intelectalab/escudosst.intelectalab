@@ -174,6 +174,12 @@ export function Wizard<T extends object>({
     }
   };
 
+  // El aviso de lo que falta sale arriba del botón: se lleva la vista hasta él para que no pase desapercibido.
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView({ block: "center" });
+  }, [error]);
+
   const pct = result ? 100 : Math.round(((current + 1) / total) * 100);
   const time = savedAt ? new Intl.DateTimeFormat("es-PE", { timeStyle: "short" }).format(new Date(savedAt)) : null;
 
@@ -236,7 +242,7 @@ export function Wizard<T extends object>({
       )}
 
       {error && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
+        <p ref={errorBox} role="alert" className="flex items-start gap-1.5 rounded-lg bg-bad-soft px-3 py-2 text-sm font-medium text-bad">
           <Icon name="alert" size={16} />
           {error}
         </p>

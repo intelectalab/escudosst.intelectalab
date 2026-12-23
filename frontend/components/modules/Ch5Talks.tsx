@@ -124,7 +124,7 @@ export function Ch5Talks({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       {!readOnly && (
-        <Card title="Registrar charla">
+        <Card id="crear-ch5" title="Registrar charla">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm"><span className="mb-1 block text-xs font-semibold text-muted">Sede</span>
               <select className="input" value={site} onChange={(e) => { setSite(e.target.value); setArea(""); }}>

@@ -111,9 +111,7 @@ class ImprovementRules extends RecordRules
                     $this->fail('committee_meeting_id', 'La empresa tiene Comité SST: indica la sesión en que se aprobó el plan.');
                 }
                 // RN-PLA-03: la sesión del comité debe tener quórum.
-                if (! DB::selectOne('select 1 as ok from committee_meetings where id = ? and quorum_reached and deleted_at is null', [$meeting])) {
-                    $this->fail('committee_meeting_id', 'La sesión elegida no tiene quórum registrado: el plan se aprueba en una sesión con quórum.');
-                }
+                $this->meetingWithQuorum($meeting, 'el plan');
             } elseif ($model === 'supervisor' && ! DB::selectOne("select 1 as ok from signatures where subject_type = 'annual_plans' and subject_id = ? and ".SignatureService::valid('signatures').'', [$current->id])) {
                 // RN-PLA-03: con Supervisor SST, la aprobación lleva su firma (se pide con «Pedir firma»).
                 $this->fail('status', 'La empresa tiene Supervisor SST: el plan necesita su firma antes de aprobarse (usa «Pedir firma»).');
@@ -232,7 +230,7 @@ class ImprovementRules extends RecordRules
                 $this->fail('reference_id', 'El programa no existe o es de otra empresa.');
             }
             if ((int) $p->year !== $year) {
-                $this->fail('reference_id', "El programa es de {$p->year}: el plan y sus programas deben ser del mismo año (RN-PLA-05).");
+                $this->fail('reference_id', "El programa es de {$p->year}: el plan y sus programas deben ser del mismo año.");
             }
             $replaced = $refType === 'annual_programs'
                 && DB::selectOne('select 1 as ok from annual_programs where previous_program_id = ? and deleted_at is null', [$refId]);

@@ -12,6 +12,7 @@ import { AccreditationScope } from "@/components/modules/CtrExtras";
 import { AtsTrainingCheck, EscalateReport, PermitQr, RotateQr, TemplateVersion, TrainingProgramVersion } from "./FieldExtras";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LbaEvidence } from "@/components/modules/LbaEvidence";
 import { api, ApiError } from "@/lib/api";
 import type { PermissionsResponse } from "@/lib/types";
 import { QrCode } from "@/components/mfa/QrCode";
@@ -1105,8 +1106,9 @@ function MeetingFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boo
             <Button onClick={() => move({ status: "held", quorum_reached: false })}>Realizada sin quórum</Button>
           </>
         )}
-        {(st === "held" || st === "minutes_draft") && <Button variant="primary" onClick={() => move({ status: "minutes_signed" })}>Firmar acta</Button>}
+        {(st === "held" || st === "minutes_draft") && <Button variant="primary" onClick={() => move({ status: "minutes_signed" })}>Cerrar acta firmada</Button>}
       </div>
+      {(st === "held" || st === "minutes_draft") && <p className="text-xs text-muted">Antes de cerrarla, los asistentes firman el acta en el sistema o adjuntas el acta firmada y escaneada.</p>}
       {msg && <p className="text-bad">{msg}</p>}
     </section>
   );
@@ -1114,7 +1116,7 @@ function MeetingFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boo
 
 
 /** Tablas cuyos registros los crea un flujo (no el botón «Nuevo»). */
-export const NO_CREATE = new Set(["monthly_statistics", "training_certificates", "iperc_versions", "event_notifications", "register_exports", "dossier_share_links", "signature_requests"]);
+export const NO_CREATE = new Set(["work_adjustments", "fitness_status", "monthly_statistics", "training_certificates", "iperc_versions", "event_notifications", "register_exports", "dossier_share_links", "signature_requests"]);
 
 /** Acciones de la lista completa (arriba, junto a «Nuevo»). */
 export function PanelActions({ table, onDone }: { table: string; onDone: () => void }) {
@@ -1194,6 +1196,7 @@ function BaselineFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: bo
         Puntaje: <b>{row.score_pct === null || row.score_pct === undefined ? "—" : `${String(row.score_pct)} %`}</b> · {String(row.compliant_items ?? 0)} de{" "}
         {String(row.total_items ?? 0)} ítems aplicables cumplen (parcial cuenta 0,5; «no aplica» no cuenta).
       </p>
+      <LbaEvidence assessmentId={String(row.id)} canReview={!done && canEdit} />
       {!done && canEdit && (
         <>
           <p className="text-xs text-muted">Responde cada ítem en «Ítems». Al aprobar se crean las brechas de los ítems parciales o que no cumplen.</p>

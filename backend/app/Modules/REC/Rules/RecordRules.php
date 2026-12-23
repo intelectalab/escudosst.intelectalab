@@ -171,6 +171,14 @@ abstract class RecordRules
         throw new ApiProblem(409, 'conflict', 'No se puede hacer este cambio', $message);
     }
 
+    /** RN-PLA-03, RN-PAS-07, RN-PCA-05, RN-RIS-03 y RN-COM-08: un acuerdo del comité solo vale si su sesión tuvo quórum. */
+    protected function meetingWithQuorum(?string $meeting, string $what): void
+    {
+        if (! DB::selectOne('select 1 as ok from committee_meetings where id = ? and quorum_reached and deleted_at is null', [$meeting])) {
+            $this->fail('committee_meeting_id', "La sesión elegida no tiene quórum registrado: {$what} se aprueba en una sesión con quórum.");
+        }
+    }
+
     /** El estado del registro no permite el cambio pedido (máquinas de estado, docs/06): 409 invalid_transition (docs/08 §6-7). */
     protected function invalidTransition(string $message): never
     {

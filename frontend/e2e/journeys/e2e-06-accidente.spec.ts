@@ -5,7 +5,7 @@
 
 import { expect, expectHealthy, test } from "../fixtures";
 import { api, apiRaw, day, minimalPdf, uniq, uploadFile, who } from "./helpers";
-import { demoSite, demoWorkers, fillForm, localDateTime, openModule, openNew, openRecord, recordsSection, sqlIn, submitNew, userId } from "./b-records";
+import { demoSite, demoWorkers, fillForm, localDateTime, openModule, openRecord, recordsSection, sqlIn, userId } from "./b-records";
 
 test.use({ user: "jefe" });
 
@@ -24,14 +24,24 @@ test("E2E-06 accidente: registro, plazo, notificación, investigación y cierre"
     await test.step("registra el accidente en la pantalla", async () => {
       await openModule(page, "ACC");
       const section = await recordsSection(page);
-      const form = await openNew(page, section, "Registrar evento");
-      await fillForm(form, {
+      await section.locator("> div").first().getByRole("button", { name: "Registrar evento" }).first().click();
+      const wiz = page.getByRole("dialog", { name: /^Registrar evento/ });
+      await expect(wiz).toBeVisible();
+      await fillForm(wiz, {
         "Tipo de evento": "Accidente incapacitante",
-        "Ocurrido el": localDateTime(-2),
+        "Fecha y hora del hecho": localDateTime(-2),
         Sede: site.name,
         Descripción: `${tag} Corte en la mano al manipular una plancha metálica`,
       });
-      await submitNew(form);
+      const next = wiz.getByRole("button", { name: "Siguiente" });
+      await next.click();
+      await fillForm(wiz, { "Trabajador afectado": injured.name });
+      await next.click();
+      await next.click();
+      await next.click();
+      await wiz.getByRole("button", { name: "Guardar y notificar" }).click();
+      await expect(wiz.getByText(/Evento ACC-.* registrado/)).toBeVisible({ timeout: 90_000 });
+      await wiz.getByRole("button", { name: "Cerrar" }).last().click();
       const list = await api<{ data: { id: string; code: string; notification_deadline_at: string | null; status: string }[] }>(request, jefe, `/records/ACC/sst_events?q=${encodeURIComponent(tag)}`);
       expect(list.data).toHaveLength(1);
       eventId = list.data[0].id;

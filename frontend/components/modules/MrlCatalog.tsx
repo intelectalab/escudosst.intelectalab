@@ -5,6 +5,7 @@
 // catálogo»: sector y tema → normas → vista previa de sus requisitos (marcar los que aplican, sumar uno propio) →
 // responsable y próxima evaluación → resumen. Los requisitos elegidos se agregan a la matriz sin duplicarse.
 
+import { useCreateFlow } from "@/lib/createFlows";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { ModuleRecords } from "@/components/records/ModuleRecords";
@@ -435,6 +436,7 @@ export function MrlCatalog({ readOnly, onAdded }: { readOnly: boolean; onAdded?:
   const params = useMemo(() => qs(f), [f]);
   const { norms, meta, error, load } = useCatalog(params);
   const [wizard, setWizard] = useState(false);
+  useCreateFlow("mrl", () => setWizard(true), !readOnly && !!meta?.can_add);
   const [form, setForm] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const filtered = Object.values(f).some(Boolean);

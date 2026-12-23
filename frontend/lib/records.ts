@@ -20,6 +20,12 @@ export type RecordField = {
   options?: { value: string; label: string; disabled?: boolean }[];
   ref?: string;
   item?: string;
+  /** Qué se pone en el campo, en una frase. */
+  help?: string;
+  /** Si se deja vacío, el sistema lo genera. */
+  auto?: boolean;
+  /** Estados con los que puede empezar un registro nuevo; si hay uno solo, el campo no se muestra al crear. */
+  start?: string[];
 };
 
 export type RecordResource = {
@@ -33,6 +39,10 @@ export type RecordResource = {
   label: string;
   /** Columnas de la lista en el orden del prototipo. */
   columns?: string[];
+  /** Para qué sirve este registro, en palabras simples. */
+  intro?: string | null;
+  /** Se puede importar desde Excel con plantilla. */
+  importable?: boolean;
   fields: RecordField[];
   can: { read: boolean; create: boolean; update: boolean; delete: boolean; export: boolean; approve?: boolean };
 };

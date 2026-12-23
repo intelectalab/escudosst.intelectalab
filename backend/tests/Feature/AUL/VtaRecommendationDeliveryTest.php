@@ -182,7 +182,7 @@ it('la baja por enlace retira el consentimiento de publicidad y el siguiente env
                           values (?, ?, ?, 'manual', ?, 'manual', 'Para ti.', 'email', 'sent', now(), ?) returning id", [HUAYLAS_ID, $this->course, $l, $this->me, $key])->id;
     $rec = $mk('vr-baja-1');
     $token = RecommendationOptOut::token(HUAYLAS_ID, $rec);
-    $this->getJson('/api/v1/public/recommendations/unsubscribe/'.substr($token, 0, -1).'0')->assertNotFound();
+    $this->getJson('/api/v1/public/recommendations/unsubscribe/'.substr($token, 0, -1).(str_ends_with($token, '0') ? '1' : '0'))->assertNotFound();
     $this->getJson("/api/v1/public/recommendations/unsubscribe/{$token}")->assertOk()->assertJsonPath('data.kind', 'external')->assertJsonPath('data.done', false);
     $this->postJson("/api/v1/public/recommendations/unsubscribe/{$token}")->assertOk()->assertJsonPath('data.done', true);
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);

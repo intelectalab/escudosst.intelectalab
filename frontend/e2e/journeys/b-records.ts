@@ -41,6 +41,9 @@ export async function openRecord(page: Page, section: Locator, search: string, r
 /** Abre el formulario «Nuevo» (o el botón con su nombre propio) de la sección. */
 export async function openNew(page: Page, section: Locator, label: string | RegExp): Promise<Locator> {
   await section.locator("> div").first().getByRole("button", { name: label }).first().click();
+  // Si hay varias formas de crear (formulario, Excel…), el botón abre un menú.
+  const form = page.getByRole("menuitem", { name: /^(Formulario completo|Llenar el formulario|Escribir)/ });
+  if (await form.isVisible().catch(() => false)) await form.click();
   const dialog = page.getByRole("dialog", { name: /^Nuevo · / });
   await expect(dialog).toBeVisible();
   return dialog;

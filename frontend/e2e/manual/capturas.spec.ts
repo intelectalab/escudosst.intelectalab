@@ -196,6 +196,9 @@ test("formularios y fichas", async ({ browser }) => {
         if (await add.isVisible().catch(() => false)) {
           errors.length = 0;
           await add.click();
+          // Con varias formas de crear, el botón abre un menú: se elige el formulario.
+          const form = page.getByRole("menuitem", { name: /formulario/i }).first();
+          if (await form.isVisible({ timeout: 500 }).catch(() => false)) await form.click();
           const dlg = page.getByRole("dialog").last();
           if (await dlg.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false)) {
             await page.waitForTimeout(800);
@@ -296,7 +299,7 @@ test("pantallas comunes", async ({ browser }) => {
 });
 
 // Cuarta pasada (MANUAL_DETALLES=1): las acciones clave que el manual explica paso a paso.
-type Step = { name: string; url: string; tab?: string; click?: RegExp; row?: boolean; text?: string; full?: boolean };
+type Step = { name: string; url: string; tab?: string; click?: RegExp; item?: RegExp; row?: boolean; text?: string; full?: boolean };
 const DETALLES: Step[] = [
   { name: "d-ipc-matriz", url: "/m/ipc", text: "IPERC Estructuras", full: true },
   { name: "d-acc-registrar", url: "/m/acc", click: /^Registrar evento$/ },
@@ -316,7 +319,7 @@ const DETALLES: Step[] = [
   { name: "d-act-ficha", url: "/m/act", tab: "Bandeja de reportes", row: true },
   { name: "d-epp-entregas", url: "/m/epp", tab: "Entregas" },
   { name: "d-reg-vista", url: "/m/reg", full: true },
-  { name: "d-trb-carga", url: "/m/trb", click: /^Cargar desde Excel$/ },
+  { name: "d-trb-carga", url: "/m/trb", click: /^Nuevo trabajador$/, item: /^Importar desde Excel/ },
 ];
 
 test("detalles", async ({ browser }) => {
@@ -339,6 +342,7 @@ test("detalles", async ({ browser }) => {
         }
         if (s.click) {
           await page.locator("main").getByRole("button", { name: s.click }).first().click();
+          if (s.item) await page.getByRole("menuitem", { name: s.item }).click();
           await page.waitForTimeout(2000);
         }
         if (s.text) {

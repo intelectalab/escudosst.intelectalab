@@ -4,6 +4,7 @@
 // próxima reunión con «Enviar convocatoria» y acuerdos pendientes), «Elección electrónica» (ComElection) y
 // «Reuniones y actas» (acta con asistencia y quórum, firmas y «Descargar PDF»). Va encima de los registros del módulo.
 
+import { useCreateFlow } from "@/lib/createFlows";
 import { RichTextView } from "@/components/ui/RichTextEditor";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
@@ -57,6 +58,8 @@ export function ComModule({ readOnly }: { readOnly?: boolean }) {
       .then((r) => r.data[0]?.status === "voting_open" && setTab("election"))
       .catch(() => undefined);
   }, []);
+  const [newElection, setNewElection] = useState(0);
+  useCreateFlow("com", () => { setTab("election"); setNewElection((n) => n + 1); }, !readOnly && !!perms?.includes("com.elections.create"));
   const tabs: [typeof tab, string][] = [["committee", "Comité vigente"], ["election", "Elección electrónica"], ["meetings", "Reuniones y actas"]];
   return (
     <div className="space-y-4">
@@ -69,7 +72,7 @@ export function ComModule({ readOnly }: { readOnly?: boolean }) {
         ))}
       </div>
       {tab === "election" ? (
-        <ComElection readOnly={readOnly} canCreate={!!perms?.includes("com.elections.create")} />
+        <ComElection key={newElection} startNew={newElection > 0} readOnly={readOnly} canCreate={!!perms?.includes("com.elections.create")} />
       ) : (
         <CommitteeTabs tab={tab} readOnly={readOnly} />
       )}

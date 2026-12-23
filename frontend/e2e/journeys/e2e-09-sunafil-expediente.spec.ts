@@ -7,7 +7,7 @@
 
 import { chooseOption, expect, expectHealthy, test } from "../fixtures";
 import { api, day, minimalPdf, openAs, uniq, uploadFile, who, whoByEmail } from "./helpers";
-import { dropTestUser, ensureTestUser, fillForm, openModule, openNew, openRecord, recordsSection, sqlIn, submitNew } from "./b-records";
+import { dropTestUser, ensureTestUser, openModule, openRecord, recordsSection, sqlIn } from "./b-records";
 import type { Locator, Page } from "@playwright/test";
 
 const MANAGER = "e2e.gerencia@escudo.test";
@@ -43,13 +43,12 @@ test("E2E-09 SUNAFIL: expediente con faltantes, corrección, enlace público y r
     let ficha: Locator;
     await test.step("genera el expediente del trabajador inspeccionado: aparecen los faltantes", async () => {
       await openModule(page, "SUN");
-      const section = await recordsSection(page);
-      const form = await openNew(page, section, "Nuevo");
-      await fillForm(form, { Título: `${tag} Inspección`, "Periodo desde": `${day(0).slice(0, 4)}-01-01`, "Periodo hasta": day(0) });
-      await submitNew(form);
-      const list = await api<{ data: { id: string }[] }>(request, jefe, `/records/SUN/inspection_dossiers?q=${encodeURIComponent(tag)}`);
-      expect(list.data).toHaveLength(1);
-      created.dossier = list.data[0].id;
+      // El asistente «Generar expediente» arma y comparte de corrido; aquí se parte de un borrador para ver los faltantes.
+      const draft = await api<{ data: { id: string } }>(request, jefe, "/records/SUN/inspection_dossiers", {
+        method: "POST", data: { title: `${tag} Inspección`, period_from: `${day(0).slice(0, 4)}-01-01`, period_to: day(0) },
+      });
+      created.dossier = draft.data.id;
+      await openModule(page, "SUN");
 
       ficha = await openRecord(page, await recordsSection(page), `${tag} Inspección`);
       await selectWorker(page, ficha, lastName);

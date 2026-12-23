@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { records, recordsHref, uploadFile, type RecordRow } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
+import { LbaEvidence } from "./LbaEvidence";
 import { RefSelect } from "./RefSelect";
 import { Bar, Chip, toneOf } from "./Summary";
 import { errorText, SummaryRow, Wizard, type WizardStep } from "./Wizard";
@@ -115,7 +116,8 @@ function EvidenceFile({ itemId, name, required, onDone }: { itemId: string; name
           }}
         />
       </label>
-      {name && <span className="text-ok">✓ {name}</span>}
+      {name && <span className="text-ok">✓ {name} · por revisar</span>}
+      {!name && <span className="text-muted">PDF, imagen, Word o Excel; hasta 15 MB.</span>}
       {error && <span role="alert" className="text-bad">{error}</span>}
     </div>
   );
@@ -130,7 +132,7 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
       {
         title: "Datos",
         hint: "Al continuar se crea el diagnóstico en borrador con la lista base de EscudoSST.",
-        validate: (x) => (!x.title.trim() ? "Escribe un título para el diagnóstico." : !x.assessment_on ? "Indica la fecha del diagnóstico." : null),
+        validate: (x) => (!x.title.trim() ? "No puedes continuar: falta el título del diagnóstico." : !x.assessment_on ? "No puedes continuar: falta la fecha del diagnóstico." : null),
         render: (x, set) => (
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="Título">
@@ -172,13 +174,14 @@ export function LbaWizard({ onClose, onDone }: { onClose: () => void; onDone: ()
       ...lines.map(([line, name], idx): WizardStep<Data> => {
         const its = d.items.filter((i) => i.line === line);
         return {
-          title: `${idx + 1}. ${name}`,
-          hint: `${its.length} ítem(s). Elige una respuesta por ítem: «Cumple» exige adjuntar archivo de evidencia; «No aplica» exige explicar el motivo.`,
+          // El número del lineamiento no se repite aquí: el asistente ya numera los pasos.
+          title: name.replace(/^\s*\d+[.)]\s*/, ""),
+          hint: `Sección ${idx + 1} de ${lines.length} · ${its.length} pregunta${its.length === 1 ? "" : "s"}. Si marcas «Cumple», adjunta el archivo que lo demuestra. Si marcas «No aplica», explica por qué.`,
           validate: (x) => {
             const noFile = its.find((i) => x.answers[i.id]?.result === "compliant" && !x.answers[i.id]?.file);
-            if (noFile) return `Adjunta el archivo de evidencia para el ítem marcado «Cumple»: «${noFile.question.slice(0, 80)}».`;
+            if (noFile) return `No puedes continuar: falta el archivo de evidencia en «${noFile.question.slice(0, 80)}».`;
             const bad = its.find((i) => x.answers[i.id]?.result === "not_applicable" && !x.answers[i.id]?.notes?.trim());
-            return bad ? `Explica por qué no aplica: «${bad.question.slice(0, 80)}».` : null;
+            return bad ? `No puedes continuar: falta explicar por qué no aplica «${bad.question.slice(0, 80)}».` : null;
           },
           onNext: async (x) => ({ saved: await saveAnswers(x, its.map((i) => i.id)) }),
           render: (x, set) => (
@@ -350,6 +353,8 @@ function LbaResult({ id, pending, answered }: { id: string; pending: number; ans
       ) : pending > 0 ? (
         <p className="text-sm text-muted">Quedan {pending} ítem(s) pendientes. Ábrelo desde la lista para terminarlo; luego podrás aprobarlo y generar las brechas.</p>
       ) : (
+        <>
+        <LbaEvidence assessmentId={id} canReview onChanged={() => setMsg(null)} />
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon="check" loading={busy === "approved"} disabled={!!busy} onClick={() => move("approved")}>
             Aprobar y generar brechas
@@ -359,6 +364,7 @@ function LbaResult({ id, pending, answered }: { id: string; pending: number; ans
             {row?.status === "in_review" ? "Enviado a revisión" : "Enviar a revisión"}
           </Button>
         </div>
+        </>
       )}
       {msg && <p role="alert" className="text-sm text-bad">{msg}</p>}
       <div className="flex flex-wrap gap-3 text-sm">

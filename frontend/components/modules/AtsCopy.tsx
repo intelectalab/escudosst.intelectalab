@@ -66,7 +66,7 @@ export function AtsCopy({ onSaved }: { onSaved: () => void }) {
         <option value="">Elige el ATS en borrador…</option>
         {forms.map((f) => <option key={f.id} value={f.id}>{[f.code, f.task].filter(Boolean).join(" · ")}</option>)}
       </select>
-      {forms.length === 0 && <p className="mt-1 text-xs text-muted">No hay ATS en borrador. Crea uno con «Nuevo» en la lista.</p>}
+      {forms.length === 0 && <p className="mt-1 text-xs text-muted">No hay ATS en borrador. Crea uno con «Nuevo ATS» en la lista.</p>}
       {src && (
         <div className="mt-3 space-y-3">
           <div role="tablist" className="flex flex-wrap gap-2">

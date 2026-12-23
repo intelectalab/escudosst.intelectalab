@@ -26,7 +26,54 @@ SYSTEM = {"id", "company_id", "created_at", "created_by", "updated_at", "updated
 SECRET_COLS = {"webhooks.secret"}
 HIDDEN_REFS = {"signature_requests", "signatures", "devices", "sync_batches", "accounts", "companies", "ai_requests", "memberships", "bulk_imports"}
 # Campos que calcula el sistema: se muestran pero no se editan.
-READONLY = {"baseline_assessments.submitted_for_review_at", "sst_events.classified_at", "sst_events.classified_by", "orders.manual_payment_method", "orders.manual_payment_reference", "orders.manual_payment_evidence_file_id", "orders.refunded_total", "orders.refund_reason", "order_items.refunded_quantity", "courses.version_number", "courses.previous_course_id", "inspections.signed_at", "inspection_templates.previous_template_id", "substandard_reports.escalated_event_id", "report_points.token_rotation", "psychosocial_surveys.instrument_id", "iperc_matrices.document_id", "risk_maps.unmarked_justifications", "change_requests.management_approved_by", "change_requests.management_approved_at", "change_requests.verified_by", "change_requests.verified_at", "measurements.approved_by", "measurements.approved_at", "annual_programs.version_number", "annual_programs.previous_program_id", "program_activities.previous_activity_id", "credential_requirements.training_program_item_id", "vendor_evaluations.approved_by", "vendor_evaluations.approved_at", "vendor_evaluations.rating", "emergency_equipment.next_recharge_on", "emergency_equipment.next_hydrostatic_test_on", "emergency_equipment.next_inspection_on", "emergency_equipment.inspection_overdue","man_hours.validated_by", "man_hours.validated_at", "monthly_statistics.adjustments", "monthly_statistics.includes_contractors", "annual_plans.version_number", "annual_plans.previous_plan_id", "training_program_items.position_id", "position_training_requirements.effective_from", "measurements.original_value", "measurements.original_unit", "position_training_requirements.effective_to", "training_sessions.out_of_hours", "annual_plans.document_version_id", "annual_plans.closed_at", "annual_plans.closed_by", "annual_plans.closure_report_file_id",  "register_exports.snapshot", "register_exports.data_hash", "register_exports.format_version", "register_exports.superseded_by", "register_exports.status", "register_exports.sha256", "register_exports.rows_count","psychosocial_surveys.is_anonymous", "psychosocial_surveys.min_responses_param", "psychosocial_responses.worker_id", "areas.depth", "workers.document_last4", "workers.activated_at", "workers.whatsapp_opt_in_at",
+# Etiquetas propias que mandan sobre las generadas («tabla.campo»).
+LABEL_FIX = {
+ "data_breaches.responsible_user_id": "Responsable",
+ "documents.owner_user_id": "Propietario",
+ "notifications.recipient_user_id": "Destinatario (con cuenta)",
+ "dashboards.owner_user_id": "Propietario",
+ "signature_requests.signer_user_id": "Firmante (con cuenta)",
+ "baseline_assessments.evaluator_user_id": "Evaluador (con cuenta)",
+ "baseline_gaps.responsible_user_id": "Responsable",
+ "sst_objectives.responsible_user_id": "Responsable",
+ "legal_requirements.responsible_user_id": "Responsable",
+ "requirement_evaluations.evaluator_user_id": "Evaluador",
+ "annual_plan_items.responsible_user_id": "Responsable",
+ "program_activities.responsible_user_id": "Responsable",
+ "training_program_items.responsible_user_id": "Responsable",
+ "meeting_agreements.responsible_user_id": "Responsable (con cuenta)",
+ "iperc_controls.responsible_user_id": "Responsable",
+ "monitoring_campaigns.responsible_user_id": "Responsable",
+ "ergonomic_assessments.assessor_user_id": "Evaluador",
+ "change_reviews.reviewer_user_id": "Revisor",
+ "inspections.inspector_user_id": "Inspector (con cuenta)",
+ "substandard_reports.reporter_user_id": "Reportante (con cuenta)",
+ "safety_talks.speaker_user_id": "Expositor (con cuenta)",
+ "ats_forms.supervisor_user_id": "Supervisor",
+ "permit_approvals.approver_user_id": "Aprobador",
+ "behavior_observations.observer_user_id": "Observador (con cuenta)",
+ "training_sessions.instructor_user_id": "Instructor (con cuenta)",
+ "trainer_permissions.trainer_user_id": "Capacitador",
+ "trainer_availability.trainer_user_id": "Capacitador",
+ "completion_commitments.accepted_by_user_id": "Aceptado por",
+ "course_licenses.manager_user_id": "Administrador",
+ "sst_events.reporter_user_id": "Reportante",
+ "corrective_actions.responsible_user_id": "Responsable (con cuenta)",
+ "management_review_outputs.responsible_user_id": "Responsable",
+ "vendor_evaluations.evaluator_user_id": "Evaluador",
+ "dossier_items.dossier_id": "Expediente",
+ "dossier_share_links.dossier_id": "Expediente",
+ "consultant_assignments.consultant_user_id": "Consultor",
+ "iso_evidences.responsible_user_id": "Responsable",
+ "baseline_assessments.evaluator_name": "Evaluador (sin cuenta)",
+ "meeting_agreements.responsible_worker_id": "Responsable (trabajador)",
+ "training_sessions.instructor_name": "Instructor (sin cuenta)",
+ "corrective_actions.responsible_worker_id": "Responsable (trabajador)",
+ "courses.modality": "Uso del curso",
+ "courses.delivery_mode": "Forma de dictado"
+}
+TAB_FIX = {"annual_programs": "Programa de actividades", "training_programs": "Programa de cursos"}
+READONLY = {"corrective_actions.original_due_on", "corrective_actions.extension_count", "corrective_actions.extension_approved_by", "budgets.approved_by", "budgets.approved_at", "behavior_observations.safe_count", "behavior_observations.at_risk_count", "report_points.token_last4", "report_points.report_count", "report_points.last_used_at", "report_points.revoked_at", "course_offers.seats_sold", "course_offers.published_at", "orders.paid_at", "orders.voided_at", "orders.refunded_at", "course_licenses.seats_used", "baseline_items.evidence_status", "baseline_items.evidence_review_notes", "baseline_assessments.submitted_for_review_at", "sst_events.classified_at", "sst_events.classified_by", "orders.manual_payment_method", "orders.manual_payment_reference", "orders.manual_payment_evidence_file_id", "orders.refunded_total", "orders.refund_reason", "order_items.refunded_quantity", "courses.version_number", "courses.previous_course_id", "inspections.signed_at", "inspection_templates.previous_template_id", "substandard_reports.escalated_event_id", "report_points.token_rotation", "psychosocial_surveys.instrument_id", "iperc_matrices.document_id", "risk_maps.unmarked_justifications", "change_requests.management_approved_by", "change_requests.management_approved_at", "change_requests.verified_by", "change_requests.verified_at", "measurements.approved_by", "measurements.approved_at", "annual_programs.version_number", "annual_programs.previous_program_id", "program_activities.previous_activity_id", "credential_requirements.training_program_item_id", "vendor_evaluations.approved_by", "vendor_evaluations.approved_at", "vendor_evaluations.rating", "emergency_equipment.next_recharge_on", "emergency_equipment.next_hydrostatic_test_on", "emergency_equipment.next_inspection_on", "emergency_equipment.inspection_overdue","man_hours.validated_by", "man_hours.validated_at", "monthly_statistics.adjustments", "monthly_statistics.includes_contractors", "annual_plans.version_number", "annual_plans.previous_plan_id", "training_program_items.position_id", "position_training_requirements.effective_from", "measurements.original_value", "measurements.original_unit", "position_training_requirements.effective_to", "training_sessions.out_of_hours", "annual_plans.document_version_id", "annual_plans.closed_at", "annual_plans.closed_by", "annual_plans.closure_report_file_id",  "register_exports.snapshot", "register_exports.data_hash", "register_exports.format_version", "register_exports.superseded_by", "register_exports.status", "register_exports.sha256", "register_exports.rows_count","psychosocial_surveys.is_anonymous", "psychosocial_surveys.min_responses_param", "psychosocial_responses.worker_id", "areas.depth", "workers.document_last4", "workers.activated_at", "workers.whatsapp_opt_in_at",
             "workers.full_name",
             # SCR-INV-01 (líder en la lista), M-SCT §5 (origen de la cobertura) y RN-SUN-05 (versión del expediente): los fija el sistema.
             "investigations.leader_name", "sctr_coverages.source", "inspection_dossiers.version_number", "dossier_items.dossier_version",
@@ -92,20 +139,20 @@ READONLY = {"baseline_assessments.submitted_for_review_at", "sst_events.classifi
             "risk_maps.version_number", "risk_maps.approved_by", "risk_maps.approved_at",
             "api_clients.client_key", "api_clients.last_used_at", "webhooks.secret", "webhooks.failure_count", "webhooks.disabled_at"}
 # Columnas de la lista elegidas a mano donde las automáticas no dicen lo importante.
-LIST = {
+LIST = {"worker_assignments": ["site_id", "area_id", "position_id", "is_primary", "starts_on", "ends_on"], 
     # Columnas de cada lista principal como en el prototipo (prototipo/src/m-*.js) y las fichas docs/modulos.
     "arco_requests": ["requester_name", "request_type", "received_at", "due_on", "assigned_to", "status"],
     "data_breaches": ["code", "title", "detected_at", "includes_sensitive_data", "anpd_due_at", "status"],
     "monthly_statistics": ["period_year", "period_month", "site_id", "hours_worked", "frequency_index", "severity_index", "accident_rate_index", "is_closed"],
     "man_hours": ["period_year", "period_month", "site_id", "worker_count", "hours_worked"],
     "program_activities": ["code", "title", "goal_quantity", "executed_quantity", "progress_pct", "status"],
-    "baseline_items": ["lineament_name", "item_code", "question", "result"],
+    "baseline_items": ["lineament_name", "item_code", "question", "result", "evidence_status"],
     "sst_events": ["code", "event_type", "occurred_at", "site_id", "notification_deadline_at", "status"],
     "risk_map_markers": ["marker_type", "label", "x_pct", "y_pct", "risk_map_id"],
-    "sites": ["name", "site_type", "address", "headcount_estimated", "status"],
-    "areas": ["name", "site_id", "parent_area_id", "status"],
-    "positions": ["name", "area_id", "occupational_group", "is_critical", "status"],
-    "work_shifts": ["name", "start_time", "end_time", "site_id", "status"],
+    "sites": ["code", "name", "site_type", "address", "headcount_estimated", "status"],
+    "areas": ["code", "name", "site_id", "parent_area_id", "status"],
+    "positions": ["code", "name", "area_id", "occupational_group", "is_critical", "status"],
+    "work_shifts": ["code", "name", "start_time", "end_time", "site_id", "status"],
     "workers": ["full_name", "document_last4", "current_position_id", "current_area_id", "current_site_id", "status"],
     "documents": ["code", "title", "category_id", "next_review_on", "status"],
     "notification_rules": ["name", "event_code", "lead_days", "channels", "is_active"],
@@ -326,6 +373,7 @@ def main():
                         pass
                 elif not d.endswith(")"):
                     f["default"] = d.split("'::")[0]
+            f["label"] = LABEL_FIX.get(f'{t["table"]}.{name}', f["label"])
             fields.append(f)
 
         lc = label_col(t)
@@ -353,7 +401,7 @@ def main():
         res = {
             "columns": [n for n in listed if any(f["name"] == n for f in fields)],
             "module": t["module"],
-            "tab": labels.get("tables", {}).get(t["table"]) or t["table"],
+            "tab": TAB_FIX.get(t["table"]) or labels.get("tables", {}).get(t["table"]) or t["table"],
             "title": titles.get(t["table"]) or (t["comment"] or t["table"]).split(";")[0].split("]")[-1].strip(),
             "hybrid": "hybrid" in t["kind"],
             "immutable": immutable,

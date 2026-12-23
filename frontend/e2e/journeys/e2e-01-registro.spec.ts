@@ -155,22 +155,22 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
 
       await jp.goto("/m/trb", { waitUntil: "domcontentloaded" });
       await settle(jp);
-      await expect(jp.getByRole("button", { name: "Cargar desde Excel" })).toBeVisible({ timeout: 240_000 });
-      const wiz = jp.getByRole("dialog", { name: "Cargar desde Excel" });
+      const crear = jp.getByRole("button", { name: "Nuevo trabajador" });
+      await expect(crear).toBeVisible({ timeout: 240_000 });
+      const wiz = jp.getByRole("dialog", { name: /^Importar desde Excel/ });
       await expect(async () => {
-        if (!(await wiz.isVisible())) await jp.getByRole("button", { name: "Cargar desde Excel" }).click();
+        if (!(await wiz.isVisible())) {
+          await crear.click();
+          await jp.getByRole("menuitem", { name: /^Importar desde Excel/ }).click({ timeout: 3_000 });
+        }
         await expect(wiz).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 120_000 });
-      await wiz.getByRole("button", { name: "Siguiente" }).click();
       await wiz.locator('input[type="file"]').setInputFiles({ name: "trabajadores.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") });
-      await wiz.getByRole("button", { name: "Siguiente" }).click();
-      await expect(wiz.getByText("3 válida(s)")).toBeVisible({ timeout: 240_000 });
-      await expect(wiz.getByText("1 con error")).toBeVisible();
-      await wiz.getByRole("button", { name: "Siguiente" }).click();
-      await expect(wiz.getByText("Se crearán")).toBeVisible();
-      await wiz.getByRole("button", { name: "Importar trabajadores" }).click();
-      const created = wiz.locator("div", { has: jp.getByText("Creados", { exact: true }) }).locator("p.font-display").first();
-      await expect(created).toHaveText("3", { timeout: 300_000 });
+      await wiz.getByRole("button", { name: "Revisar archivo" }).click();
+      await expect(wiz.getByRole("button", { name: /Nuevas/ })).toContainText("3", { timeout: 240_000 });
+      await expect(wiz.getByRole("button", { name: /Con error/ })).toContainText("1");
+      await wiz.getByRole("button", { name: "Guardar 3 filas" }).click();
+      await expect(wiz.getByRole("button", { name: /Creadas/ })).toContainText("3", { timeout: 300_000 });
       await wiz.getByRole("button", { name: "Cerrar" }).last().click();
       await expect(jp.getByRole("row", { name: /Rosa Quispe Mamani/ })).toBeVisible({ timeout: 240_000 });
       expect((await api(jp.request, jefe, "/records/TRB/workers")).meta.total).toBe(3);

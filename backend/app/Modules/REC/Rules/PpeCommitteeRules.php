@@ -3,6 +3,7 @@
 namespace App\Modules\REC\Rules;
 
 use App\Core\Support\LegalParams;
+use App\Modules\FIR\SignatureService;
 use App\Modules\NOT\Notify;
 use Illuminate\Support\Facades\DB;
 
@@ -141,7 +142,7 @@ class PpeCommitteeRules extends RecordRules
         $stock = self::stock($values['ppe_item_id'], $values['site_id']);
         if ($stock < (float) $values['quantity']) {
             if (! LegalParams::flag('allow_negative_stock', false)) {
-                $this->fail('quantity', "No hay stock suficiente de «{$item->name}» en la sede (quedan {$stock}). Registra primero el ingreso en «Movimientos de stock».");
+                $this->fail('quantity', "No hay stock suficiente de «{$item->name}» en la sede (quedan {$stock}). Registra primero el ingreso en «Stock».");
             }
             Notify::users(Notify::roles(['sst_manager', 'sst_supervisor'], 'sites', $values['site_id'] ?? null), 'epp.negative_stock', 'EPP', $values['ppe_item_id'], 'Stock de EPP en negativo',
                 "Se entregó «{$item->name}» sin stock suficiente en la sede (quedaban {$stock}).", '/m/epp?t=ppe_stock_movements', 'high', 'epp.negative:'.$values['ppe_item_id'].':'.date('Y-m-d'));
@@ -250,6 +251,17 @@ class PpeCommitteeRules extends RecordRules
             if ($to === 'minutes_signed' && ! $this->value($values, $current, 'minutes_html') && ! $this->value($values, $current, 'minutes_file_id')) {
                 $this->fail('minutes_html', 'Escribe el acta o adjunta el acta firmada antes de marcarla como firmada.');
             }
+            // M-COM §8.2 paso 4: los asistentes firman el acta. Vale la firma en el sistema (sin pedidos pendientes) o el acta escaneada.
+            if ($to === 'minutes_signed' && ! $this->value($values, $current, 'minutes_file_id')) {
+                $s = DB::selectOne("select (select count(*) from signatures where subject_type = 'committee_meetings' and subject_id = ? and ".SignatureService::valid('signatures').") as done,
+                    (select count(*) from signature_requests where subject_type = 'committee_meetings' and subject_id = ? and status = 'pending' and deleted_at is null) as pending", [$current->id, $current->id]);
+                if ((int) $s->done === 0) {
+                    $this->fail('minutes_file_id', 'El acta todavía no tiene firmas. Pide la firma a los asistentes o adjunta el acta firmada y escaneada.');
+                }
+                if ((int) $s->pending > 0) {
+                    $this->fail('minutes_file_id', "Faltan {$s->pending} firma(s) de los asistentes. Espera a que firmen o adjunta el acta firmada y escaneada.");
+                }
+            }
         }
         if (in_array($values['status'] ?? null, ['held', 'minutes_draft', 'minutes_signed'], true)) {
             $values['held_at'] = $this->value($values, $current, 'held_at') ?? now()->toIso8601String();
@@ -264,7 +276,7 @@ class PpeCommitteeRules extends RecordRules
                 $this->invalidTransition('Los acuerdos se registran en una sesión realizada cuya acta aún no está firmada.');
             }
             if (! $m->quorum_reached) {
-                $this->fail('meeting_id', 'La sesión no tuvo quórum: no se adoptan acuerdos (RN-COM-08).');
+                $this->fail('meeting_id', 'La sesión no tuvo quórum: no se adoptan acuerdos.');
             }
             if (! isset($values['number'])) {
                 $this->lockSeries('meeting_agreements:'.$values['meeting_id']);

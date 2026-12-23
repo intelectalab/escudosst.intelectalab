@@ -31,6 +31,7 @@ use Illuminate\Support\Str;
  *
  * mode: «create» (solo altas; un documento que ya existe es error), «upsert» (actualiza por documento, sin duplicar)
  * o «terminate» (cesa a los trabajadores listados con su fecha y motivo de cese).
+ * existing=skip (con «upsert»): los que ya existen se dejan como están y solo se crean los nuevos.
  * Cada importación queda en bulk_imports con el archivo subido (servicio de archivos) y el resultado de cada fila.
  * Cada fila se guarda con el motor común de registros, así aplica WorkerRules (DNI de 8 dígitos, documento único
  * cifrado con huella, asignación principal a sede/área/puesto) y queda en la bitácora.
@@ -99,6 +100,7 @@ class WorkerImport extends Controller
             'total' => count($rows),
             'valid' => $valid,
             'with_errors' => count($rows) - $valid,
+            'can_update' => $this->canUpdate(),
             'rows' => array_map(fn ($r) => $this->public($r), $rows),
         ]]);
     }
@@ -106,9 +108,13 @@ class WorkerImport extends Controller
     public function import(Request $request): JsonResponse
     {
         [$mode, $rows] = $this->parse($request);
-        if (in_array($mode, ['upsert', 'terminate'], true) && ! in_array('trb.workers.update', Permissions::effective(), true)) {
+        if ($mode === 'upsert' && $request->input('existing') === 'skip') {
+            $rows = array_map(fn ($r) => $r['existing_id'] && $r['errors'] === [] ? [...$r, 'skip' => true] : $r, $rows);
+        }
+        $updates = $mode === 'terminate' || array_filter($rows, fn ($r) => $r['existing_id'] && $r['errors'] === [] && empty($r['skip'])) !== [];
+        if ($updates && ! $this->canUpdate()) {
             throw ApiProblem::forbidden($mode === 'terminate' ? 'Tu rol no da de baja (cesa) trabajadores.'
-                : 'Tu rol puede dar de alta trabajadores, pero no actualizar los existentes. Usa el modo «Solo altas».');
+                : 'Tu rol puede dar de alta trabajadores, pero no actualizar los existentes. Elige dejarlos como están.');
         }
         // M-TRB §9: subida → validada (o validada con errores) → importando → completada / completada con errores / fallida.
         $import = $this->startImport($request->file('file'), $mode, count($rows), count(array_filter($rows, fn ($r) => $r['errors'] !== [])));
@@ -134,9 +140,15 @@ class WorkerImport extends Controller
             'created' => (int) ($o['created'] ?? 0),
             'updated' => (int) ($o['updated'] ?? 0),
             'terminated' => (int) ($o['terminated'] ?? 0),
-            'failed' => count($rows) - (int) ($o['created'] ?? 0) - (int) ($o['updated'] ?? 0) - (int) ($o['terminated'] ?? 0),
+            'skipped' => (int) ($o['skipped'] ?? 0),
+            'failed' => count($rows) - array_sum(array_map('intval', $o)),
             'rows' => $out,
         ]]);
+    }
+
+    private function canUpdate(): bool
+    {
+        return in_array('trb.workers.update', Permissions::effective(), true);
     }
 
     /**
@@ -147,10 +159,14 @@ class WorkerImport extends Controller
     public function apply(string $import, string $mode, array $rows): void
     {
         $res = Registry::resource('TRB', 'workers');
-        $created = $updated = $terminated = 0;
+        $created = $updated = $terminated = $skipped = 0;
         $out = [];
         foreach ($rows as $r) {
-            if ($r['errors'] === []) {
+            if (! empty($r['skip'])) {
+                $skipped++;
+                $r['result'] = 'skipped';
+                $r['worker_id'] = $r['existing_id'];
+            } elseif ($r['errors'] === []) {
                 try {
                     if ($mode === 'terminate') {
                         $id = DB::transaction(fn () => $this->terminate($res, $r));
@@ -177,8 +193,8 @@ class WorkerImport extends Controller
             $out[] = $this->public($r) + ['result' => $r['result'], 'worker_id' => $r['worker_id'] ?? null];
         }
 
-        $failed = count($rows) - $created - $updated - $terminated;
-        $this->finishImport($import, $out, $created, $updated, $terminated, $failed);
+        $failed = count($rows) - $created - $updated - $terminated - $skipped;
+        $this->finishImport($import, $out, $created, $updated, $terminated, $failed, $skipped);
     }
 
     /** GET /trb/imports  cargas anteriores con sus contadores, quién la hizo y el archivo original. */
@@ -225,7 +241,7 @@ class WorkerImport extends Controller
         return $id;
     }
 
-    private function finishImport(string $id, array $out, int $created, int $updated, int $terminated, int $failed): void
+    private function finishImport(string $id, array $out, int $created, int $updated, int $terminated, int $failed, int $skipped = 0): void
     {
         $uid = (string) auth()->id();
         foreach (array_chunk($out, 200) as $chunk) {
@@ -235,18 +251,20 @@ class WorkerImport extends Controller
                 $sql[] = '(?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)';
                 $payload = array_intersect_key($r, array_flip(['document', 'name', 'site', 'area', 'position', 'action', 'result']));
                 array_push($bind, app(CompanyContext::class)->companyId, $id, $r['row'], json_encode($payload, JSON_UNESCAPED_UNICODE),
-                    $r['result'] === 'error' ? 'error' : 'ok', $r['errors'] ? json_encode($r['errors'], JSON_UNESCAPED_UNICODE) : null, $r['worker_id'] ?? null, $uid, $uid);
+                    match ($r['result']) {
+                        'error' => 'error', 'skipped' => 'skipped', default => 'ok'
+                    }, $r['errors'] ? json_encode($r['errors'], JSON_UNESCAPED_UNICODE) : null, $r['worker_id'] ?? null, $uid, $uid);
             }
             DB::insert('insert into bulk_import_rows (company_id, bulk_import_id, row_number, payload, status, errors, worker_id, created_by, updated_by) values '.implode(', ', $sql), $bind);
         }
         DB::update(
-            'update bulk_imports set status = ?, ok_rows = ?, error_rows = ?, options = ?::jsonb, finished_at = now(), updated_by = ? where id = ?',
-            [$created + $updated + $terminated === 0 && $failed > 0 ? 'failed' : ($failed > 0 ? 'completed_with_errors' : 'completed'), $created + $updated + $terminated, $failed,
-                json_encode(['created' => $created, 'updated' => $updated, 'terminated' => $terminated]), $uid, $id]
+            'update bulk_imports set status = ?, ok_rows = ?, error_rows = ?, skipped_rows = ?, options = ?::jsonb, finished_at = now(), updated_by = ? where id = ?',
+            [$created + $updated + $terminated + $skipped === 0 && $failed > 0 ? 'failed' : ($failed > 0 ? 'completed_with_errors' : 'completed'), $created + $updated + $terminated, $failed, $skipped,
+                json_encode(['created' => $created, 'updated' => $updated, 'terminated' => $terminated] + ($skipped > 0 ? ['skipped' => $skipped] : [])), $uid, $id]
         );
         try {
             Notify::users([$uid], 'trb.import_finished', 'TRB', $id, 'Importación terminada',
-                "Se procesó tu carga de trabajadores: {$created} nuevos, {$updated} actualizados, {$terminated} cesados y {$failed} con error.", '/m/trb?t=workers', 'normal',
+                "Se procesó tu carga de trabajadores: {$created} nuevos, {$updated} actualizados, {$terminated} cesados, {$skipped} sin cambios y {$failed} con error.", '/m/trb?t=workers', 'normal',
                 'trb.import_finished:'.$id, null, true);
         } catch (\Throwable) {
         }
@@ -272,6 +290,7 @@ class WorkerImport extends Controller
         $request->validate([
             'file' => ['required', 'file', 'max:5120'],
             'mode' => ['nullable', 'in:create,upsert,terminate'],
+            'existing' => ['nullable', 'in:update,skip'],
         ], ['file.required' => 'Elige el archivo de Excel.', 'file.max' => 'El archivo pesa más de 5 MB.']);
         $file = $request->file('file');
         // docs/10 §6: extensión y tipo real del contenido (magic bytes), no solo el nombre del archivo.

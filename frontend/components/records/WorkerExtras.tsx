@@ -81,7 +81,7 @@ export function WorkerConsentField({ value, onChange, disabled }: { value: Conse
           {error && <p className="text-xs text-bad">{error}</p>}
         </div>
       )}
-      <p className="text-xs text-muted">Se guardan la versión del texto, la fecha, cómo se dio y quién lo registra.</p>
+      <p className="text-xs text-muted">Lo da el propio trabajador: lee el texto y acepta en persona, o firma la hoja y la subes escaneada. Se guardan la versión del texto, la fecha, cómo se dio y quién lo registra.</p>
     </fieldset>
   );
 }

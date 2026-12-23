@@ -63,7 +63,7 @@ export function Modal({
             </svg>
           </button>
         </div>
-        <div className="modal-body flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">{children}</div>
+        <div className={`modal-body flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 ${footer ? "" : "sm:rounded-b-2xl"}`}>{children}</div>
         {footer && (
           <div className="flex flex-col-reverse gap-2 border-t border-line bg-bg/60 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:rounded-b-2xl sm:px-6 [&>*]:w-full sm:[&>*]:w-auto">
             {footer}

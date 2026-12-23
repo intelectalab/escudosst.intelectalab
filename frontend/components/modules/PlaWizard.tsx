@@ -98,7 +98,7 @@ export function PlaWizard({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
         </Card>
       )}
       {!readOnly && p && (
-        <Card title="Armar el plan con el asistente">
+        <Card id="crear-pla" title="Armar el plan con el asistente">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm sm:col-span-2"><span className="mb-1 block text-xs font-semibold text-muted">Título</span>
               <input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>

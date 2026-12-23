@@ -110,7 +110,7 @@ export function ObsModule({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
       {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
       <div className="grid gap-4 xl:grid-cols-2">
         {!readOnly && (
-          <Card title="Observar">
+          <Card id="crear-obs" title="Registrar observación">
             {items.length === 0 ? <p className="text-sm text-muted">Primero publica la lista de comportamientos (tarjeta «Lista de comportamientos»).</p> : (
               <div className="space-y-3">
                 <div className="grid gap-2 sm:grid-cols-2">

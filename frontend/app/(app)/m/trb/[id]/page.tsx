@@ -13,7 +13,12 @@ import { Icon } from "@/components/ui/Icon";
 import { EnabledChip, RequirementChips, useRequirements } from "@/components/modules/WorkerChecks";
 import { WorkerAppActivation } from "@/components/worker/WorkerAppActivation";
 import { WorkerConsentStatus } from "@/components/records/WorkerExtras";
-import { displayValue, records, recordsHref, type ModuleSchema, type RecordField, type RecordRow } from "@/lib/records";
+import { ResourcePanel } from "@/components/records/ModuleRecords";
+import { Button } from "@/components/ui/Button";
+import { FormField } from "@/components/ui/Form";
+import { Modal } from "@/components/ui/Modal";
+import type { ApiError } from "@/lib/api";
+import { displayValue, records, recordsHref, type ModuleSchema, type RecordField, type RecordResource, type RecordRow } from "@/lib/records";
 
 type Tab = { key: string; label: string; module: string; table: string; columns?: string[] };
 
@@ -45,6 +50,9 @@ export default function WorkerPage() {
   const [fields, setFields] = useState<RecordField[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("data");
+  const [canEdit, setCanEdit] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [version, setVersion] = useState(0);
   const { data: req } = useRequirements([id]);
   const r = req[id];
 
@@ -52,10 +60,12 @@ export default function WorkerPage() {
     Promise.all([records.get("TRB", "workers", id), schemaOf("TRB")])
       .then(([w, s]) => {
         setWorker(w.data);
-        setFields(s.resources.find((x) => x.table === "workers")?.fields ?? []);
+        const res = s.resources.find((x) => x.table === "workers");
+        setFields(res?.fields ?? []);
+        setCanEdit(!!res?.can.update && s.mode !== "read_only");
       })
       .catch((e) => setError(e?.detail ?? "No se pudo abrir la ficha del trabajador."));
-  }, [id]);
+  }, [id, version]);
 
   const usable = (code: string) => {
     const m = modules.find((x) => x.code === code);
@@ -97,6 +107,7 @@ export default function WorkerPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <WorkerAppActivation workerId={id} />
+          {canEdit && worker.status !== "terminated" && <Button variant="danger-ghost" icon="logout" onClick={() => setEnding(true)}>Registrar cese</Button>}
           <Link href={recordsHref("TRB", "workers", { open: id })} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:border-brand hover:text-brand-strong">Editar ficha</Link>
         </div>
       </header>
@@ -124,10 +135,68 @@ export default function WorkerPage() {
             <WorkerConsentStatus workerId={id} />
           </div>
         ) : current ? (
-          <WorkerTab key={current.key} tab={current} workerId={id} />
+          current.module === "TRB" ? <OwnTab key={current.key} tab={current} workerId={id} onChanged={() => setVersion((v) => v + 1)} /> : <WorkerTab key={current.key} tab={current} workerId={id} />
         ) : null}
       </div>
+      {worker.status === "terminated" && <p className="rounded-xl bg-na-soft px-4 py-3 text-sm">Trabajador cesado. Su historial se conserva.</p>}
+      {ending && <EndWorker id={id} name={String(worker.full_name ?? "")} onClose={() => setEnding(false)} onDone={() => { setEnding(false); setVersion((v) => v + 1); }} />}
     </div>
+  );
+}
+
+/** Asignaciones y documentos se agregan y editan aquí mismo, sin salir de la ficha. */
+function OwnTab({ tab, workerId, onChanged }: { tab: Tab; workerId: string; onChanged: () => void }) {
+  const [res, setRes] = useState<RecordResource | null | undefined>(undefined);
+  const [readOnly, setReadOnly] = useState(true);
+  useEffect(() => {
+    schemaOf("TRB").then((s) => {
+      setReadOnly(s.mode === "read_only");
+      setRes(s.resources.find((r) => r.table === tab.table) ?? null);
+    }).catch(() => setRes(null));
+  }, [tab]);
+  const fixed = useMemo(() => ({ worker_id: workerId }), [workerId]);
+  if (res === undefined) return <div className="h-32 animate-pulse rounded-xl bg-surface" />;
+  if (res === null) return <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">Tu rol no puede ver estos registros.</p>;
+  return (
+    <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <ResourcePanel code="TRB" res={res} readOnly={readOnly} fixed={fixed} nested onDataChanged={onChanged} />
+    </div>
+  );
+}
+
+/** Cese (M-TRB §7): fecha y motivo. Lo demás (accesos, fotocheck, asignación) lo hace el servidor. */
+function EndWorker({ id, name, onClose, onDone }: { id: string; name: string; onClose: () => void; onDone: () => void }) {
+  const [on, setOn] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }));
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const missing = [!on && "«Fecha de cese»", reason.trim().length < 3 && "«Motivo»"].filter(Boolean);
+    if (missing.length) return setError(`No se puede guardar: falta ${missing.join(" y ")}.`);
+    setBusy(true);
+    try {
+      await records.update("TRB", "workers", id, { status: "terminated", termination_on: on, termination_reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      const x = e as ApiError;
+      setError(Object.values(x.errors ?? {})[0]?.[0] ?? x.detail ?? x.title);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Registrar cese" subtitle={name} icon="logout" size="sm" onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={busy}>Cancelar</Button><Button variant="danger" loading={busy} onClick={save}>Registrar cese</Button></>}>
+      <div className="space-y-4">
+        <div className="rounded-lg bg-amber-soft/60 px-4 py-3 text-sm">
+          <p>El trabajador deja la empresa. Al guardar:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5"><li>se cierra su puesto actual,</li><li>pierde el acceso al sistema,</li><li>se anula su fotocheck.</li></ul>
+          <p className="mt-1">Su historial se conserva.</p>
+        </div>
+        <FormField label="Fecha de cese"><input type="date" className="input" value={on} onChange={(e) => setOn(e.target.value)} /></FormField>
+        <FormField label="Motivo" hint="Por ejemplo: renuncia o fin de contrato."><input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></FormField>
+        {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -175,8 +244,8 @@ function WorkerTab({ tab, workerId }: { tab: Tab; workerId: string }) {
         )}
       </div>
       <p className="flex flex-wrap justify-between gap-2 text-xs text-muted">
-        <span>{total} registro(s)</span>
-        <Link href={all} className="font-semibold text-brand hover:underline">Ver en el módulo ›</Link>
+        <span>{total > rows.length ? `Se muestran ${rows.length} de ${total}` : `${total} registro${total === 1 ? "" : "s"}`}. Haz clic en una fila para abrirla.</span>
+        {total > rows.length && <Link href={all} className="font-semibold text-brand hover:underline">Ver todos ›</Link>}
       </p>
     </div>
   );

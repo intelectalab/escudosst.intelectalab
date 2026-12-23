@@ -619,7 +619,18 @@ try {
     check('P57 Decisiones 22/12: motivo de notificación tardía, cargo escaneado y firma asistida del contratista (3 columnas)', count($cols) === 3, implode(', ', $cols));
     check('P57 La consola exige @example.com y --confirmar en producción para una cuenta sin 2FA', str_contains((string) (Artisan::all()['escudo:cuenta-prueba'] ?? null)?->getDefinition()->hasOption('confirmar'), '1'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P58...).
+    // ------------------------------------------------ P58: mejoras de uso y controles del 23/12.
+    $n = DB::connection('platform')->selectOne("select count(*) as n from pg_attribute where attrelid = 'public.baseline_items'::regclass and not attisdropped
+        and attname in ('evidence_status', 'evidence_review_notes', 'evidence_reviewed_by', 'evidence_reviewed_at')")->n;
+    check('P58 El diagnóstico guarda quién revisó cada evidencia (4 columnas)', (int) $n === 4);
+    check('P58 Dar conformidad a una evidencia exige permiso', in_array('permission:lba.baseline_assessments.update', $mw('api/v1/lba/items/{id}/evidence-review', 'POST'), true));
+    check('P58 Importar desde Excel: sedes, áreas, puestos y filas del IPERC', ! array_filter(['sites', 'areas', 'positions', 'iperc_rows'], fn ($t) => ! App\Modules\REC\RecordImport::allows($t)));
+    check('P58 Los usuarios y las firmas no se importan desde Excel', ! array_filter(['users', 'signatures', 'election_candidates'], fn ($t) => App\Modules\REC\RecordImport::allows($t)));
+    check('P58 Un diagnóstico, un documento o un comité no puede nacer aprobado o vigente', ! array_filter(['baseline_assessments', 'documents', 'committees'],
+        fn ($t) => ! isset(App\Modules\REC\RecordsService::START_STATES[$t]) || array_intersect(App\Modules\REC\RecordsService::START_STATES[$t], ['approved', 'active', 'published', 'closed'])));
+    check('P58 Los campos tienen su explicación', App\Modules\REC\FieldHelp::intro('workers') !== null);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P59...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
