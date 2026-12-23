@@ -131,7 +131,7 @@ final class RecordsService
     ];
 
     /** M-COM RN-COM-02 a 06: padrón, votos y resultados solo los mueve el proceso electoral (COM/ElectionController), nunca un formulario. */
-    private const PROCESS_ONLY = ['elections', 'election_candidates'];
+    public const PROCESS_ONLY = ['elections', 'election_candidates'];
 
     private static function assertNotProcessOnly(array $res): void
     {

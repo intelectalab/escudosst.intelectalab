@@ -2,8 +2,10 @@
 
 namespace Tests\Support;
 
+use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -34,8 +36,10 @@ final class TenantIsolation
         // Sin permiso de editar o archivar, el «no permitido» llega antes de buscar el registro (no revela si existe).
         $perms = $t->getJson('/api/v1/me/permissions', $headersA)->assertOk()->json('data');
         $p = strtolower($module).".{$table}.";
-        $t->patchJson("{$base}/{$foreign}", [], $headersA)->assertStatus(in_array($p.'update', $perms, true) ? 404 : 403);
-        $t->deleteJson("{$base}/{$foreign}", [], $headersA)->assertStatus(in_array($p.'delete', $perms, true) ? 404 : 403);
+        // Las tablas de la elección solo las mueve su proceso: nadie las edita ni archiva por formulario.
+        $can = fn (string $do) => in_array($p.$do, $perms, true) && ! in_array($table, RecordsService::PROCESS_ONLY, true);
+        $t->patchJson("{$base}/{$foreign}", [], $headersA)->assertStatus($can('update') ? 404 : 403);
+        $t->deleteJson("{$base}/{$foreign}", [], $headersA)->assertStatus($can('delete') ? 404 : 403);
         expect(self::exists($companyB, $table, $foreign))->toBeTrue("{$table}: el registro de B cambió desde A");
 
         // Referencias: un registro de A no puede apuntar a una fila de B.
@@ -113,7 +117,7 @@ final class TenantIsolation
                     in_array($c->type, ['integer', 'smallint', 'bigint', 'numeric', 'double precision', 'real'], true) => '1',
                     $c->type === 'date' => now()->toDateString(),
                     str_starts_with($c->type, 'timestamp') => now()->toIso8601String(),
-                    $c->type === 'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                    $c->type === 'uuid' => (string) Str::uuid(),
                     $c->type === 'jsonb' || $c->type === 'json' => '{}',
                     $c->type === 'ARRAY' => '{}',
                     $c->type === 'bytea' => '\\x00',
