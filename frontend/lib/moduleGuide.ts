@@ -317,8 +317,8 @@ export const MODULE_GUIDE: Record<string, ModuleGuide> = {
     "connects": "Todos los módulos respetan estos permisos."
   },
   "TRB": {
-    "what": "La ficha de cada trabajador. «Legajo» es su carpeta: cursos, EPP, exámenes, firmas, todo junto.",
-    "fill": "Sus datos y su puesto, uno por uno o todos de golpe con un Excel.",
+    "what": "La ficha de cada trabajador reúne sus datos, su puesto, sus cursos, EPP, aptitud, SCTR y eventos, cada uno en su pestaña. La pestaña «Legajo» es la carpeta de sus documentos.",
+    "fill": "Sus datos y su puesto, uno por uno o todos de golpe con un Excel. En «Legajo», los archivos: contrato, copia del DNI, constancias.",
     "example": "Subes un Excel con 80 personas; el sistema avisa que la fila 12 tiene el DNI repetido.",
     "connects": "Todos los módulos toman a la gente de aquí."
   },

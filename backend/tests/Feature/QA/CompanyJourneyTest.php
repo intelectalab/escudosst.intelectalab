@@ -219,7 +219,8 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
         $this->patchJson("/api/v1/records/LBA/baseline_items/{$item['id']}", ['result' => $result, 'evidence_notes' => 'Revisado en planta'], $a)->qaStatus(200);
     }
     $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$lba}", ['status' => 'in_review'], $a)->assertOk();
-    $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$lba}", ['status' => 'approved'], $a)->qaStatus(200);
+    $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$lba}", ['status' => 'approved'], $a)->assertStatus(409)->assertJsonPath('type', 'second_person');   // lo hizo ella
+    $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$lba}", ['status' => 'approved'], $b)->qaStatus(200);
     $assess = $this->getJson("/api/v1/records/LBA/baseline_assessments/{$lba}", $a)->qaStatus(200);
     expect((float) $assess->json('data.score_pct'))->toBeGreaterThan(0)->toBeLessThan(100);
     $gaps = $this->getJson("/api/v1/records/LBA/baseline_gaps?f[assessment_id]={$lba}", $a)->qaStatus(200)->json('data');

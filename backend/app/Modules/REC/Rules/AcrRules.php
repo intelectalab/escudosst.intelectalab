@@ -232,6 +232,9 @@ class AcrRules extends RecordRules
                 if (in_array((string) auth()->id(), [(string) $current->responsible_user_id, (string) $workerUser], true)) {
                     $this->fail('status', 'El responsable no puede verificar su propia acción: la verifica el área SST u otra persona.'.Approvers::hint('acr.corrective_actions.verify'));
                 }
+                // Quien subió la evidencia tampoco la da por buena.
+                $senders = array_column(DB::select('select distinct coalesce(submitted_by, created_by) as u from action_evidences where corrective_action_id = ? and deleted_at is null', [$current->id]), 'u');
+                Approvers::secondPerson('acr.corrective_actions.verify', $senders, 'Tú subiste la evidencia de esta acción', 'ACR', 'corrective_actions', $current->id);
                 $eff = $this->value($values, $current, 'effectiveness');
                 if (! in_array($eff, ['effective', 'not_effective'], true)) {
                     $this->fail('effectiveness', 'Indica si la acción fue eficaz o no eficaz.');

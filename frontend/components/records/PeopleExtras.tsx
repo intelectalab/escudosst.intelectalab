@@ -6,6 +6,7 @@
 //  - FOT: «Registrar verificación» en campo e historial de verificaciones (SCR-FOT-03/07), vista previa anverso/reverso
 //    (SCR-FOT-03) y cambio del QR (RN-FOT-08).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import type { RecordRow } from "@/lib/records";
@@ -98,8 +99,8 @@ export function CredentialPreview({ row, canEdit, onChanged }: { row: RecordRow;
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [key, setKey] = useState(0);
   const rotated = Number(row.token_rotation ?? 0) > 0 && !row.printed_at;
-  const rotate = () => {
-    if (!window.confirm("¿Cambiar el QR de este fotocheck? El fotocheck impreso dejará de servir y habrá que reimprimirlo.")) return;
+  const rotate = async () => {
+    if (!await confirmDialog("¿Cambiar el QR de este fotocheck? El fotocheck impreso dejará de servir y habrá que reimprimirlo.")) return;
     setMsg(null);
     api<{ data: { message: string } }>(`/fot/credentials/${row.id}/rotate-token`, { method: "POST", withCompany: true })
       .then((r) => { setMsg({ ok: true, text: r.data.message }); setKey((k) => k + 1); onChanged(); })

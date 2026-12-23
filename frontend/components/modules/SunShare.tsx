@@ -4,6 +4,7 @@
 // sí/no con máximo de descargas y aprobación de gerencia obligatoria antes de activarse (RN-SUN-09); copiar, aprobar, rechazar o anular,
 // y el historial de accesos de cada enlace (Fecha, Desde, Acción). El enlace completo se muestra una sola vez.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -142,7 +143,7 @@ function LinkRow({ l, meta, onChanged }: { l: ShareLink; meta: Meta; onChanged: 
           </>
         )}
         {live && meta.can_revoke && (
-          <Button size="sm" variant="danger-ghost" disabled={busy} onClick={() => window.confirm("¿Anular el enlace? El inspector ya no podrá verlo.") && act("revoke")}>Anular</Button>
+          <Button size="sm" variant="danger-ghost" disabled={busy} onClick={async () => await confirmDialog("¿Anular el enlace? El inspector ya no podrá verlo.") && act("revoke")}>Anular</Button>
         )}
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
           {open ? "Ocultar historial" : `Historial de accesos (${l.accesses.length})`}

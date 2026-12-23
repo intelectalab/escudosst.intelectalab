@@ -6,6 +6,7 @@
 // claves se guardan cifradas y nunca se vuelven a mostrar (solo «configurada · termina en …»). Los servicios cuyo
 // proveedor aún no está decidido muestran «Pendiente de definir proveedor» con las preguntas para el equipo.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -212,7 +213,7 @@ function EmailSuppressionsList({ canEdit }: { canEdit: boolean }) {
   }, []);
   useEffect(load, [load]);
   async function clear(x: Suppression) {
-    if (!window.confirm(`¿Quitar ${x.email} de la lista? Hazlo solo si la persona corrigió su correo o pidió volver a recibir el boletín.`)) return;
+    if (!await confirmDialog(`¿Quitar ${x.email} de la lista? Hazlo solo si la persona corrigió su correo o pidió volver a recibir el boletín.`)) return;
     try {
       await api(`/internal/providers/email/suppressions/${x.id}/clear`, { method: "POST" });
       setMsg(`${x.email} salió de la lista.`);

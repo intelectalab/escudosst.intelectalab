@@ -37,7 +37,7 @@ it('calcula la línea base, exige comentario en «no aplica» y genera brechas a
     // M-LBA §9: draft → in_review → approved; «completado» ya no es un estado al que se pase.
     $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$a}", ['status' => 'completed'], $h)->assertStatus(422);
     $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$a}", ['status' => 'in_review'], $h)->assertOk();
-    $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$a}", ['status' => 'approved'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/LBA/baseline_assessments/{$a}", ['status' => 'approved'] + SOLE, $h)->assertOk();
     $gaps = $this->getJson("/api/v1/records/LBA/baseline_gaps?f[assessment_id]={$a}", $h)->json('data');
     expect($gaps)->toHaveCount(2);
     $this->patchJson("/api/v1/records/LBA/baseline_items/{$items[1]['id']}", ['result' => 'partial'], $h)->assertStatus(409);
@@ -49,7 +49,7 @@ it('calcula la línea base, exige comentario en «no aplica» y genera brechas a
     $this->postJson('/api/v1/records/ACR/action_evidences', ['corrective_action_id' => $act, 'evidence_type' => 'document', 'description' => 'Hecho'], $h);
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$act}", ['status' => 'pending_verification'], $h)->assertOk();
     DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $act]);
-    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$act}", ['status' => 'verified', 'effectiveness' => 'effective'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$act}", ['status' => 'verified', 'effectiveness' => 'effective'] + SOLE, $h)->assertOk();
     $this->getJson("/api/v1/records/LBA/baseline_gaps/{$gaps[0]['id']}", $h)->assertJsonPath('data.status', 'closed');
 });
 

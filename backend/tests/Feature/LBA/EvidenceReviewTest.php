@@ -32,13 +32,13 @@ it('no aprueba el diagnóstico hasta que alguien da conforme cada evidencia', fu
     $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'observed', 'notes' => 'No es la política vigente.'], $h)->assertOk();
     $this->patchJson($url, ['status' => 'approved'], $h)->assertStatus(422);
 
-    $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'accepted'], $h)->assertOk();
+    $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'accepted'] + SOLE, $h)->assertOk();
     $this->getJson("/api/v1/lba/assessments/{$a}/evidence", $h)->assertOk()->assertJsonPath('data.0.status', 'accepted')->assertJsonPath('data.0.self_reviewed', true);
 
     // Cambiar el archivo la deja otra vez por revisar.
     $this->patchJson("/api/v1/records/LBA/baseline_items/{$i}", ['evidence_file_id' => evFile($h)], $h)->assertOk()->assertJsonPath('data.evidence_status', 'pending');
-    $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'accepted'], $h)->assertOk();
-    $this->patchJson($url, ['status' => 'approved'], $h)->assertOk();
+    $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'accepted'] + SOLE, $h)->assertOk();
+    $this->patchJson($url, ['status' => 'approved'] + SOLE, $h)->assertOk();
     $this->postJson("/api/v1/lba/items/{$i}/evidence-review", ['decision' => 'accepted'], $h)->assertStatus(409);
     expect(DB::selectOne("select count(*) as n from audit_logs where entity_id = ? and action in ('approve', 'return')", [$i])->n)->toBeGreaterThanOrEqual(3);
 });

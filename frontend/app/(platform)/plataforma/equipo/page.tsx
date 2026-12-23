@@ -5,6 +5,7 @@
 // Roles: Dueño y Soporte son los roles base (fijos); el Dueño puede crear roles propios eligiendo, por cada sección del
 // panel, «Sin acceso», «Ver» o «Ver y cambiar». El servidor aplica esos permisos en cada sección.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -182,7 +183,7 @@ export default function EquipoPage() {
                           size="sm"
                           variant="danger-ghost"
                           loading={busy === m.id + "off"}
-                          onClick={() => window.confirm(`¿Quitarle el acceso a ${m.full_name}? Sus sesiones se cierran al momento.`) && run(m.id + "off", () => api(`/internal/team/${m.id}/disable`, { method: "POST" }), "Acceso desactivado.")}
+                          onClick={async () => await confirmDialog(`¿Quitarle el acceso a ${m.full_name}? Sus sesiones se cierran al momento.`) && run(m.id + "off", () => api(`/internal/team/${m.id}/disable`, { method: "POST" }), "Acceso desactivado.")}
                         >
                           Desactivar
                         </Button>
@@ -223,7 +224,7 @@ export default function EquipoPage() {
                         size="sm"
                         variant="danger-ghost"
                         loading={busy === "del" + r.code}
-                        onClick={() => window.confirm(`¿Borrar el rol «${r.name}»?`) && run("del" + r.code, () => api(`/internal/platform-roles/${r.code}`, { method: "DELETE" }), "Rol borrado.")}
+                        onClick={async () => await confirmDialog(`¿Borrar el rol «${r.name}»?`) && run("del" + r.code, () => api(`/internal/platform-roles/${r.code}`, { method: "DELETE" }), "Rol borrado.")}
                       >
                         Borrar
                       </Button>

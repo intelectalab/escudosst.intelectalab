@@ -31,6 +31,9 @@ const CORPORATIVO_EMAIL = 'corporativo@escudo.test';
 const DEMO_PASSWORD = 'EscudoDemo2026';
 const ADMIN_EMAIL = 'admin@escudo.test';                      // equipo de la plataforma
 
+/** Motivo de quien aprueba lo que él mismo preparó por ser la única persona con el permiso (Approvers::secondPerson). */
+const SOLE = ['sole_reason' => 'Soy la única persona del área SST'];
+
 /** Una sesión por usuario dentro de cada prueba (el mismo código TOTP no se acepta dos veces). */
 function tokenFor(string $email): string
 {

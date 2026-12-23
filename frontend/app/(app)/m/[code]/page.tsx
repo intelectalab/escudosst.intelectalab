@@ -26,11 +26,11 @@ import { TenTree } from "@/components/modules/TenTree";
 import { CompanyLegalCard } from "@/components/modules/Onboarding";
 import { NotRules } from "@/components/modules/NotRules";
 import { OffDevices } from "@/components/modules/OffDevices";
-import { ReportButton } from "@/components/modules/CtrExtras";
 import { AulLanding } from "@/components/modules/AulAdmin";
 import { LbaSummary } from "@/components/modules/LbaSummary";
 import { SunSummary } from "@/components/modules/SunSummary";
 import { SunMedicalApprovals } from "@/components/modules/SunMedicalApprovals";
+import { ApiGuide } from "@/components/modules/ApiGuide";
 import { CapMatrix } from "@/components/modules/CapMatrix";
 import { PcaOverview } from "@/components/modules/PcaOverview";
 import { FotIssue } from "@/components/modules/FotIssue";
@@ -313,15 +313,7 @@ export default function ModulePage() {
         </div>
       ) : m.code === "API" ? (
         <div className="space-y-5">
-          <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-4 text-sm">
-            <span>
-              <b className="block">Conectar otro sistema con EscudoSST</b>
-              <span className="text-xs text-muted">Esta parte la usa el área de sistemas. Con un «cliente» otro sistema (por ejemplo, la planilla) lee o envía datos. Con un «webhook», EscudoSST le avisa cuando pasa algo.</span>
-              <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer font-semibold text-brand">Datos técnicos</summary>
-                Dirección: /api/public/v1. Token OAuth2: POST /api/public/v1/oauth/token (client_credentials). Las altas aceptan Idempotency-Key.</details>
-            </span>
-            <ReportButton path="/api-clients/usage.xlsx" file="uso-api.xlsx" label="Uso de la API en Excel" />
-          </section>
+          <ApiGuide />
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>
       ) : m.code === "OFF" ? (

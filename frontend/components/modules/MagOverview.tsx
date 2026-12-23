@@ -3,6 +3,7 @@
 // Monitoreo de agentes (M-MAG): SCR-MAG-01 mapa de puntos por sede con semáforo del último resultado aprobado por agente,
 // SCR-MAG-02 calendario del año (campañas y puntos que vencen según la frecuencia legal) y RN-MAG-04 tabla de conversión de unidades.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -82,7 +83,7 @@ export function MagOverview({ readOnly }: { readOnly: boolean }) {
     } catch (e) { setMsg({ ok: false, text: errText(e) }); }
   };
   const remove = async (id: string) => {
-    if (!window.confirm("¿Quitar esta conversión? Las mediciones ya convertidas conservan su valor original.")) return;
+    if (!await confirmDialog("¿Quitar esta conversión? Las mediciones ya convertidas conservan su valor original.")) return;
     try { await api(`/mag/unit-conversions/${id}`, { method: "DELETE", withCompany: true }); setTick((t) => t + 1); } catch (e) { setMsg({ ok: false, text: errText(e) }); }
   };
 

@@ -61,7 +61,7 @@ it('acredita al contratista solo con sus requisitos obligatorios aprobados y vig
         ->assertStatus(422)->assertJsonPath('errors.status.0', 'Faltan requisitos aprobados y vigentes: Póliza SCTR.');
     $doc = $this->postJson('/api/v1/records/CTR/contractor_documents', ['contractor_id' => $c, 'requirement_id' => $req, 'document_kind' => 'sctr',
         'expires_on' => now()->addMonths(6)->toDateString()], $h)->assertCreated()->json('data.id');
-    $this->patchJson("/api/v1/records/CTR/contractor_documents/{$doc}", ['status' => 'approved'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/CTR/contractor_documents/{$doc}", ['status' => 'approved'] + SOLE, $h)->assertOk();
     $this->patchJson("/api/v1/records/CTR/contractor_accreditations/{$acc}", ['status' => 'accredited'], $h)->assertOk()
         ->assertJsonPath('data.expires_on', now()->addMonths(6)->toDateString());
 });

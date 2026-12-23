@@ -3,6 +3,7 @@
 // Sitio web › Interesados (SCR-WEB-39 y 40): una ficha por persona (por correo), con todo lo que hizo en el sitio.
 // Se diferencia de «Solicitudes»: allí está cada pedido suelto; aquí, la persona y su seguimiento comercial.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
@@ -238,7 +239,7 @@ function LeadModal({ id, owner, onClose, onSaved }: { id: string; owner: boolean
 
   // SCR-WEB-40: anonimización ante solicitud ARCO (cancelación u oposición). Solo el Dueño; no se deshace.
   async function anonymize() {
-    if (!arco || !window.confirm("Se borrarán el nombre, correo, celular, RUC y notas de este interesado y de sus solicitudes. No se puede deshacer. ¿Continuar?")) return;
+    if (!arco || !await confirmDialog("Se borrarán el nombre, correo, celular, RUC y notas de este interesado y de sus solicitudes. No se puede deshacer. ¿Continuar?")) return;
     setSaving(true);
     setArcoError(null);
     try {

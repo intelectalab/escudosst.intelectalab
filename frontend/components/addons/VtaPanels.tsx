@@ -4,6 +4,7 @@
 // El pago se registra a mano (Yape, Plin, transferencia, depósito o efectivo, con su número de operación); con la pasarela
 // configurada en Proveedores y claves, el pago en línea se confirma solo.
 
+import { confirmDialog, promptDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -176,14 +177,14 @@ export function RefundOrder({ row, onChanged }: { row: RecordRow; onChanged: () 
     setPending(null);
     onChanged();
   };
-  const go = () => {
-    if (!window.confirm(`¿Registrar el reembolso de ${formatSoles(f.amount)}?${cmp(f.amount, left) >= 0 ? " Se cancelará la matrícula y se anulará el certificado." : ""}`)) return;
+  const go = async () => {
+    if (!await confirmDialog(`¿Registrar el reembolso de ${formatSoles(f.amount)}?${cmp(f.amount, left) >= 0 ? " Se cancelará la matrícula y se anulará el certificado." : ""}`)) return;
     api<{ data: RefundResult }>(`/vta/orders/${row.id}/refund`, { method: "POST", withCompany: true, body: { amount: dec(f.amount), reason: f.reason } })
       .then((r) => done(r.data))
       .catch((e) => setMsg({ text: errText(e), ok: false }));
   };
-  const confirmPending = (p: PendingRefund) => {
-    if (!window.confirm(`¿Confirmar el reembolso de ${formatSoles(p.amount)}? Se devolverá el dinero${cmp(p.amount, left) >= 0 ? ", se cancelará la matrícula y se anulará el certificado" : ""}.`)) return;
+  const confirmPending = async (p: PendingRefund) => {
+    if (!await confirmDialog(`¿Confirmar el reembolso de ${formatSoles(p.amount)}? Se devolverá el dinero${cmp(p.amount, left) >= 0 ? ", se cancelará la matrícula y se anulará el certificado" : ""}.`)) return;
     api<{ data: RefundResult }>(`/vta/refund-requests/${p.id}/confirm`, { method: "POST", withCompany: true })
       .then((r) => done(r.data))
       .catch((e) => setMsg({ text: errText(e), ok: false }));
@@ -267,8 +268,8 @@ export function LicenseSeats({ row }: { row: RecordRow }) {
   const assign = () => once.run(() => api(`/vta/licenses/${row.id}/assignments`, { method: "POST", withCompany: true, body: f })
     .then(() => { setF({ ...f, document_number: "", first_name: "", last_name: "", email: "" }); setMsg({ text: "Cupo asignado y persona matriculada.", ok: true }); setTick((t) => t + 1); })
     .catch((e) => setMsg({ text: errText(e), ok: false })));
-  const release = (id: string) => {
-    const reason = window.prompt("Motivo para liberar el cupo");
+  const release = async (id: string) => {
+    const reason = await promptDialog("Motivo para liberar el cupo");
     if (!reason) return;
     api(`/vta/license-assignments/${id}/release`, { method: "POST", withCompany: true, body: { reason } })
       .then(() => { setMsg({ text: "Cupo liberado.", ok: true }); setTick((t) => t + 1); })
@@ -610,8 +611,9 @@ export function VtaPortal() {
                     <a href={`/cursos/${d.company_slug}/${r.offer_slug}`} className="font-semibold text-brand underline"
                       onClick={() => { void api(`/vta/portal/recommendations/${r.id}`, { method: "POST", withCompany: true, body: { action: "click" } }).catch(() => undefined); }}>Ver curso y comprar</a>
                   )}
-                  <button type="button" className="text-muted underline" onClick={() => {
-                    const reason = window.prompt("¿Por qué no te interesa? (opcional)") ?? "";
+                  <button type="button" className="text-muted underline" onClick={async () => {
+                    const reason = await promptDialog("¿Por qué no te interesa?", { detail: "Es opcional.", optional: true });
+                    if (reason === null) return;
                     void api(`/vta/portal/recommendations/${r.id}`, { method: "POST", withCompany: true, body: { action: "dismiss", reason } })
                       .then(() => setD({ ...d, recommendations: d.recommendations.filter((x) => x.id !== r.id) })).catch((e) => setMsg(errText(e)));
                   }}>No me interesa</button>

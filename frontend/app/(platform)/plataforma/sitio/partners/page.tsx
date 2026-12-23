@@ -3,6 +3,7 @@
 // Sitio web › Partners y referidos (SCR-WEB-46): solicitudes de /partners, aprobar (genera el código) o rechazar con
 // motivo, regla de recompensa (por definir hasta que la configures) y referidos de cada partner. Solo el Dueño decide.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -220,7 +221,8 @@ function PartnerModal({
   }
 
   async function setRefStatus(r: Ref, status: Ref["status"]) {
-    const reason = status === "cancelled" ? window.prompt("Motivo de la cancelación (opcional)") : null;
+    const reason = status === "cancelled" ? await promptDialog("¿Cancelar este referido?", { detail: "Puedes escribir el motivo (opcional).", optional: true, confirmLabel: "Sí, cancelar" }) : null;
+    if (status === "cancelled" && reason === null) return;
     try {
       await api(`/internal/site/partners/referrals/${r.id}`, { method: "PATCH", body: { status, reason } });
       onDone("Estado del referido actualizado.");

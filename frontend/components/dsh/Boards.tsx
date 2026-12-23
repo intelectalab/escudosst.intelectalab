@@ -3,6 +3,7 @@
 // Tableros de indicadores (M-DSH): editor en ventana emergente con vista previa en vivo.
 // Cada empresa elige qué indicadores ver en cada tablero, para qué rol y cómo se muestra cada uno (tarjeta, línea, barras o semáforo).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Modal } from "@/components/ui/Modal";
@@ -101,7 +102,7 @@ export function BoardEditorModal({
   };
 
   const remove = async (id: string) => {
-    if (!window.confirm("¿Quitar este tablero personalizado?")) return;
+    if (!await confirmDialog("¿Quitar este tablero personalizado?")) return;
     setMsg(null);
     setSaving(true);
     try {

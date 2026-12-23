@@ -6,6 +6,7 @@
 // matriculado, lo compró o lo aprobó; con aviso de quién no tiene consentimiento de publicidad) y las reglas automáticas con su estado, cursos y parámetros;
 // cada regla tiene «Vista previa» (a quiénes alcanzaría) y «Ejecutar ahora» (el job diario también la corre).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { IaaCourses } from "@/components/addons/IaaExtras";
@@ -79,8 +80,8 @@ export function AulRecs({ readOnly }: { readOnly: boolean }) {
       .then((x) => { setRun({ rule: r, dry, res: x.data }); if (!dry) load(); }).catch((e) => setError(errorText(e)));
   const toggleRule = (r: Rule, on: boolean) => records.update("AUL", "recommendation_rules", r.id, { is_active: on }).then(load).catch((e) => setError(errorText(e)));
   // M-AUL §9: la regla archivada deja de recomendar y ya no se modifica.
-  const archiveRule = (r: Rule) => {
-    if (!window.confirm(`¿Archivar la regla «${r.name}»? Deja de recomendar y ya no se puede editar.`)) return;
+  const archiveRule = async (r: Rule) => {
+    if (!await confirmDialog(`¿Archivar la regla «${r.name}»? Deja de recomendar y ya no se puede editar.`)) return;
     records.update("AUL", "recommendation_rules", r.id, { status: "archived" }).then(load).catch((e) => setError(errorText(e)));
   };
   const f = d?.funnel;

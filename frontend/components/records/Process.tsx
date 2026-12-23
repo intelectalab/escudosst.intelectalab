@@ -4,6 +4,7 @@
 // - TraceStrip: «Viene de» → este registro → «Generó», con enlaces a cada registro o lista filtrada (cualquier módulo).
 // - RecordActions: los pasos propios del proceso según la tabla (acción correctiva, inspección, hallazgo).
 
+import { confirmDialog, promptDialog } from "@/components/ui/Dialogs";
 import { AttendanceSign, CredentialPreview, CredentialVerify, TrainerWarning } from "./PeopleExtras";
 import { SiteMapLink } from "@/components/modules/SiteMapLink";
 import { InvWorkspace } from "./InvWorkspace";
@@ -12,11 +13,12 @@ import { AccreditationScope } from "@/components/modules/CtrExtras";
 import { AtsTrainingCheck, EscalateReport, PermitQr, RotateQr, TemplateVersion, TrainingProgramVersion } from "./FieldExtras";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { session } from "@/lib/session";
 import { LbaEvidence } from "@/components/modules/LbaEvidence";
 import { api, ApiError } from "@/lib/api";
 import type { PermissionsResponse } from "@/lib/types";
 import { QrCode } from "@/components/mfa/QrCode";
-import { downloadFile, uploadFile, recordsHref, traceOf, type RecordResource, type RecordRow, type TraceGroup, type TraceNode, records } from "@/lib/records";
+import { downloadFile, uploadFile, recordsHref, traceOf, type RecordResource, type RecordRow, type RecordField, type TraceGroup, type TraceNode, records } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
@@ -152,7 +154,7 @@ export function TraceStrip({ module, table, id, version }: { module: string; tab
 /** Informes imprimibles (§11 de las fichas) en PDF desde el navegador: [página, texto del botón] por tabla. */
 const FIELD_PDF: Record<string, [string, string][]> = {
   inspections: [["inspeccion", "Descargar PDF"]], work_permits: [["petar", "Descargar PDF"]], ats_forms: [["ats", "Descargar PDF"]], drills: [["simulacro", "Informe en PDF"]],
-  workers: [["legajo", "Legajo SST en PDF"], ["entrega-epp", "Entregas de EPP en PDF"]],
+  workers: [["legajo", "Ficha completa en PDF"], ["entrega-epp", "Entregas de EPP en PDF"]],
   sst_policies: [["politica", "Descargar PDF"]], sst_events: [["constancia-notificacion", "Constancias de notificación"]], risst_versions: [["reglamento", "PDF con acta"]], annual_plans: [["plan-anual", "Descargar PDF"]], annual_programs: [["passt", "Descargar PDF"]], training_programs: [["programa-capacitacion", "Descargar PDF"]], procedure_versions: [["pets", "Descargar PDF"]],
   baseline_assessments: [["linea-base", "Descargar PDF"]], legal_requirements: [["matriz-legal", "Matriz legal en PDF"]],
   management_reviews: [["revision-direccion", "Informe en PDF"]], elections: [["acta-convocatoria", "Acta de convocatoria en PDF"]],
@@ -237,7 +239,7 @@ function RecordActionsInner({
   // Una revisión de equipo conforme no necesita acción (RN-EQE-03: solo la observada o inoperativa).
   if (res.table === "equipment_checks" && row.result === "ok") return null;
   if (ACTION_SOURCES[res.table]) return <FindingAction table={res.table} row={row} onChanged={onChanged} />;
-  if (res.table === "baseline_assessments") return <BaselineFlow row={row} canEdit={res.can.update} onChanged={onChanged} />;
+  if (res.table === "baseline_assessments") return <BaselineFlow row={row} canEdit={res.can.update} canApprove={!!res.can.approve} onChanged={onChanged} />;
   if (res.table === "sst_objectives") return <ObjectiveFlow row={row} canApprove={!!res.can.approve} canEdit={res.can.update && !res.can.approve} onChanged={onChanged} />;
   if (res.table === "monthly_statistics") return <CloseMonth row={row} onChanged={onChanged} />;
   if (res.table === "inspection_dossiers") return <DossierBuild row={row} onChanged={onChanged} />;
@@ -973,6 +975,53 @@ function IssueCertificates({ row, onChanged }: { row: RecordRow; onChanged: () =
   );
 }
 
+/** Emitir certificados desde su propia lista: se elige la capacitación y salen los de quienes asistieron (y aprobaron). */
+function IssueFromList({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [training, setTraining] = useState("");
+  const [can, setCan] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    api<PermissionsResponse>("/me/permissions", { withCompany: true }).then((r) => setCan(r.data.includes("cap.training_certificates.generate"))).catch(() => setCan(false));
+  }, []);
+  if (!can) return null;
+  const issue = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ data: { issued: number; skipped: string[] } }>(`/cap/trainings/${training}/certificates`, { method: "POST", withCompany: true });
+      setMsg({ ok: true, text: `${r.data.issued} certificado(s) emitido(s).${r.data.skipped.length ? ` Sin certificado: ${r.data.skipped.join(", ")}.` : ""}` });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: (e as ApiError).detail ?? (e as ApiError).title });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => { setOpen(false); setMsg(null); setTraining(""); };
+  return (
+    <>
+      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>Emitir certificados</Button>
+      {open && (
+        <Modal title="Emitir certificados" subtitle="Uno por cada persona que asistió." icon="graduation" size="sm" onClose={close}
+          footer={<><Button onClick={close}>Cerrar</Button><Button variant="primary" disabled={!training} loading={busy} onClick={issue}>Emitir</Button></>}>
+          <div className="space-y-4 text-sm">
+            <ol className="list-decimal space-y-1 pl-5 text-muted">
+              <li>En «Capacitaciones», abre el tema y agrega su sesión con los asistentes.</li>
+              <li>Cuando termine, marca la sesión como realizada.</li>
+              <li>Elige aquí la capacitación y pulsa «Emitir».</li>
+            </ol>
+            <div><p className="mb-1 font-semibold">Capacitación</p><RefSelect code="CAP" table="training_certificates" f={{ name: "training_id", label: "Capacitación", type: "ref", ref: "trainings" } as RecordField} value={training} disabled={false} invalid={false} onChange={(id) => { setTraining(String(id ?? "")); setMsg(null); }} /></div>
+            <p className="text-xs text-muted">Si la capacitación pide nota, solo sale para quien aprobó. Quien ya tiene uno vigente no recibe otro.</p>
+            {msg && <p role="status" className={`rounded-lg px-3 py-2 ${msg.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 /** Vista previa en pantalla e impresión PDF del certificado (M-CAP SCR-CAP-10/11). */
 function CertificateActions({ row, canUpdate, onChanged }: { row: RecordRow; canUpdate: boolean; onChanged: () => void }) {
   const [preview, setPreview] = useState(false);
@@ -1127,6 +1176,7 @@ export function PanelActions({ table, onDone }: { table: string; onDone: () => v
   if (table === "register_exports") return null;
   if (table === "iso_evidences") return <IsoAssess onDone={onDone} />;
   if (table === "company_sector_packs") return <PseApply onDone={onDone} />;
+  if (table === "training_certificates") return <IssueFromList onDone={onDone} />;
   if (table !== "monthly_statistics") return null;
   const run = async () => {
     setBusy(true);
@@ -1179,10 +1229,11 @@ function ObjectiveFlow({ row, canApprove, canEdit, onChanged }: { row: RecordRow
   );
 }
 
-function BaselineFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boolean; onChanged: () => void }) {
+function BaselineFlow({ row, canEdit, canApprove, onChanged }: { row: RecordRow; canEdit: boolean; canApprove: boolean; onChanged: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const st = String(row.status);
   const done = st === "approved" || st === "archived";
+  const decide = (decision: "approve" | "return", notes?: string) => api(`/lba/assessments/${row.id}/decision`, { method: "POST", withCompany: true, body: { decision, notes } });
   const act = (fn: () => Promise<unknown>, ok?: string) =>
     fn()
       .then(() => {
@@ -1196,7 +1247,16 @@ function BaselineFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: bo
         Puntaje: <b>{row.score_pct === null || row.score_pct === undefined ? "—" : `${String(row.score_pct)} %`}</b> · {String(row.compliant_items ?? 0)} de{" "}
         {String(row.total_items ?? 0)} ítems aplicables cumplen (parcial cuenta 0,5; «no aplica» no cuenta).
       </p>
-      <LbaEvidence assessmentId={String(row.id)} canReview={!done && canEdit} />
+      <LbaEvidence assessmentId={String(row.id)} canReview={!done} />
+      {st === "in_review" && canApprove && (
+        <div className="space-y-2 rounded-lg bg-bg p-3">
+          <p className="text-xs text-muted">Da la conformidad el comité o el supervisor SST, el Jefe SST o el administrador. Quien hizo el diagnóstico no lo aprueba si otra persona puede hacerlo.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" icon="check" onClick={() => act(() => decide("approve"), "Diagnóstico aprobado: se generaron las brechas.")}>Aprobar diagnóstico</Button>
+            <Button onClick={async () => { const notes = await promptDialog("¿Qué se debe corregir?", { detail: "El diagnóstico vuelve a borrador con estas observaciones.", confirmLabel: "Devolver" }); if (notes) act(() => decide("return", notes), "Diagnóstico devuelto con observaciones."); }}>Devolver con observaciones</Button>
+          </div>
+        </div>
+      )}
       {!done && canEdit && (
         <>
           <p className="text-xs text-muted">Responde cada ítem en «Ítems». Al aprobar se crean las brechas de los ítems parciales o que no cumplen.</p>
@@ -1211,16 +1271,7 @@ function BaselineFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: bo
             >
               Cargar preguntas base
             </Button>
-            {st === "in_review" ? (
-              <>
-                <Button variant="primary" onClick={() => act(() => records.update("LBA", "baseline_assessments", row.id, { status: "approved" }), "Diagnóstico aprobado: se generaron las brechas.")}>
-                  Aprobar (conformidad del comité)
-                </Button>
-                <Button onClick={() => { const notes = window.prompt("Observaciones para devolver el diagnóstico"); if (notes) act(() => records.update("LBA", "baseline_assessments", row.id, { status: "draft", review_notes: notes }), "Diagnóstico devuelto con observaciones."); }}>
-                  Devolver con observaciones
-                </Button>
-              </>
-            ) : (
+            {st !== "in_review" && (
               <Button variant="primary" onClick={() => act(() => records.update("LBA", "baseline_assessments", row.id, { status: "in_review" }), "Enviado a revisión del comité.")}>
                 Enviar a revisión del comité
               </Button>
@@ -1685,7 +1736,7 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   useEffect(() => { if (["ready", "generated", "shared", "closed"].includes(String(row.status))) void loadItems(); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const exclude = async (it: DossierItem & { item_id?: string }) => {
     const excluded = it.status !== "excluded";
-    const reason = excluded ? window.prompt("Motivo para excluir este ítem del expediente") : null;
+    const reason = excluded ? await promptDialog("Motivo para excluir este ítem del expediente") : null;
     if (excluded && !reason) return;
     try { await api(`/sun/dossiers/${row.id}/items/${it.item_id}`, { method: "PATCH", withCompany: true, body: { excluded, reason } }); await loadItems(); }
     catch (e) { setMsg((e as ApiError).errors ? Object.values((e as ApiError).errors ?? {})[0]?.[0] ?? "" : (e as ApiError).detail ?? (e as ApiError).title); }
@@ -1693,7 +1744,7 @@ function DossierBuild({ row, onChanged }: { row: RecordRow; onChanged: () => voi
   // Evidencia manual: un archivo que se sube y queda como ítem del expediente (se conserva al volver a armar).
   const addEvidence = async (file: File | undefined) => {
     if (!file) return;
-    const title = window.prompt("¿Qué evidencia es? (por ejemplo: Constancia de entrega de EPP firmada en papel)");
+    const title = await promptDialog("¿Qué evidencia es?", { placeholder: "Por ejemplo: constancia de entrega de EPP firmada en papel", singleLine: true });
     if (!title) return;
     try {
       const f = await uploadFile(file, "SUN");
@@ -1834,15 +1885,42 @@ function SecretBox({ secret }: { secret: string }) {
 }
 
 /** Secreto que llega una sola vez en la respuesta de creación (cliente de API o webhook). */
-export function OneTimeSecret({ table, secret, onClose }: { table: string; secret: string; onClose: () => void }) {
+export function OneTimeSecret({ table, secret, row, onClose }: { table: string; secret: string; row?: RecordRow; onClose: () => void }) {
+  const api_ = table !== "webhooks";
   return (
-    <Modal title={table === "webhooks" ? "Secreto de firma del webhook" : "Secreto del cliente de API"} icon="key" size="sm" z={60} onClose={onClose}
+    <Modal title={api_ ? "Llave creada: copia estos datos" : "Webhook creado: copia el secreto"} subtitle="Entrégalos al área de sistemas del otro sistema." icon="key" size="md" z={60} onClose={onClose}
       footer={<Button variant="primary" onClick={onClose}>Ya lo guardé</Button>}>
       <div className="space-y-2 text-sm">
-        <p>{table === "webhooks" ? "Úsalo en tu sistema para validar la firma de cada envío." : "Úsalo en la cabecera X-Api-Secret junto con la clave pública."}</p>
-        <SecretBox secret={secret} />
+        {api_ ? <ApiHandover row={row} secret={secret} /> : (
+          <>
+            <p>Con este secreto, el otro sistema comprueba que cada aviso viene de EscudoSST. Después, abre el webhook y pulsa «Enviar prueba».</p>
+            <SecretBox secret={secret} />
+          </>
+        )}
       </div>
     </Modal>
+  );
+}
+
+/** Todo lo que el otro sistema necesita para conectarse, con un solo botón de copiar. */
+function ApiHandover({ row, secret }: { row?: RecordRow; secret: string }) {
+  const [copied, setCopied] = useState(false);
+  const data: [string, string][] = [
+    ["Dirección", `${process.env.NEXT_PUBLIC_API_URL ?? ""}/api/v1/ext/v1`],
+    ["Empresa (X-Company-Id)", String(row?.company_id ?? session.getCompanyId() ?? "")],
+    ["Clave (X-Api-Key)", String(row?.client_key ?? "")],
+    ["Secreto (X-Api-Secret)", secret],
+  ];
+  return (
+    <div className="space-y-3">
+      <p className="rounded-lg bg-amber-soft px-3 py-2 text-amber-ink"><b>El secreto no se volverá a mostrar.</b> Si se pierde, abre la llave y genera otro.</p>
+      <dl className="divide-y divide-line rounded-xl border border-line">
+        {data.map(([k, v]) => (
+          <div key={k} className="px-3 py-2"><dt className="text-xs text-muted">{k}</dt><dd><code className="select-all break-all">{v}</code></dd></div>
+        ))}
+      </dl>
+      <Button size="sm" icon="clipboard" onClick={() => navigator.clipboard?.writeText(data.map(([k, v]) => `${k}: ${v}`).join("\n")).then(() => setCopied(true))}>{copied ? "Copiado" : "Copiar todo"}</Button>
+    </div>
   );
 }
 
@@ -1851,8 +1929,8 @@ function WebhookSecret({ row, canEdit }: { row: RecordRow; canEdit: boolean }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fail = (e: ApiError) => setMsg(e.detail ?? e.title);
-  const rotate = () => {
-    if (!confirm("Se generará un nuevo secreto de firma y el actual dejará de servir. ¿Continuar?")) return;
+  const rotate = async () => {
+    if (!await confirmDialog("Se generará un nuevo secreto de firma y el actual dejará de servir. ¿Continuar?")) return;
     setMsg(null);
     api<{ data: { secret: string } }>(`/webhooks/${row.id}/rotate-secret`, { method: "POST", withCompany: true }).then((r) => setSecret(r.data.secret)).catch(fail);
   };
@@ -1866,12 +1944,14 @@ function WebhookSecret({ row, canEdit }: { row: RecordRow; canEdit: boolean }) {
   };
   return (
     <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
-      <p>Cada envío llega firmado: la cabecera <code>X-EscudoSST-Signature</code> es <code>sha256=</code> + HMAC-SHA256 del cuerpo con el secreto de firma, que solo se muestra al crear el webhook o al rotarlo. Eventos: event.created, action.created, action.verified, inspection.completed, report.received, worker.created, worker.terminated, worker.position_changed (lleva el puesto nuevo en «data»), training.certificate_issued y credential.status_changed (lleva el estado nuevo en «data»). Se reintenta hasta 6 veces.</p>
+      <p>Pulsa «Enviar prueba» para ver si el otro sistema recibe los avisos. Si se perdió el secreto, genera otro.</p>
+      <details className="text-xs text-muted"><summary className="cursor-pointer font-semibold text-brand">Datos técnicos (para el área de sistemas)</summary>
+      <p className="mt-1">Cada envío llega firmado: la cabecera <code>X-EscudoSST-Signature</code> es <code>sha256=</code> + HMAC-SHA256 del cuerpo con el secreto de firma, que solo se muestra al crear el webhook o al rotarlo. Eventos: event.created, action.created, action.verified, inspection.completed, report.received, worker.created, worker.terminated, worker.position_changed (lleva el puesto nuevo en «data»), training.certificate_issued y credential.status_changed (lleva el estado nuevo en «data»). Se reintenta hasta 6 veces.</p></details>
       {secret && <SecretBox secret={secret} />}
       {canEdit && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy} onClick={test}>{busy ? "Enviando…" : "Enviar prueba"}</Button>
-          <Button size="sm" onClick={rotate}>Rotar secreto de firma</Button>
+          <Button size="sm" onClick={rotate}>Generar otro secreto</Button>
         </div>
       )}
       {msg && <p className="text-muted">{msg}</p>}
@@ -1884,29 +1964,31 @@ function ApiSecret({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boole
   const [msg, setMsg] = useState<string | null>(null);
   const fail = (e: ApiError) => setMsg(e.detail ?? e.title);
   if (row.status === "revoked") return <p className="rounded-xl bg-bg px-4 py-3 text-sm text-muted">Cliente revocado: ya no puede usar la API.</p>;
-  const rotate = () => {
-    if (!confirm("Se generará un nuevo secreto y el actual dejará de servir. ¿Continuar?")) return;
+  const rotate = async () => {
+    if (!await confirmDialog("Se generará un nuevo secreto y el actual dejará de servir. ¿Continuar?")) return;
     setMsg(null);
     api<{ data: { secret: string } }>(`/api-clients/${row.id}/rotate-secret`, { method: "POST", withCompany: true }).then((r) => setSecret(r.data.secret)).catch(fail);
   };
-  const revoke = () => {
-    if (!confirm("El cliente dejará de poder usar la API. No se puede deshacer. ¿Revocar?")) return;
+  const revoke = async () => {
+    if (!await confirmDialog("El cliente dejará de poder usar la API. No se puede deshacer. ¿Revocar?")) return;
     records.update("API", "api_clients", row.id, { status: "revoked" }).then(onChanged).catch(fail);
   };
   return (
     <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
       <p>
-        Clave pública: <code className="rounded bg-bg px-1">{String(row.client_key ?? "")}</code>. El secreto se mostró una sola vez al crear el cliente; si se perdió, rótalo.
+        Clave: <code className="rounded bg-bg px-1">{String(row.client_key ?? "")}</code>. El secreto se mostró una sola vez al crearla; si se perdió, genera otro.
       </p>
-      <p className="rounded-lg bg-bg px-3 py-2 text-xs">
+      <details className="text-xs text-muted"><summary className="cursor-pointer font-semibold text-brand">Datos técnicos (para el área de sistemas)</summary>
+      <p className="mt-1 rounded-lg bg-bg px-3 py-2">
         Para consultar: <code>GET {(process.env.NEXT_PUBLIC_API_URL ?? "")}/api/v1/ext/v1/workers</code> (también <code>events</code>, <code>actions</code>, <code>inspections</code>, <code>trainings</code>; opcional <code>?updated_since=</code>) con las cabeceras
-        <code> X-Company-Id: {String(row.company_id ?? "")}</code>, <code>X-Api-Key</code> (la clave pública) y <code>X-Api-Secret</code> (el secreto). Solo lectura; sin datos de salud.
+        <code> X-Company-Id: {String(row.company_id ?? "")}</code>, <code>X-Api-Key</code> (la clave pública) y <code>X-Api-Secret</code> (el secreto). Puede leer o enviar solo lo que marcaste en «Permisos».
       </p>
-      {secret && <SecretBox secret={secret} />}
+      </details>
+      {secret && <ApiHandover row={row} secret={secret} />}
       {canEdit && (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={rotate}>Rotar secreto</Button>
-          <Button variant="danger-ghost" onClick={revoke}>Revocar</Button>
+          <Button onClick={rotate}>Generar otro secreto</Button>
+          <Button variant="danger-ghost" onClick={revoke}>Revocar (deja de funcionar)</Button>
         </div>
       )}
       <ApiFitnessApproval row={row} onChanged={onChanged} onError={(m) => setMsg(m)} />
@@ -1938,8 +2020,8 @@ function ApiFitnessApproval({ row, onChanged, onError }: { row: RecordRow; onCha
         {approved ? `aprobada el ${new Date(String(row.fitness_approved_at)).toLocaleDateString("es-PE")}. El cliente lee solo el estado de aptitud, las restricciones laborales y la vigencia.` : "pendiente de aprobación: hasta entonces el cliente no la puede leer."}
       </p>
       {can && (approved
-        ? <Button size="sm" variant="danger-ghost" onClick={() => { if (confirm("El cliente dejará de leer la aptitud. ¿Retirar la aprobación?")) act("DELETE"); }}>Retirar aprobación</Button>
-        : <Button size="sm" onClick={() => { if (confirm("El cliente podrá leer la aptitud (apto, apto con restricciones, no apto, vigencia) de los trabajadores. Nunca datos médicos. ¿Aprobar?")) act("POST"); }}>Aprobar lectura de la aptitud</Button>)}
+        ? <Button size="sm" variant="danger-ghost" onClick={async () => { if (await confirmDialog("El cliente dejará de leer la aptitud. ¿Retirar la aprobación?")) act("DELETE"); }}>Retirar aprobación</Button>
+        : <Button size="sm" onClick={async () => { if (await confirmDialog("El cliente podrá leer la aptitud (apto, apto con restricciones, no apto, vigencia) de los trabajadores. Nunca datos médicos. ¿Aprobar?")) act("POST"); }}>Aprobar lectura de la aptitud</Button>)}
     </div>
   );
 }

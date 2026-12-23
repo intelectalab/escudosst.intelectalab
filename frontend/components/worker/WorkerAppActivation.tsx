@@ -4,6 +4,7 @@
 // Se envían por correo (si el trabajador tiene) y por WhatsApp (si está en vivo y lo aceptó); siempre se muestran
 // aquí para imprimirlos o dictarlos. Generar uno nuevo anula el anterior.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useEffect, useState } from "react";
 import { QrCode } from "@/components/mfa/QrCode";
 import { Button } from "@/components/ui/Button";
@@ -30,7 +31,7 @@ export function WorkerAppActivation({ workerId }: { workerId: string }) {
   }, [workerId]);
 
   async function issue() {
-    if (status?.activated_at && !window.confirm("Este trabajador ya activó su app. Un código nuevo le permite activarla en otro equipo (por ejemplo, si olvidó su PIN). ¿Generar?")) return;
+    if (status?.activated_at && !await confirmDialog("Este trabajador ya activó su app. Un código nuevo le permite activarla en otro equipo (por ejemplo, si olvidó su PIN). ¿Generar?")) return;
     setBusy(true);
     setError(null);
     try {
@@ -45,7 +46,7 @@ export function WorkerAppActivation({ workerId }: { workerId: string }) {
   }
 
   async function revoke(d: Device) {
-    if (!window.confirm("¿Quitar el acceso de este celular? Su PIN deja de funcionar en ese equipo y se cierran las sesiones abiertas del trabajador. Para usar otro celular, genera un código nuevo.")) return;
+    if (!await confirmDialog("¿Quitar el acceso de este celular? Su PIN deja de funcionar en ese equipo y se cierran las sesiones abiertas del trabajador. Para usar otro celular, genera un código nuevo.")) return;
     setError(null);
     try {
       await api(`/trb/workers/${workerId}/app-access/devices/${d.id}`, { method: "DELETE", withCompany: true });

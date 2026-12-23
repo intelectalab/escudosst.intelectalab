@@ -3,6 +3,7 @@
 // Sitio web › Centro de ayuda (SCR-WEB-45): categorías (temas) y artículos que se ven en /ayuda y, si tienen código
 // de pantalla, en el botón «Ayuda» dentro de la aplicación. Soporte redacta; solo el Dueño publica o elimina.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { HelpBody } from "@/components/site/HelpBody";
@@ -65,7 +66,7 @@ export default function AyudaPanelPage() {
   useEffect(load, [load]);
 
   async function act(a: Article, action: "publish" | "archive" | "delete") {
-    if (action === "delete" && !window.confirm(`¿Eliminar «${a.title}»? No se puede deshacer.`)) return;
+    if (action === "delete" && !await confirmDialog(`¿Eliminar «${a.title}»? No se puede deshacer.`)) return;
     try {
       await api(action === "delete" ? `/internal/site/help/articles/${a.id}` : `/internal/site/help/articles/${a.id}/${action}`, { method: action === "delete" ? "DELETE" : "POST" });
       setToast({ text: action === "publish" ? "Publicado: ya se ve en /ayuda." : action === "archive" ? "Quitado del sitio." : "Artículo eliminado.", tone: "ok" });
@@ -294,7 +295,7 @@ function CategoryModal({ row, icons, owner, onClose, onDone }: { row: Category |
   }
 
   async function remove() {
-    if (!row || !window.confirm(`¿Eliminar el tema «${row.name}»?`)) return;
+    if (!row || !await confirmDialog(`¿Eliminar el tema «${row.name}»?`)) return;
     try {
       await api(`/internal/site/help/categories/${row.id}`, { method: "DELETE" });
       onDone("Tema eliminado.");

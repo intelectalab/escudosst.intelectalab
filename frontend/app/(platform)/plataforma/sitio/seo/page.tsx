@@ -3,6 +3,7 @@
 // Sitio web › SEO y redirecciones (SCR-WEB-27): redirecciones 301/302 con contador y sin bucles, códigos de Google
 // (Search Console y Analytics) y vista del sitemap y del robots.txt que se generan solos.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
@@ -44,7 +45,7 @@ export default function SeoPage() {
   useEffect(load, [load]);
 
   async function remove(r: Redirect) {
-    if (!window.confirm(`¿Eliminar la redirección de ${r.source_path}? Esa ruta dejará de llevar a ${r.target_url}.`)) return;
+    if (!await confirmDialog(`¿Eliminar la redirección de ${r.source_path}? Esa ruta dejará de llevar a ${r.target_url}.`)) return;
     await api(`/internal/site/redirects/${r.id}`, { method: "DELETE" });
     setToast({ text: "Redirección eliminada.", tone: "ok" });
     load();

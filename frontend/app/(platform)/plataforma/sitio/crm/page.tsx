@@ -4,6 +4,7 @@
 // con su mapeo de campos, prueba de conexión, pausa y la cola de envíos con reintentos. Solo el Dueño.
 // El Libro de Reclamaciones nunca se envía. El secreto vive en el servidor y nunca se muestra.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -99,8 +100,8 @@ export default function CrmPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => {
-                    const reason = window.prompt("¿Por qué los descartas?");
+                  onClick={async () => {
+                    const reason = await promptDialog("¿Por qué los descartas?");
                     if (reason) run("events/skip", { ids: sel, reason }, (r) => `${r.data.count} descartado(s).`);
                   }}
                 >

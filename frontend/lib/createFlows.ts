@@ -33,6 +33,13 @@ export const CREATE_FLOWS: Record<string, Entry> = {
     flows: [{ id: "est", title: "Usar el cálculo sugerido o Excel", detail: "El sistema propone las horas por sede.", icon: "calculator" }],
     form: { title: "Escribirlas a mano", detail: "Para registrar una sede y un mes." },
   },
+  position_training_requirements: {
+    flows: [
+      { id: "cap-xls", title: "Importar desde Excel", detail: "Para cargar varios cargos de una vez. Se revisa antes de guardar.", icon: "download" },
+      { id: "cap-prop", title: "Traer del IPERC y del programa", detail: "El sistema propone lo que ya pide tu IPERC y tu programa anual.", icon: "sparkle" },
+    ],
+    form: { title: "Llenar el formulario", detail: "Un cargo y una capacitación." },
+  },
   ergonomic_assessments: {
     flows: [
       { id: "reba", title: "Método REBA", detail: "Posturas de todo el cuerpo. Calcula el puntaje.", icon: "calculator" },

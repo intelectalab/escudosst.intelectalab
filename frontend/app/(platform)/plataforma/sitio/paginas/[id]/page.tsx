@@ -5,6 +5,7 @@
 // en revisión → programada → publicada → quitada; «Programar» publica sola a la hora elegida. Historial de versiones con
 // «Restaurar» (copia esa versión al borrador).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -136,7 +137,7 @@ export default function EditPage() {
   }
 
   async function restore(n: number) {
-    if (dirty && !window.confirm("Tienes cambios sin guardar: se reemplazarán por la versión elegida. ¿Continuar?")) return;
+    if (dirty && !await confirmDialog("Tienes cambios sin guardar: se reemplazarán por la versión elegida. ¿Continuar?")) return;
     setBusy(`restore-${n}`);
     try {
       await api(`/internal/site/pages/${id}/versions/${n}/restore`, { method: "POST" });

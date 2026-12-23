@@ -103,18 +103,22 @@ export function CapTools({ readOnly }: { readOnly: boolean }) {
       </Card>
       {ver && (
         <Card title="Verificación pública de certificados">
-          <p className="text-sm">{ver.enabled ? "Activada: los certificados de los temas marcados como verificables se pueden consultar con su código o QR." : "Desactivada: nadie fuera de la empresa puede verificar los certificados."}</p>
-          <p className="mt-1 text-xs text-muted">Temas verificables: {ver.trainings.length ? ver.trainings.map((t) => t.title).join(", ") : "ninguno (márcalos en cada capacitación)"}.</p>
+          <p className="text-sm text-muted">Sirve para que un cliente o un inspector compruebe que un certificado es verdadero, sin tener cuenta en EscudoSST: escanea el QR o escribe el código y ve si está vigente.</p>
+          <p className={`mt-2 rounded-lg px-3 py-2 text-sm ${ver.enabled ? "bg-ok-soft text-ok" : "bg-bg text-muted"}`}>{ver.enabled ? "Está activada." : "Está desactivada: el QR de los certificados no muestra nada a personas de fuera."}</p>
+          <p className="mt-2 text-sm">Capacitaciones que se pueden comprobar: <b>{ver.trainings.length ? ver.trainings.map((t) => t.title).join(", ") : "ninguna todavía"}</b>. <span className="text-muted">Para agregar una, ábrela y enciende «Verificación pública habilitada».</span></p>
           {ver.can_edit && !readOnly && <div className="mt-2"><Button size="sm" onClick={toggle}>{ver.enabled ? "Desactivar" : "Activar"} la verificación pública</Button></div>}
-          <p className="mt-2 text-xs text-muted">Página pública de la empresa: <a className="text-brand underline" href={ver.page_url} target="_blank" rel="noreferrer">{ver.page_url}</a></p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_12rem]">
+          <p className="mt-2 text-sm text-muted">Página donde se comprueba: <a className="text-brand underline" href={ver.page_url} target="_blank" rel="noreferrer">{ver.page_url}</a></p>
+          <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold text-brand">Cambiar el texto de la página</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_12rem]">
             <label className="text-xs text-muted">Texto de la página
               <textarea className="input mt-1 min-h-20" maxLength={2000} disabled={!ver.can_edit || readOnly} value={page.page_text}
                 placeholder="Por ejemplo: «Consulta aquí la validez de los certificados emitidos por nuestra empresa.»" onChange={(e) => setPage({ ...page, page_text: e.target.value })} /></label>
-            <label className="text-xs text-muted">Límite de consultas por minuto (por IP)
+            <label className="text-xs text-muted">Consultas por minuto (déjalo así si no estás seguro)
               <input type="number" min={1} max={600} className="input mt-1" disabled={!ver.can_edit || readOnly} value={page.rate_limit} onChange={(e) => setPage({ ...page, rate_limit: e.target.value })} /></label>
           </div>
-          {ver.can_edit && !readOnly && <div className="mt-2"><Button size="sm" disabled={!page.rate_limit} onClick={savePage}>Guardar texto y límite</Button></div>}
+          {ver.can_edit && !readOnly && <div className="mt-2"><Button size="sm" disabled={!page.rate_limit} onClick={savePage}>Guardar</Button></div>}
+          </details>
         </Card>
       )}
     </div>

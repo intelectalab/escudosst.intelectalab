@@ -3,8 +3,9 @@
 // Pantalla común de los módulos SST: una pestaña por cada registro del módulo, con lista, búsqueda,
 // filtros y un formulario que se arma con la descripción que envía el backend (/records/{módulo}).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { AcrBulk } from "@/components/records/AcrBulk";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NO_CREATE, OneTimeSecret, PanelActions, RecordActions, TraceStrip, describeFilter, lockedReason } from "./Process";
 import { JSON_EDITORS } from "./JsonEditors";
@@ -29,6 +30,7 @@ import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar"
 import { FormField } from "@/components/ui/Form";
 import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { isRichField } from "@/lib/richText";
+import { CERTIFICATE_TEMPLATE_HTML } from "@/lib/certificateTemplate";
 import { POLICY_TEMPLATE_HTML } from "@/lib/policyTemplate";
 import { CERT_VARIABLES } from "./CertificateView";
 import { Modal } from "@/components/ui/Modal";
@@ -157,8 +159,11 @@ export function ResourcePanel({
   childrenOf,
   createExtra,
   onDataChanged,
+  title,
 }: {
   code: string;
+  /** Título propio de la lista (si no, el nombre de su pestaña). */
+  title?: string;
   res: RecordResource;
   readOnly: boolean;
   initialFilters?: Record<string, string>;
@@ -203,7 +208,7 @@ export function ResourcePanel({
   const [editing, setEditing] = useState<RecordRow | "new" | null>(null);
   const [importing, setImporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [secret, setSecret] = useState<{ table: string; value: string } | null>(null);
+  const [secret, setSecret] = useState<{ table: string; value: string; row: RecordRow } | null>(null);
 
   // Un enlace puede pedir abrir un registro concreto (?open=id).
   useEffect(() => {
@@ -259,7 +264,7 @@ export function ResourcePanel({
     <section className="space-y-4" aria-label={res.tab} data-records={res.table} data-nested={nested ? "1" : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className={nested ? "text-base font-semibold" : "text-lg font-semibold"}>{TAB_LABEL[res.table] ?? res.tab}</h2>
+          <h2 className={nested ? "text-base font-semibold" : "text-lg font-semibold"}>{title ?? TAB_LABEL[res.table] ?? res.tab}</h2>
           {!nested && res.hybrid && <p className="text-sm text-muted">Incluye el catálogo general de EscudoSST (solo lectura) y los registros propios de tu empresa.</p>}
           {res.intro && <p className="max-w-3xl text-sm text-muted">{res.intro}</p>}
           {res.immutable && <p className="text-sm text-muted">Registro inalterable: una vez guardado no se edita ni se borra.</p>}
@@ -353,7 +358,7 @@ export function ResourcePanel({
               <Button size="sm" icon="download" onClick={() => exportCsv(code, res, query, filters, data.data.filter((r) => selected.has(r.id))).catch((e: ApiError) => setError(e.detail ?? e.title))}>Exportar seleccionados</Button>
               {res.can.delete && !readOnly && !nested && (
                 <Button size="sm" variant="danger-ghost" icon="trash" loading={bulkBusy} onClick={async () => {
-                  if (!window.confirm(`¿Archivar ${selected.size} registro(s)? Salen de las listas, pero no se borran del historial.`)) return;
+                  if (!await confirmDialog(selected.size === 1 ? "¿Archivar 1 registro? Sale de las listas, pero no se borra del historial." : `¿Archivar ${selected.size} registros? Salen de las listas, pero no se borran del historial.`)) return;
                   setBulkBusy(true);
                   let ok = 0;
                   const fails: string[] = [];
@@ -453,7 +458,7 @@ export function ResourcePanel({
           onSaved={(msg, saved) => {
             setEditing(null);
             setToast(msg);
-            if (typeof saved?.secret === "string") setSecret({ table: res.table, value: saved.secret });
+            if (typeof saved?.secret === "string") setSecret({ table: res.table, value: saved.secret, row: saved });
             load();
             onDataChanged?.();
           }}
@@ -463,7 +468,7 @@ export function ResourcePanel({
         <ImportDialog title={TAB_LABEL[res.table] ?? res.tab} source={recordsSource(code, res.table, TAB_LABEL[res.table] ?? res.tab, fixed)} onClose={() => setImporting(false)}
           onDone={() => { load(); onDataChanged?.(); }} />
       )}
-      {secret && <OneTimeSecret table={secret.table} secret={secret.value} onClose={() => setSecret(null)} />}
+      {secret && <OneTimeSecret table={secret.table} secret={secret.value} row={secret.row} onClose={() => setSecret(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </section>
   );
@@ -538,6 +543,7 @@ export function RecordForm({
     if (row === null && res.table === "sst_policies" && !base.content_html) {
       base.content_html = POLICY_TEMPLATE_HTML;
     }
+    if (row === null && res.table === "certificate_templates" && !base.body_template) base.body_template = CERTIFICATE_TEMPLATE_HTML;
     return base;
   });
   // Hasta que llega el detalle completo no se guarda: el formulario aún no tiene todos los campos y se enviarían vacíos.
@@ -547,7 +553,6 @@ export function RecordForm({
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [detail, setDetail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [version, setVersion] = useState(0);
   const [ftab, setFtab] = useState("resumen");
@@ -651,6 +656,7 @@ export function RecordForm({
   };
 
   const remove = async () => {
+    if (!(await confirmDialog("¿Archivar este registro? Sale de las listas, pero no se borra del historial."))) return;
     setBusy(true);
     try {
       await records.remove(code, res.table, full!.id);
@@ -658,7 +664,6 @@ export function RecordForm({
     } catch (e) {
       const err = e as ApiError;
       setDetail(err.detail ?? err.title);
-      setConfirmDelete(false);
     } finally {
       setBusy(false);
     }
@@ -693,21 +698,9 @@ export function RecordForm({
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div>
             {!isNew && canEdit && res.can.delete && full && (
-              confirmDelete ? (
-                <span className="flex items-center gap-2 text-sm">
-                  ¿Archivar? Sale de las listas; no se borra del historial.
-                  <Button size="sm" variant="danger" loading={busy} onClick={remove}>
-                    Sí, archivar
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-                    No
-                  </Button>
-                </span>
-              ) : (
-                <Button variant="danger-ghost" icon="trash" title="Lo quita de las listas. Queda guardado en el historial." onClick={() => setConfirmDelete(true)}>
-                  Archivar
-                </Button>
-              )
+              <Button variant="danger-ghost" icon="trash" title="Lo quita de las listas. Queda guardado en el historial." onClick={remove}>
+                Archivar
+              </Button>
             )}
           </div>
           <div className="flex gap-2">
@@ -763,7 +756,9 @@ export function RecordForm({
         {(isNew || ftab === "detalle") && (isNew || loaded) && (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              {editable.map((f) => res.table === "annual_plan_items" && (f.name === "reference_id" || (f.name === "reference_type" && values.item_type !== "program")) ? null
+              {[false, true].map((extra) => {
+                const group = editable.filter((f) => isAdvanced(res.table, f.name) === extra);
+                const fields = group.map((f) => res.table === "annual_plan_items" && (f.name === "reference_id" || (f.name === "reference_type" && values.item_type !== "program")) ? null
               : res.table === "annual_plan_items" && f.name === "objective_id" && values.item_type && values.item_type !== "objective" ? null
               : res.table === "annual_plan_items" && f.name === "reference_type" ? (
                 <div key={f.name} className="sm:col-span-2">
@@ -825,13 +820,18 @@ export function RecordForm({
                     }}
                   />
                 </div>
-              ))}
+              ));
+                if (!extra) return <Fragment key="main">{fields}</Fragment>;
+                return group.length > 0 && (
+                  <details key="extra" className="rounded-xl border border-line sm:col-span-2" open={group.some((f) => errors[f.name]) || undefined}>
+                    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Más opciones <span className="font-normal text-muted">(opcional: puedes dejarlas como están)</span></summary>
+                    <div className="grid gap-4 border-t border-line p-4 sm:grid-cols-2">{fields}</div>
+                  </details>
+                );
+              })}
               {workerConsent && <WorkerConsentField value={consent} onChange={setConsent} disabled={!canEdit} />}
               {res.table === "certificate_templates" && (
-                <CertificateTemplateEditor values={values} disabled={!canEdit} onInsert={(field, text) => {
-                  touched.current.add(field);
-                  setValues((x) => ({ ...x, [field]: `${String(x[field] ?? "")}${String(x[field] ?? "").endsWith(" ") || !x[field] ? "" : " "}${text}` }));
-                }} />
+                <CertificateTemplateEditor values={values} />
               )}
             </div>
             {full && computed.length > 0 && (
@@ -867,7 +867,15 @@ export function RecordForm({
  * se pide cuando la fecha notificada no es «ahora» (más de 10 minutos antes), como lo exige el servidor.
  */
 /** Claves que usa el sistema por dentro: no se piden en ningún formulario. */
-const INTERNAL = new Set(["quorum_param_key", "dedupe_key", "min_trainings_param", "emo_periodicity_param", "push_token", "worker_documents.source_module"]);
+/** Campos que casi nadie necesita: van plegados en «Más opciones», con un valor seguro por defecto. */
+const ADVANCED: Record<string, string[]> = {
+  api_clients: ["allowed_ips", "rate_limit_per_minute", "expires_at"],
+  webhooks: ["api_client_id"],
+  certificate_templates: ["code", "description", "paper_size", "layout", "background_file_id", "second_signatory_name", "second_signatory_title", "second_signature_file_id", "code_prefix", "is_default", "status", "requires_validation"],
+};
+const isAdvanced = (table: string, name: string) => !!ADVANCED[table]?.includes(name);
+
+const INTERNAL = new Set(["api_clients.status", "certificate_templates.variable_fields", "quorum_param_key", "dedupe_key", "min_trainings_param", "emo_periodicity_param", "push_token", "worker_documents.source_module"]);
 /** Campos de texto que guardan el código de un módulo: se eligen por su nombre. */
 const MODULE_FIELDS = new Set(["module_code", "target_module", "linked_module", "source_module", "subject_module"]);
 
@@ -979,19 +987,26 @@ function Input({
   const tagOptions = TAG_OPTIONS[`${table}.${f.name}`];
   if (tagOptions) {
     const picked = str.split(",").map((x) => x.trim()).filter(Boolean);
-    return (
-      <fieldset className="space-y-2 sm:col-span-2" aria-invalid={error ? true : undefined}>
-        <legend className="text-sm font-semibold">{label}</legend>
-        {f.help && <p className="text-xs text-muted">{f.help}</p>}
-        <div className="grid gap-2 sm:grid-cols-2">
-          {tagOptions.map((o) => (
+    const tagOption = (o: (typeof tagOptions)[number]) => (
             <label key={o.value} className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm ${picked.includes(o.value) ? "border-brand bg-brand-soft/50" : "border-line"}`}>
               <input type="checkbox" className="mt-0.5" disabled={disabled} checked={picked.includes(o.value)}
                 onChange={(e) => onChange((e.target.checked ? [...picked, o.value] : picked.filter((x) => x !== o.value)).join(", "))} />
               <span><span className="block font-medium">{o.title}</span>{o.detail && <span className="block text-xs text-muted">{o.detail}</span>}</span>
             </label>
-          ))}
+    );
+    return (
+      <fieldset className="space-y-2 sm:col-span-2" aria-invalid={error ? true : undefined}>
+        <legend className="text-sm font-semibold">{label}</legend>
+        {f.help && <p className="text-xs text-muted">{f.help}</p>}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {tagOptions.filter((o) => !o.wide).map((o) => tagOption(o))}
         </div>
+        {tagOptions.some((o) => o.wide) && (
+          <details open={tagOptions.some((o) => o.wide && picked.includes(o.value)) || undefined}>
+            <summary className="cursor-pointer text-xs font-semibold text-muted">Permisos amplios (evítalos si puedes)</summary>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">{tagOptions.filter((o) => o.wide).map((o) => tagOption(o))}</div>
+          </details>
+        )}
         {error && <p className="text-xs font-medium text-bad">{error}</p>}
       </fieldset>
     );

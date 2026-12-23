@@ -623,14 +623,19 @@ try {
     $n = DB::connection('platform')->selectOne("select count(*) as n from pg_attribute where attrelid = 'public.baseline_items'::regclass and not attisdropped
         and attname in ('evidence_status', 'evidence_review_notes', 'evidence_reviewed_by', 'evidence_reviewed_at')")->n;
     check('P58 El diagnóstico guarda quién revisó cada evidencia (4 columnas)', (int) $n === 4);
-    check('P58 Dar conformidad a una evidencia exige permiso', in_array('permission:lba.baseline_assessments.update', $mw('api/v1/lba/items/{id}/evidence-review', 'POST'), true));
+    check('P58 Dar conformidad a una evidencia exige permiso', in_array('permission:lba.baseline_assessments.approve', $mw('api/v1/lba/items/{id}/evidence-review', 'POST'), true));
     check('P58 Importar desde Excel: sedes, áreas, puestos y filas del IPERC', ! array_filter(['sites', 'areas', 'positions', 'iperc_rows'], fn ($t) => ! App\Modules\REC\RecordImport::allows($t)));
     check('P58 Los usuarios y las firmas no se importan desde Excel', ! array_filter(['users', 'signatures', 'election_candidates'], fn ($t) => App\Modules\REC\RecordImport::allows($t)));
     check('P58 Un diagnóstico, un documento o un comité no puede nacer aprobado o vigente', ! array_filter(['baseline_assessments', 'documents', 'committees'],
         fn ($t) => ! isset(App\Modules\REC\RecordsService::START_STATES[$t]) || array_intersect(App\Modules\REC\RecordsService::START_STATES[$t], ['approved', 'active', 'published', 'closed'])));
     check('P58 Los campos tienen su explicación', App\Modules\REC\FieldHelp::intro('workers') !== null);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P59...).
+    // ------------------------------------------------ P59: segunda persona en las aprobaciones, API guiada y certificados.
+    check('P59 Aprobar o devolver el diagnóstico exige el permiso de aprobar', in_array('permission:lba.baseline_assessments.approve', $mw('api/v1/lba/assessments/{id}/decision', 'POST'), true));
+    check('P59 La regla de la segunda persona está activa', method_exists(App\Core\Support\Approvers::class, 'secondPerson'));
+    check('P59 La llave de API se explica campo por campo', str_contains((string) file_get_contents(resource_path('registry/field_help.json')), 'api_clients.allowed_ips'));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P60...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

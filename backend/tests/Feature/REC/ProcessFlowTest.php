@@ -88,7 +88,7 @@ it('sigue el ciclo de la acción correctiva hasta cerrar el hallazgo y la inspec
     // Otra persona como responsable → ahora sí se verifica (eficaz) y el origen se cierra (la inspección, ya firmada: RN-INS-07 no se salta la firma).
     DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $action]);
     DB::update("update inspections set status = 'signed', signed_at = now() where id = ?", [$insp]);
-    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'], pf())->assertOk()
+    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$action}", ['status' => 'verified', 'effectiveness' => 'effective'] + SOLE, pf())->assertOk()
         ->assertJsonPath('data.status', 'verified');
     expect(DB::table('findings')->where('id', $finding)->value('status'))->toBe('resolved')
         ->and(DB::table('inspections')->where('id', $insp)->value('status'))->toBe('closed');
@@ -114,7 +114,7 @@ it('una acción no eficaz abre otra con el mismo origen (RN-ACR-05) y anular pid
     $this->postJson('/api/v1/records/ACR/action_evidences', ['corrective_action_id' => $id, 'evidence_type' => 'photo', 'description' => 'Cinta colocada'], $h)->assertCreated();
     $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'pending_verification'], $h)->assertOk();
     DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $id]);
-    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'Se despegó'], $h)->assertOk();
+    $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'Se despegó'] + SOLE, $h)->assertOk();
 
     expect(DB::table('corrective_actions')->where('code', 'like', '%-R')->where('title', 'Repetir: Señalizar escalera')->count())->toBe(1);
     // RN-ACR-05: la nueva queda vinculada a la acción no eficaz.

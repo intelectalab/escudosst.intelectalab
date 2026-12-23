@@ -3,6 +3,7 @@
 // SCR-SUS-06 · Facturación del panel del dueño (docs/03 §11): pagos y comprobantes de todas las cuentas,
 // empresas con deuda y descarga en CSV. Los pagos se registran desde el detalle de cada cuenta.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
@@ -84,7 +85,7 @@ export default function FacturacionPage() {
   async function invoiceAction(invoiceId: string, action: "emit" | "sync" | "void") {
     let body: Record<string, unknown> = {};
     if (action === "void") {
-      const reason = window.prompt("Motivo de anulación del comprobante (ej. Error en RUC o monto):");
+      const reason = await promptDialog("Motivo de anulación del comprobante", { placeholder: "Por ejemplo: error en el RUC o en el monto", confirmLabel: "Anular", minLength: 3 });
       if (!reason || reason.trim().length < 3) return;
       body = { reason: reason.trim() };
     }

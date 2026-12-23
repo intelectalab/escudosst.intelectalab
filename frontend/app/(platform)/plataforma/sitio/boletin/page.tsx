@@ -3,6 +3,7 @@
 // Sitio web › Boletín (SCR-WEB-47): suscriptores por estado y tema, y ediciones (redactar, vista previa, envío de
 // prueba a tu correo, programar o enviar ya). Solo el Dueño envía o programa. Una edición enviada no se edita.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { HelpBody } from "@/components/site/HelpBody";
@@ -63,7 +64,7 @@ export default function BoletinPanelPage() {
   useEffect(load, [load]);
 
   async function act(i: Issue, action: "test" | "cancel" | "delete") {
-    if (action === "delete" && !window.confirm(`¿Eliminar el borrador «${i.subject}»?`)) return;
+    if (action === "delete" && !await confirmDialog(`¿Eliminar el borrador «${i.subject}»?`)) return;
     try {
       const r = await api<{ data?: { email: string } }>(action === "delete" ? `/internal/site/newsletter/issues/${i.id}` : `/internal/site/newsletter/issues/${i.id}/${action}`, { method: action === "delete" ? "DELETE" : "POST" });
       setToast({ text: action === "test" ? `Prueba enviada a ${r?.data?.email}.` : action === "cancel" ? "Envío cancelado: volvió a borrador." : "Borrador eliminado.", tone: "ok" });

@@ -55,7 +55,7 @@ export function CapMatrix() {
       </div>
 
       <Card
-        title={asOf ? `Matriz por cargo al ${asOf.split("-").reverse().join("/")}` : "Matriz por cargo"}
+        title={asOf ? `Cumplimiento por cargo al ${asOf.split("-").reverse().join("/")}` : "Cumplimiento por cargo"}
         action={
           <span className="flex items-center gap-3">
           <label className="flex items-center gap-1 text-xs text-muted">Ver al
@@ -73,6 +73,7 @@ export function CapMatrix() {
             <p className="text-sm text-muted">Aún no hay capacitaciones exigidas por cargo. Configúralas en la pestaña «Matriz por cargo».</p>
           ) : (
             <>
+              <p className="mb-3 text-sm text-muted">De cada cargo, cuántos trabajadores tienen al día la capacitación que se les exige. Qué se exige se define abajo, en la pestaña <a className="font-semibold text-brand hover:underline" href={recordsHref("CAP", "position_training_requirements")}>«Matriz por cargo»</a>; el avance se calcula solo con los certificados y las asistencias.</p>
               <div className="mb-3 flex flex-wrap gap-4 text-xs text-muted">
                 <span className="inline-flex items-center gap-1"><Dot tone="ok" /> 90% o más</span>
                 <span className="inline-flex items-center gap-1"><Dot tone="warn" /> 70% a 89%</span>

@@ -4,6 +4,7 @@
 // Carpetas y etiquetas, texto alternativo obligatorio en imágenes, «Dónde se usa», reemplazar el archivo conservando
 // sus usos y eliminar solo si no se usa (RN-WEB-82).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { bytes, KIND_LABEL, type Media, type MediaKind, MediaThumb, MediaUploadForm, sendMedia } from "@/components/platform/MediaKit";
@@ -262,7 +263,7 @@ function MediaDetail({ m, folders, canDelete, onClose, onChanged }: { m: Media; 
   }
 
   async function remove() {
-    if (!window.confirm(`¿Eliminar «${m.title}» de la biblioteca?`)) return;
+    if (!await confirmDialog(`¿Eliminar «${m.title}» de la biblioteca?`)) return;
     setBusy("delete");
     try {
       await api(`/internal/site/media/${m.id}`, { method: "DELETE" });

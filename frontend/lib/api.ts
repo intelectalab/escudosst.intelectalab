@@ -2,6 +2,7 @@
 // Los tipos de la API deben generarse desde api/openapi.yaml cuando el equipo lo comparta
 // (docs/02-convenciones.md); por ahora están escritos a mano en lib/types.ts.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import { session } from "./session";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -71,6 +72,12 @@ export async function api<T>(path: string, { method = "GET", body, withCompany =
         window.location.assign("/login");
         return new Promise<T>(() => undefined);
       }
+    }
+    // Aprobar lo que uno mismo preparó, por ser la única persona con ese permiso: se pide el motivo y se reintenta
+    // (servidor: Core/Support/Approvers::secondPerson).
+    if (res.status === 409 && data.type === "sole_reason_required" && typeof window !== "undefined") {
+      const reason = await promptDialog(data.title, { detail: data.detail, placeholder: "Por ejemplo: soy la única persona a cargo de SST en la empresa.", minLength: 10, confirmLabel: "Aprobar con este motivo" });
+      if (reason) return api<T>(path, { method, body: { ...(body as object | undefined), sole_reason: reason }, withCompany, headers: extra });
     }
     throw new ApiError(res.status, data.type ?? "error", data.title ?? "Error", data.detail, data.errors, data);
   }

@@ -3,6 +3,7 @@
 // Empresas, sedes y áreas (M-TEN): propuesta del modelo SST con confirmación (RN-TEN-03), empresas de la cuenta (SCR-TEN-01),
 // estructura en Excel y organigrama SST en PDF.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ReportButton } from "./CtrExtras";
@@ -16,8 +17,8 @@ export function TenPanel({ readOnly, isAccountAdmin }: { readOnly: boolean; isAc
   const [m, setM] = useState<Model | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { api<{ data: Model }>("/ten/sst-model", { withCompany: true }).then((r) => setM(r.data)).catch(() => setM(null)); }, []);
-  const confirm = () => {
-    if (!m || !window.confirm(`¿Cambiar el modelo a ${MODEL[m.suggested]}? Queda registrado a tu nombre.`)) return;
+  const confirm = async () => {
+    if (!m || !await confirmDialog(`¿Cambiar el modelo a ${MODEL[m.suggested]}? Queda registrado a tu nombre.`)) return;
     api<{ data: Model }>("/ten/sst-model", { method: "POST", withCompany: true, body: { model: m.suggested, reason: `Trabajadores activos: ${m.workers}` } })
       .then((r) => { setM(r.data); setMsg({ ok: true, text: "Modelo SST actualizado." }); }).catch((e) => setMsg({ ok: false, text: errText(e) }));
   };

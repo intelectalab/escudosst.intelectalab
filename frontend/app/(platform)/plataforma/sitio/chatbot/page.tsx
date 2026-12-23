@@ -4,6 +4,7 @@
 // (saludo, horario, WhatsApp, cuándo pedir datos), conversaciones y preguntas que quedaron sin respuesta.
 // El modo con IA queda apagado mientras no se elija un proveedor.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
@@ -57,7 +58,7 @@ function ChatbotPanel() {
   useEffect(load, [load]);
 
   async function act(i: Intent, action: "publish" | "archive" | "delete") {
-    if (action === "delete" && !window.confirm(`¿Eliminar «${i.name}»?`)) return;
+    if (action === "delete" && !await confirmDialog(`¿Eliminar «${i.name}»?`)) return;
     try {
       await api(`/internal/site/chatbot/intents/${i.id}/${action}`, { method: "POST" });
       setToast({ text: action === "publish" ? "Publicada: el chatbot ya la usa." : action === "archive" ? "Archivada: el chatbot deja de usarla." : "Eliminada.", tone: "ok" });

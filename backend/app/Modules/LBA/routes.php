@@ -19,5 +19,6 @@ Route::middleware(['auth:sanctum', 'company', 'module:LBA'])->prefix('lba')->gro
 // Revisión de los archivos de evidencia del diagnóstico: conforme u observada.
 Route::middleware(['auth:sanctum', 'company', 'module:LBA'])->prefix('lba')->group(function () {
     Route::get('assessments/{id}/evidence', [EvidenceReviewController::class, 'index'])->whereUuid('id')->middleware('permission:lba.baseline_items.read');
-    Route::post('items/{id}/evidence-review', [EvidenceReviewController::class, 'review'])->whereUuid('id')->middleware('permission:lba.baseline_assessments.update');
+    Route::post('items/{id}/evidence-review', [EvidenceReviewController::class, 'review'])->whereUuid('id')->middleware('permission:lba.baseline_assessments.approve');
+    Route::post('assessments/{id}/decision', [EvidenceReviewController::class, 'decide'])->whereUuid('id')->middleware('permission:lba.baseline_assessments.approve');
 });

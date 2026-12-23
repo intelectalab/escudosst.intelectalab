@@ -151,7 +151,7 @@ class RecordsController extends Controller
         $res = $this->resource($request, $module, $table, 'update');
         $input = $request->all();
         $expected = RecordsService::ifMatch($request->header('If-Match')) ?? (is_string($input['row_version'] ?? null) ? $input['row_version'] : null);
-        unset($input['row_version']);
+        unset($input['row_version'], $input['sole_reason']);   // sole_reason lo lee Approvers::secondPerson
 
         return $this->versioned($res, $this->records->update($res, $id, $input, $expected));
     }
@@ -212,6 +212,11 @@ class RecordsController extends Controller
         return response()->json(['data' => array_map(function ($r) use ($hidden, $fields, $show) {
             $out = [];
             foreach ((array) (json_decode((string) $r->changes, true) ?: []) as $k => $v) {
+                if ($k === 'sole_reason') {
+                    $out[] = ['field' => 'Lo aprobó quien lo preparó, por ser la única persona con permiso. Motivo', 'from' => null, 'to' => (string) $v];
+
+                    continue;
+                }
                 if (in_array($k, ['updated_at', 'updated_by', 'created_at', 'created_by', 'company_id', 'id', 'row_version'], true) || ! isset($fields[$k])) {
                     continue;
                 }

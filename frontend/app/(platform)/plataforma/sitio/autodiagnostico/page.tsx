@@ -3,6 +3,7 @@
 // Sitio web › Autodiagnóstico Ley 29783 (SCR-WEB-42): versiones del cuestionario, editor de preguntas del borrador,
 // publicar (la anterior se archiva) y los resultados que llegan. La versión publicada no se edita: se crea otra.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -209,7 +210,7 @@ function Editor({ id, owner, onToast, onChanged }: { id: string; owner: boolean;
   }
 
   async function publish() {
-    if (!window.confirm("¿Publicar esta versión? Reemplaza a la publicada y ya no se podrá editar.")) return;
+    if (!await confirmDialog("¿Publicar esta versión? Reemplaza a la publicada y ya no se podrá editar.")) return;
     if (dirty && !(await save())) return;
     setBusy("publish");
     try {

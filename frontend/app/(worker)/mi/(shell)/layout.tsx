@@ -4,6 +4,7 @@
 // Cabecera con la empresa y tu nombre, botón para volver y «Salir». Sin sesión: ingreso con PIN si este equipo ya se
 // activó, o el ingreso normal.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AppContext, type AppState } from "@/components/AppContext";
@@ -70,7 +71,7 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
 
   async function logout() {
     const pending = await pendingCount().catch(() => 0);
-    if (pending > 0 && !window.confirm(`Tienes ${pending} reporte(s) sin enviar. Se guardan en este equipo y se envían cuando vuelvas a ingresar. ¿Salir igual?`)) return;
+    if (pending > 0 && !await confirmDialog(`Tienes ${pending} reporte(s) sin enviar. Se guardan en este equipo y se envían cuando vuelvas a ingresar. ¿Salir igual?`)) return;
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
     session.clear();
     router.replace(workerDevice.get() ? "/mi/ingresar" : "/login");

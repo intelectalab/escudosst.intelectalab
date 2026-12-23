@@ -8,6 +8,7 @@
 // Si recibe un texto simple de antes, lo convierte a párrafos para poder seguir editándolo.
 
 import "quill/dist/quill.snow.css";
+import { promptDialog, alertDialog } from "@/components/ui/Dialogs";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { htmlToText, isHtml, plainToHtml, sanitizeHtml } from "@/lib/richText";
 
@@ -121,11 +122,11 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
                 undo: () => q.history.undo(),
                 redo: () => q.history.redo(),
                 // Imagen por dirección: no se incrustan archivos dentro del texto (pesarían en la base de datos).
-                image() {
-                  const url = window.prompt("Dirección de la imagen (debe empezar con https://):", "https://");
+                async image() {
+                  const url = await promptDialog("Dirección de la imagen", { detail: "Debe empezar con https://", value: "https://", singleLine: true });
                   if (!url) return;
                   if (!/^https:\/\/\S+$/i.test(url.trim())) {
-                    window.alert("La imagen debe ser una dirección https://");
+                    void alertDialog("La imagen debe ser una dirección https://");
                     return;
                   }
                   const range = q.getSelection(true);

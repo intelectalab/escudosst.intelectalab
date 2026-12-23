@@ -5,6 +5,7 @@
 // publicado → retirado; por aprobar → rechazado. Por aprobar exige el consentimiento adjunto (salvo «ejemplo») y, si lleva el
 // logo de la empresa, también el consentimiento de la empresa (RN-WEB-12).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader } from "@/components/ui/Display";
@@ -185,7 +186,7 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
   }
 
   async function remove() {
-    if (!row || !window.confirm("¿Quitar del sitio? Esta acción no se puede deshacer desde el panel.")) return;
+    if (!row || !await confirmDialog("¿Quitar del sitio? Esta acción no se puede deshacer desde el panel.")) return;
     await api(`/internal/site/${kind}/${row.id}`, { method: "DELETE" });
     onSaved("Eliminado.");
   }

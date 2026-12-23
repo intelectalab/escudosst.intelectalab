@@ -18,17 +18,22 @@ type Ev = {
 };
 const ST: Record<Ev["status"], [string, "amber" | "ok" | "bad"]> = { pending: ["Por revisar", "amber"], accepted: ["Conforme", "ok"], observed: ["Observada", "bad"] };
 
-export function LbaEvidence({ assessmentId, canReview, onChanged }: { assessmentId: string; canReview: boolean; onChanged?: () => void }) {
+export function LbaEvidence({ assessmentId, canReview: open_, onChanged }: { assessmentId: string; canReview: boolean; onChanged?: () => void }) {
   const [rows, setRows] = useState<Ev[] | null>(null);
+  // Revisa quien aprueba el diagnóstico (comité, supervisor, Jefe SST o administrador), y no quien subió el archivo si hay otra persona.
+  const [who, setWho] = useState<{ can: boolean; others: string[] }>({ can: false, others: [] });
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => api<{ data: Ev[] }>(`/lba/assessments/${assessmentId}/evidence`, { withCompany: true }).then((r) => { setRows(r.data); return r.data; }).catch(() => { setRows([]); return [] as Ev[]; }), [assessmentId]);
+  const load = useCallback(() => api<{ data: Ev[]; can_review: boolean; others: string[] }>(`/lba/assessments/${assessmentId}/evidence`, { withCompany: true }).then((r) => { setRows(r.data); setWho({ can: r.can_review, others: r.others }); return r.data; }).catch(() => { setRows([]); return [] as Ev[]; }), [assessmentId]);
   useEffect(() => { void load(); }, [load]);
 
   if (!rows || rows.length === 0) return null;
+  const canReview = open_ && who.can;
+  const names = who.others.join(", ");
+  const mineLeft = rows.some((r) => r.mine && r.status !== "accepted");
   const left = rows.filter((r) => r.status !== "accepted").length;
   const cur = rows.find((r) => r.id === sel) ?? null;
   const pick = (id: string | null) => { setSel(id); setNotes(""); setError(null); };
@@ -54,7 +59,10 @@ export function LbaEvidence({ assessmentId, canReview, onChanged }: { assessment
     <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm ${left ? "bg-amber-soft/60" : "bg-ok-soft"}`}>
       <span className="min-w-0 flex-1">
         <b className="block">{left ? `${left} de ${rows.length} evidencia${rows.length === 1 ? "" : "s"} por dar conforme` : "Todas las evidencias están conformes"}</b>
-        {left > 0 && <span className="text-xs text-muted">El sistema no sabe si un archivo es el correcto. Una persona debe abrirlo y confirmarlo antes de aprobar.</span>}
+        {left > 0 && <span className="text-xs text-muted">
+          Antes de aprobar, una persona abre cada archivo y confirma que es el correcto. Lo hace quien aprueba el diagnóstico: el comité o el supervisor SST, el Jefe SST o el administrador.
+          {" "}{mineLeft && (names ? <b>Los archivos que subiste tú los revisa otra persona: {names}.</b> : <b>Hoy nadie más en tu empresa puede hacerlo: podrás revisar los tuyos escribiendo el motivo.</b>)}
+        </span>}
       </span>
       <Button size="sm" variant={left && canReview ? "primary" : "secondary"} icon="eye" onClick={() => { setOpen(true); pick(rows.find((r) => r.status === "pending")?.id ?? null); }}>
         {left && canReview ? "Revisar evidencias" : "Ver evidencias"}
@@ -65,7 +73,7 @@ export function LbaEvidence({ assessmentId, canReview, onChanged }: { assessment
             <>
               <Button onClick={() => pick(null)} disabled={busy}>Ver lista</Button>
               {canReview && <Button variant="danger-ghost" disabled={busy} onClick={() => decide("observed")}>Observar</Button>}
-              {canReview && <Button variant="primary" icon="check" loading={busy} onClick={() => decide("accepted")}>Conforme</Button>}
+              {canReview && !(cur.mine && names) && <Button variant="primary" icon="check" loading={busy} onClick={() => decide("accepted")}>Conforme</Button>}
             </>
           ) : <Button onClick={() => setOpen(false)}>Cerrar</Button>}>
           {cur ? (
@@ -76,7 +84,7 @@ export function LbaEvidence({ assessmentId, canReview, onChanged }: { assessment
                 <span>Subida por {cur.uploaded_by_name ?? "—"}</span>
                 {cur.reviewed_by_name && <span>· Revisada por {cur.reviewed_by_name}</span>}
               </div>
-              {cur.mine && canReview && <p className="flex gap-2 rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink"><Icon name="alert" size={14} />Tú subiste este archivo. Es mejor que lo revise otra persona; si lo revisas tú, quedará indicado.</p>}
+              {cur.mine && canReview && <p className="flex gap-2 rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink"><Icon name="alert" size={14} />{names ? `Tú subiste este archivo: da la conformidad otra persona (${names}).` : "Tú subiste este archivo y nadie más puede revisarlo. Si le das conformidad, te pediremos el motivo y quedará en el historial."}</p>}
               {cur.evidence_notes && <p className="text-sm"><span className="text-muted">Comentario: </span>{cur.evidence_notes}</p>}
               {cur.review_notes && <p className="text-sm text-bad">Observación: {cur.review_notes}</p>}
               <FileViewer key={cur.file_id} fileId={cur.file_id} name={cur.file_name} mime={cur.file_mime} />

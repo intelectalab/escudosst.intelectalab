@@ -25,16 +25,21 @@ export type CertData = {
   template?: CertTemplate | null;
 };
 
-/** Variables que admite el texto de la plantilla (las mismas de certificate_templates.variable_fields). */
+/** Datos que se pueden insertar en el texto de la plantilla: se llenan solos en cada certificado. */
 export const CERT_VARIABLES: [string, string][] = [
-  ["holder_name", "Nombre del titular"], ["holder_document_masked", "Documento (enmascarado)"], ["course_title", "Curso o tema"], ["hours", "Horas"],
-  ["score", "Nota"], ["grade_label", "Calificación"], ["issued_on", "Fecha de emisión"], ["expires_on", "Vigente hasta"],
-  ["certificate_number", "Código del certificado"], ["verification_url", "Dirección de verificación"],
+  ["nombre", "Nombre de la persona"], ["documento", "Documento (últimos 4 números)"], ["curso", "Curso o tema"], ["horas", "Horas"],
+  ["nota", "Nota"], ["fecha_emision", "Fecha de emisión"], ["vigente_hasta", "Vigente hasta"],
+  ["codigo", "Código del certificado"], ["enlace", "Dirección de verificación"],
 ];
+/** Nombre en español de cada dato → nombre interno. Las plantillas antiguas usan el interno y siguen funcionando. */
+const ALIAS: Record<string, string> = {
+  nombre: "holder_name", documento: "holder_document_masked", curso: "course_title", horas: "hours", nota: "score", fecha_emision: "issued_on",
+  vigente_hasta: "expires_on", codigo: "certificate_number", enlace: "verification_url",
+};
 
 const d = (v: unknown) => (v ? String(v).slice(0, 10).split("-").reverse().join("/") : "—");
 
-export function fillTemplate(body: string, c: CertData): string {
+export function fillTemplate(body: string, c: CertData, mark = false): string {
   const vars: Record<string, string> = {
     holder_name: c.holder_name, holder_document_masked: c.holder_document_masked ?? "—", course_title: c.course_title, hours: c.hours === null ? "—" : String(c.hours),
     score: c.score === null ? "—" : String(c.score), grade_label: c.score === null ? "—" : String(c.score), issued_on: d(c.issued_on),
@@ -43,7 +48,11 @@ export function fillTemplate(body: string, c: CertData): string {
   // En una plantilla HTML los valores (nombre, curso…) se escapan: un nombre con etiquetas se ve como texto, no como marcado.
   const html = isHtml(body);
   const put = (v: string) => (html ? v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : v);
-  return body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => (k in vars ? put(vars[k]) : m));
+  return body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, name: string) => {
+    const k = ALIAS[name] ?? name;
+    if (!(k in vars)) return m;
+    return mark && html ? `<span style="background-color: #fff1a8">${put(vars[k])}</span>` : put(vars[k]);
+  });
 }
 
 /** Imagen de un archivo de la empresa (logo, fondo, firma) pedida con la sesión y mostrada como imagen local. */
@@ -76,7 +85,7 @@ function Signer({ img, name, title }: { img: string | null; name: string; title?
 /** Marca blanca de la consultora (RN-CON-04): logo si la plantilla no trae el suyo y texto del pie. */
 export type CertBrand = { brand_name: string | null; logo: string | null; pdf_footer_text: string | null; show_powered_by: boolean } | null;
 
-export function CertificateView({ c, brand = null }: { c: CertData; brand?: CertBrand }) {
+export function CertificateView({ c, brand = null, mark = false }: { c: CertData; brand?: CertBrand; /** Resalta los datos que se llenan solos (vista previa de la plantilla). */ mark?: boolean }) {
   const t = c.template ?? null;
   const ownLogo = useFileUrl(t?.logo_file_id);
   const logo = ownLogo ?? brand?.logo ?? null;
@@ -89,7 +98,7 @@ export function CertificateView({ c, brand = null }: { c: CertData; brand?: Cert
   const showQr = t ? t.shows_qr : true;
   const showHours = t ? t.shows_hours : true;
   const showScore = t ? t.shows_score : c.score !== null;
-  const body = t?.body_template ? fillTemplate(t.body_template, c) : null;
+  const body = t?.body_template ? fillTemplate(t.body_template, c, mark) : null;
   return (
     <>
       <style>{`@page { size: ${t?.paper_size === "letter" ? "letter" : "A4"} ${portrait ? "portrait" : "landscape"}; margin: 12mm } @media print { .no-print { display: none } }`}</style>
@@ -110,10 +119,10 @@ export function CertificateView({ c, brand = null }: { c: CertData; brand?: Cert
               ) : (
                 <p className="mx-auto mt-6 max-w-3xl whitespace-pre-line text-lg">{body}</p>
               )}
-              {(showHours && c.hours !== null && !/\{\{\s*hours\s*\}\}/.test(t!.body_template)) || (showScore && c.score !== null && !/\{\{\s*(score|grade_label)\s*\}\}/.test(t!.body_template)) ? (
+              {(showHours && c.hours !== null && !/\{\{\s*(hours|horas)\s*\}\}/.test(t!.body_template)) || (showScore && c.score !== null && !/\{\{\s*(score|grade_label|nota)\s*\}\}/.test(t!.body_template)) ? (
                 <p className="mt-3 text-base">
-                  {showHours && c.hours !== null && !/\{\{\s*hours\s*\}\}/.test(t!.body_template) && <>Duración: <b>{c.hours} horas</b>. </>}
-                  {showScore && c.score !== null && !/\{\{\s*(score|grade_label)\s*\}\}/.test(t!.body_template) && <>Nota: <b>{c.score}</b>.</>}
+                  {showHours && c.hours !== null && !/\{\{\s*(hours|horas)\s*\}\}/.test(t!.body_template) && <>Duración: <b>{c.hours} horas</b>. </>}
+                  {showScore && c.score !== null && !/\{\{\s*(score|grade_label|nota)\s*\}\}/.test(t!.body_template) && <>Nota: <b>{c.score}</b>.</>}
                 </p>
               ) : null}
             </>

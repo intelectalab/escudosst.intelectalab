@@ -454,6 +454,10 @@ class PeopleRules extends RecordRules
             && ! in_array('ctr.contractor_documents.approve', Permissions::effective(), true)) {
             throw ApiProblem::forbidden('Tu rol verifica los documentos (observar o rechazar); aprobarlos lo hace la empresa.');
         }
+        if (($values['status'] ?? null) === 'approved' && $current && $current->status !== 'approved') {
+            $by = DB::selectOne('select uploaded_by from contractor_documents where id = ?', [$current->id])?->uploaded_by;
+            Approvers::secondPerson('ctr.contractor_documents.approve', [$by], 'Tú subiste este documento', 'CTR', 'contractor_documents', $current->id);
+        }
         if (in_array($values['status'] ?? null, ['approved', 'observed', 'rejected'], true)) {
             if (in_array($values['status'], ['observed', 'rejected'], true) && ! $this->value($values, $current, 'review_comments')) {
                 $this->fail('review_comments', 'Explica qué se debe corregir.');

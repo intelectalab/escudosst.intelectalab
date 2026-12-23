@@ -2,7 +2,9 @@
 
 namespace App\Modules\LBA;
 
+use App\Core\Auth\Permissions;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\Approvers;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\REC\RecordsService;
@@ -16,6 +18,10 @@ use Illuminate\Support\Facades\DB;
  * que el archivo sea el correcto lo confirma una persona.
  *  GET  /lba/assessments/{id}/evidence        ítems con archivo, quién lo subió y su revisión
  *  POST /lba/items/{id}/evidence-review       {decision: accepted|observed, notes} (observar exige decir qué corregir)
+ *  POST /lba/assessments/{id}/decision        {decision: approve|return, notes} conformidad del comité o supervisor
+ *
+ * Revisa y aprueba quien tiene lba.baseline_assessments.approve (comité, supervisor, Jefe SST o administrador), y no quien subió
+ * el archivo o hizo el diagnóstico (Approvers::secondPerson).
  */
 class EvidenceReviewController extends Controller
 {
@@ -36,7 +42,18 @@ class EvidenceReviewController extends Controller
             [(string) auth()->id(), $id]
         );
 
-        return response()->json(['data' => $rows]);
+        $can = in_array('lba.baseline_assessments.approve', Permissions::effective(), true);
+
+        return response()->json(['data' => $rows, 'can_review' => $can, 'others' => Approvers::names('lba.baseline_assessments.approve')]);
+    }
+
+    public function decide(Request $request, string $id): JsonResponse
+    {
+        $d = $request->validate(['decision' => ['required', 'in:approve,return'], 'notes' => ['nullable', 'string', 'max:2000']]);
+        $row = $this->records->update(Registry::resource('LBA', 'baseline_assessments'), $id, $d['decision'] === 'approve'
+            ? ['status' => 'approved'] : ['status' => 'draft', 'review_notes' => trim((string) ($d['notes'] ?? ''))]);
+
+        return response()->json(['data' => $row]);
     }
 
     public function review(Request $request, string $id): JsonResponse
@@ -54,7 +71,13 @@ class EvidenceReviewController extends Controller
         // Por el motor de registros: valida alcance y que el diagnóstico siga abierto, y queda en la bitácora.
         request()->attributes->set('lba_evidence_review', ['item' => $id, 'decision' => $d['decision'], 'notes' => $notes ?: null]);
         try {
-            $this->records->update($res, $id, ['evidence_file_id' => $item['evidence_file_id']]);
+            DB::transaction(function () use ($res, $id, $item, $d) {
+                $this->records->update($res, $id, ['evidence_file_id' => $item['evidence_file_id']]);
+                if ($d['decision'] === 'accepted') {
+                    $by = DB::selectOne('select uploaded_by from files where id = ?', [$item['evidence_file_id']])?->uploaded_by;
+                    Approvers::secondPerson('lba.baseline_assessments.approve', [$by], 'Tú subiste este archivo', 'LBA', 'baseline_items', $id);
+                }
+            });
         } finally {
             request()->attributes->remove('lba_evidence_review');
         }

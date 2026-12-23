@@ -5,6 +5,7 @@
 // críticas por empresa, «Invitar empresa» con sus invitaciones y «Configurar marca blanca».
 // Cada empresa conserva su propio plan: el panel solo agrega indicadores ya calculados por empresa.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { WhiteLabelPanel } from "@/components/addons/WhiteLabel";
 import { Button } from "@/components/ui/Button";
@@ -57,7 +58,7 @@ export function ConsultancyPanel({ readOnly = false }: { readOnly?: boolean }) {
 
   // SCR-CON-03: el administrador de la consultora deja de gestionar a un cliente (sus datos quedan en la empresa).
   const unlink = async (c: Company) => {
-    if (!window.confirm(`¿Desvincular a ${c.name}? Tus consultores pierden el acceso y la empresa conserva sus datos.`)) return;
+    if (!await confirmDialog(`¿Desvincular a ${c.name}? Tus consultores pierden el acceso y la empresa conserva sus datos.`)) return;
     try {
       await api(`/con/clients/${c.company_id}/unlink`, { method: "POST", withCompany: true });
       setToast(`${c.name} quedó desvinculada de tu consultora.`);

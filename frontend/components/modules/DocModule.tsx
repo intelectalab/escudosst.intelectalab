@@ -5,6 +5,7 @@
 // «Campaña de cargos» (SCR-DOC-05: pedir la lectura de la versión vigente por sede, área y puesto, con avance x/y,
 // recordatorio y pendientes). DocFicha (SCR-DOC-02) también se muestra dentro de la ficha de cada documento.
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -83,7 +84,7 @@ function ApprovalInbox({ readOnly }: { readOnly: boolean }) {
   if (!rows) return <div className="h-32 animate-pulse rounded-xl bg-surface" />;
   return (
     <Card title={`Versiones en revisión · ${rows.length}`}>
-      <p className="mb-3 text-sm text-muted">Cuando alguien envía un documento a revisión, aparece aquí. Quien tiene el rol lo aprueba o lo devuelve; quien lo elaboró no puede aprobar el suyo.</p>
+      <p className="mb-3 text-sm text-muted">Cuando alguien envía un documento a revisión, aparece aquí. Cada categoría dice quién aprueba: el Jefe SST, el comité o la Gerencia. El administrador maneja el sistema, pero no firma por ellos. Quien elaboró la versión no aprueba la suya.</p>
       {rows.length === 0 ? (
         <EmptyState icon="check" text="No hay versiones esperando aprobación." />
       ) : (
@@ -120,7 +121,7 @@ function ApprovalInbox({ readOnly }: { readOnly: boolean }) {
                     <Button size="sm" variant="danger-ghost" onClick={() => setAct({ row: r, kind: "return" })}>Devolver</Button>
                   </>
                 )}
-                {!r.can_approve && r.cannot_reason && <p className="w-full rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink"><b>No puedes aprobar ni devolver esta versión.</b> {r.cannot_reason}</p>}
+                {!r.can_approve && r.cannot_reason && <p className="w-full rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink"><b>No puedes aprobar ni devolver esta versión.</b> {r.cannot_reason} {r.cannot_reason.includes("Configuración") && <Link className="font-semibold underline" href="/m/usr">Ir a Usuarios</Link>}</p>}
               </div>
             </li>
           ))}

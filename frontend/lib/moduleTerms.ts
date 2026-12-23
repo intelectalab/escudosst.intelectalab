@@ -17,7 +17,8 @@ export const MODULE_TERMS: Record<string, [string, string][]> = {
     ["Brecha", "Algo que no se cumple y hay que corregir."],
   ],
   TRB: [
-    ["Legajo", "La carpeta del trabajador: contrato, DNI, certificados y otros documentos."],
+    ["Ficha", "Todo lo del trabajador en una pantalla, separado en pestañas."],
+    ["Legajo", "Una de esas pestañas: la carpeta de sus documentos, como contrato, copia del DNI y constancias."],
     ["Asignación", "En qué sede, área y puesto trabaja, y desde cuándo. Puede tener más de una; la principal es una sola."],
     ["Cese", "El trabajador dejó la empresa. Se registra en su ficha con «Registrar cese». Su historial se conserva."],
     ["Archivar", "Quitar de las listas un registro hecho por error. No es lo mismo que cesar."],
@@ -33,6 +34,15 @@ export const MODULE_TERMS: Record<string, [string, string][]> = {
     ["Firma electrónica", "La persona confirma con su contraseña, su PIN o su trazo. Queda guardado quién, cuándo y desde qué equipo."],
     ["Código de verificación", "Lo crea el sistema al firmar. Sirve para comprobar después que la firma es real."],
     ["Huella", "Un resumen del contenido firmado. Si alguien lo cambia, la huella ya no coincide y el sistema avisa."],
+  ],
+  CAP: [
+    ["Capacitación", "El tema que se enseña, por ejemplo «Trabajo en altura»."],
+    ["Sesión", "Cada fecha en que se dicta esa capacitación, con sus asistentes."],
+    ["Matriz por cargo", "La lista de qué capacitación necesita cada cargo y cada cuánto se repite."],
+    ["Brecha", "Una capacitación que el cargo exige y el trabajador no tiene o se le venció."],
+    ["Certificado", "La constancia de una persona. Sale de una sesión realizada; no se escribe a mano."],
+    ["Plantilla", "El diseño del certificado. Se arma una vez y sirve para todos."],
+    ["Verificación pública", "Una página donde cualquiera, con el código o el QR, comprueba que el certificado es verdadero."],
   ],
   API: [
     ["Cliente de API", "Otro sistema que se conecta con EscudoSST, por ejemplo la planilla. No es una persona ni una empresa cliente."],

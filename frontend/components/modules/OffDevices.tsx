@@ -3,6 +3,7 @@
 // Dispositivos de la app sin conexión (M-OFF SCR-OFF-05): por usuario, con su última sincronización; revocar o pedir el
 // borrado remoto (el equipo borra sus datos al conectarse, RN-OFF-04) y reporte de sincronización en Excel.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { offlineState, packageInfo, preparePackage, type OfflinePackageInfo } from "@/lib/offline";
@@ -40,7 +41,7 @@ export function OffDevices({ readOnly }: { readOnly: boolean }) {
   const kb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
   const revoke = async (d: Device, wipe: boolean) => {
-    const reason = window.prompt(wipe ? "Motivo del borrado remoto (equipo perdido o robado)" : "Motivo para revocar el dispositivo");
+    const reason = await promptDialog(wipe ? "Motivo del borrado remoto (equipo perdido o robado)" : "Motivo para revocar el dispositivo");
     if (!reason) return;
     try {
       await api(`/sync/devices/${d.id}/revoke`, { method: "POST", withCompany: true, body: { reason, wipe } });

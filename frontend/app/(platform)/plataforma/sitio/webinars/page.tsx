@@ -3,6 +3,7 @@
 // Sitio web › Webinars (SCR-WEB-79): charlas en vivo con inscripción. A los inscritos les llega el enlace de la reunión
 // (con .ics) y recordatorios un día y una hora antes. Después se marca la asistencia y, si se avisó, se publica la grabación.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useEffect, useState } from "react";
 import { act, dt, fromLocalInput, Guide, MediaField, toLocalInput, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
@@ -53,7 +54,7 @@ export default function WebinarsPage() {
   const [actError, setActError] = useState<string | null>(null);
 
   async function run(w: Webinar, action: "publish" | "live" | "finish" | "cancel", msg: string) {
-    if (action === "cancel" && !confirm("¿Cancelar el webinar? Ya no se podrá inscribir nadie.")) return;
+    if (action === "cancel" && !await confirmDialog("¿Cancelar el webinar? Ya no se podrá inscribir nadie.")) return;
     setActError(null);
     if (await act(`/internal/site/webinars/${w.id}/${action}`, setActError)) {
       setToast(msg);

@@ -2,6 +2,7 @@
 
 // ISO: evaluar cada cláusula con los datos reales de los módulos. PSE: aplicar el paquete del sector a la empresa.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -148,7 +149,7 @@ export function PseApply({ onDone }: { onDone: () => void }) {
 
   async function uninstall(p: Pack) {
     if (busy) return;
-    if (!window.confirm(`¿Desinstalar «${p.name}»? El contenido que ya usas (plantillas, capacitaciones, permisos) se conserva; solo deja de estar ligado al paquete.`)) return;
+    if (!await confirmDialog(`¿Desinstalar «${p.name}»? El contenido que ya usas (plantillas, capacitaciones, permisos) se conserva; solo deja de estar ligado al paquete.`)) return;
     setBusy(true);
     try {
       await api(`/pse/packs/${p.id}/uninstall`, { method: "POST", withCompany: true });

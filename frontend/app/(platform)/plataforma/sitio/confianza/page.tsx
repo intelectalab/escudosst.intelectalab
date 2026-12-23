@@ -3,6 +3,7 @@
 // Sitio web › Subencargados (SCR-WEB-48): la lista pública de /confianza. Solo el Dueño la cambia y avisa a los
 // administradores de cuenta cuando publica un cambio (RN-WEB-52).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -42,7 +43,7 @@ export default function SubencargadosPage() {
   }
 
   async function remove(s: Sub) {
-    if (!window.confirm(`¿Quitar a ${s.name} de la lista?`)) return;
+    if (!await confirmDialog(`¿Quitar a ${s.name} de la lista?`)) return;
     try {
       await api(`/internal/site/subprocessors/${s.id}`, { method: "DELETE" });
       setToast({ text: "Quitado de la lista.", tone: "ok" });

@@ -145,7 +145,7 @@ it('el consultor observa documentos de contratistas pero no los aprueba; el Jefe
     // La empresa (Jefe SST con .approve) aprueba.
     app('auth')->forgetGuards();
     expect($this->getJson('/api/v1/ctr/review', $h)->assertOk()->json('can_approve'))->toBeTrue();
-    $this->postJson("/api/v1/ctr/review/{$d2}", ['decision' => 'approve'], $h)->assertOk()->assertJsonPath('data.status', 'approved');
+    $this->postJson("/api/v1/ctr/review/{$d2}", ['decision' => 'approve'] + SOLE, $h)->assertOk()->assertJsonPath('data.status', 'approved');
 });
 
 // ── 4. Consola de cuentas de prueba ──

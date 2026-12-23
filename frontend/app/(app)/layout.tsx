@@ -5,6 +5,7 @@
 // En el menú: solo módulos que el rol puede usar; los no contratados con candado;
 // AUL/VTA desactivados por la empresa no aparecen.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CompanyBrand } from "@/components/addons/WhiteLabel";
@@ -125,7 +126,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   async function logout() {
     // Registros guardados sin conexión: se avisa antes de salir (docs/16 §8).
     const pending = await pendingCount().catch(() => 0);
-    if (pending > 0 && !window.confirm(`Tienes ${pending} registro(s) sin sincronizar. Quedarán guardados en este equipo y se enviarán cuando vuelvas a ingresar. ¿Salir igual?`)) return;
+    if (pending > 0 && !await confirmDialog(`Tienes ${pending} registro(s) sin sincronizar. Quedarán guardados en este equipo y se enviarán cuando vuelvas a ingresar. ¿Salir igual?`)) return;
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
     session.clear();
     router.replace("/login");

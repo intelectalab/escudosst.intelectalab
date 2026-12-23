@@ -4,6 +4,9 @@
 // capacitación y los temas del programa anual aprobado con sus puestos objetivo. Nada se aplica solo: se revisa y se aceptan las elegidas.
 
 import { useState } from "react";
+import { useCreateFlow } from "@/lib/createFlows";
+import { Chip } from "@/components/ui/Display";
+import { Modal } from "@/components/ui/Modal";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 
@@ -31,6 +34,8 @@ export function CapMatrixProposals({ onSaved }: { onSaved: () => void }) {
       setBusy(false);
     }
   };
+  const [open, setOpen] = useState(false);
+  useCreateFlow("cap-prop", () => { setOpen(true); void load(); });
   const chosen = (rows ?? []).filter((r) => r.action === "create" && sel[key(r)]);
   const accept = async () => {
     setBusy(true);
@@ -50,45 +55,49 @@ export function CapMatrixProposals({ onSaved }: { onSaved: () => void }) {
   };
   const pending = (rows ?? []).filter((r) => r.action === "create");
 
+  const known = (rows ?? []).filter((r) => r.action === "exists");
+  const close = () => { setOpen(false); setMsg(null); };
+  if (!open) return null;
+  const table = (list: Row[], pick: boolean) => (
+    <div className="overflow-x-auto rounded-xl border border-line" tabIndex={0} role="region" aria-label={pick ? "Propuestas nuevas" : "Ya están en la matriz"}>
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-line bg-bg text-xs text-muted"><tr>
+          {pick && <th className="w-10 px-3 py-2"><input type="checkbox" aria-label="Elegir todas" checked={list.every((r) => sel[key(r)])} onChange={(e) => setSel(Object.fromEntries(list.map((r) => [key(r), e.target.checked])))} /></th>}
+          <th className="px-3 py-2">Cargo</th><th className="px-3 py-2">Capacitación</th><th className="px-3 py-2">Quién lo pide</th><th className="px-3 py-2">Nivel</th></tr></thead>
+        <tbody>
+          {list.map((r) => (
+            <tr key={key(r)} className="border-b border-line align-top last:border-0">
+              {pick && <td className="px-3 py-2"><input type="checkbox" aria-label={`Elegir ${r.position} · ${r.training}`} checked={!!sel[key(r)]} onChange={(e) => setSel({ ...sel, [key(r)]: e.target.checked })} /></td>}
+              <td className="px-3 py-2 font-medium">{r.position}</td><td className="px-3 py-2">{r.training}</td><td className="px-3 py-2 text-xs text-muted">{r.origin}</td>
+              <td className="px-3 py-2">{pick ? (
+                <select className="input !h-9 !w-36 !py-0 text-sm" aria-label="Nivel" value={level[key(r)] ?? r.level} onChange={(e) => setLevel({ ...level, [key(r)]: e.target.value as Row["level"] })}>
+                  <option value="mandatory">Obligatorio</option><option value="suggested">Sugerido</option>
+                </select>) : <Chip tone="na">{r.level === "mandatory" ? "Obligatorio" : "Sugerido"}</Chip>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
-    <details className="rounded-xl border border-line bg-surface" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !rows) void load(); }}>
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Propuesta desde el IPERC y el programa de capacitación</summary>
-      <div className="space-y-3 border-t border-line p-4 text-sm">
-        <p className="text-muted">Capacitaciones que piden los controles del IPERC vigente (para el puesto de la fila o de la matriz) y los temas del programa anual aprobado con sus puestos objetivo. Revisa y acepta las que correspondan: nada se agrega solo.</p>
-        {!rows ? <p className="text-muted">{busy ? "Buscando propuestas…" : ""}</p> : rows.length === 0 ? (
-          <p className="text-muted">No hay propuestas: ningún control del IPERC ni tema del programa aprobado tiene capacitación y puesto.</p>
-        ) : (
+    <Modal title="Traer del IPERC y del programa" subtitle="Lo que tus otros módulos ya piden, listo para agregar a la matriz." icon="sparkle" size="lg" onClose={close}
+      footer={<><Button onClick={close}>Cerrar</Button>{pending.length > 0 && <Button variant="primary" disabled={chosen.length === 0} loading={busy} onClick={() => void accept()}>{chosen.length ? `Agregar ${chosen.length} a la matriz` : "Elige al menos una"}</Button>}</>}>
+      <div className="space-y-4 text-sm">
+        <ul className="list-disc space-y-1 pl-5 text-muted">
+          <li><b className="text-fg">IPERC:</b> cuando el control de un riesgo es una capacitación, se propone para el cargo de esa fila.</li>
+          <li><b className="text-fg">PCA:</b> los temas del programa anual de capacitación aprobado, para los cargos a los que va dirigido.</li>
+          <li>Nada se agrega solo: tú eliges.</li>
+        </ul>
+        {!rows ? <p className="text-muted">{busy ? "Buscando…" : ""}</p> : (
           <>
-            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Propuestas de la matriz">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-line text-muted"><tr>
-                  <th className="py-1.5 pr-2"><input type="checkbox" aria-label="Elegir todas" checked={pending.length > 0 && pending.every((r) => sel[key(r)])}
-                    onChange={(e) => setSel(Object.fromEntries(pending.map((r) => [key(r), e.target.checked])))} /></th>
-                  <th>Cargo</th><th>Tema</th><th>Origen</th><th>Nivel</th><th>Estado</th></tr></thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={key(r)} className="border-b border-line last:border-0 align-top">
-                      <td className="py-1.5 pr-2">{r.action === "create" && <input type="checkbox" aria-label={`Elegir ${r.position} · ${r.training}`} checked={!!sel[key(r)]} onChange={(e) => setSel({ ...sel, [key(r)]: e.target.checked })} />}</td>
-                      <td>{r.position}</td><td>{r.training}</td>
-                      <td><span className="font-semibold">{r.source === "iperc" ? "IPERC" : "PCA"}</span> <span className="text-muted">{r.origin}</span></td>
-                      <td>{r.action === "create" ? (
-                        <select className="input py-0.5 text-xs" aria-label="Nivel" value={level[key(r)] ?? r.level} onChange={(e) => setLevel({ ...level, [key(r)]: e.target.value as Row["level"] })}>
-                          <option value="mandatory">Obligatorio</option><option value="suggested">Sugerido</option>
-                        </select>) : (r.level === "mandatory" ? "Obligatorio" : "Sugerido")}</td>
-                      <td>{r.action === "exists" ? <span className="rounded bg-bg px-1.5 py-0.5 font-semibold text-muted">Ya está en la matriz</span> : <span className="rounded bg-ok-soft px-1.5 py-0.5 font-semibold text-ok">Nueva</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="primary" size="sm" disabled={chosen.length === 0 || busy} loading={busy} onClick={() => void accept()}>Aceptar {chosen.length} propuesta(s)</Button>
-              <Button size="sm" disabled={busy} onClick={() => void load()}>Volver a buscar</Button>
-            </div>
+            {pending.length > 0 ? table(pending, true)
+              : <p className="rounded-xl bg-ok-soft px-4 py-3 text-ok">{known.length ? "No falta agregar nada: todo lo que piden el IPERC y el programa ya está en la matriz." : "No hay propuestas: ningún control del IPERC ni tema del programa aprobado tiene capacitación y cargo."}</p>}
+            {known.length > 0 && <details><summary className="cursor-pointer font-semibold text-muted">Ya están en la matriz ({known.length})</summary><div className="mt-2">{table(known, false)}</div></details>}
           </>
         )}
         {msg && <p role="status" className={`rounded-lg px-3 py-2 ${msg.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
       </div>
-    </details>
+    </Modal>
   );
 }

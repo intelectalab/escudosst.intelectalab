@@ -2,6 +2,7 @@
 
 // Pestañas de Catálogos globales: normas legales (con su catálogo de requisitos), peligros base, paquetes sectoriales y feriados.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, Code, EmptyState } from "@/components/ui/Display";
@@ -695,7 +696,7 @@ export function PacksTab({ packs, onChanged }: { packs: SectorPack[]; onChanged:
   const [editing, setEditing] = useState<{ pack: SectorPack; type: string; item: PackItem | null } | null>(null);
 
   async function removeItem(i: PackItem) {
-    if (!window.confirm(`¿Quitar «${i.name}» del paquete? Las empresas que ya lo instalaron lo conservan.`)) return;
+    if (!await confirmDialog(`¿Quitar «${i.name}» del paquete? Las empresas que ya lo instalaron lo conservan.`)) return;
     try {
       await api(`/internal/catalogs/sector-pack-items/${i.id}`, { method: "DELETE" });
       onChanged(`«${i.name}» se quitó del paquete.`);
@@ -706,7 +707,7 @@ export function PacksTab({ packs, onChanged }: { packs: SectorPack[]; onChanged:
 
   // M-PSE §7.3: versión nueva; las empresas que lo instalaron ven «actualización disponible» y su Jefe SST recibe el aviso (app y correo).
   async function publishVersion(p: SectorPack) {
-    if (!window.confirm(`¿Publicar la versión ${p.version_number + 1} de «${p.name}»? Se avisará a las empresas que lo tienen instalado.`)) return;
+    if (!await confirmDialog(`¿Publicar la versión ${p.version_number + 1} de «${p.name}»? Se avisará a las empresas que lo tienen instalado.`)) return;
     try {
       const r = await api<{ data: { version: number; companies: number } }>(`/internal/catalogs/sector-packs/${p.id}/publish-version`, { method: "POST" });
       onChanged(`${p.name}: versión ${r.data.version} publicada${r.data.companies ? `; ${r.data.companies} empresa(s) con actualización disponible` : ""}.`);

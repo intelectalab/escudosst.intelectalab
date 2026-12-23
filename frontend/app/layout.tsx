@@ -4,6 +4,7 @@ import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { DocumentPreviewHost } from "@/components/DocumentPreview";
 import { MedicalKeyHost } from "@/components/modules/MedicalGate";
+import { DialogHost } from "@/components/ui/Dialogs";
 import { I18nProvider } from "@/components/I18nProvider";
 
 const body = Atkinson_Hyperlegible({
@@ -56,6 +57,7 @@ export default function RootLayout({
           {children}
           <DocumentPreviewHost />
           <MedicalKeyHost />
+          <DialogHost />
         </I18nProvider>
       </body>
     </html>

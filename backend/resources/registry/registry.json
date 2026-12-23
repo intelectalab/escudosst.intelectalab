@@ -14551,7 +14551,7 @@
     },
     {
      "name": "name",
-     "label": "Nombre",
+     "label": "Nombre de la plantilla",
      "type": "text",
      "required": true,
      "list": true
@@ -14601,7 +14601,7 @@
     },
     {
      "name": "body_template",
-     "label": "Plantilla del cuerpo",
+     "label": "Texto del certificado",
      "type": "text",
      "required": true
     },
@@ -14618,37 +14618,37 @@
     },
     {
      "name": "background_file_id",
-     "label": "Archivo de fondo",
+     "label": "Imagen de fondo",
      "type": "file"
     },
     {
      "name": "signatory_name",
-     "label": "Nombre del firmante",
+     "label": "Quién firma",
      "type": "text"
     },
     {
      "name": "signatory_title",
-     "label": "Cargo del firmante",
+     "label": "Cargo de quien firma",
      "type": "text"
     },
     {
      "name": "signature_file_id",
-     "label": "Archivo de firma",
+     "label": "Imagen de la firma",
      "type": "file"
     },
     {
      "name": "second_signatory_name",
-     "label": "Nombre del segundo firmante",
+     "label": "Segunda persona que firma",
      "type": "text"
     },
     {
      "name": "second_signatory_title",
-     "label": "Cargo del segundo firmante",
+     "label": "Cargo de la segunda persona",
      "type": "text"
     },
     {
      "name": "second_signature_file_id",
-     "label": "Firma del segundo firmante",
+     "label": "Imagen de la segunda firma",
      "type": "file"
     },
     {
@@ -14659,25 +14659,25 @@
     },
     {
      "name": "shows_qr",
-     "label": "Muestra código QR",
+     "label": "Mostrar el código QR",
      "type": "bool",
      "default": true
     },
     {
      "name": "shows_hours",
-     "label": "Muestra horas",
+     "label": "Mostrar las horas",
      "type": "bool",
      "default": true
     },
     {
      "name": "shows_score",
-     "label": "Muestra puntaje",
+     "label": "Mostrar la nota",
      "type": "bool",
      "default": false
     },
     {
      "name": "is_default",
-     "label": "Predeterminado",
+     "label": "Usar esta si no se elige otra",
      "type": "bool",
      "default": false
     },
@@ -26030,7 +26030,7 @@
    "fields": [
     {
      "name": "name",
-     "label": "Nombre",
+     "label": "Nombre del otro sistema",
      "type": "text",
      "required": true,
      "list": true
@@ -26044,25 +26044,25 @@
     },
     {
      "name": "scopes",
-     "label": "Permisos",
+     "label": "Qué puede ver o enviar",
      "type": "tags",
      "item": "text",
      "list": true
     },
     {
      "name": "allowed_ips",
-     "label": "IP permitidas (IP o rango /24; vacío = cualquiera)",
+     "label": "Direcciones IP permitidas",
      "type": "tags",
      "item": "text"
     },
     {
      "name": "rate_limit_per_minute",
-     "label": "Límite por minuto",
+     "label": "Consultas por minuto",
      "type": "int"
     },
     {
      "name": "expires_at",
-     "label": "Vence el",
+     "label": "Fecha en que deja de funcionar",
      "type": "datetime"
     },
     {
@@ -26140,14 +26140,14 @@
     },
     {
      "name": "target_url",
-     "label": "URL de destino",
+     "label": "Dirección del otro sistema",
      "type": "text",
      "required": true,
      "list": true
     },
     {
      "name": "event_codes",
-     "label": "Códigos de evento",
+     "label": "De qué avisar",
      "type": "tags",
      "item": "text",
      "list": true

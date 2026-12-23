@@ -2,6 +2,7 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\Approvers;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\ACR\AutoAction;
@@ -125,6 +126,9 @@ class DiagnosticRules extends RecordRules
             }
         }
         if ($to === 'approved') {
+            // Separación de funciones: el comité o el supervisor da la conformidad, no quien hizo el diagnóstico.
+            $who = DB::selectOne('select created_by, evaluator_user_id from baseline_assessments where id = ?', [$current->id]);
+            Approvers::secondPerson('lba.baseline_assessments.approve', [$who->created_by, $who->evaluator_user_id], 'Tú hiciste este diagnóstico', 'LBA', 'baseline_assessments', $current->id);
             $extra['approved_by'] = ['?', [(string) auth()->id()]];
             $extra['approved_at'] = ['now()', []];
         }
@@ -254,6 +258,10 @@ class DiagnosticRules extends RecordRules
             if (! Str::isUuid((string) $rid) || ! DB::selectOne("select 1 as ok from \"{$type}\" where id = ? and company_id = ? and deleted_at is null", [$rid, app(CompanyContext::class)->companyId])) {
                 $this->fail('evidence_record_id', 'Ese registro no existe en tu empresa.');
             }
+        }
+        // Un «cumple» se demuestra: con un archivo o con un registro del sistema. Una nota sola no basta ante una inspección.
+        if (($values['result'] ?? null) === 'compliant' && ! ($values['evidence_file_id'] ?? null) && ! $rid) {
+            $this->fail('evidence_file_id', 'Para marcar «Cumple» adjunta el archivo que lo demuestra o elige un registro del sistema. Si todavía no lo tienes, marca «Parcial».');
         }
         if (! isset($values['next_evaluation_on'])) {
             $months = (int) LegalParams::number('legal_evaluation_months', 12);

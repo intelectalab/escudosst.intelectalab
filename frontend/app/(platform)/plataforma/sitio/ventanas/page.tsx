@@ -3,6 +3,7 @@
 // Sitio web › Ventanas emergentes (SCR-WEB-72): una oferta útil (calculadora, autodiagnóstico, demo…) que aparece
 // al intentar salir, al bajar un % de la página o tras unos segundos. Nunca en el Libro de Reclamaciones, políticas ni formularios.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useState } from "react";
 import { act, day, Guide, MediaField, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
@@ -52,7 +53,7 @@ export default function VentanasPage() {
     }
   }
   async function remove(p: Popup) {
-    if (!confirm(`¿Eliminar «${p.name}»?`)) return;
+    if (!await confirmDialog(`¿Eliminar «${p.name}»?`)) return;
     await api(`/internal/site/popups/${p.id}`, { method: "DELETE" });
     setToast("Ventana eliminada.");
     load();

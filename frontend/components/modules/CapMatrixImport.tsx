@@ -4,10 +4,12 @@
 // qué cambia y qué tiene errores) y guardado de las filas válidas. Un cambio guarda la versión anterior de la fila (RN-CAP-06).
 
 import { useState } from "react";
-import { API_URL } from "@/lib/api";
-import { session } from "@/lib/session";
+import { ApiError } from "@/lib/api";
+import { useCreateFlow } from "@/lib/createFlows";
 import { downloadFile } from "@/lib/records";
+import { FileDrop, postFile } from "@/components/records/ImportDialog";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 
 type Row = { row: number; position: string; training: string; level: string | null; renewal_months: number | null; due_within_days: number | null; action: "create" | "update" | "same" | "error"; errors: string[] };
 type Result = { applied: boolean; saved: number; rows: Row[]; counts: Record<string, number> };
@@ -16,6 +18,8 @@ const ACTION: Record<Row["action"], [string, string]> = {
 };
 
 export function CapMatrixImport({ onSaved }: { onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  useCreateFlow("cap-xls", () => setOpen(true));
   const [file, setFile] = useState<File | null>(null);
   const [res, setRes] = useState<Result | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -26,35 +30,36 @@ export function CapMatrixImport({ onSaved }: { onSaved: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      const body = new FormData();
-      body.append("file", file);
-      if (apply) body.append("apply", "1");
-      const headers: Record<string, string> = { Accept: "application/json" };
-      const t = session.getToken();
-      const c = session.getCompanyId();
-      if (t) headers.Authorization = `Bearer ${t}`;
-      if (c) headers["X-Company-Id"] = c;
-      const r = await fetch(`${API_URL}/api/v1/cap/matrix/import`, { method: "POST", headers, body });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) { setMsg({ ok: false, text: data.detail ?? data.title ?? "No se pudo leer el archivo." }); return; }
-      setRes(data.data);
-      if (apply) { setMsg({ ok: true, text: `Se guardaron ${data.data.saved} fila(s) de la matriz.` }); onSaved(); }
+      const data = await postFile<Result>("/cap/matrix/import", file, apply ? { apply: "1" } : {});
+      setRes(data);
+      if (apply) { setMsg({ ok: true, text: `Se guardaron ${data.saved} fila(s). Las ves en la pestaña «Matriz por cargo».` }); onSaved(); }
+    } catch (e) {
+      setMsg({ ok: false, text: (e as ApiError).detail ?? (e as ApiError).title ?? "No se pudo leer el archivo." });
     } finally {
       setBusy(false);
     }
   };
   const ready = res && !res.applied ? res.rows.filter((r) => r.action === "create" || r.action === "update").length : 0;
 
+  const close = () => { setOpen(false); setFile(null); setRes(null); setMsg(null); };
+  if (!open) return null;
   return (
-    <details className="rounded-xl border border-line bg-surface">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Cargar la matriz desde Excel</summary>
-      <div className="space-y-3 border-t border-line p-4 text-sm">
-        <p className="text-muted">Columnas: Cargo, Tema, Nivel (obligatorio o sugerido), Renovación (meses) y Plazo desde el ingreso (días). El cargo y el tema van con su código o su nombre como están en EscudoSST.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" icon="download" onClick={() => downloadFile("/cap/matrix/template.xlsx", "matriz-capacitacion.xlsx")}>Plantilla con la matriz actual</Button>
-          <input type="file" accept=".xlsx,.csv" aria-label="Archivo de la matriz (Excel o CSV)" className="text-sm" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRes(null); setMsg(null); }} />
-          <Button size="sm" disabled={!file || busy} loading={busy && !res} onClick={() => void send(false)}>Revisar</Button>
+    <Modal title="Cargar la matriz desde Excel" subtitle="Qué capacitación necesita cada cargo, varios a la vez." icon="download" size="lg" onClose={close}
+      footer={<>
+        <Button onClick={close}>{res?.applied ? "Listo" : "Cerrar"}</Button>
+        {!res && <Button variant="primary" disabled={!file} loading={busy} onClick={() => void send(false)}>Revisar archivo</Button>}
+        {res && !res.applied && <Button variant="primary" disabled={!ready} loading={busy} onClick={() => void send(true)}>{ready ? `Guardar ${ready} fila(s)` : "No hay nada que guardar"}</Button>}
+      </>}>
+      <div className="space-y-4 text-sm">
+        <div className="space-y-2">
+          <p><b>1. Descarga la plantilla.</b> <span className="text-muted">Ya trae lo que tienes registrado. Columnas: cargo, tema, nivel (obligatorio o sugerido), renovación en meses y plazo en días desde el ingreso.</span></p>
+          <Button size="sm" icon="download" onClick={() => downloadFile("/cap/matrix/template.xlsx", "matriz-capacitacion.xlsx")}>Descargar plantilla</Button>
         </div>
+        <div className="space-y-2">
+          <p><b>2. Llénala y súbela.</b> <span className="text-muted">El cargo y el tema se escriben como están en EscudoSST (nombre o código).</span></p>
+          <FileDrop file={file} onFile={(f) => { setFile(f); setRes(null); setMsg(null); }} note="Excel (.xlsx) o CSV" />
+        </div>
+        {!res && <p className="text-muted"><b className="text-fg">3. Revisa antes de guardar.</b> Verás fila por fila qué es nuevo, qué cambia y qué tiene error. Todavía no se guarda nada.</p>}
         {res && (
           <>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Revisión de la matriz">
@@ -72,11 +77,10 @@ export function CapMatrixImport({ onSaved }: { onSaved: () => void }) {
                 </tbody>
               </table>
             </div>
-            {!res.applied && <Button variant="primary" size="sm" disabled={!ready || busy} loading={busy} onClick={() => void send(true)}>Guardar {ready} fila(s) válida(s)</Button>}
           </>
         )}
         {msg && <p role="status" className={`rounded-lg px-3 py-2 ${msg.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
       </div>
-    </details>
+    </Modal>
   );
 }

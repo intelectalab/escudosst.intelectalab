@@ -4,6 +4,7 @@
 // reunión (asignar, confirmar con enlace, mover, cancelar, resultado), anfitriones con su horario y bloqueos, y ajustes.
 // Solo el Dueño asigna y cambia ajustes; Soporte ve y confirma solo las reuniones donde es el anfitrión.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -166,7 +167,7 @@ export default function AgendaPage() {
       setToast({ text: "Elige un horario futuro.", tone: "bad" });
       return;
     }
-    if (!window.confirm(`¿Mover la demo de ${m.company_name} al ${long(start)}? Le avisamos al visitante por correo.`)) return;
+    if (!await confirmDialog(`¿Mover la demo de ${m.company_name} al ${long(start)}? Le avisamos al visitante por correo.`)) return;
     try {
       await api(`/internal/site/demos/meetings/${m.id}/move`, { method: "POST", body: { starts_at: start } });
       done("Demo movida. Le avisamos al visitante.");
@@ -961,7 +962,7 @@ function CalendarBox({
 
   async function disconnect(provider: "google" | "microsoft") {
     const label = provider === "google" ? "Google Calendar" : "Microsoft 365 / Teams";
-    if (!window.confirm(`¿Desconectar ${label} de este anfitrión? Las demos ya creadas siguen en su calendario.`)) return;
+    if (!await confirmDialog(`¿Desconectar ${label} de este anfitrión? Las demos ya creadas siguen en su calendario.`)) return;
     try {
       await api(`/internal/site/demos/hosts/${h.id}/${provider}`, { method: "DELETE" });
       onDone(`${label} desconectado.`);

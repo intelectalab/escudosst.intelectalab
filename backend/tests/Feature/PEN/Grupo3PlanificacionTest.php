@@ -8,6 +8,7 @@ use App\Core\Auth\Permissions;
 use App\Modules\NOT\SstAlerts;
 use App\Modules\REC\Rules\ImprovementRules;
 use App\Modules\REC\Rules\ProgramRules;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -67,7 +68,11 @@ it('la matriz legal guarda el último resultado de cada requisito', function () 
     $norm = collect($this->getJson('/api/v1/records/MRL/legal_requirements/options/legal_norm_id?q=29783', $this->h)->json('data'))->first()['id'];
     $req = $this->postJson('/api/v1/records/MRL/legal_requirements', ['legal_norm_id' => $norm, 'article' => 'Art. 60', 'requirement' => 'Entregar EPP', 'responsible_user_id' => $this->me], $this->h)
         ->assertCreated()->json('data.id');
-    $this->postJson('/api/v1/records/MRL/requirement_evaluations', ['legal_requirement_id' => $req, 'result' => 'compliant', 'evaluated_on' => now()->toDateString()], $this->h)->assertCreated();
+    // «Cumple» se demuestra con un archivo o un registro del sistema.
+    $eval = ['legal_requirement_id' => $req, 'result' => 'compliant', 'evidence_notes' => 'Se cumple', 'evaluated_on' => now()->toDateString()];
+    $this->postJson('/api/v1/records/MRL/requirement_evaluations', $eval, $this->h)->assertStatus(422)->assertJsonValidationErrors('evidence_file_id');
+    $file = $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('cargo.jpg'), 'module' => 'MRL'], $this->h)->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/records/MRL/requirement_evaluations', $eval + ['evidence_file_id' => $file], $this->h)->assertCreated();
     $this->getJson("/api/v1/records/MRL/legal_requirements/{$req}", $this->h)->assertJsonPath('data.last_result', 'compliant');
     $this->getJson('/api/v1/mrl/catalog?status=repealed', $this->h)->assertOk();
 });

@@ -175,7 +175,7 @@ it('ACR: la acción reabierta vence en los días del parámetro o, sin valor, en
         $this->postJson('/api/v1/records/ACR/action_evidences', ['corrective_action_id' => $id, 'evidence_type' => 'photo', 'description' => 'Hecho'], $this->h)->assertCreated();
         $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'pending_verification'], $this->h)->assertOk();
         DB::update('update corrective_actions set responsible_user_id = ? where id = ?', ['01900000-0000-7000-8000-000000000301', $id]);
-        $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'No funcionó'], $this->h)->assertOk();
+        $this->patchJson("/api/v1/records/ACR/corrective_actions/{$id}", ['status' => 'verified', 'effectiveness' => 'not_effective', 'verification_notes' => 'No funcionó'] + SOLE, $this->h)->assertOk();
 
         return DB::selectOne('select due_on from corrective_actions where title = ? and deleted_at is null', ['Repetir: Reabrir '.$dueIn])->due_on;
     };

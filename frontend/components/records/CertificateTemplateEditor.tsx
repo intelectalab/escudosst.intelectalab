@@ -1,9 +1,9 @@
 "use client";
 
-// Editor de plantillas de certificado (M-CAP SCR-CAP-11): botones para insertar las variables en el texto y vista previa con datos de
-// ejemplo, dibujada con el mismo componente que el certificado impreso (lo que se ve aquí es lo que sale al imprimir).
+// Vista previa de la plantilla de certificado (M-CAP SCR-CAP-11) con datos de ejemplo, resaltados para distinguir lo que se llena
+// solo de lo que se escribe. Los botones para insertar datos están en el editor del texto. Se dibuja con el mismo componente que el certificado impreso (lo que se ve aquí es lo que sale al imprimir).
 
-import { CERT_VARIABLES, CertificateView, type CertData } from "./CertificateView";
+import { CertificateView, type CertData } from "./CertificateView";
 
 type Values = Record<string, unknown>;
 
@@ -15,7 +15,7 @@ const SAMPLE: Omit<CertData, "template"> = {
 
 const str = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
 
-export function CertificateTemplateEditor({ values, disabled, onInsert }: { values: Values; disabled: boolean; onInsert: (field: string, text: string) => void }) {
+export function CertificateTemplateEditor({ values }: { values: Values }) {
   const tpl = {
     orientation: String(values.orientation || "landscape"), paper_size: String(values.paper_size || "A4"), body_template: String(values.body_template ?? ""),
     logo_file_id: str(values.logo_file_id), background_file_id: str(values.background_file_id),
@@ -26,22 +26,12 @@ export function CertificateTemplateEditor({ values, disabled, onInsert }: { valu
   };
   return (
     <div className="space-y-3 sm:col-span-2">
-      {!disabled && (
-        <div className="rounded-xl border border-line p-3 text-sm">
-          <p className="mb-2 text-xs font-semibold text-muted">Insertar una variable en el texto del certificado</p>
-          <div className="flex flex-wrap gap-1.5">
-            {CERT_VARIABLES.map(([k, label]) => (
-              <button key={k} type="button" className="rounded-lg border border-line px-2 py-1 text-xs hover:bg-bg" title={`{{${k}}}`}
-                onClick={() => onInsert("body_template", `{{${k}}}`)}>{label}</button>
-            ))}
-          </div>
-        </div>
-      )}
       <div className="rounded-xl border border-line bg-bg p-3">
-        <p className="mb-2 text-xs font-semibold text-muted">Vista previa con datos de ejemplo (así se imprime el certificado)</p>
+        <p className="text-sm font-semibold">Así se verá el certificado</p>
+        <p className="mb-2 text-xs text-muted">Lo <mark className="rounded bg-[#fff1a8] px-1 text-gray-900">resaltado</mark> es un ejemplo: en cada certificado sale el dato real de la persona y del curso. El resto es el texto que escribiste arriba. El color no se imprime.</p>
         <div className="overflow-x-auto">
-          <div className="origin-top-left scale-[0.6] sm:scale-75" style={{ width: tpl.orientation === "portrait" ? "42rem" : "56rem" }}>
-            <CertificateView c={{ ...SAMPLE, template: tpl }} />
+          <div style={{ zoom: 0.72, width: tpl.orientation === "portrait" ? "42rem" : "56rem" }}>
+            <CertificateView c={{ ...SAMPLE, template: tpl }} mark />
           </div>
         </div>
       </div>

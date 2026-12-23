@@ -3,6 +3,7 @@
 // Editor de un caso de éxito (SCR-WEB-44). «nuevo» crea uno. Aprobar exige la autorización escrita del cliente o la
 // marca «Ejemplo»; retirar la autorización lo oculta al momento (RN-WEB-41). La autorización solo se descarga aquí.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -150,7 +151,7 @@ export default function EditStoryPage() {
   }
 
   async function act(action: "approve" | "publish" | "hide" | "withdraw_consent") {
-    if (action === "withdraw_consent" && !window.confirm("¿El cliente retiró su autorización? El caso se ocultará del sitio al momento y tendrás que volver a aprobarlo.")) return;
+    if (action === "withdraw_consent" && !await confirmDialog("¿El cliente retiró su autorización? El caso se ocultará del sitio al momento y tendrás que volver a aprobarlo.")) return;
     if (dirty && !(await save())) return;
     setBusy(action);
     try {
@@ -220,7 +221,7 @@ export default function EditStoryPage() {
   }
 
   async function remove() {
-    if (!window.confirm("¿Eliminar este caso? Dejará de verse en el sitio y saldrá de la lista.")) return;
+    if (!await confirmDialog("¿Eliminar este caso? Dejará de verse en el sitio y saldrá de la lista.")) return;
     await api(`/internal/site/success-stories/${id}`, { method: "DELETE" });
     router.push("/plataforma/sitio/casos");
   }

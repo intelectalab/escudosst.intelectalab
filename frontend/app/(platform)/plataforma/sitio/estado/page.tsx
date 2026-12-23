@@ -4,6 +4,7 @@
 // agregar actualizaciones hasta resolver). Soporte registra; solo el Dueño publica y cambia componentes.
 // Publicar o actualizar un incidente publicado avisa por correo a quienes pidieron avisos.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -51,7 +52,7 @@ export default function EstadoPanelPage() {
   useEffect(load, [load]);
 
   async function remove(i: Incident) {
-    if (!window.confirm(`¿Eliminar el borrador «${i.title}»?`)) return;
+    if (!await confirmDialog(`¿Eliminar el borrador «${i.title}»?`)) return;
     try {
       await api(`/internal/site/status-incidents/${i.id}`, { method: "DELETE" });
       setToast({ text: "Borrador eliminado.", tone: "ok" });

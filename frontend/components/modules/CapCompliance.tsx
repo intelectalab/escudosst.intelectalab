@@ -79,18 +79,18 @@ export function CapCompliance() {
 
   return (
     <Card title="Cumplimiento por trabajador">
-      <p className="mb-3 text-sm text-muted">Temas que exige el cargo de cada trabajador y su estado. Elige un tema para convocar a una sesión o matricular en el aula a quienes les falta.</p>
+      <p className="mb-3 text-sm text-muted">Aquí no se llena nada: se calcula solo. El cargo del trabajador viene de su ficha; lo que ese cargo exige, de la «Matriz por cargo»; y si lo tiene al día, de sus certificados y asistencias. Elige un tema para convocar a quienes les falta.</p>
       <div className="mb-3 grid gap-3 sm:grid-cols-3">
-        <RefSelect module="CAP" table="training_sessions" field="site_id" label="Sede" value={f.site_id} onChange={(id) => setF({ ...f, site_id: id })} />
-        <RefSelect module="TRB" table="workers" field="current_area_id" label="Área" value={f.area_id} onChange={(id) => setF({ ...f, area_id: id })} />
-        <RefSelect module="CAP" table="position_training_requirements" field="position_id" label="Cargo" value={f.position_id} onChange={(id) => setF({ ...f, position_id: id })} />
+        <div><span className="mb-1 block text-xs font-semibold text-muted">Sede</span><RefSelect placeholder="Todas" module="CAP" table="training_sessions" field="site_id" label="Sede" value={f.site_id} onChange={(id) => setF({ ...f, site_id: id })} /></div>
+        <div><span className="mb-1 block text-xs font-semibold text-muted">Área</span><RefSelect placeholder="Todas" module="TRB" table="workers" field="current_area_id" label="Área" value={f.area_id} onChange={(id) => setF({ ...f, area_id: id })} /></div>
+        <div><span className="mb-1 block text-xs font-semibold text-muted">Cargo</span><RefSelect placeholder="Todos" module="CAP" table="position_training_requirements" field="position_id" label="Cargo" value={f.position_id} onChange={(id) => setF({ ...f, position_id: id })} /></div>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <select className="input max-w-xs" aria-label="Tema" value={training} onChange={(e) => { setTraining(e.target.value); setPicked(new Set()); setSession(""); }}>
           <option value="">Todos los temas</option>
           {trainings.map(([id, t]) => <option key={id} value={id}>{t.title}</option>)}
         </select>
-        <label className="inline-flex items-center gap-2"><input type="checkbox" checked={only === "gaps"} onChange={(e) => setOnly(e.target.checked ? "gaps" : "all")} /> Solo brechas</label>
+        <label className="inline-flex items-center gap-2"><input type="checkbox" checked={only === "gaps"} onChange={(e) => setOnly(e.target.checked ? "gaps" : "all")} /> Solo lo que falta o vence</label>
         {data && (
           <span className="flex flex-wrap gap-2">
             {(Object.keys(STATE) as Item["state"][]).map((k) => (

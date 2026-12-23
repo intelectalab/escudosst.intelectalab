@@ -3,6 +3,7 @@
 // SCR-SUS-03 · Detalle de la cuenta y sus suscripciones (docs/modulos/M-SUS.md §6):
 // empresas con plan, complementos, módulos resultantes y administradores; línea de tiempo de cambios.
 
+import { promptDialog } from "@/components/ui/Dialogs";
 import { AUDIT_ACTIONS } from "@/lib/audit";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -168,7 +169,7 @@ function ModuleOverrides({ company: c }: { company: CompanyDetail }) {
     } catch (e) { fail(e); }
   };
   const remove = async (code: string) => {
-    const reason = window.prompt("¿Por qué se quita la excepción?");
+    const reason = await promptDialog("¿Por qué se quita la excepción?");
     if (!reason) return;
     setMsg(null);
     try {

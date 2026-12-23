@@ -8,6 +8,7 @@
 use App\Core\Auth\Permissions;
 use App\Modules\NOT\Notify;
 use App\Modules\REC\Rules\PeopleRules;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -138,6 +139,7 @@ it('RN-MRL-06: el % de cumplimiento legal del tablero solo cuenta los requisitos
     $req = $this->postJson('/api/v1/records/MRL/legal_requirements', ['legal_norm_id' => $norm, 'article' => 'Art. KPI', 'requirement' => 'Requisito para el KPI',
         'applies' => true, 'status' => 'active', 'responsible_user_id' => $owner], $this->h)->assertCreated()->json('data.id');
     expect($kpi())->toBe([$num, $den]);   // sin evaluar no entra en el cálculo
-    $this->postJson('/api/v1/records/MRL/requirement_evaluations', ['legal_requirement_id' => $req, 'result' => 'compliant', 'evidence_notes' => 'Cumple'], $this->h)->assertCreated();
+    $this->postJson('/api/v1/records/MRL/requirement_evaluations', ['legal_requirement_id' => $req, 'result' => 'compliant', 'evidence_notes' => 'Cumple',
+        'evidence_file_id' => $this->post('/api/v1/files', ['file' => UploadedFile::fake()->image('cargo.jpg'), 'module' => 'MRL'], $this->h)->assertCreated()->json('data.id')], $this->h)->assertCreated();
     expect($kpi())->toBe([$num + 1, $den + 1]);
 });

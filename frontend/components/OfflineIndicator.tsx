@@ -5,6 +5,7 @@
 // con la cola local y la resolución de conflictos. Registra el service worker (app instalable) y, si la empresa
 // tiene el complemento OFF, el dispositivo y la cola offline. Sin OFF solo avisa que no hay conexión.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import {
@@ -277,7 +278,7 @@ export function OfflineIndicator() {
                           <button className="rounded-md border border-line px-2 py-0.5 hover:bg-bg" disabled={busy === o.idempotency_key}
                             onClick={() => act(o.idempotency_key, () => retryOp(o.idempotency_key))}>Reintentar</button>
                           <button className="rounded-md border border-line px-2 py-0.5 text-bad hover:bg-bg" disabled={busy === o.idempotency_key}
-                            onClick={() => window.confirm("¿Descartar este registro del dispositivo? No se podrá recuperar.") && act(o.idempotency_key, () => discardOp(o.idempotency_key))}>
+                            onClick={async () => await confirmDialog("¿Descartar este registro del dispositivo? No se podrá recuperar.") && act(o.idempotency_key, () => discardOp(o.idempotency_key))}>
                             Descartar
                           </button>
                         </span>

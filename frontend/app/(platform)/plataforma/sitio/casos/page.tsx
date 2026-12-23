@@ -4,6 +4,7 @@
 // firma la autorización en línea (queda la constancia). También se puede cargar uno a mano (con la autorización en
 // archivo) o un «Ejemplo». Se publica solo con autorización o la marca «Ejemplo» (RN-WEB-41).
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -49,7 +50,7 @@ export default function CasosPanelPage() {
   useEffect(load, [load]);
 
   async function inviteAction(id: string, action: "resend" | "cancel") {
-    if (action === "cancel" && !window.confirm("¿Cancelar la invitación? El enlace dejará de servir.")) return;
+    if (action === "cancel" && !await confirmDialog("¿Cancelar la invitación? El enlace dejará de servir.")) return;
     setBusy(id + action);
     try {
       await api(`/internal/site/success-stories/invites/${id}${action === "resend" ? "/resend" : ""}`, { method: action === "resend" ? "POST" : "DELETE" });

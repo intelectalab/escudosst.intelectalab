@@ -4,6 +4,7 @@
 // envío y aprobación (SCR-IPC-05), historial de versiones (SCR-IPC-06) y mapa de calor (SCR-IPC-07).
 // El catálogo de peligros y los criterios usan las pantallas comunes de registros.
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { ImportDialog, recordsSource } from "@/components/records/ImportDialog";
 import { CreateMenu } from "@/components/ui/CreateMenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -482,7 +483,7 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
             const rows = draftV.id === ws.version_id ? ws.rows : (await ipc.workspace(id, draftV.id)).data.rows;
             const withResidual = rows.filter((r) => r.residual_level || r.residual_probability !== null).length;
             if (withResidual === 0) return true;
-            return window.confirm(
+            return await confirmDialog(
               withResidual === 1
                 ? "Al cambiar los criterios se borra el riesgo residual de esta fila y habrá que volver a evaluarlo. ¿Continuar?"
                 : `Al cambiar los criterios se borra el riesgo residual de las ${withResidual} filas del borrador que lo tienen y habrá que volver a evaluarlo. ¿Continuar?`,

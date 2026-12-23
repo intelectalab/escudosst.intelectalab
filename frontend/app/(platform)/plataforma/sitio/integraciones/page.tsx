@@ -3,6 +3,7 @@
 // Sitio web › Integraciones (SCR-WEB-74): lo que muestra la página pública /integraciones. El estado debe ser veraz:
 // «Disponible» solo si ya funciona en EscudoSST; si se está probando, «Beta»; si aún no existe, «Planificada».
 
+import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useState } from "react";
 import { act, Guide, MediaField, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
@@ -47,7 +48,7 @@ export default function IntegracionesPage() {
     }
   }
   async function remove(i: Integration) {
-    if (!confirm(`¿Eliminar «${i.name}»?`)) return;
+    if (!await confirmDialog(`¿Eliminar «${i.name}»?`)) return;
     await api(`/internal/site/integrations/${i.id}`, { method: "DELETE" });
     setToast("Integración eliminada.");
     load();

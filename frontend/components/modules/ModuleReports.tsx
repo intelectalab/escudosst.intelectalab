@@ -22,10 +22,20 @@ const EXCEL: Record<string, [string, string, string]> = {
   FIR: ["/reports/signature_requests.xlsx", "firmas-pendientes.xlsx", "Firmas pendientes (Excel)"],
   IPC: ["/reports/iperc_significant.xlsx", "iperc-riesgos-significativos.xlsx", "Riesgos significativos y estado de controles (Excel)"],
   MOC: ["/reports/change_requests.xlsx", "registro-de-cambios.xlsx", "Registro de cambios con su evaluación (Excel)"],
+  API: ["/api-clients/usage.xlsx", "uso-api.xlsx", "Uso de la API (Excel)"],
   PET: ["/reports/procedures.xlsx", "lista-maestra-pets.xlsx", "Lista maestra de PETS (Excel)"],
 };
 
 export const hasModuleReports = (code: string) => code in EXCEL || ["ACC", "PTR", "ACT", "INV", "MRL"].includes(code) || code === "FOT" || code === "EMO";
+
+/** Módulos con una sola descarga: en la cabecera va el botón directo, sin ventana. */
+export function singleReport(code: string): { path: string; file: string; title: string } | null {
+  const year = new Date().getFullYear();
+  if (code === "PTR") return { path: "/ptr/stats.xlsx", file: `permisos-${year}.xlsx`, title: "Estadísticas y suspensiones" };
+  if (code === "ACT") return { path: "/act/report.xlsx", file: `reportes-${year}.xlsx`, title: "Reporte por sede, área, tipo y tiempo de atención" };
+  const x = EXCEL[code];
+  return x && code !== "ACR" ? { path: x[0], file: x[1], title: x[2].replace(" (Excel)", "") } : null;
+}
 
 export function ModuleReports({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
@@ -51,8 +61,6 @@ export function ModuleReports({ code }: { code: string }) {
           </div>
         )}
         {code === "ACC" && <AccReport />}
-        {code === "PTR" && <ReportButton path="/ptr/stats.xlsx" file={`permisos-${new Date().getFullYear()}.xlsx`} label="Estadísticas y suspensiones en Excel" />}
-        {code === "ACT" && <ReportButton path="/act/report.xlsx" file={`reportes-${new Date().getFullYear()}.xlsx`} label="Reporte por sede, área, tipo y tiempo de atención" />}
         {code === "ACR" && <ActionsReport />}
         {code === "INV" && <CausesPareto />}
         {code === "MRL" && <LegalPeriodReport />}
