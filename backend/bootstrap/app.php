@@ -15,6 +15,7 @@ use App\Core\Http\Middleware\ResolveCompany;
 use App\Core\Http\Middleware\ScanUploads;
 use App\Core\Http\Middleware\SessionCookie;
 use App\Core\Http\Middleware\SetTenantContext;
+use App\Core\Http\Middleware\ThrottlePerRoute;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -44,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'form.shield' => PublicFormShield::class,
             'captcha' => RequireCaptcha::class,
             'no.store' => NoStore::class,
+            'throttle' => ThrottlePerRoute::class,   // un contador por ruta, no uno para todas
         ]);
 
         // La API no redirige a una pantalla de inicio de sesión (no existe): responde 401 en problem+json aunque el

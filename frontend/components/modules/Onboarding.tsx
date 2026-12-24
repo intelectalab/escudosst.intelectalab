@@ -89,7 +89,8 @@ export function Onboarding() {
   useEffect(() => {
     if (visible && !started) storage()?.setItem(key, "started");
   }, [visible, started, key]);
-  if (!visible || !s) return null;
+  // Con un asistente abierto no se quita aunque ese paso complete la lista: se perdía su pantalla de resultado.
+  if (!s || (!visible && !wizard)) return null;
 
   const done = s.steps.filter((x) => x.done).length;
   const pct = Math.round((done / s.steps.length) * 100);

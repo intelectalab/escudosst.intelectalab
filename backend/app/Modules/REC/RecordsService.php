@@ -821,6 +821,10 @@ final class RecordsService
                 if (in_array($f['type'], ['text', 'longtext'], true) && empty($f['encrypted']) && empty($f['nosearch']) && ! in_array($f['name'], $reserved, true)) {
                     $or[] = "t.\"{$f['name']}\" ilike ?";
                     $bind[] = '%'.addcslashes($q, '%_\\').'%';
+                } elseif ($f['type'] === 'ref' && ($f['ref'] ?? null) === 'workers' && ! in_array($f['name'], $reserved, true)) {
+                    // El trabajador se busca por su nombre, que es lo que muestra la lista (fotochecks, aptitudes, entregas…).
+                    $or[] = "t.\"{$f['name']}\" in (select w.id from workers w where w.full_name ilike ?)";
+                    $bind[] = '%'.addcslashes($q, '%_\\').'%';
                 }
             }
             if ($or !== []) {

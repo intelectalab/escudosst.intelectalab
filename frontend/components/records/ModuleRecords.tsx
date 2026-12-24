@@ -232,12 +232,15 @@ export function ResourcePanel({
     return () => clearTimeout(t);
   }, [q]);
 
+  // Solo vale la última petición: una respuesta anterior que llega tarde no pisa el resultado de la búsqueda actual.
+  const lastLoad = useRef(0);
   const load = useCallback(() => {
+    const n = ++lastLoad.current;
     setError(null);
     records
       .list(code, res.table, { q: query, page, filters })
-      .then(setData)
-      .catch((e: ApiError) => setError(e.detail ?? e.title));
+      .then((r) => { if (n === lastLoad.current) setData(r); })
+      .catch((e: ApiError) => { if (n === lastLoad.current) setError(e.detail ?? e.title); });
   }, [code, res.table, query, page, filters]);
 
   useEffect(load, [load]);

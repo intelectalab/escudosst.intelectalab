@@ -80,7 +80,7 @@ export function LbaSummary({ onChanged }: { onChanged?: () => void }) {
   // abierto, no se vuelve a montar (perdía los pasos y las respuestas).
   const wizardEl = canEdit && wizard ? <LbaWizard onClose={() => setWizard(false)} onDone={() => { setReload((n) => n + 1); onChanged?.(); }} /> : null;
   if (list === null) return <div className="h-40 animate-pulse rounded-xl bg-surface" />;
-  if (list.length === 0) return wizardEl;
+  if (list.length === 0) return <>{null}{wizardEl}</>;   // misma forma que abajo: resultado y asistente
   const open = gaps.filter((g) => g.status === "open" || g.status === "in_progress").length;
   const closed = gaps.filter((g) => g.status === "closed" || g.status === "accepted_risk").length;
   const href = (filters: Record<string, string>) => `/m/lba?t=baseline_assessments&open=${sel}${Object.entries(filters).map(([k, v]) => `&f[${k}]=${v}`).join("")}`;

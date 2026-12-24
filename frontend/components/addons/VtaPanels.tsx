@@ -57,7 +57,20 @@ export function SellOffer({ row, onChanged }: { row: RecordRow; onChanged: () =>
   );
 }
 
-export function PayOrder({ id, label, onChanged }: { id: string; label?: string; onChanged: () => void }) {
+/** Pago y reembolso en la ficha del pedido. El aviso del pago se guarda aquí: al quedar pagado cambia el panel y se perdía al instante. */
+export function OrderFlow({ row, onChanged }: { row: RecordRow; onChanged: () => void }) {
+  const [paid, setPaid] = useState<string | null>(null);
+  const status = String(row.status);
+  return (
+    <>
+      {paid && <p role="status" className="mb-2 rounded-lg bg-ok-soft px-3 py-2 text-sm text-ok">{paid}</p>}
+      {status === "pending_payment" && !paid && <PayOrder id={row.id} label={`Pedido ${String(row.order_number ?? "")}`} onPaid={setPaid} onChanged={onChanged} />}
+      {["paid", "fulfilled", "partially_refunded", "refunded"].includes(status) && <RefundOrder row={row} onChanged={onChanged} />}
+    </>
+  );
+}
+
+export function PayOrder({ id, label, onPaid, onChanged }: { id: string; label?: string; onPaid?: (text: string) => void; onChanged: () => void }) {
   const providers = useProviders();
   const [f, setF] = useState({ method: "yape", reference: "", paid_on: limaToday(), evidence_file_id: "" });
   const [fileName, setFileName] = useState("");
@@ -68,7 +81,9 @@ export function PayOrder({ id, label, onChanged }: { id: string; label?: string;
     api<{ data: { delivered: { type: string; code?: string; seats?: number; learner?: string }[] } }>(`/vta/orders/${id}/pay`, { method: "POST", withCompany: true, body: f })
       .then((r) => {
         const d = r.data.delivered.map((x) => (x.type === "license" ? `licencia ${x.code} con ${x.seats} cupos` : `${x.learner} matriculado`)).join("; ");
-        setMsg({ text: `Pago registrado: ${d}.`, ok: true });
+        const text = `Pago registrado: ${d}.`;
+        if (onPaid) onPaid(text);
+        else setMsg({ text, ok: true });
         onChanged();
       })
       .catch((e) => setMsg({ text: errText(e), ok: false })));
