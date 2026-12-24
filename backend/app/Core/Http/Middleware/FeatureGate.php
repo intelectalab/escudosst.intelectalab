@@ -27,10 +27,13 @@ class FeatureGate
      */
     public const READ_ONLY_WHEN_DISABLED = ['VTA'];
 
-    public function handle(Request $request, Closure $next, string $module): Response
+    public function handle(Request $request, Closure $next, string $module, string $own = ''): Response
     {
         // M-AUI RN-AUI-08 / docs/05 §4.5: la membresía puede estar limitada a algunos módulos (allowed_modules).
-        Scope::assertModule($module);
+        // «own» marca lo que el auditor externo hace en su propio espacio (sus pedidos y sus notas): no depende de esa lista.
+        if ($own !== 'own' || app(CompanyContext::class)->roleCode !== 'external_auditor') {
+            Scope::assertModule($module);
+        }
 
         // docs/03 §7: el modo sale del caché por empresa (FeatureFlags); la base solo se consulta para el mensaje de rechazo.
         $mode = FeatureFlags::mode(app(CompanyContext::class)->companyId, $module);

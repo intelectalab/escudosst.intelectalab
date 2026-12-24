@@ -112,3 +112,15 @@ it('sus notas no las lee nadie de la empresa, ni siquiera consultando la base', 
     $h = ahHeaders(PROFESIONAL_EMAIL);
     $this->deleteJson("/api/v1/aui/notes/{$note}", [], $h)->assertOk()->assertJsonCount(0, 'data');
 });
+
+it('con acceso a pocos módulos conserva su inicio, sus pedidos y sus notas, y no ve el resto', function () {
+    ahAs(fn () => DB::update("update memberships set allowed_modules = '{DOC,INS}' where company_id = ? and user_id = (select id from app_auth_lookup_user(?))", [HUAYLAS_ID, PROFESIONAL_EMAIL]));
+    $h = ahHeaders(PROFESIONAL_EMAIL);
+    $this->getJson('/api/v1/dsh/home', $h)->assertForbidden();
+    $r = $this->getJson('/api/v1/dsh/home/mine', $h)->assertOk()->json('data.role');
+    expect($r['code'])->toBe('external_auditor')->and(array_diff(array_column($r['progress'], 'module'), ['DOC', 'INS']))->toBe([]);
+    $this->postJson('/api/v1/aui/requests', ['text' => 'Registro de extintores'], $h)->assertCreated();
+    $this->postJson('/api/v1/aui/notes', ['body' => 'Volver el lunes'], $h)->assertOk();
+    // El módulo Auditorías sigue cerrado para esa persona.
+    $this->getJson('/api/v1/aui/calendar', $h)->assertForbidden();
+});

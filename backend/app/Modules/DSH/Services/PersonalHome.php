@@ -8,16 +8,18 @@ use App\Core\Tenancy\CompanyContext;
 use App\Modules\AUL\AulController;
 use App\Modules\AUL\TrainerAccess;
 use App\Modules\CTR\ContractorStatus;
+use App\Modules\REC\AuditorWorkspace;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Inicio de quienes no ven el tablero de la empresa (GET /dsh/home/mine): contratista, capacitador y participante externo.
+ * Inicio de quienes no ven el tablero de la empresa (GET /dsh/home/mine): contratista, capacitador, participante externo y
+ * el auditor externo al que solo se le dieron algunos módulos.
  * Cada uno recibe solo lo suyo: su empresa contratista, sus cursos asignados o sus matrículas.
  */
 final class PersonalHome
 {
-    public const ROLES = ['contractor_admin', 'trainer', 'external_learner'];
+    public const ROLES = ['contractor_admin', 'trainer', 'external_learner', 'external_auditor'];
 
     private const LIVE_PEOPLE = 60;
 
@@ -34,6 +36,7 @@ final class PersonalHome
             'contractor_admin' => $this->contractor(),
             'trainer' => ['grading' => $this->grading(), 'classes' => $this->classes(), 'lagging' => $this->lagging()],
             'external_learner' => ['courses' => $this->courses(), 'certificates' => $this->certificates()],
+            'external_auditor' => AuditorWorkspace::home($this->userId),
             default => null,
         };
 

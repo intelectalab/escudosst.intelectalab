@@ -214,7 +214,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:PLA'])->prefix('pla')->con
 
 // Auditorías (M-AUI SCR-AUI-01/02, RN-AUI-02/07): calendario y preparación, checklist desde la plantilla y acceso del auditor externo.
 // Espacio del auditor externo: lo que pide a la empresa y sus notas privadas.
-Route::middleware(['auth:sanctum', 'company', 'module:AUI'])->prefix('aui')->controller(\App\Modules\REC\AuditorWorkspaceController::class)->group(function () {
+Route::middleware(['auth:sanctum', 'company', 'module:AUI,own'])->prefix('aui')->controller(\App\Modules\REC\AuditorWorkspaceController::class)->group(function () {
     Route::get('requests', 'requests');
     Route::post('requests', 'ask')->middleware('throttle:20,1');
     Route::post('requests/{id}/answer', 'answer')->whereUuid('id');

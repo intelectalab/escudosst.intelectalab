@@ -1,6 +1,6 @@
 "use client";
 
-// Inicio de quienes no ven el tablero de la empresa: contratista, capacitador y participante externo (/dsh/home/mine).
+// Inicio de quienes no ven el tablero de la empresa: contratista, capacitador, participante externo y auditor con pocos módulos (/dsh/home/mine).
 
 import Link from "next/link";
 import { useState } from "react";

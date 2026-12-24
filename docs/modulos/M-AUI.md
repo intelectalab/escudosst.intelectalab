@@ -63,6 +63,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-AUI-02 | Preparar auditoría | Evidencias | Lista de requisitos con enlaces a registros del sistema (sale del autodiagnóstico [SUN](M-SUN.md)) |
 | SCR-AUI-03 | Ejecutar auditoría | Checklist | Ítems por cláusula; resultado; evidencia |
 | SCR-AUI-04 | Hallazgos | Seguimiento | Por tipo con acción y estado |
+| SCR-AUI-06 | Inicio del auditor externo | Seguir su revisión | Hasta cuándo tiene acceso, avance por tipo de registro, pedidos y notas. Lo conserva aunque solo se le den algunos módulos |
 | SCR-AUI-05 | Documentos que pidió el auditor | Responder pedidos | Pedido, quién y cuándo; respuesta con texto, archivo o ambos. Se responde una sola vez y el auditor recibe un aviso |
 
 ## 7. Flujos principales

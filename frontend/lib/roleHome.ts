@@ -35,7 +35,7 @@ export const byUrgency = (list: Client[]): Client[] => {
 };
 
 /** Roles que no ven el tablero de la empresa: su inicio llega de /dsh/home/mine y solo trae lo suyo. */
-export const OWN_HOME = ["contractor_admin", "trainer", "external_learner"];
+export const OWN_HOME = ["contractor_admin", "trainer", "external_learner", "external_auditor"];
 
 export type RoleHomeData = { today: string } & (
   | { code: "area_lead"; people: { total: number; checked: number; counts: Partial<Record<Person["state"], number>>; items: Person[] } | null; talk: { id: string | null; topic: string | null; done: boolean; can_create: boolean } | null; week: { module: string; table: string; id: string; title: string; due: string }[] }
