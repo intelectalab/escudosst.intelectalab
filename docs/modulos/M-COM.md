@@ -69,6 +69,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-COM-05 | Votar (app del trabajador) | Emitir voto secreto | Lista de candidatos con foto; voto en blanco; confirmación; comprobante sin indicar el voto |
 | SCR-COM-06 | Escrutinio | Resultados | Conteo por candidato, blancos, nulos, participación; desempate según regla configurada; generar acta |
 | SCR-COM-07 | Sesiones | Calendario y actas | Lista de sesiones; crear sesión; tomar asistencia; agenda; redactar acta; firma de asistentes |
+| SCR-COM-09 | Avisos y temas de la próxima sesión | Preparar la reunión desde el inicio | Avisar que no se asistirá, proponer un tema o retirarlo; presidencia y secretaría lo ven antes de la sesión |
 | SCR-COM-08 | Acuerdos | Seguimiento | Tabla de acuerdos con responsable, fecha y estado; vínculo a acción correctiva |
 
 ## 7. Flujos principales

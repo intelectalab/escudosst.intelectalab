@@ -17,7 +17,7 @@ describe("inicio del panel", () => {
       payments: list({ id: "2", name: "AgroExport", at: "2026-12-24T10:00:00Z" }),
       idle: list({ account_id: "a", name: "Imprenta Lux", plan: "Profesional", trial: false, phone: null, days: 20 }) };
     expect(platformTasks(d, false, now).map((t) => t.title)).toEqual(["AgroExport envió su constancia de pago", "Clínica Santa Rosa quiere el plan Corporativo", "Imprenta Lux no entra hace 20 días"]);
-    expect(platformHeadline("Marcela", d, false, now)).toEqual({ title: "Marcela, dos empresas esperan tu respuesta", text: "Una empresa dejó de entrar y podría irse." });
+    expect(platformHeadline("Marcela", d, false, now)).toEqual({ title: "Marcela, dos solicitudes esperan tu respuesta", text: "Una empresa dejó de entrar y podría irse." });
   });
   it("a Soporte le dice quién espera más", () => {
     const d: PlatformHome = { ...empty, tickets: list({ id: "1", topic: "question", subject: "Excel", person: "Patricia", name: "Andes", at: "2026-12-24T10:00:00Z" }, { id: "2", topic: "problem", subject: "Logo", person: "Renzo", name: "Prevencia", at: "2026-12-24T11:20:00Z" }) };

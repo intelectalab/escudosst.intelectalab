@@ -63,6 +63,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-DSH-03 | Editor de tablero | Personalizar | Arrastrar widgets, elegir KPI disponibles según plan, filtros fijos |
 | SCR-DSH-04 | Tablero consolidado | Multiempresa (consultora o grupo) | Tabla de empresas × KPI con semáforos; orden por riesgo |
 | SCR-DSH-05 | Resumen móvil | Vista compacta para gerencia | 4 indicadores clave en tarjetas grandes y alertas críticas |
+| SCR-DSH-06 | Inicio por rol | Decir a cada persona qué le toca hoy | Titular con su situación, lo que depende de ella y sus accesos. Cada rol tiene su bloque: Comité (próxima reunión y acuerdos), Gerencia (decisiones, cómo estamos, resumen en PDF), Jefe SST (áreas que necesitan apoyo), consultora (clientes por urgencia), auditor externo (avance, pedidos y notas), contratista, capacitador, participante externo y trabajador. Los indicadores quedan en «Ver todos los indicadores» |
 
 ## 7. Flujos principales
 

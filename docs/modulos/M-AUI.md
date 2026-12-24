@@ -48,6 +48,9 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 |---|---|---|---|
 | `audits` | principal | Auditoría | company_id, audit_type (interna, externa legal, certificación, cliente), standard (Ley 29783, ISO 45001), scope, sites, planned_on, executed_from, executed_to, lead_auditor_name, auditor_registry_number, auditor_user_id, status, report_file_id |
 | `audit_checklist_items` | principal | Ítem auditado | audit_id, clause_or_requirement, question, result (conforme, no conforme, observación, NA), evidence_seen, linked_records (jsonb) |
+| `audit_document_requests` | principal | Documento que pide el auditor externo | requested_by, body, status (pending, answered), reply, file_id, answered_by, answered_at |
+| `audit_record_views` | principal | Registros que ya abrió el auditor externo | user_id, table_name, record_id |
+| `auditor_notes` | principal | Notas del auditor; solo las lee quien las escribe | user_id, body |
 | `audit_findings` | principal | Hallazgo | audit_id, checklist_item_id, finding_type (NC mayor, NC menor, observación, oportunidad de mejora), description, requirement, corrective_action_id, status |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
@@ -60,6 +63,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-AUI-02 | Preparar auditoría | Evidencias | Lista de requisitos con enlaces a registros del sistema (sale del autodiagnóstico [SUN](M-SUN.md)) |
 | SCR-AUI-03 | Ejecutar auditoría | Checklist | Ítems por cláusula; resultado; evidencia |
 | SCR-AUI-04 | Hallazgos | Seguimiento | Por tipo con acción y estado |
+| SCR-AUI-05 | Documentos que pidió el auditor | Responder pedidos | Pedido, quién y cuándo; respuesta con texto, archivo o ambos. Se responde una sola vez y el auditor recibe un aviso |
 
 ## 7. Flujos principales
 

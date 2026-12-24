@@ -149,7 +149,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
 
       <div className="grid gap-9 md:grid-cols-2 xl:grid-cols-1">
         {role && <RoleSide d={role} site={site} />}
-        {usable("SUN") && !empty && !OWN_HOME.includes(company.role.code) && (
+        {usable("SUN") && !empty && role?.code !== "external_auditor" && !OWN_HOME.includes(company.role.code) && (
           <section aria-labelledby="sunafil" className="rounded-md border border-line bg-surface p-6">
             <h2 id="sunafil" className="font-display text-xl font-semibold">Si SUNAFIL viniera hoy</h2>
             <p className="mt-1.5 text-muted">

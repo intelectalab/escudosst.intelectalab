@@ -7,7 +7,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Tenancy\CompanyContext;
 use Illuminate\Support\Facades\DB;
 
-function phAs(callable $fn): mixed
+function phInHuaylas(callable $fn): mixed
 {
     DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
     try {
@@ -30,7 +30,7 @@ function phUser(): string
 /** Da a la persona de prueba el rol en Huaylas (con su contratista o su ficha de trabajador, si toca) y devuelve sus cabeceras. */
 function phMember(string $role, ?string $contractor = null, ?string $worker = null): array
 {
-    phAs(function () use ($role, $contractor, $worker) {
+    phInHuaylas(function () use ($role, $contractor, $worker) {
         $boss = DB::selectOne('select id from app_auth_lookup_user(?)', [CORPORATIVO_EMAIL])->id;
         $rid = DB::selectOne('select id from roles where account_id is null and code = ?', [$role])->id;
         $m = DB::selectOne("insert into memberships (company_id, user_id, role_id, status, accepted_at, invited_by, worker_id) values (?, ?, ?, 'active', now(), ?, ?) returning id", [HUAYLAS_ID, phUser(), $rid, $boss, $worker])->id;
@@ -47,12 +47,12 @@ function phMember(string $role, ?string $contractor = null, ?string $worker = nu
 
 function phContractor(string $ruc, string $name): string
 {
-    return phAs(fn () => DB::selectOne("insert into contractors (company_id, ruc, legal_name, status) values (?, ?, ?, 'active') returning id", [HUAYLAS_ID, $ruc, $name])->id);
+    return phInHuaylas(fn () => DB::selectOne("insert into contractors (company_id, ruc, legal_name, status) values (?, ?, ?, 'active') returning id", [HUAYLAS_ID, $ruc, $name])->id);
 }
 
 function phCrew(string $contractor, string $name, ?string $type): string
 {
-    return phAs(function () use ($contractor, $name, $type) {
+    return phInHuaylas(function () use ($contractor, $name, $type) {
         $id = DB::selectOne("insert into contractor_workers (company_id, contractor_id, document_type, document_number, document_number_hash, document_last4, first_name, paternal_last_name, access_enabled, status)
                               values (?, ?, 'DNI', 'x', decode(md5(random()::text), 'hex'), '0000', ?, 'Obra', true, 'active') returning id", [HUAYLAS_ID, $contractor, $name])->id;
         if ($type) {
@@ -67,7 +67,7 @@ function phCrew(string $contractor, string $name, ?string $type): string
 
 function phType(bool $sctr = false): string
 {
-    return phAs(function () use ($sctr) {
+    return phInHuaylas(function () use ($sctr) {
         $t = DB::selectOne("insert into credential_types (company_id, code, name) values (?, ?, 'Contratista') returning id", [HUAYLAS_ID, 'PH-'.random_int(1000, 999999)])->id;
         if ($sctr) {
             DB::insert("insert into credential_requirements (company_id, credential_type_id, requirement_type, description, is_blocking) values (?, ?, 'sctr', 'Seguro SCTR', true)", [HUAYLAS_ID, $t]);
@@ -104,7 +104,7 @@ it('el contratista ve quién de los suyos puede entrar mañana y qué le falta a
     phCrew($mine, 'Ivan', $strict);
     phCrew($mine, 'Jaime', null);
     $foreign = phCrew($other, 'Ajeno', $free);
-    phAs(function () use ($mine) {
+    phInHuaylas(function () use ($mine) {
         DB::insert("insert into contractor_accreditations (company_id, contractor_id, service_description, status, starts_on, expires_on) values (?, ?, 'Montaje', 'accredited', ?, ?)", [HUAYLAS_ID, $mine, phDay(-10), phDay(40)]);
         DB::insert("insert into contractor_requirements (company_id, applies_to, requirement_code, name, is_mandatory, is_active) values (?, 'company', ?, 'Plan de seguridad', true, true)", [HUAYLAS_ID, 'PH-'.random_int(1000, 99999)]);
         DB::insert("insert into sctr_policies (company_id, contractor_id, coverage_kind, insurer_type, insurer_name, policy_number, starts_on, ends_on, status) values (?, ?, 'health', 'eps', 'Aseguradora', 'PH-1', ?, ?, 'active')", [HUAYLAS_ID, $mine, phDay(-100), phDay(7)]);
@@ -135,7 +135,7 @@ it('el contratista ve quién de los suyos puede entrar mañana y qué le falta a
     expect(array_column($codes, 'id'))->toContain($ok)->not->toContain($foreign)->toHaveCount(2)
         ->and($codes[0]['url'])->toContain('/verificar/fotocheck/');
     $token = basename(collect($codes)->firstWhere('id', $ok)['url']);
-    expect(phAs(fn () => DB::selectOne("select contractor_worker_id as id from credentials where token_hash = decode(?, 'hex')", [hash('sha256', $token)])->id))->toBe($ok);
+    expect(phInHuaylas(fn () => DB::selectOne("select contractor_worker_id as id from credentials where token_hash = decode(?, 'hex')", [hash('sha256', $token)])->id))->toBe($ok);
 });
 
 it('sin acreditación nadie del contratista puede entrar, y se dice por qué', function () {
@@ -146,7 +146,7 @@ it('sin acreditación nadie del contratista puede entrar, y se dice por qué', f
 });
 
 it('el capacitador ve lo que falta calificar, sus clases y quién se quedó atrás, solo de sus cursos', function () {
-    [$mine, $foreign] = phAs(function () {
+    [$mine, $foreign] = phInHuaylas(function () {
         $out = [];
         foreach (['Primeros auxilios', 'Curso ajeno'] as $t) {
             $c = DB::selectOne("insert into courses (company_id, code, title, status, published_at) values (?, ?, ?, 'published', now()) returning id", [HUAYLAS_ID, 'PH-'.random_int(1000, 999999), $t])->id;
@@ -173,7 +173,7 @@ it('el capacitador ve lo que falta calificar, sus clases y quién se quedó atr�
 });
 
 it('el participante externo sigue en la lección exacta donde se quedó', function () {
-    phAs(function () {
+    phInHuaylas(function () {
         $c = DB::selectOne("insert into courses (company_id, code, title, status, sequential, published_at) values (?, ?, 'Primeros auxilios', 'published', true, now()) returning id", [HUAYLAS_ID, 'PH-'.random_int(1000, 999999)])->id;
         $ids = [];
         foreach ([['Presentación', 'text', null], ['Quemaduras', 'text', 14], ['Examen final', 'exam', null]] as $i => [$t, $type, $min]) {
@@ -202,7 +202,7 @@ it('los roles con tablero no reciben un bloque personal ni los códigos del cont
 });
 
 it('el trabajador lee si puede trabajar hoy, qué pasó con su reporte y la charla de su área', function () {
-    [$w, $cred] = phAs(function () {
+    [$w, $cred] = phInHuaylas(function () {
         $w = DB::selectOne("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status) values (?, 'x', decode(md5(random()::text), 'hex'), 'Andrés', 'Medina', 'active') returning id", [HUAYLAS_ID])->id;
         $t = DB::selectOne("insert into credential_types (company_id, code, name) values (?, ?, 'Libre') returning id", [HUAYLAS_ID, 'PHW-'.random_int(1000, 99999)])->id;
         $c = DB::selectOne("insert into credentials (company_id, credential_type_id, worker_id, credential_number, token_hash, status, issued_at) values (?, ?, ?, ?, decode(md5(?), 'hex'), 'enabled', now()) returning id", [HUAYLAS_ID, $t, $w, 'PHW-'.substr($w, -8), $w])->id;
@@ -218,10 +218,10 @@ it('el trabajador lee si puede trabajar hoy, qué pasó con su reporte y la char
         ->and($d['talk']['topic'])->toBe('Cómo levantar carga');
 
     // Vencido: ya no puede; con descanso: solo dice que hoy no le toca, sin el motivo.
-    phAs(fn () => DB::update('update credentials set expires_on = ? where id = ?', [phDay(-1), $cred]));
+    phInHuaylas(fn () => DB::update('update credentials set expires_on = ? where id = ?', [phDay(-1), $cred]));
     $d = $this->getJson('/api/v1/me/worker', $h)->json('data.today.work');
     expect($d['state'])->toBe('no')->and($d['notes'])->not->toBe([]);
-    phAs(fn () => DB::insert("insert into absences (company_id, worker_id, absence_type, starts_on, ends_on, status) values (?, ?, 'medical_leave', ?, ?, 'registered')", [HUAYLAS_ID, $w, phDay(-1), phDay(2)]));
+    phInHuaylas(fn () => DB::insert("insert into absences (company_id, worker_id, absence_type, starts_on, ends_on, status) values (?, ?, 'medical_leave', ?, ?, 'registered')", [HUAYLAS_ID, $w, phDay(-1), phDay(2)]));
     $res = $this->getJson('/api/v1/me/worker', $h);
     expect($res->json('data.today.work'))->toBe(['state' => 'away', 'notes' => [], 'until' => phDay(2)])->and($res->getContent())->not->toContain('medical_leave');
 });

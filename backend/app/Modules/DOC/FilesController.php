@@ -228,7 +228,7 @@ class FilesController extends Controller
         });
     }
 
-    private static function stream(object $f): StreamedResponse
+    public static function stream(object $f): StreamedResponse
     {
         $name = str_replace('"', '', (string) ($f->original_name ?: 'archivo'));
 

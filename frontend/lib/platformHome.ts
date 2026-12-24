@@ -54,6 +54,6 @@ export function platformHeadline(first: string, d: PlatformHome | null, support:
   const n = (d.requests?.total ?? 0) + (d.payments?.total ?? 0);
   const idle = d.idle?.total ?? 0;
   const text = idle === 0 ? null : idle === 1 ? "Una empresa dejó de entrar y podría irse." : `${idle} empresas no entran hace días y podrían irse.`;
-  if (n === 0) return { title: `Hola, ${first}. Ninguna empresa espera tu respuesta`, text };
-  return { title: `${first}, ${n === 1 ? "una empresa espera" : `${inWords(n)} empresas esperan`} tu respuesta`, text };
+  if (n === 0) return { title: `Hola, ${first}. Ninguna solicitud espera tu respuesta`, text };
+  return { title: `${first}, ${n === 1 ? "una solicitud espera" : `${inWords(n)} solicitudes esperan`} tu respuesta`, text };
 }

@@ -4,6 +4,7 @@
 
 use App\Core\Auth\Permissions;
 use App\Core\Tenancy\CompanyContext;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 function ahAs(callable $fn): mixed
@@ -77,6 +78,19 @@ it('pide un documento, el Jefe de SST lo ve y lo responde una sola vez, y el aud
     $h = ahHeaders(PROFESIONAL_EMAIL);
     $this->getJson('/api/v1/aui/requests', $h)->assertOk()->assertJsonPath('data.0.status', 'answered')->assertJsonPath('data.0.reply', 'Está en Documentos');
     $this->getJson("/api/v1/aui/requests/{$id}/file", $h)->assertNotFound();
+});
+
+it('abre el archivo que le respondió la empresa', function () {
+    $h = ahHeaders(PROFESIONAL_EMAIL);
+    $id = $this->postJson('/api/v1/aui/requests', ['text' => 'Plan de emergencias'], $h)->assertCreated()->json('data.0.id');
+    $m = ahHeaders(CORPORATIVO_EMAIL);
+    $pdf = UploadedFile::fake()->createWithContent('plan.pdf', "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF");
+    $file = $this->post('/api/v1/files', ['file' => $pdf, 'module' => 'AUI'], $m + ['Accept' => 'application/json'])->assertCreated()->json('data.id');
+    $this->postJson("/api/v1/aui/requests/{$id}/answer", ['file_id' => $file], $m)->assertOk()->assertJsonPath('data.0.file', 'plan.pdf');
+
+    $h = ahHeaders(PROFESIONAL_EMAIL);
+    $r = $this->get("/api/v1/aui/requests/{$id}/file", $h)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($r->streamedContent())->toStartWith('%PDF-1.4');
 });
 
 it('sus notas no las lee nadie de la empresa, ni siquiera consultando la base', function () {

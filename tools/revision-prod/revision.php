@@ -652,7 +652,24 @@ try {
             && str_contains($cache, 'no-store') && ! str_contains($raw, 'medical_leave'), "HTTP {$st}");
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P61...).
+    // ------------------------------------------------ P63: fase 3 de la entrega v3 (inicio de los demás roles).
+    foreach (['committee_meeting_inputs', 'audit_record_views', 'audit_document_requests', 'auditor_notes'] as $t) {
+        $r = DB::selectOne('select relrowsecurity r, relforcerowsecurity f from pg_class where relname = ? and relnamespace = \'public\'::regnamespace', [$t]);
+        check("P63 {$t}: cada empresa ve solo lo suyo (RLS forzada)", $r && $r->r && $r->f);
+    }
+    foreach (['committee_member' => 'meeting', 'management' => 'status', 'sst_manager' => 'areas', 'external_auditor' => 'progress'] as $roleCode => $block) {
+        // El cambio de rol vive solo en esta transacción, que se revierte al final.
+        DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS]);
+        DB::update('update memberships set role_id = (select id from roles where account_id is null and code = ?) where company_id = ? and user_id = ? and deleted_at is null', [$roleCode, HUAYLAS, JEFE]);
+        App\Core\Auth\Permissions::flush();
+        app()->forgetInstance(App\Core\Tenancy\CompanyContext::class);
+        [$st, $j] = req('GET', '/api/v1/dsh/home', [], $jefe, HUAYLAS);
+        check("P63 Inicio propio de {$roleCode}", $st === 200 && ($j['data']['role']['code'] ?? null) === $roleCode && array_key_exists($block, $j['data']['role']), "HTTP {$st}");
+    }
+    check('P63 Las notas del auditor solo las lee quien las escribe', str_contains((string) DB::selectOne("select string_agg(qual, ' ') q from pg_policies where tablename = 'auditor_notes'")?->q, 'app_user_id'));
+    check('P63 El panel tiene inicio propio y no lo abre un usuario de empresa', req('GET', '/api/v1/internal/home', [], $jefe)[0] === 403 && $mw('api/v1/internal/home') !== []);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P64...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

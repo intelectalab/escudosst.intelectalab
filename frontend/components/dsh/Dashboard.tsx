@@ -177,7 +177,7 @@ export function Dashboard() {
       {/* Cabecera plana (prototipo m-inicio.js) */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{own?.title ?? headline(first, !mine && year === now && !empty && tasks ? tasks.length : null)}</h1>
+          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{empty ? `Hola, ${first}. Ahora cuéntanos quiénes trabajan contigo` : own?.title ?? headline(first, !mine && year === now && !empty && tasks ? tasks.length : null)}</h1>
           {own?.text && <p className="text-[17px]">{own.text}</p>}
           <p className="text-[17px] text-muted">
             {empty ? `Prepara ${company.name} paso a paso. Puedes parar y seguir otro día.` : `${company.name} · ${new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}`}
