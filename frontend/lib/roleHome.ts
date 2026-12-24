@@ -18,6 +18,8 @@ export type LearnerCourse = {
   exam: { title: string; attempts_left: number | null; open: boolean; reason: string | null; waiting: boolean } | null; access_until: string | null;
 };
 
+export type AuditRequest = { id: string; text: string; on: string; by: string; status: "pending" | "answered"; reply: string | null; file: string | null; answered_by: string | null };
+
 type Topic = { id: string; text: string; by: string | null; mine: boolean };
 export type MeetingInputs = { topics: Topic[]; absent: string[]; mine: boolean };
 export type Meeting = { id: null; committee: string | null } | { id: string; committee: string; type: string; on: string; at: string; place: string | null; virtual: boolean; topics: string[]; proposed: Topic[]; absent: string[]; my_absence: boolean; members: number; can_reply: boolean };
@@ -42,7 +44,8 @@ export type RoleHomeData = { today: string } & (
   | { code: "health_staff"; schedule: Due | null; certificates: { total: number; items: { id: string; name: string; starts_on: string; ends_on: string; received: boolean }[] } | null; appointments: Appointment[] | null; clinic: { total: number; items: Exam[] } | null }
   | { code: "committee_member"; meeting: Meeting | null; agreements: { id: string; title: string; due: string | null; late: number | null; state: "done" | "late" | "open" }[] | null }
   | { code: "management"; status: { injured: number | null; year: { total: number; fatal: number; disabling: number } | null; fit: { fit: number; total: number } | null }; attention: { area_id: string; area: string; count: number; total: number } | null }
-  | { code: "sst_manager" | "account_admin"; due: Due | null; report: { id: string; text: string; name: string | null; area: string | null; on: string; photo: boolean; total: number } | null; areas: { id: string; name: string; open: number; late: number; person: string | null }[] | null }
+  | { code: "sst_manager" | "account_admin"; due: Due | null; report: { id: string; text: string; name: string | null; area: string | null; on: string; photo: boolean; total: number } | null; areas: { id: string; name: string; open: number; late: number; person: string | null }[] | null; asked?: { text: string; name: string; on: string; total: number } | null }
+  | { code: "external_auditor"; access: { until: string | null; from: string | null; to: string | null }; progress: { module: string; table: string; name: string; seen: number; total: number }[]; requests: AuditRequest[]; contact: string | null; notes: number }
   | { code: "consultant"; clients: Client[] }
   | { code: "contractor_admin"; name: string; principal: string | null; tomorrow: string; people: { total: number; checked: number; ready: number; items: Crew[] } | null; papers: Paper[] | null; insurance: { items: { kind: string; state: "missing" | "expired" | "expiring"; until: string | null }[]; blocks_entry: boolean } | null; contact: { name: string; role: string; email: string } | null }
   | { code: "trainer"; grading: { id: string; title: string; count: number }[] | null; classes: { id: string; title: string; on: string; at: string; place: string | null; people: number }[] | null; lagging: { days: number; courses: { id: string; title: string; names: string[]; total: number; can_message: boolean }[] } | null }
@@ -94,6 +97,13 @@ export function roleTasks(d: RoleHomeData | null | undefined): TodayTask[] {
       action: "Ver y responder", href: recordsHref("ACT", "substandard_reports", { open: r.id }),
     });
   }
+  if (d.asked) {
+    const a = d.asked;
+    out.push({
+      key: "role-asked", tone: "amber", when: a.on === d.today ? "Desde hoy" : `Desde ${onDay(a.on, d.today)}`,
+      title: a.total === 1 ? `El auditor pidió: ${a.text}` : `El auditor espera ${a.total} documentos`, text: `Lo pidió ${a.name}.`, action: "Responder", href: "/m/aui#pedidos",
+    });
+  }
   return out;
 }
 
@@ -138,6 +148,11 @@ export function roleHeadline(first: string, d: RoleHomeData, decisions = 0): { t
     return { title: n === 0 ? `${first}, este mes nadie salió lastimado` : `${first}, este mes ${n === 1 ? "una persona salió lastimada" : `${inWords(n)} personas salieron lastimadas`}`,
       text: decisions === 0 ? "No hay decisiones que te esperen." : decisions === 1 ? "Hay una decisión que te espera." : `Hay ${inWords(decisions)} decisiones que te esperan.` };
   }
+  if (d.code === "external_auditor") {
+    const { until, from, to } = d.access;
+    const date = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+    return { title: until ? `${first}, tiene acceso hasta ${onDay(until, d.today)}` : `Hola, ${first}`, text: `${from && to ? `Puede ver los registros del ${date(from)} al ${date(to)}.` : "Puede ver los registros de la empresa."} No puede cambiarlos.` };
+  }
   if (d.code === "consultant" && d.clients.length > 0) {
     const need = d.clients.filter((c) => c.alerts.length > 0).length;
     const rest = d.clients.length - need;
@@ -180,6 +195,6 @@ export const COVERED: Partial<Record<RoleHomeData["code"], string[]>> = {
 /** Para el Jefe de SST solo se omite la alerta que su tarea con nombre ya reemplazó. */
 export function coveredBy(d: RoleHomeData | null | undefined): string[] {
   if (!d) return [];
-  const named = roleTasks(d).map((t) => (t.key === "role-due" ? "fitness_status" : "substandard_reports"));
+  const named = roleTasks(d).flatMap((t) => (t.key === "role-due" ? ["fitness_status"] : t.key === "role-report" ? ["substandard_reports"] : []));
   return [...(COVERED[d.code] ?? []), ...named];
 }

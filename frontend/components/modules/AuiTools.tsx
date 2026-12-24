@@ -9,6 +9,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { AppContext } from "@/components/AppContext";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
+import { AuditorRequests } from "./AuditorRequests";
 import { Card } from "./Summary";
 import Link from "next/link";
 import { ReportButton } from "./CtrExtras";
@@ -119,6 +120,7 @@ export function AuiTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
 
   return (
     <div className="space-y-4">
+      {app?.company.role.code !== "external_auditor" && <AuditorRequests readOnly={readOnly} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card title="Programa de auditorías">
           <div className="mb-3 flex flex-wrap items-center gap-2">

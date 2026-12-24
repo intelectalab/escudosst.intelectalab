@@ -13,6 +13,7 @@ use App\Modules\SUS\Http\Controllers\ModuleOverridesController;
 use App\Modules\SUS\Http\Controllers\MySubscriptionController;
 use App\Modules\SUS\Http\Controllers\PlanCatalogController;
 use App\Modules\SUS\Http\Controllers\PlanModulesController;
+use App\Modules\SUS\Http\Controllers\PlatformHomeController;
 use App\Modules\SUS\Http\Controllers\PlatformNotificationsController;
 use App\Modules\SUS\Http\Controllers\PlatformReportsController;
 use App\Modules\SUS\Http\Controllers\PlatformSearchController;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(function () {
     // Avisos de la campana del panel
     Route::get('notifications', [PlatformNotificationsController::class, 'index']);
+    Route::get('home', PlatformHomeController::class);
     // Buscador de la cabecera del panel (empresas, consultas e interesados)
     Route::get('search', PlatformSearchController::class)->middleware('throttle:60,1');
     // Consultas de las empresas al equipo

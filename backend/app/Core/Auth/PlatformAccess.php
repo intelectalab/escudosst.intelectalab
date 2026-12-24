@@ -63,8 +63,8 @@ final class PlatformAccess
         return false;
     }
 
-    /** Lo que cualquier persona del equipo puede usar (la campana del panel). */
-    private const ALWAYS = ['notifications'];
+    /** Lo que cualquier persona del equipo puede usar: la campana y el inicio del panel (que solo trae lo de sus secciones). */
+    private const ALWAYS = ['notifications', 'home'];
 
     /** Roles base de docs/05: no se editan ni se borran. */
     public const BASE_ROLES = ['owner', 'support'];

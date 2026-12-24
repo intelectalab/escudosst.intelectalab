@@ -131,6 +131,7 @@ class RecordsController extends Controller
     {
         $res = $this->resource($request, $module, $table, 'read');
         $data = $this->records->find($res, $id, decrypt: $this->records->abilities($res)['update']);
+        AuditorWorkspace::viewed($res['table'], (string) $data['id']);
 
         return $this->versioned($res, $data);
     }

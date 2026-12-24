@@ -142,6 +142,18 @@ final class BoardHome
         return $r ? ['id' => $r->id, 'text' => $r->description, 'name' => $r->name, 'area' => $r->area, 'on' => $r->on, 'photo' => (bool) $r->photo, 'total' => (int) DB::selectOne("select count(*) as n {$where}")->n] : null;
     }
 
+    /** Documentos que el auditor externo pidió y nadie respondió. */
+    public function asked(): ?array
+    {
+        if (! $this->can('aui.audits.update') || ! $this->on('AUI')) {
+            return null;
+        }
+        $rows = DB::select("select q.body, u.full_name, (q.created_at at time zone 'America/Lima')::date as on, count(*) over () as total from audit_document_requests q join users u on u.id = q.requested_by
+                             where q.status = 'pending' and q.deleted_at is null order by q.created_at limit 1");
+
+        return $rows ? ['text' => $rows[0]->body, 'name' => $rows[0]->full_name, 'on' => $rows[0]->on, 'total' => (int) $rows[0]->total] : null;
+    }
+
     /** «Quién necesita una mano»: correcciones abiertas por área; las atrasadas primero. */
     public function areas(): ?array
     {

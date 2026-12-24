@@ -5,6 +5,7 @@ namespace App\Modules\DSH\Services;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
 use App\Core\Support\LegalParams;
+use App\Modules\REC\AuditorWorkspace;
 use App\Modules\REC\Rules\PeopleRules;
 use Illuminate\Support\Facades\DB;
 
@@ -15,6 +16,10 @@ use Illuminate\Support\Facades\DB;
  *  sst_supervisor       route (recorrido de hoy), blocked (quién no puede entrar), reports (avisos sin responsable)
  *  occupational_doctor  appointments, conclusions (resultados que esperan aptitud), returns, due
  *  health_staff         schedule (por citar), certificates (descansos), appointments, clinic (resultados que no llegan)
+ *  committee_member     meeting (próxima reunión), agreements
+ *  management           status (cifras del mes), attention (área con más reportes)
+ *  sst_manager, account_admin   due, report (aviso sin responder), areas (correcciones por área), asked (pedidos del auditor)
+ *  external_auditor     access, progress, requests, contact, notes
  *  hr                   starters (quién empieza), absent (quién no está hoy), risst (sin cargo firmado), sctr
  *
  * Cada bloque viene en null si el rol no tiene el permiso de lectura o el módulo no está activo, y se recorta por la sede y
@@ -22,8 +27,6 @@ use Illuminate\Support\Facades\DB;
  */
 final class RoleHome
 {
-    public const ROLES = ['area_lead', 'sst_supervisor', 'occupational_doctor', 'health_staff', 'hr'];
-
     /** Personas cuyo fotocheck se evalúa en vivo en una carga del inicio; el resto se ve en Fotochecks. */
     private const LIVE_PEOPLE = 40;
 
@@ -49,7 +52,8 @@ final class RoleHome
             'committee_member' => ['meeting' => $board->meeting(), 'agreements' => $board->agreements()],
             'management' => ['status' => $board->status(), 'attention' => $board->attention()],
             // El administrador de la cuenta tiene todo lo del Jefe de SST.
-            'sst_manager', 'account_admin' => ['due' => $this->due(), 'report' => $board->report(), 'areas' => $board->areas()],
+            'sst_manager', 'account_admin' => ['due' => $this->due(), 'report' => $board->report(), 'areas' => $board->areas(), 'asked' => $board->asked()],
+            'external_auditor' => AuditorWorkspace::home($this->userId),
             default => null,
         };
 

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CommitteeMain, CommitteeSide, ConsultantMain, ConsultantSide, ManagementSide, ManagerSide } from "@/components/dsh/BoardHome";
+import { AuditorMain, AuditorSide } from "@/components/dsh/AuditorHome";
 import { ContractorMain, ContractorSide, LearnerMain, LearnerSide, TrainerMain, TrainerSide } from "@/components/dsh/OwnHome";
 import { Block, button, LINK, none, Pairs, Panel, Row, Task } from "@/components/dsh/RoleHomeParts";
 import { useApp } from "@/components/AppContext";
@@ -318,6 +319,7 @@ export function RoleMain({ d }: { d: RoleHomeData }) {
     case "hr": return <HrMain d={d} />;
     case "committee_member": return <CommitteeMain d={d} />;
     case "consultant": return <ConsultantMain d={d} />;
+    case "external_auditor": return <AuditorMain d={d} />;
     case "management":
     case "sst_manager":
     case "account_admin": return null; // su lista principal es «Lo que depende de ti»
@@ -336,6 +338,7 @@ export function RoleSide({ d, site = "" }: { d: RoleHomeData; site?: string }) {
     case "occupational_doctor": return <DoctorSide d={d} />;
     case "committee_member": return <CommitteeSide d={d} />;
     case "consultant": return <ConsultantSide d={d} />;
+    case "external_auditor": return <AuditorSide d={d} />;
     case "management": return <ManagementSide d={d} site={site} />;
     case "sst_manager":
     case "account_admin": return <ManagerSide d={d} />;

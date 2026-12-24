@@ -21,6 +21,8 @@ import type { User } from "@/lib/types";
 
 type Item = { href: string; label: string; icon: string; ready: boolean; section: PlatformSection };
 
+const HOME = "/plataforma";
+
 // Menú del panel del dueño según docs/07-pantallas-y-ux.md §5.6 y docs/03 §11:
 // Cuentas (y suscripciones), Facturación, Planes, Catálogos, Métricas, Soporte, Salud; más Bitácora y Sitio web.
 const SECTIONS: { title: string; items: Item[] }[] = [
@@ -58,6 +60,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
 const COLLAPSE_KEY = "escudo.sidebar";
 
 const EXTRA: Record<string, [string, string]> = {
+  [HOME]: ["Inicio", "home"],
   "/plataforma/cuenta": ["Mi cuenta", "user"],
   "/plataforma/avisos": ["Avisos", "bell"],
 };
@@ -124,6 +127,15 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
 
   const nav = (mini: boolean) => (
     <nav className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-3 text-[13.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Panel de la plataforma">
+      <Link
+        href={HOME}
+        aria-current={pathname === HOME ? "page" : undefined}
+        title={mini ? "Inicio" : undefined}
+        className={`flex items-center gap-3 whitespace-nowrap rounded-xl py-1.5 pl-[7px] pr-3 transition-colors ${pathname === HOME ? "bg-white/[0.12] font-semibold text-white" : "text-white/75 hover:bg-white/[0.06] hover:text-white"}`}
+      >
+        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${pathname === HOME ? "bg-gradient-to-br from-brand to-[#3a9bea] text-white shadow-md shadow-brand/40" : "bg-white/[0.06]"}`}><Icon name="home" size={17} /></span>
+        <span className={fade(mini)}>Inicio</span>
+      </Link>
       {visible.map((s) => (
         <div key={s.title}>
           <div className="relative h-5">

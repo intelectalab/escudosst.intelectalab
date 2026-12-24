@@ -39,7 +39,9 @@ export function useTodayTasks(alerts: (AlertLike & { href: string })[] | null, h
   if (!alerts) return null;
   const covered = coveredBy(home?.role);
   const named = roleTasks(home?.role);
-  const fromAlerts = alerts.filter((a) => !covered.includes(a.link.table ?? ""))
+  // El auditor externo solo consulta: los pendientes de la empresa no le tocan a él.
+  const own = home?.role?.code === "external_auditor" ? [] : alerts;
+  const fromAlerts = own.filter((a) => !covered.includes(a.link.table ?? ""))
     .map((a) => ({ a, p: phraseOf(a) }))
     .sort((x, y) => x.p.rank - y.p.rank)
     .map(({ a, p }): TodayTask => ({
@@ -67,7 +69,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
   const usable = (code: string) => modules.some((m) => m.code === code && m.role_can_use && moduleOn(m.mode));
   const shortcuts = shortcutsFor(company.role.code, usable);
   const shown = all ? tasks : tasks?.slice(0, FIRST);
-  const upcoming = home?.actions?.items.filter((x) => x.status !== "overdue" && x.due_on) ?? [];
+  const upcoming = home?.role?.code === "external_auditor" ? [] : home?.actions?.items.filter((x) => x.status !== "overdue" && x.due_on) ?? [];
   const passt = home?.passt && home.passt.total > 0 ? home.passt : null;
   const score = home?.management?.sunafil?.score;
   const role = tasks && !empty ? (home?.role ?? null) : null;
