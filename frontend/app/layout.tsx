@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Libre_Franklin } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { DocumentPreviewHost } from "@/components/DocumentPreview";
@@ -7,17 +7,9 @@ import { MedicalKeyHost } from "@/components/modules/MedicalGate";
 import { DialogHost } from "@/components/ui/Dialogs";
 import { I18nProvider } from "@/components/I18nProvider";
 
-const body = Libre_Franklin({
-  variable: "--font-body",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const title = Libre_Franklin({
-  variable: "--font-title",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
+// La letra (Libre Franklin, licencia SIL OFL 1.1) va dentro del proyecto: así compilar no depende de Google Fonts.
+const body = localFont({ src: "./fonts/LibreFranklin-latin.woff2", variable: "--font-body", weight: "400 700", display: "swap" });
+const title = localFont({ src: "./fonts/LibreFranklin-latin.woff2", variable: "--font-title", weight: "400 700", display: "swap" });
 
 const API = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const PUBLIC_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
