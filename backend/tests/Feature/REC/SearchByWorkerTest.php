@@ -2,6 +2,10 @@
 
 // El buscador de las listas («Buscar por código, nombre o texto…») encuentra los registros por el nombre de su trabajador.
 
+beforeEach(function () {
+    $GLOBALS['sus_tokens'] = [];
+});
+
 it('busca por el nombre del trabajador en las listas que lo muestran', function () {
     $h = authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID);
     $last = 'Buscable'.substr(uniqid(), -6);

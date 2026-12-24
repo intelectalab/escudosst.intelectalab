@@ -109,7 +109,19 @@ jobs:
           fi
 
       - name: Pruebas Pest
-        run: $DC run --rm --no-deps -e HOME=/tmp api php vendor/bin/pest
+        run: $DC run --rm --no-deps -e HOME=/tmp api php vendor/bin/pest --log-junit storage/framework/junit.xml
+
+      - name: Pruebas que fallaron (se ven en el resumen, sin abrir el registro)
+        if: failure()
+        run: |
+          [ -f backend/storage/framework/junit.xml ] || { echo "::error::Pest se cortó antes de terminar: no hay informe."; exit 0; }
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          for case in ET.parse('backend/storage/framework/junit.xml').iter('testcase'):
+              for bad in list(case.findall('failure')) + list(case.findall('error')):
+                  text = (bad.text or '').strip()[:600].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                  print(f"::error title={case.get('name', '')[:120].replace(',', ' ').replace(':', ' ')}::{text}")
+          PY
 
       - name: Sin datos de tarjeta en registros ni colas (docs/10 §6.1)
         run: |
