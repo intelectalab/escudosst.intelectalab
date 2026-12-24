@@ -5,6 +5,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ContractorMain, ContractorSide, LearnerMain, LearnerSide, TrainerMain, TrainerSide } from "@/components/dsh/OwnHome";
+import { Block, button, LINK, none, Pairs, Panel, Row, Task } from "@/components/dsh/RoleHomeParts";
 import { useApp } from "@/components/AppContext";
 import { recordsHref } from "@/lib/records";
 import { dayName, onDay, people, type Due, type Person, type RoleHomeData, type RouteStop } from "@/lib/roleHome";
@@ -12,70 +14,6 @@ import { inWords } from "@/lib/today";
 
 type Of<C extends RoleHomeData["code"]> = Extract<RoleHomeData, { code: C }>;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const LINK = "inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4";
-const button = (main: boolean) =>
-  `inline-flex min-h-11 shrink-0 items-center justify-center rounded border border-brand px-5 font-semibold ${main ? "bg-brand text-white hover:bg-brand-strong" : "bg-surface text-brand hover:bg-brand-soft/50"}`;
-
-function Block({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="pb-3 font-display text-xl font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Panel({ id, title, children, strong = false }: { id: string; title: string; children: React.ReactNode; strong?: boolean }) {
-  return (
-    <section aria-labelledby={id} className={strong ? "rounded-md bg-brand-soft/60 p-6" : ""}>
-      <h2 id={id} className="font-display text-xl font-semibold">{title}</h2>
-      <div className="mt-2">{children}</div>
-    </section>
-  );
-}
-
-/** Fila «nombre · estado · acción». */
-function Row({ name, sub, note, tone = "text-muted", action }: { name: string; sub?: string | null; note: React.ReactNode; tone?: string; action?: { label: string; href: string } }) {
-  return (
-    <li className="flex flex-col gap-x-6 gap-y-1 border-t border-line py-4 sm:flex-row">
-      <div className="min-w-0 sm:w-52 sm:shrink-0">
-        <p className="font-semibold">{name}</p>
-        {sub && <p className="text-sm text-muted">{sub}</p>}
-      </div>
-      <p className={`min-w-0 flex-1 ${tone}`}>{note}</p>
-      {action && <Link href={action.href} className="inline-flex min-h-11 shrink-0 items-center self-start font-semibold text-brand underline underline-offset-4 sm:min-h-0">{action.label}<span className="sr-only">: {name}</span></Link>}
-    </li>
-  );
-}
-
-/** Fila con botón: cuándo, qué, por qué. */
-function Task({ when, title, text, action, href, main }: { when?: string | null; title: string; text?: string | null; action: string; href: string; main: boolean }) {
-  return (
-    <li className="flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
-      <div className="min-w-0">
-        {when && <p className="text-sm font-semibold text-amber-ink">{when}</p>}
-        <h3 className="text-[17px] font-semibold leading-snug">{title}</h3>
-        {text && <p className="mt-0.5 text-muted">{text}</p>}
-      </div>
-      <Link href={href} className={button(main)}>{action}<span className="sr-only">: {title}</span></Link>
-    </li>
-  );
-}
-
-function Pairs({ items }: { items: { key: string; left: string; right: React.ReactNode; href?: string }[] }) {
-  return (
-    <ul>
-      {items.map((x) => (
-        <li key={x.key} className="flex gap-4 border-t border-line py-3">
-          <span className="w-28 shrink-0 font-semibold first-letter:uppercase">{x.left}</span>
-          <span className="min-w-0 text-muted">{x.href ? <Link href={x.href} className="hover:text-brand hover:underline">{x.right}</Link> : x.right}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const none = (text: string) => <p className="border-t border-line py-5 text-muted">{text}</p>;
 
 // ── Jefe de área ────────────────────────────────────────────────────────────
 
@@ -377,6 +315,9 @@ export function RoleMain({ d }: { d: RoleHomeData }) {
     case "occupational_doctor": return <DoctorMain d={d} />;
     case "health_staff": return <HealthMain d={d} />;
     case "hr": return <HrMain d={d} />;
+    case "contractor_admin": return <ContractorMain d={d} />;
+    case "trainer": return <TrainerMain d={d} />;
+    case "external_learner": return <LearnerMain d={d} />;
   }
 }
 
@@ -389,5 +330,8 @@ export function RoleSide({ d }: { d: RoleHomeData }) {
     case "occupational_doctor": return <DoctorSide d={d} />;
     case "health_staff": return <HealthSide d={d} />;
     case "hr": return <HrSide d={d} />;
+    case "contractor_admin": return <ContractorSide d={d} />;
+    case "trainer": return <TrainerSide d={d} />;
+    case "external_learner": return <LearnerSide d={d} />;
   }
 }

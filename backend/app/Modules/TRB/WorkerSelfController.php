@@ -64,6 +64,8 @@ class WorkerSelfController extends Controller
         $courses = $mods['AUL'] ? (int) DB::selectOne("select count(*) as n from course_enrollments where worker_id = ? and deleted_at is null and status in ('enrolled', 'in_progress')", [$w->id])->n : 0;
         $reports = $mods['ACT'] ? (int) DB::selectOne('select count(*) as n from substandard_reports where (reporter_worker_id = ? or reporter_user_id = ?) and deleted_at is null', [$w->id, (string) auth()->id()])->n : 0;
 
+        $pending = $this->pendingItems($w);
+
         return response()->json(['data' => [
             'worker' => [
                 'id' => $w->id, 'full_name' => $w->full_name, 'first_name' => Str::before(trim((string) $w->first_name), ' ') ?: $w->first_name,
@@ -73,9 +75,14 @@ class WorkerSelfController extends Controller
             ],
             'company' => ['id' => $ctx->companyId, 'name' => $ctx->companyName],
             'modules' => $mods,
+            // SCR del inicio por rol: lo primero que ve el trabajador.
+            'today' => [
+                'work' => $this->work($w), 'tasks' => array_slice($pending, 0, 2),
+                'report' => $mods['ACT'] ? $this->lastReport($w) : null, 'talk' => WorkerSelf::usable('CH5') ? $this->talkToday($w) : null,
+            ],
             'summary' => [
                 'credential' => $cred ? ['status' => $cred->status, 'expires_on' => $cred->expires_on] : null,
-                'pending' => count($this->pendingItems($w)),
+                'pending' => count($pending),
                 'notices' => (int) DB::selectOne('select count(*) as n from notifications where (recipient_worker_id = ? or recipient_user_id = ?) and read_at is null
                                                     and dismissed_at is null and deleted_at is null and coalesce(scheduled_for, created_at) <= now()', [$w->id, (string) auth()->id()])->n,
                 'ppe' => $ppe ? ['total' => (int) $ppe->n, 'unsigned' => (int) $ppe->unsigned, 'expiring' => (int) $ppe->expiring] : null,
@@ -123,22 +130,12 @@ class WorkerSelfController extends Controller
     {
         $this->module('FOT');
         $w = WorkerSelf::row();
-        $c = DB::selectOne(
-            "select c.*, t.name as type_name from credentials c left join credential_types t on t.id = c.credential_type_id
-              where c.worker_id = ? and c.deleted_at is null and c.status <> 'revoked' order by (c.status in ('enabled', 'expiring')) desc, c.issued_at desc nulls last limit 1", [$w->id]);
+        $c = $this->currentCredential($w->id);
         if (! $c) {
             return response()->json(['data' => ['credential' => null, 'enabled' => false, 'reasons' => ['Aún no tienes fotocheck emitido.'],
                 'worker' => $this->holder($w)]]);
         }
-        $today = WorkerSelf::today();
-        $ev = PeopleRules::credentialEvaluation($c->credential_type_id, $w->id, null, $c->expires_on);
-        $reasons = array_column($ev['reasons'], 'text');
-        if ($c->expires_on && $c->expires_on < $today) {
-            $reasons[] = 'El fotocheck venció el '.date('d/m/Y', strtotime($c->expires_on)).'.';
-        }
-        if (! in_array($c->status, ['issued', 'enabled', 'expiring'], true)) {
-            $reasons[] = 'El fotocheck no está habilitado.';
-        }
+        [$reasons, $observations] = $this->credentialState($c, $w->id);
         // Mismo token del QR que el fotocheck impreso (PrintController::credential).
         $token = PeopleRules::credentialToken($c->company_id, $c->credential_number, (int) $c->token_rotation);
         if (bin2hex(WorkerAppAccess::bytes($c->token_hash)) !== hash('sha256', $token)) {
@@ -150,10 +147,72 @@ class WorkerSelfController extends Controller
             'enabled' => $reasons === [],
             'reasons' => array_values(array_unique($reasons)),
             // RN-FOT-13: habilitado con observación (requisito dentro de su periodo de gracia).
-            'observations' => $reasons === [] ? $ev['observations'] : [],
+            'observations' => $reasons === [] ? $observations : [],
             'verify_url' => rtrim((string) config('escudo.frontend_url'), '/').'/verificar/fotocheck/'.$token,
             'worker' => $this->holder($w),
         ]]);
+    }
+
+    private function currentCredential(string $worker): ?object
+    {
+        return DB::selectOne(
+            "select c.*, t.name as type_name from credentials c left join credential_types t on t.id = c.credential_type_id
+              where c.worker_id = ? and c.deleted_at is null and c.status <> 'revoked' order by (c.status in ('enabled', 'expiring')) desc, c.issued_at desc nulls last limit 1", [$worker]);
+    }
+
+    /** @return array{0: list<string>, 1: list<string>} motivos por los que hoy no está habilitado y observaciones con plazo */
+    private function credentialState(object $c, string $worker): array
+    {
+        $ev = PeopleRules::credentialEvaluation($c->credential_type_id, $worker, null, $c->expires_on);
+        $reasons = array_column($ev['reasons'], 'text');
+        if ($c->expires_on && $c->expires_on < WorkerSelf::today()) {
+            $reasons[] = 'El fotocheck venció el '.date('d/m/Y', strtotime($c->expires_on)).'.';
+        }
+        if (! in_array($c->status, ['issued', 'enabled', 'expiring'], true)) {
+            $reasons[] = 'El fotocheck no está habilitado.';
+        }
+
+        return [array_values(array_unique($reasons)), $ev['observations']];
+    }
+
+    /**
+     * «Puedes trabajar hoy»: lo mismo que ve la garita con su fotocheck. away = tiene un descanso hoy (sin el motivo);
+     * null = sin fotocheck, no se puede afirmar.
+     *
+     * @return ?array{state: string, notes: list<string>, until: ?string}
+     */
+    private function work(object $w): ?array
+    {
+        $today = WorkerSelf::today();
+        $until = DB::selectOne("select max(ends_on) as d from absences where worker_id = ? and deleted_at is null and status <> 'cancelled' and starts_on <= ? and ends_on >= ?", [$w->id, $today, $today])->d;
+        if ($until || $w->status === 'on_leave') {
+            return ['state' => 'away', 'notes' => [], 'until' => $until];
+        }
+        $c = WorkerSelf::usable('FOT') ? $this->currentCredential($w->id) : null;
+        if (! $c) {
+            return null;
+        }
+        [$reasons, $observations] = $this->credentialState($c, $w->id);
+
+        return ['state' => $reasons ? 'no' : ($observations ? 'warn' : 'ok'), 'notes' => $reasons ?: $observations, 'until' => null];
+    }
+
+    /** Su último reporte: qué pasó con él. Los anónimos no se vinculan a la persona, así que no aparecen. */
+    private function lastReport(object $w): ?object
+    {
+        return DB::selectOne(
+            "select r.id, r.description, r.status, r.reported_at, r.closed_at, u.full_name as assigned from substandard_reports r left join users u on u.id = r.assigned_to_user_id
+              where (r.reporter_worker_id = ? or r.reporter_user_id = ?) and not r.is_anonymous and r.deleted_at is null and r.reported_at > now() - interval '60 days' order by r.reported_at desc limit 1", [$w->id, (string) auth()->id()]);
+    }
+
+    /** La charla de hoy en su sede o área. */
+    private function talkToday(object $w): ?object
+    {
+        return DB::selectOne(
+            "select t.topic, t.status, to_char(t.started_at at time zone 'America/Lima', 'HH24:MI') as at, coalesce(sw.full_name, su.full_name) as speaker
+               from safety_talks t left join workers sw on sw.id = t.speaker_worker_id left join users su on su.id = t.speaker_user_id
+              where t.deleted_at is null and t.status <> 'cancelled' and t.talk_on = ? and (t.site_id is null or t.site_id = ?) and (t.area_id is null or t.area_id = ?)
+              order by (t.area_id is not null) desc, t.started_at nulls last limit 1", [WorkerSelf::today(), $w->current_site_id, $w->current_area_id]);
     }
 
     /** GET /worker/notifications — mis avisos (canal «App» de las fichas): los 30 más recientes, sin datos clínicos. */

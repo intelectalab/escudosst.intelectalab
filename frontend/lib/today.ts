@@ -124,6 +124,7 @@ const LABELS_BY_ROLE: Record<string, Record<string, string>> = {
   committee_member: { ACC: VIEW.ACC, CAP: VIEW.CAP },
   hr: { INS: VIEW.INS, ACC: VIEW.ACC },
   trainer: { AUL: "Ir a mis cursos", CAP: "Ver las capacitaciones" },
+  contractor_admin: { CTR: "Ver los papeles de mi empresa" },
   external_learner: { AUL: "Seguir mis cursos", CAP: "Ver mis certificados", VTA: "Ver mis compras" },
 };
 export const shortcutLabel = (role: string, code: string) => LABELS_BY_ROLE[role]?.[code] ?? SHORTCUTS[code];
@@ -145,6 +146,7 @@ const BY_ROLE: Record<string, string[]> = {
   external_auditor: ["DOC", "REG", "AUI", "INS", "CAP", "ACC"],
   trainer: ["AUL", "CAP"],
   external_learner: ["AUL", "CAP", "VTA"],
+  contractor_admin: ["CTR"],
 };
 const DEFAULT = ["TRB", "INS", "CAP", "ACC", "DOC", "EST"];
 

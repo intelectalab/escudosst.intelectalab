@@ -57,6 +57,13 @@ export type WorkerHome = {
   };
   company: { id: string; name: string };
   modules: Record<string, boolean>;
+  today: {
+    /** Lo mismo que ve la garita; null = sin fotocheck, no se puede afirmar. */
+    work: { state: "ok" | "warn" | "no" | "away"; notes: string[]; until: string | null } | null;
+    tasks: PendingItem[];
+    report: { id: string; description: string; status: string; reported_at: string; closed_at: string | null; assigned: string | null } | null;
+    talk: { topic: string; status: string; at: string | null; speaker: string | null } | null;
+  };
   summary: {
     credential: { status: string; expires_on: string | null } | null;
     pending: number;

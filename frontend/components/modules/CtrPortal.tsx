@@ -5,6 +5,7 @@
 // trabajadores (alta uno por uno y documentos de cada uno) y la solicitud de acreditación. Nunca muestra datos de la
 // empresa principal más allá de sus requisitos (RN-CTR-04) ni datos médicos (RN-CTR-05).
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { uploadFile } from "@/lib/records";
@@ -85,7 +86,9 @@ export function CtrPortal() {
   const [importWorkers, setImportWorkers] = useState(false);
   const [requestAcc, setRequestAcc] = useState(false);
   const [editCompany, setEditCompany] = useState(false);
-  const [openWorker, setOpenWorker] = useState<string | null>(null);
+  // Desde el inicio se llega a una persona (?trabajador=) o a una sección (#documentos, #seguro).
+  const wanted = useSearchParams().get("trabajador");
+  const [openWorker, setOpenWorker] = useState<string | null>(wanted);
   const [previewCert, setPreviewCert] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -95,6 +98,13 @@ export function CtrPortal() {
       .catch((e: ApiError) => setError(e.detail ?? e.title));
   }, []);
   useEffect(load, [load]);
+
+  const ready = !!data;
+  useEffect(() => {
+    if (!ready) return;
+    const id = wanted ? `trabajador-${wanted}` : window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [ready, wanted]);
 
   const done = (msg: string) => {
     setUpload(null);
@@ -140,7 +150,7 @@ export function CtrPortal() {
         </div>
       </div>
 
-      <Card title="Documentos de la empresa">
+      <Card id="documentos" title="Documentos de la empresa">
         <div className="mb-3 flex items-center gap-3">
           <div className="flex-1"><Bar pct={pct} /></div>
           <span className="text-sm font-semibold">{pct} %</span>
@@ -169,7 +179,7 @@ export function CtrPortal() {
               const ok = w.requirements.filter((r) => ["approved", "expiring"].includes(r.state)).length;
               const isOpen = openWorker === w.id;
               return (
-                <li key={w.id} className="py-3">
+                <li key={w.id} id={`trabajador-${w.id}`} className="scroll-mt-20 py-3">
                   <button className="flex w-full flex-wrap items-center gap-3 text-left" onClick={() => setOpenWorker(isOpen ? null : w.id)} aria-expanded={isOpen}>
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold">{w.name}</span>
@@ -213,7 +223,7 @@ export function CtrPortal() {
         )}
       </Card>
 
-      <CtrSctrCard key={data.workers.length} />
+      <div id="seguro" className="scroll-mt-20"><CtrSctrCard key={data.workers.length} /></div>
 
       <HomSelfAssessment />
       <CtrRisstCard />

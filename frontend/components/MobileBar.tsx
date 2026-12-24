@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
+import { OWN_HOME } from "@/lib/roleHome";
 import type { ModuleItem } from "@/lib/types";
 
 const BY_ROLE: Record<string, string[]> = {
@@ -19,20 +20,22 @@ const BY_ROLE: Record<string, string[]> = {
   occupational_doctor: ["EMO", "VMD", "DES", "VUL"],
   health_staff: ["EMO", "VMD", "DES", "VUL"],
   hr: ["TRB", "CAP", "EMO", "SCT"],
-  trainer: ["CAP", "AUL", "CH5", "DSH"],
-  contractor_admin: ["CTR", "SCT", "ING", "DSH"],
+  trainer: ["DSH", "AUL", "CAP", "CH5"],
+  contractor_admin: ["DSH", "CTR"],
+  external_learner: ["DSH", "AUL", "CAP", "VTA"],
   external_auditor: ["DSH", "AUI", "ACR", "REG"],
 };
 const ICON: Record<string, string> = {
   DSH: "home", INS: "clipboard", ACT: "megaphone", ACR: "check", TRB: "people", SUN: "shield", CH5: "chat", ATS: "checklist", COM: "people",
   EST: "chart", EMO: "stethoscope", VMD: "heart", DES: "calendar", VUL: "shield", CAP: "graduation", AUL: "video", CTR: "truck", SCT: "umbrella",
-  ING: "door", AUI: "checklist", REG: "download",
+  ING: "door", AUI: "checklist", REG: "download", VTA: "receipt",
 };
-const SHORT: Record<string, string> = { DSH: "Inicio", INS: "Inspecciones", ACT: "Reportes", ACR: "Acciones", TRB: "Personal", SUN: "SUNAFIL", CH5: "Charlas", ATS: "ATS", COM: "Comité", EST: "Índices", EMO: "EMO", VMD: "Vigilancia", DES: "Descansos", VUL: "Vulnerables", CAP: "Capacitación", AUL: "Aula", CTR: "Contratistas", SCT: "SCTR", ING: "Ingreso", AUI: "Auditorías", REG: "Registros" };
+const SHORT: Record<string, string> = { DSH: "Inicio", INS: "Inspecciones", ACT: "Reportes", ACR: "Acciones", TRB: "Personal", SUN: "SUNAFIL", CH5: "Charlas", ATS: "ATS", COM: "Comité", EST: "Índices", EMO: "EMO", VMD: "Vigilancia", DES: "Descansos", VUL: "Vulnerables", CAP: "Capacitación", AUL: "Aula", VTA: "Compras", CTR: "Contratistas", SCT: "SCTR", ING: "Ingreso", AUI: "Auditorías", REG: "Registros" };
 
 export function MobileBar({ role, modules }: { role: string; modules: ModuleItem[] }) {
   const pathname = usePathname();
-  const usable = (c: string) => modules.some((m) => m.code === c && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only"));
+  // Estos roles no tienen el módulo del tablero, pero sí su propio inicio.
+  const usable = (c: string) => (c === "DSH" && OWN_HOME.includes(role)) || modules.some((m) => m.code === c && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only"));
   const codes = (BY_ROLE[role] ?? ["DSH", "INS", "ACT", "ACR"]).filter(usable).slice(0, 4);
   if (codes.length === 0) return null;
   return (

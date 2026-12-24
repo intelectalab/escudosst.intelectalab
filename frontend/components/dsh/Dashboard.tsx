@@ -17,7 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { ActionsCard, ActivityCard, HeatCard, ManagementPanel, MonthlyCard, PasstCard, type Home } from "@/components/dsh/HomeBlocks";
 import { HomeToday, useTodayTasks } from "@/components/dsh/HomeToday";
-import { roleHeadline } from "@/lib/roleHome";
+import { OWN_HOME, roleHeadline, type RoleHomeData } from "@/lib/roleHome";
 import { firstName, headline, SETUP_ROLES } from "@/lib/today";
 import { Onboarding } from "@/components/modules/Onboarding";
 import { ElectionHomeCard } from "@/components/modules/ComVoteLinks";
@@ -69,6 +69,8 @@ const GROUP_NAMES: Record<number, string> = {
   1: "Gestión y configuración", 2: "Planificación", 3: "Riesgos", 4: "Operación en campo", 5: "Personas y salud", 6: "Eventos y mejora", 7: "Contratistas", 8: "Herramientas",
 };
 
+const NO_ALERTS: [] = [];
+
 export function Dashboard() {
   const { user, company, modules, companiesCount } = useApp();
   // Solo se enlaza a los registros de un módulo que el rol puede abrir; si no, el indicador se ve sin enlace.
@@ -108,6 +110,16 @@ export function Dashboard() {
       .catch(() => setHome(null));
   }, [year, site, area, canSee, isManagement]);
 
+  // Contratista, capacitador y participante externo: sin tablero, pero con su propio inicio.
+  const ownRole = !canSee && OWN_HOME.includes(company.role.code);
+  const [mine, setMine] = useState<RoleHomeData | null>(null);
+  useEffect(() => {
+    if (!ownRole) return;
+    api<{ data: { role: RoleHomeData | null } }>("/dsh/home/mine", { withCompany: true })
+      .then((r) => setMine(r.data.role))
+      .catch((e: ApiError) => setError(e.detail ?? e.title));
+  }, [ownRole]);
+
   // Los indicadores se abren a pedido y se recuerda la elección.
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
@@ -129,11 +141,12 @@ export function Dashboard() {
   const first = firstName(user.full_name);
   const active = data?.kpis.filter((k) => !k.locked) ?? [];
   const alerts = data?.alerts.filter((a) => canOpen(a.link)) ?? [];
-  const tasks = useTodayTasks(data ? alerts.map((a) => ({ ...a, href: hrefOf(a.link) })) : null, home);
+  const tasks = useTodayTasks(data ? alerts.map((a) => ({ ...a, href: hrefOf(a.link) })) : mine ? NO_ALERTS : null, home);
   // Empresa que recién empieza: cambia el saludo para guiarla. Los filtros y los indicadores siguen disponibles.
   const empty = !!data && !site && !area && data.counts.workers === 0 && SETUP_ROLES.includes(company.role.code);
 
-  const own = year === now && !empty && home?.role ? roleHeadline(first, home.role) : null;
+  const role = mine ?? home?.role;
+  const own = year === now && !empty && role ? roleHeadline(first, role) : null;
 
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
@@ -154,7 +167,7 @@ export function Dashboard() {
       {/* Cabecera plana (prototipo m-inicio.js) */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{own?.title ?? headline(first, year === now && !empty && tasks ? tasks.length : null)}</h1>
+          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{own?.title ?? headline(first, !mine && year === now && !empty && tasks ? tasks.length : null)}</h1>
           {own?.text && <p className="text-[17px]">{own.text}</p>}
           <p className="text-[17px] text-muted">
             {empty ? `Prepara ${company.name} paso a paso. Puedes parar y seguir otro día.` : `${company.name} · ${new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}`}
@@ -212,7 +225,7 @@ export function Dashboard() {
       </div>
 
       <Onboarding />
-      {!canSee && <HomeToday tasks={null} home={null} year={year} empty={false} />}
+      {!canSee && <HomeToday tasks={mine ? tasks : null} home={mine ? ({ role: mine } as Home) : null} year={year} empty={false} />}
       {error && <p className="rounded-lg bg-bad-soft px-4 py-3 text-bad">{error}</p>}
       {canSee && !data && !error && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" aria-busy="true">

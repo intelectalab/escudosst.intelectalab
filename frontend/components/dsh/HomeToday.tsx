@@ -11,7 +11,7 @@ import { RoleMain, RoleSide } from "@/components/dsh/RoleHome";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
 import { recordsHref } from "@/lib/records";
-import { COVERED } from "@/lib/roleHome";
+import { COVERED, OWN_HOME } from "@/lib/roleHome";
 import { phraseOf, shortcutLabel, shortcutsFor, type AlertLike, type TodayTask } from "@/lib/today";
 
 type Signature = { id: string; subject_module: string; subject_type: string; subject_id: string; subject_label: string | null; requested_by_name: string | null; mine?: boolean };
@@ -143,7 +143,7 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
 
       <div className="grid gap-9 md:grid-cols-2 xl:grid-cols-1">
         {role && <RoleSide d={role} />}
-        {usable("SUN") && !empty && (
+        {usable("SUN") && !empty && !OWN_HOME.includes(company.role.code) && (
           <section aria-labelledby="sunafil" className="rounded-md border border-line bg-surface p-6">
             <h2 id="sunafil" className="font-display text-xl font-semibold">Si SUNAFIL viniera hoy</h2>
             <p className="mt-1.5 text-muted">

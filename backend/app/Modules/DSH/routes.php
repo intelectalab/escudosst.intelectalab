@@ -15,3 +15,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:DSH', 'permission:dsh.dash
     Route::get('group', [DashboardController::class, 'group']);
     Route::get('home', \App\Modules\DSH\Http\HomeController::class);
 });
+
+// Inicio propio de quien no ve el tablero de la empresa (contratista, capacitador, participante externo): solo su bloque.
+Route::middleware(['auth:sanctum', 'company'])->prefix('dsh/home')->group(function () {
+    Route::get('mine', [\App\Modules\DSH\Http\PersonalHomeController::class, 'show']);
+    Route::get('codes', [\App\Modules\DSH\Http\PersonalHomeController::class, 'codes'])->middleware('throttle:20,1');
+});

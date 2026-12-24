@@ -104,10 +104,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => setDrawer(false), [pathname]);
 
-  // Administrador de contratista (docs/05 §4.4, M-CTR SCR-CTR-05): solo ve su portal, su cuenta y la ayuda.
+  // Administrador de contratista (docs/05 §4.4, M-CTR SCR-CTR-05): solo ve su inicio, su portal, su cuenta y la ayuda.
   const contractorOnly = state?.company.role.code === "contractor_admin";
   useEffect(() => {
-    if (contractorOnly && !["/m/ctr", "/cuenta", "/soporte"].some((p) => pathname.startsWith(p))) router.replace("/m/ctr");
+    if (contractorOnly && !["/inicio", "/m/ctr", "/cuenta", "/soporte"].some((p) => pathname.startsWith(p))) router.replace("/inicio");
   }, [contractorOnly, pathname, router]);
 
   // Trabajador (docs/07 §5.2): su inicio es la app del trabajador (/mi), sin el menú de gestión. Solo su cuenta queda aquí.
@@ -161,7 +161,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Suspense>
             <AppSidebar
               groups={groups}
-              showHome={!contractorOnly}
+              showHome
               brand={<CompanyBrand companyId={state.company.company_id} />}
               brandCompact={<CompanyBrand companyId={state.company.company_id} compact />}
               collapsed={collapsed}
@@ -177,7 +177,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Suspense>
                 <AppSidebar
                   groups={groups}
-                  showHome={!contractorOnly}
+                  showHome
                   brand={<CompanyBrand companyId={state.company.company_id} />}
                   brandCompact={null}
                   collapsed={false}
