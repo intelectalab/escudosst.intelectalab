@@ -69,13 +69,8 @@ it('acredita al contratista solo con sus requisitos obligatorios aprobados y vig
 it('no aprueba un permiso con verificaciones en «no» y lo cierra con el área segura', function () {
     $h = pp();
     $site = $this->postJson('/api/v1/records/TEN/sites', ['code' => 'PTR-S', 'name' => 'Planta permisos'], $h)->json('data.id');
-    $type = $this->postJson('/api/v1/records/PTR/permit_types', ['code' => 'ALT', 'name' => 'Trabajo en altura', 'category' => 'work_at_height', 'validity_hours' => 8], $h);
-    if ($type->status() !== 201) {
-        $type = collect($this->getJson('/api/v1/records/PTR/permit_types', $h)->json('data'))->first();
-        $typeId = $type['id'];
-    } else {
-        $typeId = $type->json('data.id');
-    }
+    // Trabajo en altura, por su código: otros tipos piden antes la medición de gases y el orden de la lista cambia en cada base.
+    $typeId = collect($this->getJson('/api/v1/records/PTR/permit_types', $h)->json('data'))->firstWhere('code', 'PETAR-ALT')['id'];
     $p = $this->postJson('/api/v1/records/PTR/work_permits', ['permit_type_id' => $typeId, 'site_id' => $site, 'work_description' => 'Cambio de luminarias',
         'valid_from' => now()->toIso8601String()], $h);
     expect($p->status())->toBe(201, (string) json_encode($p->json()));

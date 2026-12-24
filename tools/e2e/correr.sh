@@ -49,7 +49,7 @@ if [ ! -f backend/.env ]; then
   paso "backend/.env de prueba (llaves generadas aquí)"
   cp backend/.env.example backend/.env
   key() { echo "base64:$(openssl rand -base64 32)"; }
-  for k in APP_KEY MEDICAL_FIELD_KEY BACKUP_KEY BACKUP_MEDICAL_KEY; do
+  for k in APP_KEY FIELD_KEY MEDICAL_FIELD_KEY BACKUP_KEY BACKUP_MEDICAL_KEY; do
     if grep -q "^$k=" backend/.env; then sed -i "s|^$k=.*|$k=$(key)|" backend/.env; else echo "$k=$(key)" >> backend/.env; fi
   done
 fi
