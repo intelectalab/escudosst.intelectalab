@@ -82,6 +82,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-DSH-06.** Los snapshots de periodos cerrados no se recalculan salvo reproceso explícito auditado.
 - **RN-DSH-07.** El tablero consolidado de la consultora solo incluye empresas con `consultant_assignments` vigentes.
 - **RN-DSH-08.** Si un denominador es cero el KPI se muestra «No aplica» (gris), no 0 % ni 100 %.
+- **RN-DSH-09.** El inicio muestra primero lo que cada rol necesita hoy (`GET /dsh/home`, bloque `role`): jefe de área (quién puede trabajar, charla del día), supervisor SST (recorrido, quién no puede entrar, avisos sin responsable), médico y personal de salud (citas, resultados, por citar) y Recursos Humanos (ingresos, ausentes, reglamento, SCTR). Un dato sin registro no se muestra; nunca viaja el diagnóstico ni el motivo del descanso.
 
 ## 9. Estados y transiciones
 

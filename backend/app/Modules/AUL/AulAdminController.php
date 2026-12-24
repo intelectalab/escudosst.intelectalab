@@ -782,7 +782,7 @@ class AulAdminController extends Controller
         $trainer = app(CompanyContext::class)->roleCode === 'trainer';
 
         return [
-            'create_course' => $has('aul.courses.create') && ! $trainer, 'update_course' => $has('aul.courses.update'), 'publish' => $has('aul.courses.publish'),
+            'create_course' => $has('aul.courses.create') && ! $trainer, 'update_course' => $has('aul.courses.update'), 'moodle' => $has('aul.lms_connections.read'), 'publish' => $has('aul.courses.publish'),
             'edit_content' => $has('aul.course_lessons.create') || $has('aul.course_lessons.update'), 'sections' => $has('aul.course_sections.create'),
             'enroll' => $has('aul.course_enrollments.create'), 'grade' => $has('aul.quiz_attempts.update'),
             'banks' => $has('aul.question_banks.create'), 'questions' => $has('aul.questions.create'),

@@ -27,7 +27,7 @@ import { errorText } from "./Wizard";
 import { ReportButton } from "./CtrExtras";
 
 export type AulCan = {
-  create_course: boolean; update_course: boolean; publish: boolean; edit_content: boolean; sections: boolean; enroll: boolean; grade: boolean; banks: boolean;
+  create_course: boolean; update_course: boolean; moodle?: boolean; publish: boolean; edit_content: boolean; sections: boolean; enroll: boolean; grade: boolean; banks: boolean;
   questions: boolean; trainers: boolean; availability: boolean; recommend: boolean; approve: boolean; rules: boolean;
   extend?: boolean; reset?: boolean; import?: boolean; scales?: boolean; time?: boolean; run_rules?: boolean;
 };
@@ -165,7 +165,7 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
           </Link>
         )}
         <Button icon="people" onClick={() => setTrainers(true)}>Capacitadores</Button>
-        {data.can.update_course && <Button icon="plug" onClick={() => setMoodle(true)}>Moodle (opcional)</Button>}
+        {data.can.moodle && <Button icon="plug" onClick={() => setMoodle(true)}>Moodle (opcional)</Button>}
         {data.can.create_course && !readOnly && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>Nuevo curso</Button>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

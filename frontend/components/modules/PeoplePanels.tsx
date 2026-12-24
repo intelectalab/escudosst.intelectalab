@@ -6,6 +6,7 @@
 //  - VMD: indicadores agregados sin nombres; los grupos pequeños no se muestran (SCR-VMD-04).
 //  - FOT: requisitos del fotocheck por puesto (SCR-FOT-01) e impresión por lote.
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
@@ -131,11 +132,17 @@ const DSTATE: Record<Due["state"], [string, string]> = { none: ["Sin EMO", "text
 
 export function EmoDue({ readOnly }: { readOnly: boolean }) {
   const [d, setD] = useState<{ days: number; workers: Due[]; by_site: Grp[]; by_position: Grp[] } | null>(null);
-  const [sel, setSel] = useState<Record<string, boolean>>({});
+  // Desde el inicio («Elegir fecha») la persona llega ya marcada.
+  const citar = useSearchParams().get("citar");
+  const [sel, setSel] = useState<Record<string, boolean>>(citar ? { [citar]: true } : {});
   const [f, setF] = useState({ exam_type: "periodic", scheduled_at: "", clinic_name: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback(() => api<{ data: typeof d }>("/emo/due", { withCompany: true }).then((r) => setD(r.data)).catch(() => setD(null)), []);
   useEffect(() => { void load(); }, [load]);
+  const ready = !!d;
+  useEffect(() => {
+    if (ready && window.location.hash === "#por-citar") document.getElementById("por-citar")?.scrollIntoView({ block: "start" });
+  }, [ready]);
   if (!d) return null;
   const ids = d.workers.filter((w) => sel[w.id]).map((w) => w.id);
   const bulk = async () => {
@@ -149,6 +156,7 @@ export function EmoDue({ readOnly }: { readOnly: boolean }) {
     } catch (e) { setMsg({ ok: false, text: err(e) }); }
   };
   return (
+    <div id="por-citar" className="scroll-mt-20">
     <Card title="EMO vencidos, por vencer y sin examen">
       {msg && <p role={msg.ok ? "status" : "alert"} className={`mb-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
       {d.workers.length === 0 ? <p className="text-sm text-muted">Todos los trabajadores activos tienen aptitud vigente por más de {d.days} días.</p> : (
@@ -181,6 +189,7 @@ export function EmoDue({ readOnly }: { readOnly: boolean }) {
         </>
       )}
     </Card>
+    </div>
   );
 }
 

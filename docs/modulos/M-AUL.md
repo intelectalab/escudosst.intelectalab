@@ -182,6 +182,7 @@ flowchart TD
 - **RN-AUL-34.** Recomendar a un cargo, un área o una empresa compradora genera una recomendación por persona alcanzada al momento del envío (o una para el representante, en empresas compradoras), cada una con su propio seguimiento.
 - **RN-AUL-35.** El capacitador solo recomienda cursos que tiene asignados; la recomendación manual queda con `recommended_by` en la bitácora.
 - **RN-AUL-36.** A Moodle y a Vimeo solo se envían los datos necesarios (nombre, documento, correo y cargo a Moodle; nada personal a Vimeo); nunca datos médicos.
+- **RN-AUL-43.** La conexión con Moodle (`lms_connections`) solo la configuran el Administrador de cuenta, el Jefe SST y la consultora que actúa por la empresa; el auditor externo solo la lee y nadie más accede.
 
 ## 9. Estados y transiciones
 

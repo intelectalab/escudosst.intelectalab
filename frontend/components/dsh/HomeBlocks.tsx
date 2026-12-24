@@ -4,6 +4,7 @@
 // acciones correctivas abiertas, mapa de calor del IPERC vigente, actividad reciente y Panel de Gerencia.
 // Todo sale de GET /dsh/home con los registros reales de la empresa.
 
+import type { RoleHomeData } from "@/lib/roleHome";
 import Link from "next/link";
 import { useState } from "react";
 import { recordsHref } from "@/lib/records";
@@ -16,6 +17,7 @@ type HeatRow = { id: string; matrix_id: string; matrix: string; row_number: numb
 
 export type Home = {
   year: number;
+  role?: RoleHomeData | null;
   passt: { program_id: string | null; program_title: string | null; total: number; done: number; pct: number | null; bars: { type: string; label: string; total: number; done: number; pct: number | null }[] } | null;
   monthly: { current: YearSummary; previous: YearSummary | null } | null;
   actions: { open: number; items: { id: string; code: string; title: string; source_type: string; priority: string; status: string; due_on: string; responsible: string | null }[] } | null;

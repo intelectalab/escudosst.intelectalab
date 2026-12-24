@@ -7,9 +7,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import type { Home } from "@/components/dsh/HomeBlocks";
+import { RoleMain, RoleSide } from "@/components/dsh/RoleHome";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
 import { recordsHref } from "@/lib/records";
+import { COVERED } from "@/lib/roleHome";
 import { phraseOf, shortcutLabel, shortcutsFor, type AlertLike, type TodayTask } from "@/lib/today";
 
 type Signature = { id: string; subject_module: string; subject_type: string; subject_id: string; subject_label: string | null; requested_by_name: string | null; mine?: boolean };
@@ -35,7 +37,8 @@ export function useTodayTasks(alerts: (AlertLike & { href: string })[] | null, h
   }, [fir]);
 
   if (!alerts) return null;
-  const fromAlerts = [...alerts]
+  const covered = (home?.role && COVERED[home.role.code]) ?? [];
+  const fromAlerts = alerts.filter((a) => !covered.includes(a.link.table ?? ""))
     .map((a) => ({ a, p: phraseOf(a) }))
     .sort((x, y) => x.p.rank - y.p.rank)
     .map(({ a, p }): TodayTask => ({
@@ -66,11 +69,13 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
   const upcoming = home?.actions?.items.filter((x) => x.status !== "overdue" && x.due_on) ?? [];
   const passt = home?.passt && home.passt.total > 0 ? home.passt : null;
   const score = home?.management?.sunafil?.score;
+  const role = tasks && !empty ? (home?.role ?? null) : null;
 
   return (
     <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-10">
-        {tasks && !(empty && tasks.length === 0) && (
+        {role && <RoleMain d={role} />}
+        {tasks && !((empty || role) && tasks.length === 0) && (
           <section aria-labelledby="hoy">
             <h2 id="hoy" className="pb-3 font-display text-xl font-semibold">Lo que depende de ti</h2>
             {tasks.length === 0 ? (
@@ -86,7 +91,7 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
                     </div>
                     <Link
                       href={t.href}
-                      className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded border border-brand px-5 font-semibold ${i === 0 ? "bg-brand text-white hover:bg-brand-strong" : "bg-surface text-brand hover:bg-brand-soft/50"}`}
+                      className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded border border-brand px-5 font-semibold ${i === 0 && !role ? "bg-brand text-white hover:bg-brand-strong" : "bg-surface text-brand hover:bg-brand-soft/50"}`}
                     >
                       {t.action}
                       <span className="sr-only">: {t.title}</span>
@@ -137,6 +142,7 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
       </div>
 
       <div className="grid gap-9 md:grid-cols-2 xl:grid-cols-1">
+        {role && <RoleSide d={role} />}
         {usable("SUN") && !empty && (
           <section aria-labelledby="sunafil" className="rounded-md border border-line bg-surface p-6">
             <h2 id="sunafil" className="font-display text-xl font-semibold">Si SUNAFIL viniera hoy</h2>

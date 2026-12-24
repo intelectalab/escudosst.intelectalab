@@ -4,8 +4,10 @@ namespace App\Modules\DSH\Http;
 
 use App\Core\Auth\Scope;
 use App\Core\Http\ApiProblem;
+use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\DSH\Services\KpiService;
+use App\Modules\DSH\Services\RoleHome;
 use App\Modules\EST\SummaryController;
 use App\Modules\REC\Registry;
 use App\Modules\SUN\DiagnosisController;
@@ -25,6 +27,7 @@ use Illuminate\Support\Str;
  *    activity   últimos cambios de la bitácora de la empresa (sin módulos médicos ni detalle de cambios)
  *    management (solo con view=management) cumplimiento del SG-SST, accidentes y días perdidos vs el año anterior,
  *               puntaje del autodiagnóstico SUNAFIL, pendientes de aprobación, cumplimiento por sede y riesgos críticos
+ *    role       lo que el rol necesita ver hoy (solo en el año actual; App\Modules\DSH\Services\RoleHome)
  * Cada bloque viene en null si su módulo no está en el plan.
  * Con alcance por sede/área (App\Core\Auth\Scope) cada bloque cuenta solo los registros del alcance.
  */
@@ -69,12 +72,16 @@ class HomeController extends Controller
             'actions' => $this->on('ACR') ? $this->actions($site) : null,
             'heatmap' => $this->on('IPC') ? $this->heatmap($site) : null,
             'activity' => $this->activity(),
+            'role' => $year === (int) $now->y
+                ? (new RoleHome((string) $request->user()->id, $site))->for(app(CompanyContext::class)->roleCode)
+                : null,
         ];
         if ($request->query('view') === 'management') {
             $data['management'] = $this->management($year, $site, $monthly, $now->d);
         }
 
-        return response()->json(['data' => $data]);
+        // Lleva nombres de personas: ningún navegador ni intermediario la guarda.
+        return response()->json(['data' => $data])->header('Cache-Control', 'no-store, private');
     }
 
     /** Indicadores acotados al alcance de la membresía (sedes y, si las tiene, áreas). */

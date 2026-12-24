@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { ActionsCard, ActivityCard, HeatCard, ManagementPanel, MonthlyCard, PasstCard, type Home } from "@/components/dsh/HomeBlocks";
 import { HomeToday, useTodayTasks } from "@/components/dsh/HomeToday";
+import { roleHeadline } from "@/lib/roleHome";
 import { firstName, headline, SETUP_ROLES } from "@/lib/today";
 import { Onboarding } from "@/components/modules/Onboarding";
 import { ElectionHomeCard } from "@/components/modules/ComVoteLinks";
@@ -132,6 +133,8 @@ export function Dashboard() {
   // Empresa que recién empieza: cambia el saludo para guiarla. Los filtros y los indicadores siguen disponibles.
   const empty = !!data && !site && !area && data.counts.workers === 0 && SETUP_ROLES.includes(company.role.code);
 
+  const own = year === now && !empty && home?.role ? roleHeadline(first, home.role) : null;
+
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
   const cardCodes = chosen ? (chosen.widgets?.filter((w) => w.type === "card").map((w) => w.code) ?? chosen.kpis) : null;
@@ -151,7 +154,8 @@ export function Dashboard() {
       {/* Cabecera plana (prototipo m-inicio.js) */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{headline(first, year === now && !empty && tasks ? tasks.length : null)}</h1>
+          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{own?.title ?? headline(first, year === now && !empty && tasks ? tasks.length : null)}</h1>
+          {own?.text && <p className="text-[17px]">{own.text}</p>}
           <p className="text-[17px] text-muted">
             {empty ? `Prepara ${company.name} paso a paso. Puedes parar y seguir otro día.` : `${company.name} · ${new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}`}
           </p>
