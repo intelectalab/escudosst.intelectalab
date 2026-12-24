@@ -59,7 +59,10 @@ export async function fillForm(dialog: Locator, values: Record<string, string>) 
     await expect(field, `campo «${label}»`).toBeVisible();
     const select = field.locator("select");
     if (await select.count()) {
-      await select.selectOption({ label: value });
+      // La opción puede llevar delante su código («SEDE-01 · Sede principal»).
+      const option = select.locator("option").filter({ hasText: new RegExp(`^(.+ · )?${escape(value)}$`) }).first();
+      await expect(option, `opción «${value}» de «${label}»`).toBeAttached();
+      await select.selectOption(await option.evaluate((o) => (o as HTMLOptionElement).value));
       continue;
     }
     const combo = field.locator('input[role="combobox"]');
@@ -82,6 +85,16 @@ export async function submitNew(dialog: Locator) {
     const errs = (await dialog.locator("[role=alert], span.text-bad").allTextContents()).join(" | ");
     throw new Error(`No se guardó el formulario: ${errs || e}`);
   });
+}
+
+/** Acepta la ventana de confirmación del sistema (components/ui/Dialogs); con «text», escribe antes el motivo que pide. */
+export async function acceptDialog(page: Page, { text, contains }: { text?: string; contains?: string } = {}) {
+  const box = page.getByRole("alertdialog");
+  await expect(box).toBeVisible();
+  if (contains) await expect(box).toContainText(contains);
+  if (text !== undefined) await box.getByRole("textbox").fill(text);
+  await box.getByRole("button").last().click();
+  await expect(box).toBeHidden();
 }
 
 /** Hora local para un campo datetime-local (AAAA-MM-DDTHH:MM), desplazada en horas. */

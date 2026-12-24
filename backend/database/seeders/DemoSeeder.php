@@ -68,8 +68,8 @@ class DemoSeeder extends Seeder
 
         $this->e2eUsers($accounts);
         $this->allModules(self::HUAYLAS);
-        $this->risst(self::HUAYLAS, 'corporativo@escudo.test');
         $this->fill(self::HUAYLAS, 'corporativo@escudo.test', 'HUA', ['workers' => 25, 'second_site' => true, 'committee' => true]);
+        $this->risst(self::HUAYLAS, 'corporativo@escudo.test');   // después del comité: se aprueba con una de sus sesiones
         $this->fill(self::ANDINAS, 'profesional@escudo.test', 'AND', ['workers' => 20, 'second_site' => false, 'committee' => false]);
         $this->linkWorkerUser();
 
@@ -397,7 +397,7 @@ class DemoSeeder extends Seeder
         }
         foreach ([['Inducción en seguridad y salud en el trabajo', 'induction', -45], ['Uso correcto de EPP', 'specific', -20], ['Primeros auxilios básicos', 'awareness', 12]] as [$title, $type, $d]) {
             $t = $this->post($co, $email, 'CAP', 'trainings', ['title' => $title, 'training_type' => $type, 'modality' => 'in_person', 'duration_minutes' => 120, 'provider_type' => 'internal',
-                'instructor_name' => 'Ing. Mariela Ríos (ficticia)', 'passing_score' => 14, 'is_legal_mandatory' => $type === 'induction', 'status' => $d < 0 ? 'completed' : 'scheduled']);
+                'instructor_name' => 'Ing. Mariela Ríos (ficticia)', 'passing_score' => 14, 'is_legal_mandatory' => $type === 'induction', 'status' => 'scheduled']);
             $s = $t ? $this->post($co, $email, 'CAP', 'training_sessions', ['training_id' => $t, 'session_number' => 1, 'starts_at' => $at($d), 'ends_at' => $at($d, 11), 'site_id' => $sede,
                 'location' => 'Sala de capacitación', 'capacity' => 30, 'status' => 'scheduled']) : null;
             if ($s && $d < 0) {
@@ -405,6 +405,7 @@ class DemoSeeder extends Seeder
                     $this->post($co, $email, 'CAP', 'training_attendances', ['session_id' => $s, 'worker_id' => $w, 'attended' => true, 'check_in_method' => 'list', 'hours' => 2]);
                 }
                 $this->send($co, $email, 'PATCH', "records/CAP/training_sessions/{$s}", ['status' => 'held']);
+                $this->send($co, $email, 'PATCH', "records/CAP/trainings/{$t}", ['status' => 'completed']);
             }
         }
         foreach (['Orden y limpieza', 'Manipulación manual de cargas'] as $k => $topic) {
@@ -427,10 +428,14 @@ class DemoSeeder extends Seeder
             'content_html' => '<p>Texto de demostración (ficticio): la empresa se compromete a proteger la seguridad y salud de sus trabajadores, cumplir la normativa, consultar y hacer participar a los trabajadores y mejorar continuamente.</p>']);
         if ($o['committee'] && count($workers) >= 4) {
             $com = $this->post($co, $email, 'COM', 'committees', ['committee_type' => 'committee', 'site_id' => $sede, 'name' => 'Comité de SST '.$prefix, 'period_start_on' => $day(-120),
-                'period_end_on' => $day(610), 'installation_on' => $day(-118), 'members_required' => 4, 'status' => 'active']);
+                'period_end_on' => $day(610), 'installation_on' => $day(-118), 'members_required' => 4, 'status' => 'forming']);
             foreach ($com ? array_map(null, $pick(4), ['employer', 'employer', 'workers', 'workers'], ['president', 'member', 'secretary', 'member']) : [] as [$w, $rep, $role]) {
                 $this->post($co, $email, 'COM', 'committee_members', ['committee_id' => $com, 'worker_id' => $w, 'representation' => $rep, 'member_type' => 'titular',
                     'role_in_committee' => $role, 'starts_on' => $day(-118), 'status' => 'active']);
+            }
+            // Mismo camino que en la pantalla: en conformación → instalado (con sus titulares completos) → activo.
+            foreach ($com ? ['installed', 'active'] : [] as $status) {
+                $this->send($co, $email, 'PATCH', "records/COM/committees/{$com}", ['status' => $status]);
             }
             // Sesiones realizadas (instalación y una ordinaria): con ellas se aprueban el IPERC y otros documentos «con el acta del comité».
             foreach ($com ? [[1, 'installation', -118], [2, 'ordinary', -30]] : [] as [$n, $type, $d]) {

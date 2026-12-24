@@ -4,6 +4,7 @@
 
 import { expect, expectHealthy, settle, test } from "../fixtures";
 import { apiRaw, openAs, whoByEmail } from "./helpers";
+import { acceptDialog } from "./b-records";
 import { cleanupSales, HUAYLAS, lit, one, row, seedCertificate, seedOffer, sellAndPay, slugSuffix, type Seeded } from "./_vta";
 
 test.use({ user: "jefe" });
@@ -52,11 +53,8 @@ test.describe.serial("E2E-18 · Reembolso total", () => {
     await expect(box.getByText(`Queda por devolver S/ ${order.total.toFixed(2)}`)).toBeVisible();
     await expect(box.getByLabel("Importe (S/)")).toHaveValue(order.total.toFixed(2));
     await box.getByLabel("Motivo").fill("El participante desistió antes de empezar");
-    page.once("dialog", (d) => {
-      expect(d.message()).toContain("Se cancelará la matrícula y se anulará el certificado");
-      void d.accept();
-    });
     await box.getByRole("button", { name: "Registrar reembolso" }).click();
+    await acceptDialog(page, { contains: "Se cancelará la matrícula y se anulará el certificado" });
     await expect(page.getByText(/Reembolso total registrado: 1 matrícula\(s\) cancelada\(s\) y 1 certificado\(s\) anulado\(s\)/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("La nota de crédito queda pendiente del proveedor de comprobantes.")).toBeVisible();
     await expectHealthy(page);

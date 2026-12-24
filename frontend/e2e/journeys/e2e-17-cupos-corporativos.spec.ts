@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
 import { apiRaw, openAs, whoByEmail, type Who } from "./helpers";
+import { acceptDialog } from "./b-records";
 import { cleanupSales, dni, HUAYLAS, lit, one, orderByNumber, payOrder, ruc, seedOffer, slugSuffix, type Seeded } from "./_vta";
 
 test.use({ user: "jefe" });
@@ -93,8 +94,8 @@ test.describe.serial("E2E-17 · Cupos corporativos", () => {
       const forced = await apiRaw(page.request, rep, `/vta/license-assignments/${ana}/release`, { method: "POST", data: { reason: "Prueba E2E" } });
       expect(forced.status).toBe(409);
 
-      page.once("dialog", (d) => void d.accept("Ya no trabaja con nosotros"));
       await betoRow.getByRole("button", { name: "Liberar" }).click();
+      await acceptDialog(page, { text: "Ya no trabaja con nosotros" });
       await expect(page.getByText("Cupo liberado.")).toBeVisible({ timeout: 60_000 });
       await expect(betoRow).toContainText("Liberado");
       await expect(seats.getByText("Cupos: 1 asignados de 2 · 1 disponibles")).toBeVisible();

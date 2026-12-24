@@ -67,7 +67,7 @@ export function cleanupSales(s: Seeded | null, emailLike?: string, couponId?: st
     if (couponId) psql(`update coupons set is_active = false, deleted_at = now() where id = ${lit(couponId)}`);
     if (s) {
       psql(`update course_recommendations set deleted_at = now() where deleted_at is null and course_id = ${lit(s.course)}`);
-      psql(`update course_offers set status = 'archived', is_public = false, deleted_at = now() where id = ${lit(s.offer)}`);
+      psql(`update course_offers set status = 'closed', is_public = false, deleted_at = now() where id = ${lit(s.offer)}`);
       psql(`update courses set deleted_at = now() where id = ${lit(s.course)}`);
     }
   } catch (e) {

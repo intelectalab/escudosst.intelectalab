@@ -58,7 +58,7 @@ test("E2E-08 EMO: programar, resultado con re-autenticación, aptitud para RR. H
 
     await test.step("sin re-autenticación no hay datos clínicos; el Jefe SST nunca los ve", async () => {
       const noReauth = await apiRaw(request, medico, `/emo/orders/${orderId}/clinical`);
-      expect(noReauth.status).toBe(403);
+      expect(noReauth.status).toBe(401);
       expect(noReauth.body.type).toBe("reauth_required");
       expect((await apiRaw(request, jefe, `/emo/orders/${orderId}/clinical`)).status).toBe(403);
     });

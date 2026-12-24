@@ -124,6 +124,9 @@ done
 \$DC exec -T web sh -c 'command -v npm || command -v npx || command -v yarn' </dev/null >/dev/null 2>&1 && echo "FALLA P61 La imagen web todavía trae npm o yarn" || echo "OK    P61 La imagen web no trae npm ni yarn"
 \$DC exec -T pg-main sh -c 'grep -q setpriv "\$(command -v gosu)" && [ ! -e /usr/local/bin/gosu ]' </dev/null 2>/dev/null && echo "OK    P61 La base principal arranca con setpriv (sin gosu)" || echo "FALLA P61 La base principal todavía trae gosu"
 \$DC exec -T -u postgres pg-main pgbackrest check </dev/null >/dev/null 2>&1 && echo "OK    P61 El respaldo continuo responde con la imagen nueva" || echo "FALLA P61 pgbackrest check no pasa"
+for i in \$(seq 12); do curl -s -o /dev/null 'https://escudosst.com/api/v1/public/brand-by-host?host=revision.test'; done
+c=\$(curl -s -o /dev/null -w '%{http_code}' https://escudosst.com/api/v1/public/report/00000000-0000-7000-8000-000000000000/revision)
+[ "\$c" = "404" ] && echo "OK    P62 Abrir otras páginas públicas no gasta el límite del reporte por QR" || echo "FALLA P62 El reporte por QR respondió \$c después de abrir otras páginas públicas"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

@@ -107,8 +107,12 @@ function pinDialog(page: Page) {
 async function fillOfflinePin(dialog: ReturnType<typeof pinDialog>) {
   const inputs = dialog.locator("input");
   const n = await inputs.count();
-  for (let i = 0; i < n; i++) await inputs.nth(i).fill(OFFLINE_PIN);
-  await dialog.getByRole("button", { name: /^(Crear PIN|Abrir)$/ }).click();
+  try {
+    for (let i = 0; i < n; i++) await inputs.nth(i).fill(OFFLINE_PIN, { timeout: 10_000 });
+    await dialog.getByRole("button", { name: /^(Crear PIN|Abrir)$/ }).click({ timeout: 10_000 });
+  } catch (e) {
+    if (await dialog.isVisible()) throw e;   // si la página cambió mientras se llenaba, la ventana ya no está
+  }
   await dialog.waitFor({ state: "hidden", timeout: 60_000 });
 }
 

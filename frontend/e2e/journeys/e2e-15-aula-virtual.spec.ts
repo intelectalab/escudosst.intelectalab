@@ -201,7 +201,7 @@ Ventana: ${await modal.textContent()}`);
       await box.locator("..").getByRole("option", { name: new RegExp(name.split(" ").slice(0, 2).join(" ")) }).first().click();
       await expect(page.getByText(`${tag} Trabajo en altura vigente`)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText("Cumple todos los requisitos.")).toBeVisible();
-      await page.getByRole("button", { name: "Emitir fotocheck" }).click();
+      await page.locator("#crear-fot").getByRole("button", { name: "Emitir fotocheck" }).click();
       await expect(page.getByRole("status").filter({ hasText: /^Fotocheck .* emitido\.$/ })).toBeVisible({ timeout: 60_000 });
       ids.credential = psql(`select id from credentials where worker_id = '${worker}' and credential_type_id = '${ids.ctype}' and deleted_at is null limit 1`);
       expect(psql(`select status from credentials where id = '${ids.credential}'`)).toBe("enabled");

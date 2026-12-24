@@ -37,6 +37,7 @@ test("E2E-06 accidente: registro, plazo, notificación, investigación y cierre"
       await next.click();
       await fillForm(wiz, { "Trabajador afectado": injured.name });
       await next.click();
+      await fillForm(wiz, { "Tipo de lesión": "Corte", "Parte del cuerpo": "Mano derecha", "Agente que causó la lesión": "Plancha metálica" });
       await next.click();
       await next.click();
       await wiz.getByRole("button", { name: "Guardar y notificar" }).click();

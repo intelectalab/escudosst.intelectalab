@@ -7,7 +7,7 @@
 // El correo de la invitación no se envía de verdad (trial-company.ts): el alta se procesa con el correo simulado.
 
 import { expect, expectHealthy, settle, test, waitForHydration } from "../fixtures";
-import { api, freshTotpWindow, mfaEmailCode, openAs, PASSWORD, psql, totp, uniq, whoByEmail } from "./helpers";
+import { api, freshTotpWindow, mfaEmailCode, minimalPdf, openAs, PASSWORD, psql, totp, uniq, whoByEmail } from "./helpers";
 import { cleanupTrialCompany, forwardWithoutMail, postWithoutMail, validRuc } from "./trial-company";
 
 test.use({ user: null });
@@ -188,7 +188,6 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
         await expect(wiz).toBeVisible({ timeout: 5_000 });
       }).toPass({ timeout: 120_000 });
       await wiz.getByRole("button", { name: "Siguiente" }).click();   // Datos: crea el borrador y carga la lista base
-      let first = true;
       let answered = 0;
       for (let step = 0; step < 40; step++) {
         const confirm = wiz.getByRole("button", { name: "Guardar diagnóstico" });
@@ -199,12 +198,17 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
         if (await confirm.isVisible()) break;
         const n = await groups.count();
         for (let i = 0; i < n; i++) {
-          // La primera pregunta «No cumple», la segunda «Parcial»; el resto «Cumple».
-          const pick = first && i === 0 ? "No cumple" : first && i === 1 ? "Parcial" : "Cumple";
+          // La primera pregunta «No cumple», la segunda «Parcial», la tercera «Cumple» con su archivo; el resto «No aplica» con su motivo.
+          const pick = answered === 0 ? "No cumple" : answered === 1 ? "Parcial" : answered === 2 ? "Cumple" : "No aplica";
+          const item = wiz.locator("li").filter({ has: jp.getByRole("radiogroup") }).nth(i);
           await groups.nth(i).getByRole("radio", { name: pick, exact: true }).click();
+          if (pick === "Cumple") {
+            await item.locator('input[type="file"]').setInputFiles({ name: "evidencia.pdf", mimeType: "application/pdf", buffer: minimalPdf() });
+            await expect(item.getByText("Cambiar archivo de evidencia")).toBeVisible({ timeout: 120_000 });
+          }
+          if (pick === "No aplica") await item.getByLabel("Nota de evidencia").fill("La empresa no realiza esta actividad");
           answered++;
         }
-        first = false;
         await wiz.getByRole("button", { name: "Siguiente" }).click();
       }
       expect(answered).toBeGreaterThan(2);
@@ -214,10 +218,20 @@ test("E2E-01 · registro con RUC → trabajadores por Excel → línea base → 
       await expect(saved.or(confirm)).toBeVisible({ timeout: 300_000 });
       if (!(await saved.isVisible()) && (await confirm.isEnabled())) await confirm.click();
       await expect(saved).toBeVisible({ timeout: 300_000 });
+      // La evidencia la da conforme otra persona que aprueba el diagnóstico (el administrador), no quien la subió.
+      const assessment = (await api(jp.request, jefe, "/records/LBA/baseline_assessments")).data[0].id as string;
+      const evidence = (await api(jp.request, jefe, `/lba/assessments/${assessment}/evidence`)).data as { id: string }[];
+      expect(evidence).toHaveLength(1);
       await wiz.getByRole("button", { name: "Aprobar y generar brechas" }).click();
-      const done = wiz.getByText(/Diagnóstico aprobado\. Se generaron (\d+) brecha\(s\)/);
-      await expect(done).toBeVisible({ timeout: 300_000 });
-      gaps = Number(((await done.textContent()) ?? "").match(/generaron (\d+)/)?.[1] ?? 0);
+      await expect(wiz.getByRole("alert")).toContainText("evidencia por dar conforme", { timeout: 120_000 });   // sin revisar la evidencia no se aprueba
+      await api(jp.request, admin, `/lba/items/${evidence[0].id}/evidence-review`, { method: "POST", data: { decision: "accepted" } });
+      // Quien hizo el diagnóstico no lo aprueba: se le dice quién puede y lo aprueba esa persona.
+      await wiz.getByRole("button", { name: "Aprobar y generar brechas" }).click();
+      await expect(wiz.getByRole("alert")).toContainText("Tú hiciste este diagnóstico", { timeout: 120_000 });
+      await expect(wiz.getByRole("alert")).toContainText("Elena Registro Paz");
+      const approved = (await api(jp.request, admin, `/lba/assessments/${assessment}/decision`, { method: "POST", data: { decision: "approve" } })).data;
+      expect(approved.status).toBe("approved");
+      gaps = (await api(jp.request, jefe, `/records/LBA/baseline_gaps?f[assessment_id]=${assessment}`)).meta.total;
       expect(gaps).toBe(2);
       await wiz.getByRole("button", { name: "Cerrar" }).last().click();
     });

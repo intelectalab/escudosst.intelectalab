@@ -7,7 +7,7 @@
 
 import { chooseOption, expect, expectHealthy, test } from "../fixtures";
 import { api, day, minimalPdf, openAs, uniq, uploadFile, who, whoByEmail } from "./helpers";
-import { dropTestUser, ensureTestUser, openModule, openRecord, recordsSection, sqlIn } from "./b-records";
+import { acceptDialog, dropTestUser, ensureTestUser, openModule, openRecord, recordsSection, sqlIn } from "./b-records";
 import type { Locator, Page } from "@playwright/test";
 
 const MANAGER = "e2e.gerencia@escudo.test";
@@ -127,8 +127,8 @@ test("E2E-09 SUNAFIL: expediente con faltantes, corrección, enlace público y r
       const f = await openRecord(page, await recordsSection(page), `${tag} Inspección`);
       const row = f.locator("li, div").filter({ hasText: `Inspectora ${suffix}` }).filter({ has: page.getByRole("button", { name: "Anular" }) }).last();
       await expect(row).toBeVisible({ timeout: 90_000 });
-      page.once("dialog", (d) => void d.accept());
       await row.getByRole("button", { name: "Anular" }).click();
+      await acceptDialog(page);
       await expect(f.getByText("Anulado").first()).toBeVisible({ timeout: 60_000 });
 
       const visitor = await openAs(browser, null);
