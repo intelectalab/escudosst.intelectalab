@@ -35,12 +35,12 @@ class SignatureToolsController extends Controller
         $this->can('fir.signature_requests.read');
         $rows = DB::select(
             "select r.id, r.subject_type, r.subject_id, r.subject_module, r.role_in_document, r.status, r.expires_at, r.reminder_count, r.created_at,
-                    r.requested_by, coalesce(u.full_name, w.full_name) as signer_name, q.full_name as requested_by_name,
+                    r.requested_by, (r.signer_user_id is not distinct from ?::uuid) as mine, coalesce(u.full_name, w.full_name) as signer_name, q.full_name as requested_by_name,
                     (select max(n.created_at) from notifications n where n.subject_id = r.id and n.event_code = 'fir.signature_reminder' and n.deleted_at is null) as last_reminder_at
                from signature_requests r left join users u on u.id = r.signer_user_id left join workers w on w.id = r.signer_worker_id
                left join users q on q.id = r.requested_by
               where r.status = 'pending' and r.deleted_at is null and (r.expires_at is null or r.expires_at > now())
-              order by r.created_at limit 100"
+              order by r.created_at limit 100", [auth()->id()]
         );
         $canRemind = in_array('fir.signature_requests.create', Permissions::effective(), true);
 

@@ -14,8 +14,9 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // La lista incluye los códigos que se agregaron después: en una instalación nueva, schema_main.sql ya los trae cargados.
         DB::statement('ALTER TABLE platform_providers DROP CONSTRAINT IF EXISTS platform_providers_code_check');
-        DB::statement("ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups'))");
+        DB::statement("ALTER TABLE platform_providers ADD CONSTRAINT platform_providers_code_check CHECK (code IN ('ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'))");
         DB::statement("INSERT INTO platform_providers (code) VALUES ('backups') ON CONFLICT (code) DO NOTHING");
 
         DB::statement('ALTER TABLE lms_connections ADD COLUMN IF NOT EXISTS token_enc text');

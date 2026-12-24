@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { Brand } from "@/components/Brand";
+import { BrandLogo } from "@/components/BrandLogo";
 import { assetUrl } from "@/lib/site";
 
 type Marca = { logo: string | null; logoDark: string | null; name: string; logoUrl?: string | null };
@@ -58,13 +59,5 @@ export function AppBrand({ light = false, compact = false }: { light?: boolean; 
   const src = m?.logoUrl ?? (file ? assetUrl(file) : null);
   if (!m || !src) return <Brand light={light} name={m?.name} compact={compact} />;
   const plate = light && !m.logoDark;   // logo normal sobre fondo oscuro: placa blanca para que se vea
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className={`grid h-[34px] shrink-0 place-items-center ${plate ? "rounded-lg bg-white px-1.5" : ""}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={m.name} className={`h-[28px] w-auto object-contain ${compact ? "max-w-[30px]" : "max-w-[120px]"}`} />
-      </span>
-      {!compact && <span className={`font-display text-xl font-semibold ${light ? "text-white" : "text-fg"}`}>{m.name}</span>}
-    </div>
-  );
+  return <BrandLogo src={src} name={m.name} plate={plate} compact={compact} textClass={light ? "text-white" : "text-fg"} height={28} />;
 }

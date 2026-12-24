@@ -20,7 +20,7 @@ import { assetUrl, contactHref, getBlogPosts, getFaqs, getHome, getPricing, getS
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const [site, home, pricing, testimonials, faqs, posts] = await Promise.all([getSite(), getHome(), getPricing(), getTestimonials(), getFaqs(), getBlogPosts()]);
   // El menú no enlaza a secciones de la portada apagadas o sin datos.
-  const hiddenAnchors = hiddenHomeAnchors(home.sections, { plans: pricing.plans.length, testimonials: testimonials.length, faqs: faqs.length, posts: posts.length });
+  const hiddenAnchors = hiddenHomeAnchors(home.sections, { plans: pricing.plans.length, testimonials: testimonials.filter((t) => !t.is_example).length, faqs: faqs.length, posts: posts.length });
   const s = site.settings;
   const bar = s.announcement_bar;
 

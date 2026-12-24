@@ -37,10 +37,11 @@ class MonthlyStatsController extends Controller
         $sf = LegalParams::number('severity_index_factor', 1000000);
         $div = LegalParams::number('accident_rate_divisor', 1000);
         // RN-EST-07 y RN-EST-04: inclusión de contratistas e imputación de los días perdidos (parámetros a confirmar).
-        $withContractors = LegalParams::flag('include_contractors_in_stats', false);
+        $withContractors = StatsPopulation::includesContractors();
+        $population = StatsPopulation::eventsSql($withContractors);
         $allocation = LegalParams::text('lost_days_allocation', 'event_month');
         $snapshot = json_encode(['frequency_index_factor' => $ff, 'severity_index_factor' => $sf, 'accident_rate_divisor' => $div,
-            'include_contractors_in_stats' => $withContractors, 'lost_days_allocation' => $allocation], JSON_UNESCAPED_UNICODE);
+            'include_contractors_in_stats' => $withContractors, 'events_population' => $withContractors ? 'all' : 'own', 'lost_days_allocation' => $allocation], JSON_UNESCAPED_UNICODE);
         $company = app(CompanyContext::class)->companyId;
         $user = (string) auth()->id();
 
@@ -55,8 +56,8 @@ class MonthlyStatsController extends Controller
             }
             $siteSql = $site ? ' and site_id = ?' : '';
             $bind = $site ? [$year, $month, $site] : [$year, $month];
-            $hours = DB::selectOne('select coalesce(sum(hours_worked'.($withContractors ? ' + coalesce(contractor_hours, 0)' : '').'), 0) as h,
-                                            coalesce(sum(worker_count'.($withContractors ? ' + coalesce(contractor_worker_count, 0)' : '').'), 0) as w from man_hours
+            $hours = DB::selectOne('select coalesce('.StatsPopulation::hoursSql($withContractors).', 0) as h,
+                                            coalesce('.StatsPopulation::workersSql($withContractors).', 0) as w from man_hours
                                      where deleted_at is null and period_year = ? and period_month = ?'.$siteSql, $bind);
             $ev = DB::selectOne(
                 "select count(*) filter (where event_type = 'fatal_accident') as fatal, count(*) filter (where event_type = 'disabling_accident') as disabling,
@@ -64,7 +65,7 @@ class MonthlyStatsController extends Controller
                         count(*) filter (where event_type = 'incident') as incidents, count(*) filter (where event_type = 'occupational_disease') as diseases,
                         coalesce(sum(lost_days), 0) as days
                    from sst_events where deleted_at is null and status <> 'discarded'
-                    and extract(year from occurred_at at time zone 'America/Lima') = ? and extract(month from occurred_at at time zone 'America/Lima') = ?".$siteSql,
+                    and extract(year from occurred_at at time zone 'America/Lima') = ? and extract(month from occurred_at at time zone 'America/Lima') = ?".$population.$siteSql,
                 $bind
             );
             if ($allocation === 'loss_month') {
@@ -72,7 +73,7 @@ class MonthlyStatsController extends Controller
                 $ev->days = (int) DB::selectOne(
                     "select coalesce(sum(greatest(0, least(e.d0 + e.lost_days - 1, m.last) - greatest(e.d0, m.first) + 1)), 0) as d
                        from (select (occurred_at at time zone 'America/Lima')::date + 1 as d0, lost_days, site_id from sst_events
-                              where deleted_at is null and status <> 'discarded' and lost_days > 0) e,
+                              where deleted_at is null and status <> 'discarded' and lost_days > 0{$population}) e,
                             (select make_date(?, ?, 1) as first, (make_date(?, ?, 1) + interval '1 month - 1 day')::date as last) m
                       where e.d0 <= m.last".($site ? ' and e.site_id = ?' : ''), $site ? [$year, $month, $year, $month, $site] : [$year, $month, $year, $month])->d;
             }

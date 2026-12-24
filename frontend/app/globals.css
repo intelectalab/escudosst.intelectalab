@@ -272,7 +272,7 @@ h3 {
     gap: 0.5rem;
     min-height: 48px;
     padding: 12px 24px;
-    border-radius: 10px;
+    border-radius: 4px;
     font-weight: 700;
     transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
   }
@@ -286,7 +286,6 @@ h3 {
   .site-btn-primary {
     background: var(--site-action);
     color: #fff;
-    box-shadow: 0 6px 18px -6px rgba(31, 127, 209, 0.6);
   }
   .site-btn-primary:hover {
     background: var(--site-action-hover);
@@ -516,4 +515,22 @@ h3 {
   padding-bottom: 0.14em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+/* Logo de letras azules: en modo oscuro lleva una placa blanca para que se lea (el sitio público siempre es claro). */
+:root[data-theme="dark"] .brand-adapt {
+  border-radius: 0.25rem;
+  background: #fff;
+  padding: 0.25rem 0.5rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-adapt {
+    border-radius: 0.25rem;
+    background: #fff;
+    padding: 0.25rem 0.5rem;
+  }
+}
+.site .brand-adapt {
+  background: none !important;
+  padding: 0 !important;
 }

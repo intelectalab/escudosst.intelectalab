@@ -3,6 +3,7 @@
 namespace App\Modules\DSH\Services;
 
 use App\Core\Support\LegalParams;
+use App\Modules\EST\StatsPopulation;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -256,13 +257,15 @@ final class KpiService
     /** Índices de frecuencia, gravedad y accidentabilidad del año con los factores de legal_parameters. */
     private function index(string $key): array
     {
+        // RN-EST-07: accidentes y horas de la misma población (solo propios, o propios y contratistas según el parámetro).
+        $with = StatsPopulation::includesContractors();
         $ev = DB::selectOne(
             "select count(*) filter (where event_type in ('disabling_accident','fatal_accident')) as accidents, coalesce(sum(lost_days), 0) as days
-               from sst_events where deleted_at is null and status <> 'discarded' and occurred_at::date between ? and ?".$this->siteSql('site_id'),
+               from sst_events where deleted_at is null and status <> 'discarded' and occurred_at::date between ? and ?".StatsPopulation::eventsSql($with).$this->siteSql('site_id'),
             [$this->from, $this->to]
         );
         $hours = (float) DB::selectOne(
-            'select coalesce(sum(hours_worked), 0) as h from man_hours where deleted_at is null and make_date(period_year, period_month, 1) between ? and ?'.$this->siteSql('site_id'),
+            'select coalesce('.StatsPopulation::hoursSql($with).', 0) as h from man_hours where deleted_at is null and make_date(period_year, period_month, 1) between ? and ?'.$this->siteSql('site_id'),
             [substr($this->from, 0, 8).'01', $this->to]
         )->h;
         $ff = LegalParams::number('frequency_index_factor', 1000000);
@@ -274,9 +277,10 @@ final class KpiService
         }
         $fi = $ev->accidents * $ff / $hours;
         $si = $ev->days * $sf / $hours;
+        $who = $with ? 'propias y de contratistas' : 'del personal propio';
         [$value, $num, $basis] = match ($key) {
-            'frequency_index' => [$fi, (int) $ev->accidents, "accidentes incapacitantes × {$this->fmt($ff)} / horas-hombre"],
-            'severity_index' => [$si, (int) $ev->days, "días perdidos × {$this->fmt($sf)} / horas-hombre"],
+            'frequency_index' => [$fi, (int) $ev->accidents, "accidentes incapacitantes × {$this->fmt($ff)} / horas-hombre {$who}"],
+            'severity_index' => [$si, (int) $ev->days, "días perdidos × {$this->fmt($sf)} / horas-hombre {$who}"],
             default => [$fi * $si / $div, null, "IF × IG / {$this->fmt($div)}"],
         };
 

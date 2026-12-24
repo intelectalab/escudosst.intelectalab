@@ -168,7 +168,7 @@ function MedicalLeaves() {
         </div>
       )}
       {rows === null ? <p className="text-sm text-muted">Cargando…</p> : rows.length === 0 ? <p className="text-sm text-muted">No hay ausencias registradas.</p> : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[620px] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">

@@ -133,13 +133,15 @@ export function InsDashboard() {
         <Kpi label="Hallazgos abiertos" value={String(d.total.findings_open)} color={d.total.findings_open ? "text-amber-ink" : "text-ok"} />
         <Kpi label="Hallazgos vencidos" value={String(d.total.findings_overdue)} sub="Su acción pasó la fecha meta" color={d.total.findings_overdue ? "text-bad" : "text-ok"} />
       </div>
-      <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] text-left text-sm">
         <thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Sede · área</th><th>Ejecutadas</th><th>Atrasadas</th><th>Puntaje promedio</th><th>Críticas</th><th>Hallazgos abiertos</th><th>Vencidos</th></tr></thead>
         <tbody>{d.areas.map((a, k) => (
           <tr key={k} className="border-b border-line last:border-0"><td className="py-1.5">{a.site ? `${a.site} · ` : ""}{a.area}</td><td>{a.done} de {a.due}{a.pct != null ? ` (${a.pct} %)` : ""}</td>
             <td className={Number(a.overdue) ? "text-bad" : ""}>{a.overdue}</td><td>{a.avg_score != null ? `${a.avg_score} %` : "—"}</td><td>{a.critical}</td><td>{a.findings_open}</td><td className={Number(a.findings_overdue) ? "text-bad" : ""}>{a.findings_overdue}</td></tr>
         ))}</tbody>
       </table>
+      </div>
     </Card>
   );
 }

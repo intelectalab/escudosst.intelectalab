@@ -18,7 +18,8 @@ return new class extends Migration
     public function up(): void
     {
         DB::statement('alter table permissions drop constraint if exists permissions_action_check');
-        DB::statement('alter table permissions add constraint permissions_action_check check (action in ('.self::ACTIONS.", 'suspend'))");
+        // «comment» se agregó después (2026_12_21_000200): en una instalación nueva, schema_main.sql y las semillas ya lo traen.
+        DB::statement('alter table permissions add constraint permissions_action_check check (action in ('.self::ACTIONS.", 'suspend', 'comment'))");
         DB::connection('platform')->statement(<<<'SQL'
             INSERT INTO permissions (code, module_code, resource, action, is_sensitive, is_special, description)
             VALUES ('ptr.work_permits.suspend', 'PTR', 'work_permits', 'suspend', false, true, 'Suspender · work_permits (PETAR y permisos de alto riesgo)')

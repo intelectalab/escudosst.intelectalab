@@ -54,7 +54,8 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
   const activeCode = pathname === "/cuenta/suscripcion" ? "SUS" : pathname.startsWith("/m/") ? pathname.split("/")[2]?.toUpperCase() : null;
   const activeGroup = groups.find((g) => g.items.some((m) => m.code === activeCode))?.title ?? null;
 
-  // Grupos abiertos (el del submódulo abierto siempre se ve). Por defecto, abiertos los tres primeros (prototipo).
+  // Grupos abiertos: el del submódulo en uso siempre se ve. Los demás empiezan cerrados para no mostrar todo a la vez,
+  // y se recuerda lo que cada persona abre.
   const [open, setOpen] = useState<Record<string, boolean>>({});
   useEffect(() => {
     try {
@@ -63,7 +64,7 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
       /* sin preferencias guardadas */
     }
   }, []);
-  const isOpen = (g: SideGroup, i: number) => g.title === activeGroup || (open[g.title] ?? i < 3);
+  const isOpen = (g: SideGroup) => g.title === activeGroup || (open[g.title] ?? false);
   const toggleGroup = (t: string, now: boolean) => {
     const next = { ...open, [t]: !now };
     setOpen(next);
@@ -108,14 +109,14 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
         )}
       </div>
 
-      <nav className={`side-scroll flex-1 overflow-y-auto py-3 text-sm ${collapsed ? "px-2" : "px-3"}`} aria-label={t("nav.modules_aria")}>
+      <nav className={`side-scroll flex-1 overflow-y-auto py-3 text-[15px] ${collapsed ? "px-2" : "px-3"}`} aria-label={t("nav.modules_aria")}>
         {showHome && <Solo href="/inicio" icon="home" label={t("nav.home")} active={pathname === "/inicio"} collapsed={collapsed} />}
         {consultancy && <Solo href="/consultora" icon="briefcase" label={t("nav.consultancy")} active={pathname === "/consultora"} collapsed={collapsed} />}
         {/* Portería (M-ING): acceso directo solo para quien opera la garita (módulo habilitado y permiso de registrar ingresos). */}
         {gate && <Solo href="/garita" icon="idcard" label={t("nav.gate")} active={pathname === "/garita"} collapsed={collapsed} />}
 
         <div className={`mt-2 space-y-1 border-t border-white/10 pt-2`}>
-          {groups.map((g, i) => {
+          {groups.map((g) => {
             const gLabel = groupTitle(g.title);
             // Un solo submódulo: enlace directo, sin desplegar.
             if (g.items.length === 1) {
@@ -136,11 +137,11 @@ export function AppSidebar({ groups, showHome, brand, brandCompact, collapsed, m
                 </button>
               );
             }
-            const o = isOpen(g, i);
+            const o = isOpen(g);
             return (
               <div key={g.title}>
                 <button type="button" onClick={() => toggleGroup(g.title, o)} aria-expanded={o}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-semibold text-white/90 transition hover:bg-white/10">
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-semibold text-white/90 transition hover:bg-white/10">
                   <Icon name={g.icon} size={17} className="shrink-0 text-white/70" />
                   <span className="flex-1 truncate">{gLabel}</span>
                   <Icon name="chevronDown" size={14} className={`shrink-0 text-white/75 transition-transform ${o ? "" : "-rotate-90"}`} />
@@ -182,8 +183,8 @@ function Item({ m, active }: { m: ModuleItem; active: boolean }) {
   return (
     <Link href={hrefOf(m)} aria-current={active ? "page" : undefined}
       title={locked ? `${t("module.available_in")} ${availableIn(m.required_plan, label)}` : moduleDesc(m.code, m.solves ?? m.name)}
-      className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 transition ${active ? "bg-white font-semibold text-side" : locked ? "text-white/65 hover:bg-white/5" : "text-white/80 hover:bg-white/10 hover:text-white"}`}>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition ${active ? "bg-white font-semibold text-side" : locked ? "text-white/65 hover:bg-white/5" : "text-white/80 hover:bg-white/10 hover:text-white"}`}>
+      <span className="min-w-0 flex-1 leading-snug">{label}</span>
       {locked && <Icon name="lock" size={13} className="shrink-0" />}
       {m.mode === "read_only" && <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-bold uppercase">Lectura</span>}
     </Link>
@@ -196,10 +197,10 @@ function Solo({ href, icon, label, active, collapsed, highlight, locked, title }
 }) {
   return (
     <Link href={href} title={collapsed ? label : title} aria-label={collapsed ? label : undefined} aria-current={active ? "page" : undefined}
-      className={`flex items-center rounded-lg font-semibold transition ${collapsed ? "h-10 justify-center" : "gap-2.5 px-2.5 py-2"} ${
+      className={`flex items-center rounded-lg font-semibold transition ${collapsed ? "h-10 justify-center" : "min-h-11 gap-2.5 px-2.5 py-2"} ${
         active ? "bg-white text-side" : highlight ? "text-amber-300 hover:bg-white/10" : locked ? "text-white/65 hover:bg-white/5" : "text-white/90 hover:bg-white/10"}`}>
       <Icon name={icon} size={collapsed ? 19 : 17} className="shrink-0" />
-      {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
+      {!collapsed && <span className="min-w-0 flex-1 leading-snug">{label}</span>}
       {!collapsed && locked && <Icon name="lock" size={13} className="shrink-0" />}
     </Link>
   );

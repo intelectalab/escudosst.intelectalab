@@ -189,7 +189,7 @@ class EstToolsController extends Controller
     {
         $this->can('est.monthly_statistics.read');
         $events = DB::select(
-            "select e.id, e.code, e.event_type, e.status, e.lost_days, e.occurred_at, s.name as site,
+            "select e.id, e.code, e.event_type, e.status, e.lost_days, e.occurred_at, s.name as site, (e.is_contractor_event or e.contractor_id is not null) as contractor,
                     (select i.status from investigations i where i.event_id = e.id and i.deleted_at is null limit 1) as investigation
                from sst_events e left join sites s on s.id = e.site_id
               where e.deleted_at is null and e.status <> 'discarded' and extract(year from e.occurred_at at time zone 'America/Lima') = ?
@@ -208,7 +208,7 @@ class EstToolsController extends Controller
                from man_hours h left join sites s on s.id = h.site_id left join users u on u.id = h.validated_by
               where h.period_year = ? and h.period_month = ? and h.deleted_at is null".Scope::andTable('man_hours', 'h').' order by s.name', [$year, $month]);
 
-        return response()->json(['data' => ['events' => $events, 'sites' => $sites, 'man_hours' => $hours]]);
+        return response()->json(['data' => ['includes_contractors' => StatsPopulation::includesContractors(), 'events' => $events, 'sites' => $sites, 'man_hours' => $hours]]);
     }
 
     public function adjust(Request $request, string $id): JsonResponse

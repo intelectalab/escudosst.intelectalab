@@ -138,7 +138,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const byCode = new Map(state.modules.map((m) => [m.code, m]));
   const visible = (m: ModuleItem | undefined): m is ModuleItem => !!m && m.role_can_use && m.mode !== "disabled_by_company";
   const groups: SideGroup[] = MENU_GROUPS.map((g) => ({ title: g.title, icon: g.icon, highlight: g.highlight, items: g.codes.map((c) => byCode.get(c)).filter(visible) })).map((g) => (contractorOnly ? { ...g, items: g.items.filter((m) => m.code === "CTR") } : g)).filter((g) => g.items.length > 0);
-  const dsh = byCode.get("DSH");
   const isSupport = state.company.role.code === "platform_support";
   const canSeeSupport = ["account_admin", "sst_manager"].includes(state.company.role.code);
 
@@ -162,7 +161,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Suspense>
             <AppSidebar
               groups={groups}
-              showHome={visible(dsh) && !contractorOnly}
+              showHome={!contractorOnly}
               brand={<CompanyBrand companyId={state.company.company_id} />}
               brandCompact={<CompanyBrand companyId={state.company.company_id} compact />}
               collapsed={collapsed}
@@ -178,7 +177,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Suspense>
                 <AppSidebar
                   groups={groups}
-                  showHome={visible(dsh) && !contractorOnly}
+                  showHome={!contractorOnly}
                   brand={<CompanyBrand companyId={state.company.company_id} />}
                   brandCompact={null}
                   collapsed={false}

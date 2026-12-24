@@ -564,7 +564,7 @@ class EventRules extends RecordRules
      */
     private function closedMonthAdjustment(string $eventId, int $before): void
     {
-        $e = DB::selectOne("select code, site_id, lost_days, extract(year from occurred_at at time zone 'America/Lima')::int as y, extract(month from occurred_at at time zone 'America/Lima')::int as m
+        $e = DB::selectOne("select code, site_id, lost_days, (is_contractor_event or contractor_id is not null) as contractor, extract(year from occurred_at at time zone 'America/Lima')::int as y, extract(month from occurred_at at time zone 'America/Lima')::int as m
                               from sst_events where id = ?", [$eventId]);
         $delta = (int) $e->lost_days - $before;
         if ($delta === 0 || LegalParams::text('lost_days_allocation', 'event_month') !== 'event_month') {
@@ -573,6 +573,10 @@ class EventRules extends RecordRules
         $user = DB::selectOne('select full_name from users where id = ?', [(string) auth()->id()])?->full_name;
         foreach (DB::select('select * from monthly_statistics where period_year = ? and period_month = ? and is_closed and deleted_at is null and (site_id is null or site_id is not distinct from ?)',
             [$e->y, $e->m, $e->site_id]) as $ms) {
+            // RN-EST-07: un mes calculado solo con personal propio no se ajusta por un evento de contratista.
+            if ($e->contractor && (json_decode((string) $ms->parameters_snapshot, true)['events_population'] ?? null) === 'own') {
+                continue;
+            }
             $lost = max(0, (int) $ms->lost_days + $delta);
             $h = (float) $ms->hours_worked;
             $si = $h > 0 ? round($lost * (float) $ms->severity_factor / $h, 2) : null;

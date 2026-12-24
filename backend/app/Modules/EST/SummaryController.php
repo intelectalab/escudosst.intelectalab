@@ -32,20 +32,23 @@ class SummaryController extends Controller
         $sf = LegalParams::number('severity_index_factor', 1000000);
         $div = LegalParams::number('accident_rate_divisor', 1000);
 
+        // RN-EST-07: igual que «Calcular mes», accidentes y horas de la misma población.
+        $with = StatsPopulation::includesContractors();
+
         $stored = [];
         $scoped = Scope::restricted();
         foreach ($scoped ? [] : DB::select('select * from monthly_statistics where period_year = ? and site_id is null and deleted_at is null', [$year]) as $m) {
             $stored[(int) $m->period_month] = $m;
         }
         $hours = [];
-        foreach (DB::select('select period_month, sum(hours_worked) as h, sum(worker_count) as w from man_hours where deleted_at is null and period_year = ?'.Scope::andSql('site_id', null, true).' group by 1', [$year]) as $h) {
+        foreach (DB::select('select period_month, '.StatsPopulation::hoursSql($with).' as h, '.StatsPopulation::workersSql($with).' as w from man_hours where deleted_at is null and period_year = ?'.Scope::andSql('site_id', null, true).' group by 1', [$year]) as $h) {
             $hours[(int) $h->period_month] = $h;
         }
         $events = [];
         foreach (DB::select(
             "select extract(month from occurred_at at time zone 'America/Lima')::int as m,
                     count(*) filter (where event_type in ('fatal_accident','disabling_accident')) as lost, coalesce(sum(lost_days), 0) as days
-               from sst_events where deleted_at is null and status <> 'discarded' and extract(year from occurred_at at time zone 'America/Lima') = ?".Scope::andSql('site_id', 'area_id', true).' group by 1', [$year]) as $e) {
+               from sst_events where deleted_at is null and status <> 'discarded' and extract(year from occurred_at at time zone 'America/Lima') = ?".StatsPopulation::eventsSql($with).Scope::andSql('site_id', 'area_id', true).' group by 1', [$year]) as $e) {
             $events[(int) $e->m] = $e;
         }
 

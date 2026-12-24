@@ -12,3 +12,4 @@
 a0a6212af0951e4f0b1d6ac950e3dadb6321a3dc:backend/tests/Feature/SUS/BackupsTest.php:generic-api-key:43
 e1671d1fece516352495cddc0ea0a7a42fbfa2fd:backend/tests/Feature/REC/ProvidersAddonsTest.php:generic-api-key:37
 fb6a0572eb121791f45c210ab6579286e89ab66a:database/schema_main.sql:generic-api-key:8106
+c2fadd6ed373239d86eb334ecef4150461ed1b75:backend/tests/Feature/SUS/AccountsTest.php:generic-api-key:493

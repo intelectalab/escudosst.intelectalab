@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "./Summary";
 
 type Suggest = { site_id: string; site: string; workers: number; shift: string | null; hours_per_day: number | null; days: number | null; suggested: number | null; note: string | null };
-type Rec = { events: { id: string; code: string | null; event_type: string; status: string; lost_days: number | null; occurred_at: string; site: string | null; investigation: string | null; pending: boolean }[];
+type Rec = { includes_contractors: boolean; events: { id: string; code: string | null; event_type: string; status: string; lost_days: number | null; occurred_at: string; site: string | null; investigation: string | null; pending: boolean; contractor: boolean }[];
   sites: { id: string; site: string; hours_worked: number | null; lost_time: number; lost_days: number; frequency_index: number | null; severity_index: number | null; accident_rate_index: number | null; is_closed: boolean }[];
   man_hours: { id: string; site: string; hours_worked: number; contractor_hours: number | null; source: string | null; validated_at: string | null; validated_by: string | null }[] };
 type Param = { key: string; description: string | null; reference: string | null; default: string | null; value: string | null; own: boolean; own_since: string | null; to_confirm: boolean };
@@ -95,12 +95,12 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
           <div>
             <h4 className="mb-1 font-semibold">Cálculo sugerido por sede</h4>
             <p className="mb-2 text-xs text-muted">Trabajadores activos de la sede × horas del turno × días del mes según los días del turno.</p>
-            <table className="w-full text-left"><thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Sede</th><th>Trabajadores</th><th>Turno</th><th>Días</th><th className="text-right">Sugerido</th><th /></tr></thead>
+            <div className="overflow-x-auto"><table className="w-full text-left"><thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Sede</th><th>Trabajadores</th><th>Turno</th><th>Días</th><th className="text-right">Sugerido</th><th /></tr></thead>
               <tbody>{(sug ?? []).map((s) => (
                 <tr key={s.site_id} className="border-b border-line last:border-0"><td className="py-1">{s.site}</td><td>{s.workers}</td><td>{s.shift ? `${s.shift} · ${s.hours_per_day} h` : "—"}</td><td>{s.days ?? "—"}</td>
                   <td className="text-right font-semibold">{s.suggested == null ? <span className="text-xs font-normal text-muted">{s.note}</span> : n(s.suggested)}</td>
                   <td className="pl-2 text-right">{!readOnly && s.suggested != null && !rec?.man_hours.some((h) => h.site === s.site) && <button type="button" className="text-xs font-semibold text-brand-strong underline" onClick={() => applySuggested(s)}>Usar sugerido</button>}</td></tr>
-              ))}</tbody></table>
+              ))}</tbody></table></div>
           </div>
           <div>
             <h4 className="mb-1 font-semibold">Horas-hombre registradas</h4>
@@ -133,14 +133,14 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
             <h4 className="mb-1 font-semibold">Eventos del mes</h4>
             {rec.events.length === 0 ? <p className="text-muted">No hay eventos registrados en el mes.</p> : (
               <ul className="space-y-1">{rec.events.map((e) => (
-                <li key={e.id} className={e.pending ? "text-amber-ink" : ""}>{e.code ?? "Evento"} · {EVENT[e.event_type] ?? e.event_type} · {e.site ?? "—"} · {STATUS[e.status] ?? e.status}{e.lost_days ? ` · ${e.lost_days} días perdidos` : ""}{e.pending ? " · revisar antes de cerrar" : ""}</li>
+                <li key={e.id} className={e.pending ? "text-amber-ink" : ""}>{e.code ?? "Evento"} · {EVENT[e.event_type] ?? e.event_type} · {e.site ?? "—"} · {STATUS[e.status] ?? e.status}{e.lost_days ? ` · ${e.lost_days} días perdidos` : ""}{e.contractor && !rec.includes_contractors ? " · de contratista, no entra en los índices" : ""}{e.pending ? " · revisar antes de cerrar" : ""}</li>
               ))}</ul>
             )}
           </div>
           <div>
             <h4 className="mb-1 font-semibold">Comparación entre sedes</h4>
-            <table className="w-full text-left text-xs"><thead className="border-b border-line text-muted"><tr><th className="py-1">Sede</th><th className="text-right">Horas-hombre</th><th className="text-right">Accidentes con tiempo perdido</th><th className="text-right">Días perdidos</th><th className="text-right">IF</th><th className="text-right">IG</th><th className="text-right">IA</th><th>Estado</th></tr></thead>
-              <tbody>{rec.sites.map((s, i) => <tr key={i} className="border-b border-line last:border-0"><td className="py-1">{s.site}</td><td className="text-right">{n(s.hours_worked)}</td><td className="text-right">{s.lost_time}</td><td className="text-right">{s.lost_days}</td><td className="text-right">{n(s.frequency_index)}</td><td className="text-right">{n(s.severity_index)}</td><td className="text-right">{n(s.accident_rate_index)}</td><td>{s.is_closed ? "Cerrado" : "Provisional"}</td></tr>)}</tbody></table>
+            <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b border-line text-muted"><tr><th className="py-1">Sede</th><th className="text-right">Horas-hombre</th><th className="text-right">Accidentes con tiempo perdido</th><th className="text-right">Días perdidos</th><th className="text-right">IF</th><th className="text-right">IG</th><th className="text-right">IA</th><th>Estado</th></tr></thead>
+              <tbody>{rec.sites.map((s, i) => <tr key={i} className="border-b border-line last:border-0"><td className="py-1">{s.site}</td><td className="text-right">{n(s.hours_worked)}</td><td className="text-right">{s.lost_time}</td><td className="text-right">{s.lost_days}</td><td className="text-right">{n(s.frequency_index)}</td><td className="text-right">{n(s.severity_index)}</td><td className="text-right">{n(s.accident_rate_index)}</td><td>{s.is_closed ? "Cerrado" : "Provisional"}</td></tr>)}</tbody></table></div>
             {rec.sites.length === 0 && <p className="text-xs text-muted">Calcula el mes para ver la comparación.</p>}
           </div>
           {!readOnly && rec.sites.some((m) => m.is_closed) && (
@@ -159,7 +159,7 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
       )}
 
       {tab === "params" && params && (
-        <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Parámetro</th><th>Valor</th><th>Origen</th><th /></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-line text-xs text-muted"><tr><th className="py-1">Parámetro</th><th>Valor</th><th>Origen</th><th /></tr></thead>
           <tbody>{params.map((p) => (
             <tr key={p.key} className="border-b border-line align-top last:border-0">
               <td className="py-1.5 pr-2">{p.description ?? p.key}<span className="block text-xs text-muted">{p.reference}</span></td>
@@ -175,7 +175,7 @@ export function EstTools({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
               <td className="text-xs">{p.own ? `De la empresa desde ${p.own_since?.split("-").reverse().join("/")}` : p.to_confirm ? "Referencia · a confirmar" : "Referencia"}</td>
               <td />
             </tr>
-          ))}</tbody></table>
+          ))}</tbody></table></div>
       )}
     </Card>
   );

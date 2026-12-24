@@ -160,39 +160,12 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#eef4fb] via-bg to-[#e6f6f3] px-4 py-8 sm:px-6">
-      {/* Fondo suave con los colores de la marca */}
-      <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-brand/10 blur-3xl" aria-hidden="true" />
-      <div className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-[#1FB5A3]/10 blur-3xl" aria-hidden="true" />
-
-      <div className="login-enter relative grid w-full max-w-5xl overflow-hidden rounded-3xl lg:min-h-[600px] border border-line bg-surface shadow-[0_30px_80px_-30px_rgba(13,59,110,.45)] lg:grid-cols-[1.05fr_1fr]">
-        <section className="relative hidden flex-col justify-between gap-8 overflow-hidden bg-gradient-to-br from-[#0b2f58] via-side to-[#1b6fb7] p-10 text-white lg:flex">
-          <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/10 blur-2xl" aria-hidden="true" />
-          <div className="relative space-y-2">
-            <AppBrand light />
-            <p className="text-sm text-white/70">{t("login.hero_sub")}</p>
-          </div>
-          <div className="relative space-y-6">
-            <h1 className="font-display text-[2rem] font-semibold leading-tight">{t("login.hero_title")}</h1>
-            <ul className="space-y-3">
-              {[
-                ["shield", t("login.hero_1_title"), t("login.hero_1_text")],
-                ["clipboard", t("login.hero_2_title"), t("login.hero_2_text")],
-                ["file", t("login.hero_3_title"), t("login.hero_3_text")],
-              ].map(([icon, title, text], i) => (
-                <li key={title} className="login-item flex items-start gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm" style={{ animationDelay: `${0.15 + i * 0.1}s` }}>
-                  <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Icon name={icon as "shield"} size={18} /></span>
-                  <span><b className="block text-sm">{title}</b><span className="text-sm text-white/75">{text}</span></span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="relative flex items-center gap-2 text-xs text-white/60"><Icon name="lock" size={14} /> {t("login.hero_law")}</p>
-        </section>
-
-        <section className="relative flex flex-col justify-center px-6 py-8 sm:px-10 sm:py-10">
-        <div className="mb-4 lg:hidden"><AppBrand /></div>
-        <div className="relative w-full space-y-5">
+    <main className="flex min-h-screen bg-surface">
+      <section className="flex min-w-0 flex-1 flex-col justify-between gap-10 px-6 py-8 sm:px-12 lg:px-[72px] lg:py-12">
+        <Link href="/" aria-label={t("login.back_portal")} className="self-start">
+          <AppBrand />
+        </Link>
+        <div className="w-full max-w-[420px] space-y-6">
           {expired && !error && step === "password" && (
             <div role="status" className="rounded-lg bg-amber-soft px-4 py-3 text-sm text-amber-ink">
               {t("login.expired")}
@@ -207,32 +180,29 @@ export default function LoginPage() {
           {step === "password" && (
             <form onSubmit={onPassword} noValidate className="space-y-5">
               <div>
-                <h2 className="font-display text-2xl font-semibold">{t("login.title")}</h2>
-                <p className="mt-1 text-muted">{t("login.subtitle")}</p>
+                <h1 className="font-display text-[34px] font-semibold leading-tight tracking-[-0.02em] sm:text-[38px]">{t("login.title")}</h1>
+                <p className="mt-2 text-[17px] text-muted">{t("login.subtitle")}</p>
               </div>
               <Field label={t("login.identifier")} error={fieldErrors.email?.[0]}>
-                <span className="relative block">
-                  <Icon name="mail" size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value.trim())} className="input pl-10" placeholder={t("login.identifier_placeholder")} required />
-                </span>
+                <input type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value.trim())} className="input min-h-[52px] !text-[17px]" placeholder={t("login.identifier_placeholder")} required />
               </Field>
               <Field label={t("login.password")} error={fieldErrors.password?.[0]}>
                 <span className="relative block">
-                  <Icon name="lock" size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input type={showPass ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="input pl-10 pr-11" required />
-                  <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-bg hover:text-fg" aria-label={showPass ? t("login.hide_password") : t("login.show_password")}>
+                  <input type={showPass ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="input min-h-[52px] pr-14 !text-[17px]" required />
+                  <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-bg hover:text-fg" aria-label={showPass ? t("login.hide_password") : t("login.show_password")}>
                     <Icon name="eye" size={17} />
                   </button>
                 </span>
               </Field>
-              <p className="-mt-2 text-right text-sm">
+              <Submit loading={loading} label={t("login.submit")} busy={t("login.submitting")} />
+              <p className="text-[15px]">
                 <Link href="/recuperar" className="font-semibold text-brand hover:underline">
                   {t("login.forgot")}
                 </Link>
               </p>
-              <Submit loading={loading} label={t("login.submit")} busy={t("login.submitting")} />
-              <p className="text-center text-sm text-muted">
-                {t("login.worker_prompt")} <Link href="/mi/ingresar" className="font-semibold text-brand hover:underline">{t("login.worker_link")}</Link>
+              <p className="border-t border-line pt-6 text-muted">
+                <b className="block text-fg">{t("login.worker_prompt")}</b>
+                <Link href="/mi/ingresar" className="inline-block py-1 font-semibold text-brand underline underline-offset-4">{t("login.worker_link")}</Link>
               </p>
             </form>
           )}
@@ -331,26 +301,16 @@ export default function LoginPage() {
             </div>
           )}
         </div>
-        <div className="relative mt-6 space-y-2 text-center text-sm">
-          <Link href="/" className="inline-flex items-center gap-1 text-muted hover:text-brand">
-            <span aria-hidden="true">←</span> {t("login.back_portal")}
-          </Link>
+        <p className="flex flex-wrap gap-x-6 gap-y-2 text-[15px]">
+          <Link href="/" className="text-brand underline underline-offset-4">{t("login.back_portal")}</Link>
           {/* RN-WEB-20: el Libro de Reclamaciones también se enlaza desde el inicio de sesión. */}
-          <p className="text-xs">
-            <Link href="/libro-de-reclamaciones" className="inline-flex items-center gap-1 text-muted hover:text-brand">
-              <Icon name="file" size={13} /> {t("login.complaints")}
-            </Link>
-          </p>
-        </div>
-        </section>
+          <Link href="/libro-de-reclamaciones" className="text-brand underline underline-offset-4">{t("login.complaints")}</Link>
+        </p>
+      </section>
+      <div className="relative hidden flex-[1.15] bg-side lg:block">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/sitio/mina.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[78%_50%]" />
       </div>
-      <style>{`
-        .login-enter { animation: loginIn .5s cubic-bezier(.2,.7,.2,1) both }
-        .login-item { animation: loginItem .5s cubic-bezier(.2,.7,.2,1) both }
-        @keyframes loginIn { from { opacity: 0; transform: translateY(14px) scale(.985) } to { opacity: 1; transform: none } }
-        @keyframes loginItem { from { opacity: 0; transform: translateX(-10px) } to { opacity: 1; transform: none } }
-        @media (prefers-reduced-motion: reduce) { .login-enter, .login-item { animation: none } }
-      `}</style>
     </main>
   );
 }
@@ -367,7 +327,7 @@ function Field({ label, error, children }: { label: string; error?: string; chil
 
 function Submit({ loading, label, busy }: { loading: boolean; label: string; busy: string }) {
   return (
-    <button type="submit" disabled={loading} className="w-full rounded-lg bg-brand py-3 text-base font-semibold text-white hover:bg-brand-strong disabled:opacity-60">
+    <button type="submit" disabled={loading} className="min-h-[54px] w-full rounded bg-brand py-3 text-[17px] font-bold text-white hover:bg-brand-strong disabled:opacity-60">
       {loading ? busy : label}
     </button>
   );

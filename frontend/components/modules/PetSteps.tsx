@@ -63,7 +63,7 @@ export function PetSteps({ versionId, readOnly }: { versionId: string; readOnly:
           <Button size="sm" variant="primary" disabled={busy} onClick={newVersion}>Editar (nueva versión)</Button>
         </div>
       )}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-line text-xs font-semibold text-muted">
             <tr><th className="w-10 px-2 py-2">N.°</th><th className="px-2 py-2">Paso</th><th className="px-2 py-2">Riesgo</th><th className="px-2 py-2">Control</th><th className="px-2 py-2">Significativo</th>{editable && <th className="px-2 py-2"><span className="sr-only">Quitar</span></th>}</tr>

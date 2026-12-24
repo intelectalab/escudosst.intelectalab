@@ -17,6 +17,10 @@ use Illuminate\Support\Str;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
+    // En una base nueva, Gestión del cambio viene bloqueado para esta empresa: se enciende solo durante la prueba.
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code = 'MOC' and deleted_at is null", [HUAYLAS_ID]);
+    DB::select("select set_config('app.company_id', '', false)");
     app('auth')->forgetGuards();
     Permissions::flush();
 });

@@ -36,7 +36,7 @@ const REGISTERS: [string, string][] = [
 ];
 
 type Missing = { id: string; code: string | null; missing: string[]; link: string };
-type VersionRow = { id: string; register_type: string; period_from: string; period_to: string; status: string; data_hash: string; rows_count: number;
+type VersionRow = { id: string; register_type: string; period_from: string; period_to: string; status: string; data_hash: string | null; rows_count: number;
   generated_at: string; site: string | null; generated_by: string | null; signed: number; signers: number };
 type Panel = { sites: { id: string; name: string }[]; signers: { id: string; full_name: string }[]; members: { id: string; full_name: string }[]; committee?: { id: string; full_name: string }[]; versions: VersionRow[]; medical?: boolean };
 const VSTATUS: Record<string, [string, string]> = {
@@ -317,7 +317,7 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
 
       <div className="space-y-2">
         <h3 className="font-display text-base font-semibold">Historial de versiones</h3>
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface" tabIndex={0} role="region" aria-label="Historial de versiones">
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-surface" tabIndex={0} role="region" aria-label="Historial de versiones">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line text-xs font-semibold text-muted">
               <tr><th className="px-3 py-2">Registro</th><th className="px-3 py-2">Periodo</th><th className="px-3 py-2">Sede</th><th className="px-3 py-2">Filas</th>
@@ -340,7 +340,7 @@ export function RegRegisters({ readOnly }: { readOnly: boolean }) {
                       <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>
                         {v.signers > 0 && <span className="block text-xs text-muted">{v.signed} de {v.signers} firma(s)</span>}</td>
                       <td className="px-3 py-2 text-xs">{new Date(v.generated_at).toLocaleString("es-PE")}{v.generated_by ? <span className="block text-muted">{v.generated_by}</span> : null}</td>
-                      <td className="px-3 py-2 font-mono text-xs" title={v.data_hash}>{v.data_hash.slice(0, 12)}…</td>
+                      <td className="px-3 py-2 font-mono text-xs" title={v.data_hash ?? undefined}>{v.data_hash ? `${v.data_hash.slice(0, 12)}…` : "—"}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs">
                         <a href={`/imprimir/registro/${v.id}`} target="_blank" rel="noreferrer" className="font-semibold text-brand-strong underline">PDF</a>{" · "}
                         <button type="button" className="font-semibold text-brand-strong underline" onClick={() => downloadFile(`/reg/exports/${v.id}.xlsx`, `registro-${v.register_type}-${v.period_from}-${v.period_to}.xlsx`)}>Excel</button>

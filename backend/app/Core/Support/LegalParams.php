@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Parámetros legales vigentes (legal_parameters): primero el de la empresa activa, si no el global.
+ * En las tareas programadas no hay CompanyContext: la empresa activa es la de la sesión de la base (app.company_id).
  * Ningún plazo, factor o umbral legal se fija en el código: se lee de aquí con un valor de respaldo.
  */
 final class LegalParams
@@ -17,8 +18,8 @@ final class LegalParams
         $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
         $on = $asOf ?: date('Y-m-d');
         $v = DB::selectOne(
-            'select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= ?::date
-                and (valid_to is null or valid_to >= ?::date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1',
+            "select value from legal_parameters where key = ? and (company_id is null or company_id = coalesce(?::uuid, nullif(current_setting('app.company_id', true), '')::uuid)) and valid_from <= ?::date
+                and (valid_to is null or valid_to >= ?::date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1",
             [$key, $company, $on, $on]
         );
 
@@ -30,8 +31,8 @@ final class LegalParams
     {
         $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
         $v = DB::selectOne(
-            'select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= current_date
-                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1',
+            "select value from legal_parameters where key = ? and (company_id is null or company_id = coalesce(?::uuid, nullif(current_setting('app.company_id', true), '')::uuid)) and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1",
             [$key, $company]
         );
         $b = filter_var($v->value ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -44,8 +45,8 @@ final class LegalParams
     {
         $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
         $v = DB::selectOne(
-            'select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= current_date
-                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1',
+            "select value from legal_parameters where key = ? and (company_id is null or company_id = coalesce(?::uuid, nullif(current_setting('app.company_id', true), '')::uuid)) and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1",
             [$key, $company]
         );
         $d = $v ? json_decode((string) $v->value, true) : null;
@@ -58,8 +59,8 @@ final class LegalParams
     {
         $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : null;
         $v = DB::selectOne(
-            'select value from legal_parameters where key = ? and (company_id is null or company_id = ?) and valid_from <= current_date
-                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1',
+            "select value from legal_parameters where key = ? and (company_id is null or company_id = coalesce(?::uuid, nullif(current_setting('app.company_id', true), '')::uuid)) and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by company_id nulls last, valid_from desc limit 1",
             [$key, $company]
         );
 

@@ -18500,6 +18500,8 @@ end $$;
 drop trigger if exists trg_users_mfa_exempt_guard on users;
 create trigger trg_users_mfa_exempt_guard before insert or update of mfa_exempt on users
   for each row execute function trg_users_mfa_exempt_guard();
+-- El dueño corre las migraciones: sin esto, la migración no puede reemplazar la función en una instalación nueva.
+ALTER FUNCTION public.trg_users_mfa_exempt_guard() OWNER TO escudo_owner;
 
 -- 2026_12_23_000200_immutable_tables_no_truncate: las tablas inalterables que faltaban rechazan también TRUNCATE.
 DROP TRIGGER IF EXISTS trg_dossier_share_accesses_no_truncate ON dossier_share_accesses;

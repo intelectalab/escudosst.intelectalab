@@ -1,6 +1,7 @@
 "use client";
 
-// Tablero principal (M-DSH, SCR-DSH-01): indicadores con semáforo, alertas para actuar hoy y accesos.
+// Inicio de la empresa (M-DSH, SCR-DSH-01). Primero, lo que depende de la persona y lo que más hace según su rol (HomeToday);
+// debajo, a un toque y completos, los indicadores con semáforo, los tableros, el mapa de calor, la historia y la actividad.
 // Cada tarjeta explica de dónde sale su valor (numerador / denominador) y lleva al módulo de sus registros.
 
 import { BoardEditorModal, useBoards } from "./Boards";
@@ -15,6 +16,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { ActionsCard, ActivityCard, HeatCard, ManagementPanel, MonthlyCard, PasstCard, type Home } from "@/components/dsh/HomeBlocks";
+import { HomeToday, useTodayTasks } from "@/components/dsh/HomeToday";
+import { firstName, headline, SETUP_ROLES } from "@/lib/today";
 import { Onboarding } from "@/components/modules/Onboarding";
 import { ElectionHomeCard } from "@/components/modules/ComVoteLinks";
 
@@ -104,9 +107,30 @@ export function Dashboard() {
       .catch(() => setHome(null));
   }, [year, site, area, canSee, isManagement]);
 
-  const first = user.full_name.split(" ")[0];
+  // Los indicadores se abren a pedido y se recuerda la elección.
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    try {
+      setShowAll(localStorage.getItem("escudo.home.indicators") === "1");
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, []);
+  function toggleAll() {
+    try {
+      localStorage.setItem("escudo.home.indicators", showAll ? "0" : "1");
+    } catch {
+      /* sin almacenamiento */
+    }
+    setShowAll(!showAll);
+  }
+
+  const first = firstName(user.full_name);
   const active = data?.kpis.filter((k) => !k.locked) ?? [];
   const alerts = data?.alerts.filter((a) => canOpen(a.link)) ?? [];
+  const tasks = useTodayTasks(data ? alerts.map((a) => ({ ...a, href: hrefOf(a.link) })) : null, home);
+  // Empresa que recién empieza: cambia el saludo para guiarla. Los filtros y los indicadores siguen disponibles.
+  const empty = !!data && !site && !area && data.counts.workers === 0 && SETUP_ROLES.includes(company.role.code);
 
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
@@ -118,8 +142,7 @@ export function Dashboard() {
   const count = (c: "green" | "amber" | "red") => active.filter((k) => k.color === c).length;
 
   return (
-    <div className="space-y-4">
-      <Onboarding />
+    <div className="mx-auto max-w-[1360px] space-y-8 py-2 lg:px-3 lg:py-4">
       {data?.areas && data.areas.length > 0 && (
         <p role="status" className="rounded-xl bg-brand-soft px-4 py-2 text-sm">Indicadores de tu área: <b>{data.areas.map((x) => x.name).join(", ")}</b>. Los de toda la empresa no se muestran por área.</p>
       )}
@@ -128,10 +151,9 @@ export function Dashboard() {
       {/* Cabecera plana (prototipo m-inicio.js) */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <nav aria-label="Migas de pan" className="text-xs text-muted">{isManagement ? "Panel de Gerencia" : "Panel de inicio"}</nav>
-          <h1 className="font-display text-2xl font-bold">{isManagement ? "Panel de Gerencia" : `Hola, ${first}`}</h1>
-          <p className="text-sm text-muted">
-            {isManagement ? `Resumen ejecutivo de Seguridad y Salud en el Trabajo de ${company.name} · ` : ""}Así está el sistema de gestión SST de {company.name} hoy, {new Intl.DateTimeFormat("es-PE", { dateStyle: "long", timeZone: "America/Lima" }).format(new Date())}.
+          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{headline(first, year === now && !empty && tasks ? tasks.length : null)}</h1>
+          <p className="text-[17px] text-muted">
+            {empty ? `Prepara ${company.name} paso a paso. Puedes parar y seguir otro día.` : `${company.name} · ${new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}`}
           </p>
         </div>
         {canSee && data && (
@@ -139,6 +161,7 @@ export function Dashboard() {
             {companiesCount > 1 && (
               <Link href="/grupo" className="inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:bg-bg">Tablero del grupo ({companiesCount})</Link>
             )}
+            <div className={`${showAll ? "flex" : "hidden sm:flex"} flex-wrap items-center gap-2`}>
             <ScrollSelect
               id="dsh-site"
               ariaLabel="Sede"
@@ -179,13 +202,13 @@ export function Dashboard() {
               className="w-24"
               align="right"
             />
+            </div>
           </div>
         )}
       </div>
 
-      {!canSee && (
-        <p className="rounded-xl border border-line bg-surface p-6 text-muted">Tu rol no tiene acceso a los indicadores. Usa el menú para ir a tus módulos.</p>
-      )}
+      <Onboarding />
+      {!canSee && <HomeToday tasks={null} home={null} year={year} empty={false} />}
       {error && <p className="rounded-lg bg-bad-soft px-4 py-3 text-bad">{error}</p>}
       {canSee && !data && !error && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" aria-busy="true">
@@ -193,6 +216,20 @@ export function Dashboard() {
         </div>
       )}
 
+      {data && <HomeToday tasks={year === now ? tasks : null} home={home} year={data.year} empty={empty} />}
+
+      {data && (
+        <div className="border-t border-line pt-6">
+          <button type="button" onClick={toggleAll} aria-expanded={showAll} aria-controls="indicadores"
+            className="inline-flex min-h-12 items-center gap-2 rounded border border-line bg-surface px-5 font-semibold hover:border-brand hover:text-brand">
+            <Icon name="chart" size={18} /> {showAll ? "Ocultar los indicadores" : "Ver todos los indicadores"}
+          </button>
+          {!showAll && <p className="mt-2 text-muted">Semáforos, tableros, mapa de calor, historia del año y actividad reciente.</p>}
+        </div>
+      )}
+
+      {showAll && (
+      <div id="indicadores" className="space-y-4">
       {data && data.period_status === "closed" && (
         <p className="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">Año {year} cerrado: los indicadores muestran los valores guardados al 31 de diciembre y no cambian aunque se edite un registro de ese año.</p>
       )}
@@ -341,6 +378,9 @@ export function Dashboard() {
           </div>
 
         </>
+      )}
+
+      </div>
       )}
 
       {open && (

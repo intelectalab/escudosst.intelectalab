@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible, Lexend } from "next/font/google";
+import { Libre_Franklin } from "next/font/google";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { DocumentPreviewHost } from "@/components/DocumentPreview";
@@ -7,16 +7,16 @@ import { MedicalKeyHost } from "@/components/modules/MedicalGate";
 import { DialogHost } from "@/components/ui/Dialogs";
 import { I18nProvider } from "@/components/I18nProvider";
 
-const body = Atkinson_Hyperlegible({
+const body = Libre_Franklin({
   variable: "--font-body",
   subsets: ["latin"],
-  weight: ["400", "700"],
+  weight: ["400", "500", "600", "700"],
 });
 
-const title = Lexend({
+const title = Libre_Franklin({
   variable: "--font-title",
   subsets: ["latin"],
-  weight: ["500", "600"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const API = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";

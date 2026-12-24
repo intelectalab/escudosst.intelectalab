@@ -103,7 +103,7 @@ export function CapCompliance() {
       {!data && !error && <div className="h-24 animate-pulse rounded-xl bg-bg" />}
       {data && rows.length === 0 && <p className="text-sm text-muted">No hay brechas con estos filtros.</p>}
       {data && rows.length > 0 && (
-        <div className="max-h-[480px] overflow-auto" tabIndex={0} role="region" aria-label="Cumplimiento por trabajador">
+        <div className="relative max-h-[480px] overflow-auto" tabIndex={0} role="region" aria-label="Cumplimiento por trabajador">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 border-b border-line bg-surface text-xs font-semibold text-muted">
               <tr>
@@ -188,7 +188,7 @@ export function CapToValidate() {
   return (
     <Card title={`Por validar (${rows.length})`}>
       <p className="mb-3 text-sm text-muted">Certificados de plantillas que exigen validación. No se descargan ni se verifican como válidos hasta que los valides.</p>
-      <div className="max-h-[360px] overflow-auto" tabIndex={0} role="region" aria-label="Certificados por validar">
+      <div className="relative max-h-[360px] overflow-auto" tabIndex={0} role="region" aria-label="Certificados por validar">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 border-b border-line bg-surface text-xs font-semibold text-muted">
             <tr>

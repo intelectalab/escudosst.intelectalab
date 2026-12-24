@@ -3,6 +3,8 @@
 // Inicio de la app del trabajador (docs/07 §5.2): tarjetas grandes en este orden: fotocheck, pendientes, reportar,
 // capacitaciones y cursos, EPP, resultados médicos y elección del comité (solo con votación abierta).
 
+import Link from "next/link";
+import { Icon } from "@/components/ui/Icon";
 import { InstallAppCard } from "@/components/worker/InstallApp";
 import { BigCard } from "@/components/worker/WorkerUi";
 import { useWorker } from "@/components/worker/WorkerContext";
@@ -18,10 +20,20 @@ export default function WorkerHomePage() {
   return (
     <>
       <div>
-        <p className="text-sm text-muted">Hola,</p>
-        <h1 className="font-display text-2xl font-bold">{w.first_name}</h1>
-        <p className="text-sm text-muted">{[w.position, w.site].filter(Boolean).join(" · ") || "Tu app de seguridad y salud"}</p>
+        <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.02em]">Hola, {w.first_name}</h1>
+        {m.FOT && cred ? (
+          <p className="mt-1 text-[17px] text-muted">
+            {enabled ? <><b className="text-ok">Tu fotocheck está habilitado.</b> Puedes pasar el control de ingreso.</> : <><b className="text-bad">Tu fotocheck no está habilitado.</b> Toca «Mi fotocheck» para ver por qué.</>}
+          </p>
+        ) : (
+          <p className="mt-1 text-muted">{[w.position, w.site].filter(Boolean).join(" · ") || "Tu app de seguridad y salud"}</p>
+        )}
       </div>
+      {(m.ACT || m.ACC) && (
+        <Link href="/mi/reportar" className="flex min-h-[60px] items-center justify-between rounded-md bg-[#f4b90f] px-5 text-[19px] font-bold text-[#00254d] hover:brightness-95">
+          Avisar de un peligro <Icon name="chevron" size={20} />
+        </Link>
+      )}
       <InstallAppCard />
       <nav aria-label="Tu app" className="space-y-3">
         {m.FOT && (

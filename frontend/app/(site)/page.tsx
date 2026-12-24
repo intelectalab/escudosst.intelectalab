@@ -1,39 +1,42 @@
-// SCR-WEB-01 · Portada del sitio público. Textos propios basados en docs/00 (problema, producto y diferenciadores);
-// sin promesas de tiempos ni condiciones comerciales no decididas (docs/07 §1.5).
+// SCR-WEB-01 · Portada del sitio público: fotos de trabajo, pantallas reales del sistema y pocos adornos.
+// Los textos, las secciones visibles, los planes, las preguntas y el video se administran en el panel «Sitio web».
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { DashboardMock, FotocheckMock, ReportMock, StepArt, SunafilMock } from "@/components/site/Mockups";
-import { FinalCta, PlanCards, SectionTitle, TextLink, TrustSeals } from "@/components/site/Sections";
-import { FaqJsonLd, FaqList, TestimonialCards } from "@/components/site/FaqTestimonials";
-import { Reveal } from "@/components/site/Reveal";
+import { FaqJsonLd, TestimonialCards } from "@/components/site/FaqTestimonials";
+import { LandingVideo } from "@/components/site/LandingVideo";
 import { ReviewsBlock } from "@/components/site/ReviewsBlock";
-import { Icon } from "@/components/ui/Icon";
-import { contactHref, getBlogPosts, getFaqs, getHome, getModules, getPricing, getSite, getTestimonials, homeVideo, whatsappLink } from "@/lib/site";
-import { highlightParts, homeSection, type HomeKey } from "@/lib/home";
-import { ModuleTabs } from "@/components/site/ModuleTabs";
-import { DemoVideoPlayer } from "@/components/site/DemoVideoPlayer";
+import { contactHref, getBlogPosts, getFaqs, getHome, getModules, getPricing, getSite, getTestimonials, homeVideo, soles, whatsappLink } from "@/lib/site";
+import { homeSection, type HomeKey } from "@/lib/home";
 
 export const metadata: Metadata = {
   title: "EscudoSST · Cumple la Ley 29783 y llega preparado a SUNAFIL",
   description: "Gestión de seguridad y salud en el trabajo para empresas peruanas: IPERC, inspecciones, capacitaciones, EPP, accidentes y el expediente para SUNAFIL en un solo lugar.",
 };
 
-// Antes (Excel, Word y papel) → con EscudoSST.
+const SEALS = ["Pensado para la Ley 29783", "Datos personales según la Ley 29733", "Datos cifrados en la nube", "Soporte desde Perú"];
+
 const PAINS = [
-  ["file", "Registros obligatorios armados a mano y siempre incompletos", "Los registros se llenan solos con lo que ya registras"],
-  ["clock", "Vencimientos de EMO, SCTR, EPP y capacitaciones que se pasan", "Te avisamos antes de que venza cada uno"],
-  ["people", "Trabajadores que no reportan porque no quieren instalar otra app", "Reportan escaneando un QR, sin instalar nada"],
-  ["history", "Días juntando evidencias cuando llega la inspección", "El expediente por trabajador se arma en minutos"],
+  ["Registros obligatorios armados a mano y siempre incompletos", "Los registros se llenan solos con lo que ya registras"],
+  ["Vencimientos de EMO, SCTR, EPP y capacitaciones que se pasan", "Te avisamos antes de que venza cada uno"],
+  ["Trabajadores que no reportan porque no quieren instalar otra app", "Reportan escaneando un QR, sin instalar nada"],
+  ["Días juntando evidencias cuando llega la inspección", "El expediente por trabajador se arma en minutos"],
 ];
 
 const PILLARS = [
-  ["tag", "Planificar", "Línea base, política, requisitos legales, plan y programa anual, IPERC y comité."],
-  ["shield", "Operar en campo", "Inspecciones, actos y condiciones, charlas de 5 minutos, ATS, PETAR, EPP y emergencias."],
-  ["heart", "Personas y salud", "Capacitaciones con certificados verificables, fotocheck con QR, EMO y aptitud en una base médica separada."],
-  ["history", "Eventos y mejora", "Accidentes, investigación, acciones correctivas, auditorías, estadísticas y los registros obligatorios."],
-  ["building", "Contratistas", "Acreditación, SCTR vigente e ingreso a obra o planta con QR."],
-  ["check", "Demostrar cumplimiento", "Modo Inspección SUNAFIL: el expediente por trabajador y periodo se arma solo."],
+  ["Planificar", "Línea base, política, requisitos legales, plan y programa anual, IPERC y comité."],
+  ["Operar en campo", "Inspecciones, actos y condiciones, charlas de 5 minutos, ATS, PETAR, EPP y emergencias."],
+  ["Personas y salud", "Capacitaciones con certificados verificables, fotocheck con QR, EMO y aptitud en una base médica separada."],
+  ["Eventos y mejora", "Accidentes, investigación, acciones correctivas, auditorías, estadísticas y los registros obligatorios."],
+  ["Contratistas", "Acreditación, SCTR vigente e ingreso a obra o planta con QR."],
+  ["Demostrar cumplimiento", "Modo Inspección SUNAFIL: el expediente por trabajador y periodo se arma solo."],
+];
+
+const SECTORS = [
+  { name: "Minería", img: "mina", alt: "Trabajadora con casco rojo frente a un tajo abierto", wide: true },
+  { name: "Construcción", img: "obra2", alt: "Supervisor y trabajador conversan en una obra", wide: false },
+  { name: "Agroindustria", img: "campo", alt: "Trabajador agrícola carga una jaba en el campo", wide: false },
+  { name: "Manufactura", img: "planta", alt: "Ingeniera revisa datos en una laptop dentro de una planta", wide: true },
 ];
 
 const STEPS = [
@@ -44,372 +47,308 @@ const STEPS = [
   ["Llega preparado", "Genera el expediente de SUNAFIL cuando lo necesites."],
 ];
 
-export default async function HomePage() {
-  const [site, pricing, modules, faqs, testimonials, home, posts] = await Promise.all([getSite(), getPricing(), getModules(), getFaqs(), getTestimonials(), getHome(), getBlogPosts()]);
-  // Textos y secciones visibles según Sitio web › Portada (lo no cambiado es el texto de fábrica).
-  const sec = (k: HomeKey) => homeSection(home.sections, k);
-  const s = site.settings;
-  const planOf = (code: string) => modules.find((m) => m.code === code)?.from_plan;
-  const planName = (code?: string | null) => pricing.plans.find((p) => p.code === code)?.name;
-  const totalModules = modules.filter((m) => !m.is_addon).length;
+const WRAP = "mx-auto max-w-[1360px] px-4 lg:px-8";
+const H2 = "text-balance font-display text-[30px] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--site-navy-title)] sm:text-[42px]";
+const TXT = "text-[17px] leading-relaxed text-[#4c5664]";
+const LINK = "font-bold text-[var(--site-action)] underline underline-offset-[5px] hover:text-[var(--site-action-hover)]";
+const HEAD = "grid items-end gap-x-16 gap-y-4 lg:grid-cols-2";
+const LINE = "border-[#c8d2dd]";
+const img = (name: string) => `/sitio/${name}.jpg`;
 
-  const FEATURES = [
-    {
-      eyebrow: "Modo Inspección SUNAFIL",
-      title: "El expediente para SUNAFIL, listo cuando lo pidan",
-      text: "Elige al trabajador y el periodo: EscudoSST junta inducción, EPP, EMO, capacitaciones e IPERC, te dice qué falta y te deja corregirlo. Compártelo con un enlace que vence.",
-      bullets: ["Evidencias por trabajador y periodo", "Lo que falta, con enlace para corregir", "Enlace temporal para el inspector"],
-      module: "SUN",
-      art: <SunafilMock />,
-    },
-    {
-      eyebrow: "Fotocheck SST con QR",
-      title: "En campo se sabe al instante quién está habilitado",
-      text: "El fotocheck se habilita solo si el trabajador tiene sus requisitos al día. El supervisor escanea el QR y ve si puede ingresar.",
-      bullets: ["Requisitos configurables por tipo de fotocheck", "Verificación pública por QR", "Vencimientos que avisan antes"],
-      module: "FOT",
-      art: <FotocheckMock />,
-    },
-    {
-      eyebrow: "Reporte sin app",
-      title: "Tu equipo reporta por QR o WhatsApp, sin instalar nada",
-      text: "Cualquier trabajador reporta un acto o condición subestándar escaneando un QR o escribiendo por WhatsApp. El reporte llega al responsable con foto y ubicación.",
-      bullets: ["Sin descargas ni contraseñas", "Foto y ubicación del reporte", "Seguimiento hasta cerrarlo"],
-      module: "ACT",
-      art: <ReportMock />,
-    },
-  ];
+/** Foto o captura propia, guardada en /public/sitio. */
+function Photo({ name, alt, className, eager = false }: { name: string; alt: string; className: string; eager?: boolean }) {
+  // eslint-disable-next-line @next/next/no-img-element -- archivos fijos ya optimizados
+  return <img src={img(name)} alt={alt} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} className={className} />;
+}
+
+export default async function HomePage() {
+  const [site, pricing, modules, faqs, allTestimonials, home, posts] = await Promise.all([getSite(), getPricing(), getModules(), getFaqs(), getTestimonials(), getHome(), getBlogPosts()]);
+  const s = site.settings;
+  const totalModules = String(modules.filter((m) => !m.is_addon).length || 52);
+  // Textos y secciones visibles según Sitio web › Portada (lo no cambiado es el texto de fábrica). El título ya no lleva
+  // una parte resaltada: si el dueño guardó asteriscos, se quitan.
+  const sec = (k: HomeKey) => {
+    const x = homeSection(home.sections, k);
+    const fill = (t: string) => t.replaceAll("*", "").replaceAll("{modulos}", totalModules);
+    return { visible: x.visible, title: fill(x.title), text: fill(x.text) };
+  };
+  const planFrom = (code: string) => pricing.plans.find((p) => p.code === modules.find((m) => m.code === code)?.from_plan)?.name;
+  // Los testimonios de ejemplo no se publican en la portada: solo opiniones reales y aprobadas.
+  const testimonials = allTestimonials.filter((t) => !t.is_example);
+  const trial = contactHref(s, "trial");
+  const demo = contactHref(s, "demo");
+  const wa = whatsappLink(s);
 
   return (
     <>
-      {/* Héroe: claro y cercano (fondo suave, maqueta del panel y avisos flotantes) */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#EAF3FC] via-[#F5F9FE] to-white">
-        <div className="absolute -right-40 -top-40 h-[30rem] w-[30rem] rounded-full bg-[#1b6fb7]/12 blur-3xl" aria-hidden="true" />
-        <div className="absolute -left-24 bottom-0 h-72 w-72 rounded-full bg-[#F4B90F]/15 blur-3xl" aria-hidden="true" />
-        <div className="relative mx-auto grid max-w-[1360px] grid-cols-1 items-center gap-12 px-4 py-14 sm:py-20 lg:grid-cols-[1.05fr_1fr] lg:px-8 lg:py-24">
-          <div className="space-y-6">
-            <p className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[var(--site-action)] shadow-sm ring-1 ring-[var(--site-border)]">
-              <Icon name="shield" size={14} /> {sec("hero").eyebrow}
-            </p>
-            <h1 className="font-display text-[34px] font-bold leading-[1.12] text-[var(--site-navy-title)] sm:text-[50px]">
-              {highlightParts(sec("hero").title).map((p, i) =>
-                p.hl ? (
-                  // Subrayado como fondo de cada línea: si el resaltado pasa a otra línea, cada parte lleva el suyo.
-                  <span key={i} className="site-hl text-[var(--site-action)]">
-                    {p.t}
-                  </span>
-                ) : (
-                  <span key={i}>{p.t}</span>
-                ),
-              )}
-            </h1>
-            <p className="max-w-xl text-[18px] leading-relaxed text-[var(--site-text-2)]">
-              {sec("hero").text}
-            </p>
-            <ul className="grid grid-cols-1 gap-2.5 text-[15px] text-[var(--site-text)] sm:grid-cols-2">
-              {["Registros obligatorios ordenados", "Avisos antes de cada vencimiento", "Reportes de tu equipo sin instalar apps", "Datos médicos en una base separada"].map((b) => (
-                <li key={b} className="flex items-center gap-2">
-                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#22A35A] text-white">
-                    <Icon name="check" size={12} />
-                  </span>
-                  {b}
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-              <a href={contactHref(s, "trial")} data-track="portada-prueba-1" className="site-btn site-btn-primary shadow-[0_10px_24px_-10px_#1b6fb7]">
-                Prueba gratis <Icon name="chevron" size={16} />
-              </a>
-              <a href={contactHref(s, "demo")} data-track="portada-demo-2" className="site-btn site-btn-outline bg-white">
-                Agenda una demo
-              </a>
-            </div>
-          </div>
-          <div className="relative px-2 sm:px-6">
-            <div className="absolute inset-4 -rotate-2 rounded-[28px] bg-[var(--site-navy)]/90 shadow-xl" aria-hidden="true" />
-            <div className="site-float relative">
-              <div className="rotate-1 transition-transform duration-500 hover:rotate-0">
-                <div data-motion="art"><DashboardMock /></div>
-              </div>
-            </div>
-            {/* Avisos flotantes: ejemplos del tipo de alertas que da el sistema */}
-            <div className="site-float absolute -left-2 top-6 hidden items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 text-sm shadow-lg ring-1 ring-[var(--site-border)] sm:flex">
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#22A35A]/12 text-[#167A42]">
-                <Icon name="check" size={16} />
-              </span>
-              <span>
-                <b className="block leading-tight text-[var(--site-navy-title)]">Expediente listo</b>
-                <span className="text-xs text-[var(--site-text-2)]">Sin evidencias faltantes</span>
-              </span>
-            </div>
-            <div className="site-float-late absolute -bottom-4 right-0 hidden items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 text-sm shadow-lg ring-1 ring-[var(--site-border)] sm:flex">
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#F4B90F]/20 text-[#6b5003]">
-                <Icon name="bell" size={16} />
-              </span>
-              <span>
-                <b className="block leading-tight text-[var(--site-navy-title)]">3 vencimientos esta semana</b>
-                <span className="text-xs text-[var(--site-text-2)]">Te avisamos antes</span>
-              </span>
+      {/* Inicio */}
+      <section className="grid bg-white lg:grid-cols-2">
+        <div className="flex lg:justify-end">
+          <div className="flex w-full max-w-[680px] flex-col justify-center gap-6 px-4 py-14 lg:py-20 lg:pl-8 lg:pr-14">
+            <h1 className="text-balance font-display text-[38px] font-semibold leading-[1.1] tracking-[-0.025em] text-[var(--site-navy-title)] sm:text-[54px]">{sec("hero").title}</h1>
+            <p className="max-w-[500px] text-[19px] leading-relaxed text-[#4c5664]">{sec("hero").text}</p>
+            <div className="flex flex-wrap items-center gap-x-7 gap-y-3 pt-1">
+              <a href={demo} data-track="portada-demo-2" className="site-btn site-btn-primary min-h-[54px] px-7">Agenda una demo</a>
+              <a href={trial} data-track="portada-prueba-1" className="py-2 font-bold text-[var(--site-navy)] underline underline-offset-[5px]">Pruébalo gratis con tu RUC</a>
             </div>
           </div>
         </div>
-        <div className="site-stripe h-1.5" aria-hidden="true" />
+        <div className="relative min-h-[300px] lg:min-h-[640px]">
+          <Photo name="obra" alt="Dos trabajadores con casco y chaleco revisan un registro en obra" eager className="absolute inset-0 h-full w-full object-cover object-[55%_40%]" />
+        </div>
       </section>
+
+      {sec("seals").visible && (
+        <section id="sellos" aria-label="Garantías" className="bg-[var(--site-navy)] text-white">
+          <ul className={`${WRAP} grid gap-x-8 gap-y-3 py-6 text-base sm:grid-cols-2 lg:grid-cols-4`}>
+            {SEALS.map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </section>
+      )}
+
+      {/* Video */}
+      {sec("demo").visible && (
+        <section id="demostracion" className="scroll-mt-24 bg-white py-16 lg:py-[104px]">
+          <div className={`${WRAP} space-y-10`}>
+            <div className={HEAD}>
+              <h2 className={H2}>{sec("demo").title}</h2>
+              <div className="max-w-[520px] space-y-2">
+                <p className={TXT}>{sec("demo").text}</p>
+                {s.interactive_demo_url && <p><a href={s.interactive_demo_url} target="_blank" rel="noopener noreferrer" className={LINK}>Probar la demo por tu cuenta</a></p>}
+                {wa && <p><a href={wa} target="_blank" rel="noopener noreferrer" className={LINK}>Escríbenos por WhatsApp</a></p>}
+              </div>
+            </div>
+            <LandingVideo video={homeVideo(s)} />
+          </div>
+        </section>
+      )}
 
       {/* Problema */}
       {sec("problem").visible && (
-      <section id="problema" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-16 lg:px-8">
-        <div className="mx-auto max-w-[1360px] space-y-10">
-          <Reveal>
-            <SectionTitle eyebrow={sec("problem").eyebrow} title={sec("problem").title} text={sec("problem").text} />
-          </Reveal>
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {PAINS.map(([icon, before, after], i) => (
-              <li key={before}>
-                <Reveal delay={i * 90} className="h-full">
-                  <div className="site-card site-card-hover flex h-full flex-col overflow-hidden">
-                    <div className="flex flex-1 flex-col gap-3 p-5">
-                      <span className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--site-red)]/10 text-[var(--site-red)]">
-                        <Icon name={icon} size={20} />
-                      </span>
-                      <p className="text-xs font-bold uppercase tracking-wider text-[var(--site-text-2)]">Hoy</p>
-                      <p className="font-semibold text-[var(--site-text)]">{before}</p>
-                    </div>
-                    <div className="flex items-start gap-2.5 border-t border-[#22A35A]/15 bg-[#22A35A]/8 p-5">
-                      <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#22A35A] text-white">
-                        <Icon name="check" size={13} />
-                      </span>
-                      <p className="text-sm font-semibold text-[#14653A]">{after}</p>
-                    </div>
-                  </div>
-                </Reveal>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      )}
-
-      {/* Pilares */}
-      {sec("pillars").visible && (
-      <section id="pilares" className="scroll-mt-24 px-4 py-20 lg:px-8">
-        <div className="mx-auto max-w-[1360px] space-y-12">
-          <SectionTitle eyebrow={sec("pillars").eyebrow} title={sec("pillars").title} text={sec("pillars").text.replaceAll("{modulos}", String(totalModules))} />
-          <div className="grid-cols-1 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {PILLARS.map(([icon, title, text], i) => (
-              <article key={title} className="site-card site-card-hover group relative overflow-hidden p-6">
-                {/* Número decorativo dibujado por CSS (no es texto del contenido). */}
-                <span data-n={`0${i + 1}`} className="absolute right-4 top-3 font-display text-5xl font-bold text-[var(--site-surface)] transition-colors before:content-[attr(data-n)] group-hover:text-[#1b6fb7]/10" aria-hidden="true" />
-                <span className="relative grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#1b6fb7] to-[#0D3B6E] text-white shadow-md">
-                  <Icon name={icon} size={22} />
-                </span>
-                <h3 className="relative mt-4 font-display text-lg font-bold text-[var(--site-navy-title)]">{title}</h3>
-                <p className="relative mt-1.5 text-[15px] leading-relaxed text-[var(--site-text-2)]">{text}</p>
-              </article>
-            ))}
-          </div>
-          <p className="text-center">
-            <TextLink href="/producto">Ver todos los módulos</TextLink>
-          </p>
-        </div>
-      </section>
-
-      )}
-
-      {/* Pestañas de módulos: al tocar una cambian la imagen y lo que hace */}
-      {sec("modules").visible && (
-        <section id="modulos" className="scroll-mt-24 px-4 pb-20 lg:px-8">
-          <div className="mx-auto max-w-[1200px] space-y-10">
-            <SectionTitle eyebrow={sec("modules").eyebrow} title={sec("modules").title} text={sec("modules").text} />
-            <ModuleTabs plans={Object.fromEntries(["IPC", "INS", "CAP", "EPP", "ACC"].map((c) => [c, planName(planOf(c))]))} />
+        <section id="problema" className="scroll-mt-24 bg-[var(--site-bg)] py-16 lg:py-[104px]">
+          <div className={WRAP}>
+            <h2 className={`${H2} max-w-[760px]`}>{sec("problem").title}</h2>
+            {sec("problem").text && <p className={`${TXT} mt-4 max-w-[640px]`}>{sec("problem").text}</p>}
+            <div className="mt-10 hidden grid-cols-2 gap-x-16 pb-3.5 font-bold md:grid" aria-hidden="true">
+              <p className="text-[#4c5664]">Hoy</p>
+              <p className="text-[var(--site-navy)]">Con EscudoSST</p>
+            </div>
+            <dl className="mt-8 border-b border-[#bcc8d5] md:mt-0">
+              {PAINS.map(([before, after]) => (
+                <div key={before} className="grid gap-x-16 gap-y-2 border-t border-[#bcc8d5] py-6 md:grid-cols-2">
+                  <dt className={TXT}>{before}</dt>
+                  <dd className="text-[17px] font-bold leading-relaxed text-[var(--site-navy-title)]">{after}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </section>
       )}
 
-      {/* Diferenciadores con maqueta */}
-      {sec("features").visible && (
-      <section id="funciones" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
-        <div className="mx-auto max-w-[1360px] space-y-24">
-          {FEATURES.map((f, i) => {
-            const plan = planName(planOf(f.module));
-            return (
-              <div key={f.module} className={`grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16 [&>*]:min-w-0 ${i % 2 ? "lg:[&>*:first-child]:order-2" : ""}`}>
-                <div className="space-y-5">
-                  <p className="site-eyebrow">{f.eyebrow}</p>
-                  <h2 className="font-display text-[28px] font-bold leading-tight text-[var(--site-navy-title)] sm:text-[34px]">{f.title}</h2>
-                  <p className="text-[17px] leading-relaxed text-[var(--site-text-2)]">{f.text}</p>
-                  <ul className="space-y-2.5">
-                    {f.bullets.map((b) => (
-                      <li key={b} className="flex items-center gap-2.5 font-semibold text-[var(--site-text)]">
-                        <span className="grid h-6 w-6 place-items-center rounded-full bg-[#22A35A]/15 text-[#187A42]">
-                          <Icon name="check" size={13} />
-                        </span>
-                        {b}
-                      </li>
-                    ))}
-                  </ul>
-                  {plan && (
-                    <p className="text-sm text-[var(--site-text-2)]">
-                      Incluido desde el plan <b className="text-[var(--site-navy)]">{plan}</b>
-                    </p>
-                  )}
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <a href={contactHref(s, "trial")} data-track="portada-prueba-3" className="site-btn site-btn-primary">
-                      Probar gratis
-                    </a>
-                    <a href={contactHref(s, "demo")} data-track="portada-demo-4" className="site-btn site-btn-outline">
-                      Ver demo
-                    </a>
-                  </div>
+      {/* Producto */}
+      {sec("pillars").visible && (
+        <section id="pilares" className="scroll-mt-24 bg-white py-16 lg:py-[104px]">
+          <div className={`${WRAP} space-y-12`}>
+            <div className={HEAD}>
+              <h2 className={H2}>{sec("pillars").title}</h2>
+              <p className={`${TXT} max-w-[520px]`}>{sec("pillars").text}</p>
+            </div>
+            <Photo
+              name="app-inicio"
+              alt="Inicio de EscudoSST: lo que depende de la persona hoy, sus accesos y el avance del programa anual"
+              className={`h-[340px] w-full rounded-md border ${LINE} object-cover object-[32%_0] md:h-auto`}
+            />
+            <dl className="grid gap-x-14 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
+              {PILLARS.map(([title, text]) => (
+                <div key={title}>
+                  <dt className="pb-2 font-display text-[21px] font-semibold text-[var(--site-navy-title)]">{title}</dt>
+                  <dd className={TXT}>{text}</dd>
                 </div>
-                <Reveal delay={120}><div data-motion="art">{f.art}</div></Reveal>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
+              ))}
+            </dl>
+            <p><Link href="/producto" className={LINK}>Ver todos los módulos</Link></p>
+          </div>
+        </section>
       )}
 
-      {/* Cómo funciona */}
-      {sec("how").visible && (
-      <section id="como-funciona" className="scroll-mt-24 px-4 py-20 lg:px-8">
-        <div className="mx-auto max-w-[1360px] space-y-12">
-          <SectionTitle eyebrow={sec("how").eyebrow} title={sec("how").title} />
-          <ol className="grid-cols-1 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-            {STEPS.map(([title, text], i) => (
-              <li key={title} className="site-card relative flex flex-col items-center p-5 text-center">
-                <span className="absolute -top-3 left-1/2 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full bg-[var(--site-action)] text-sm font-bold text-white shadow-md">{i + 1}</span>
-                <StepArt step={i + 1} />
-                <h3 className="mt-2 font-display font-bold text-[var(--site-navy-title)]">{title}</h3>
-                <p className="mt-1 text-sm text-[var(--site-text-2)]">{text}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="text-center">
-            <TextLink href="/como-funciona">Ver el recorrido completo</TextLink>
-          </p>
-        </div>
-      </section>
-
-      )}
-
-      {/* Demostración */}
-      {sec("demo").visible && (
-      <section id="demostracion" className="scroll-mt-24 px-4 pb-20 lg:px-8">
-        <Reveal className="mx-auto max-w-[1360px]">
-          <div className="relative grid grid-cols-1 items-center gap-8 overflow-hidden rounded-3xl border border-[var(--site-border)] bg-gradient-to-br from-[#EAF3FC] to-white p-8 shadow-sm sm:p-12 lg:grid-cols-[1fr_1.15fr] lg:gap-12">
-            <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#F4B90F]/20 blur-2xl" aria-hidden="true" />
-            <div className="relative space-y-4">
-              <p className="site-eyebrow">{sec("demo").eyebrow}</p>
-              <h2 className="font-display text-[28px] font-bold leading-tight text-[var(--site-navy-title)] sm:text-[34px]">{sec("demo").title}</h2>
-              <p className="text-[17px] leading-relaxed text-[var(--site-text-2)]">{sec("demo").text}</p>
-              <div className="flex flex-col gap-3 pt-1 sm:flex-row">
-                <a href={contactHref(s, "demo")} data-track="portada-demo-5" className="site-btn site-btn-primary">
-                  Agenda una demo <Icon name="chevron" size={16} />
-                </a>
-                {s.interactive_demo_url ? (
-                  <a href={s.interactive_demo_url} target="_blank" rel="noopener noreferrer" className="site-btn site-btn-outline bg-white">
-                    <Icon name="play" size={16} /> Ver la demo ahora
-                  </a>
-                ) : (
-                  <a href={contactHref(s, "trial")} data-track="portada-prueba-6" className="site-btn site-btn-outline bg-white">
-                    Probar gratis
-                  </a>
-                )}
-              </div>
-              <ul className="space-y-3 pt-3">
-                {(
-                  [
-                    ["clock", "Te escribimos para coordinar el día y la hora"],
-                    ["people", "Un asesor te muestra el sistema en vivo"],
-                    ["tag", "Te recomendamos el plan según tu empresa"],
-                  ] as const
-                ).map(([icon, text]) => (
-                  <li key={text} className="flex items-center gap-3 rounded-2xl bg-white p-4 text-[15px] font-semibold text-[var(--site-navy-title)] shadow-sm ring-1 ring-[var(--site-border)]">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--site-surface)] text-[var(--site-action)]">
-                      <Icon name={icon} size={18} />
-                    </span>
-                    {text}
+      {/* Módulo por módulo */}
+      {sec("modules").visible && (
+        <section id="modulos" className="scroll-mt-24 bg-white pb-16 lg:pb-[104px]">
+          <div className={WRAP}>
+            <div className={`border-t ${LINE} pt-12`}>
+              <h2 className="font-display text-[26px] font-semibold text-[var(--site-navy-title)]">{sec("modules").title}</h2>
+              <p className={`${TXT} mt-2`}>{sec("modules").text}</p>
+              <ul className={`mt-6 border-b ${LINE}`}>
+                {["IPC", "INS", "CAP", "EPP", "ACC"].map((c) => modules.find((m) => m.code === c)).filter((m) => !!m).map((m) => (
+                  <li key={m.code} className={`grid gap-x-10 gap-y-1 border-t ${LINE} py-5 md:grid-cols-[1fr_1.6fr_auto]`}>
+                    <b className="text-[var(--site-navy-title)]">{m.name}</b>
+                    <span className="text-[#4c5664]">{m.solves}</span>
+                    {planFrom(m.code) && <span className="text-[#4c5664]">Desde el plan {planFrom(m.code)}</span>}
                   </li>
                 ))}
-                {whatsappLink(s) && (
-                  <li className="text-sm text-[var(--site-text-2)]">
-                    ¿Una duda rápida?{" "}
-                    <a href={whatsappLink(s)!} target="_blank" rel="noopener noreferrer" className="font-bold text-[#167A42] hover:underline">
-                      Escríbenos por WhatsApp
-                    </a>
-                  </li>
-                )}
               </ul>
             </div>
-            <div className="relative min-w-0">
-              <DemoVideoPlayer video={homeVideo(s)} />
-            </div>
           </div>
-        </Reveal>
+        </section>
+      )}
+
+      {/* Lo que lo distingue */}
+      {sec("features").visible && (
+        <>
+          <section id="funciones" className="scroll-mt-24 bg-[var(--site-navy)] py-16 text-white lg:py-[104px]">
+            <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[1fr_1.9fr] lg:gap-16`}>
+              <div className="space-y-5 text-[17px] leading-relaxed text-[#dbe6f2]">
+                <h2 className="text-balance font-display text-[30px] font-semibold leading-[1.15] tracking-[-0.02em] text-white sm:text-[40px]">El expediente para SUNAFIL, listo cuando lo pidan</h2>
+                <p>Elige al trabajador y el periodo. EscudoSST junta inducción, EPP, EMO, capacitaciones e IPERC, te dice qué falta y te deja corregirlo.</p>
+                <p>Al inspector le compartes un enlace temporal, que vence.</p>
+                {planFrom("SUN") && <p className="text-base">Incluido desde el plan {planFrom("SUN")}.</p>}
+                <p><a href={demo} data-track="portada-demo-4" className="font-bold text-[var(--site-amber)] underline underline-offset-[5px]">Pide que te lo mostremos</a></p>
+              </div>
+              <Photo name="app-sunafil" alt="Autodiagnóstico frente a una inspección: puntaje de 86 sobre 100 y lista de brechas por cerrar" className="h-[320px] w-full rounded-md object-cover object-left-top sm:h-auto" />
+            </div>
+          </section>
+
+          <section className="bg-white py-16 lg:py-[104px]">
+            <div className={`${WRAP} grid items-center gap-14 lg:grid-cols-2 lg:gap-[72px]`}>
+              <div className="relative flex min-h-[620px] items-end justify-center overflow-hidden rounded-md bg-[var(--site-navy)]">
+                <Photo name="almacen" alt="Trabajadores caminan por los pasillos de un almacén" className="absolute inset-0 h-full w-full object-cover object-[40%_50%]" />
+                <Photo name="app-reportar" alt="Pantalla del celular para reportar una condición insegura con foto" className="relative h-[540px] w-[270px] rounded-t-[30px] border-[9px] border-b-0 border-[var(--site-navy-title)] bg-white object-cover object-top" />
+              </div>
+              <div className="space-y-11">
+                <div className="space-y-4">
+                  <h2 className={H2}>Tu equipo reporta por QR o WhatsApp, sin instalar nada</h2>
+                  <p className={TXT}>Cualquier trabajador reporta un acto o condición subestándar escaneando un QR o escribiendo por WhatsApp. El reporte llega al responsable con foto y ubicación, y se sigue hasta cerrarlo.</p>
+                </div>
+                <div className={`space-y-3 border-t ${LINE} pt-9`}>
+                  <h3 className="font-display text-[25px] font-semibold leading-tight text-[var(--site-navy-title)]">En la puerta se sabe quién está habilitado</h3>
+                  <p className={TXT}>El fotocheck se habilita solo si el trabajador tiene sus requisitos al día. El supervisor escanea el QR y ve si puede ingresar.</p>
+                  {planFrom("FOT") && <p className="text-base text-[#4c5664]">Fotocheck SST incluido desde el plan {planFrom("FOT")}.</p>}
+                </div>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Sectores */}
+      <section id="sectores" className="scroll-mt-24 bg-[var(--site-bg)] py-16 lg:py-[104px]">
+        <div className={`${WRAP} space-y-11`}>
+          <h2 className={`${H2} max-w-[720px]`}>Para el trabajo de tu sector, con sus propios riesgos</h2>
+          <div className="grid gap-x-6 gap-y-8 md:grid-cols-5">
+            {SECTORS.map((x) => (
+              <figure key={x.name} className={x.wide ? "md:col-span-3" : "md:col-span-2"}>
+                <Photo name={x.img} alt={x.alt} className="h-[270px] w-full rounded object-cover md:h-[400px]" />
+                <figcaption className="pt-3.5 font-display text-xl font-medium text-[var(--site-navy-title)]">{x.name}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <p className={TXT}>También para retail, oficinas y clínicas. <Link href="/sectores" className={LINK}>Ver todos los sectores</Link></p>
+        </div>
       </section>
 
+      {/* Cómo se empieza */}
+      {sec("how").visible && (
+        <section id="como-funciona" className="scroll-mt-24 bg-white py-16 lg:py-[104px]">
+          <div className={`${WRAP} grid gap-x-[72px] gap-y-10 lg:grid-cols-[1fr_1.7fr]`}>
+            <div className="space-y-4">
+              <h2 className={H2}>{sec("how").title}</h2>
+              <p className={`${TXT} max-w-[380px]`}>Si prefieres verlo antes, un asesor te muestra el sistema en vivo y te recomienda el plan según tu empresa.</p>
+              <p className="flex flex-wrap gap-x-7 gap-y-2">
+                <a href={demo} data-track="portada-demo-5" className={LINK}>Coordinar una demo</a>
+                <Link href="/como-funciona" className={LINK}>Ver el recorrido completo</Link>
+              </p>
+            </div>
+            <ol className={`border-b ${LINE}`}>
+              {STEPS.map(([title, text], i) => (
+                <li key={title} className={`flex gap-7 border-t ${LINE} py-6`}>
+                  <span className="w-8 shrink-0 font-display text-2xl font-medium text-[var(--site-action)]" aria-hidden="true">{i + 1}</span>
+                  <div>
+                    <h3 className="font-display text-[21px] font-semibold text-[var(--site-navy-title)]">{title}</h3>
+                    <p className={`${TXT} pt-1`}>{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
       )}
 
-      {/* Planes */}
+      {/* Planes: nombres, precios y módulos salen de Sitio web › Planes y precios */}
       {sec("plans").visible && pricing.plans.length > 0 && (
-        <section id="planes" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
-          <div className="mx-auto max-w-[1360px] space-y-12">
-            <SectionTitle eyebrow={sec("plans").eyebrow} title={sec("plans").title} text={sec("plans").text} />
-            <PlanCards plans={pricing.plans} s={s} compact />
-            <p className="text-center">
-              <TextLink href="/planes">Comparar planes módulo por módulo</TextLink>
-            </p>
+        <section id="planes" className="scroll-mt-24 bg-[var(--site-bg)] py-16 lg:py-[104px]">
+          <div className={`${WRAP} space-y-11`}>
+            <div className={HEAD}>
+              <h2 className={H2}>{sec("plans").title}</h2>
+              <p className={`${TXT} max-w-[520px]`}>{sec("plans").text}</p>
+            </div>
+            <div className={`grid overflow-hidden rounded-md border ${LINE} bg-white sm:grid-cols-2 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none`}>
+              {pricing.plans.map((p) => {
+                const best = p.code === "P";
+                const soft = best ? "text-[#dbe6f2]" : "text-[#4c5664]";
+                return (
+                  <article key={p.code} className={`flex flex-col gap-3.5 border-b border-r px-7 py-9 ${best ? "border-[var(--site-navy)] bg-[var(--site-navy)] text-white" : "border-[#dfe5ec] text-[var(--site-navy-title)]"}`}>
+                    <h3 className="flex flex-wrap items-center justify-between gap-2 font-display text-[22px] font-semibold">
+                      {p.name}
+                      {best && <span className="font-sans text-sm font-bold text-[var(--site-amber)]">Recomendado</span>}
+                    </h3>
+                    <p className="font-display text-[32px] font-semibold leading-tight">
+                      {p.price ? soles(Number(p.price)) : (p.price_label ?? "Solicitar cotización")}
+                      {p.price && <span className={`inline-block pl-2 font-sans text-base font-normal ${soft}`}>al mes{p.code === "K" ? " por empresa" : ""}</span>}
+                    </p>
+                    <p className={`flex-1 text-[17px] leading-relaxed ${soft}`}>{p.description}</p>
+                    <p className="text-[17px] font-bold">{p.code === "K" ? "Varias empresas en una cuenta" : `${p.modules_count} módulos`}</p>
+                    <a
+                      href={`/demo?tipo=cotizacion&plan=${p.code}`}
+                      data-track={`portada-plan-${p.code.toLowerCase()}`}
+                      className={`rounded border px-4 py-3 text-center font-bold ${best ? "border-white bg-white text-[var(--site-navy)]" : "border-[var(--site-action)] text-[var(--site-action)] hover:bg-[var(--site-surface)]"}`}
+                    >
+                      Contratar {p.name}
+                    </a>
+                  </article>
+                );
+              })}
+            </div>
+            <p><Link href="/planes" className={LINK}>Comparar los planes módulo por módulo</Link></p>
           </div>
         </section>
       )}
 
-      {/* Testimonios (solo los aprobados con permiso del autor o rotulados «Ejemplo») */}
+      {/* Testimonios reales y aprobados */}
       {sec("testimonials").visible && testimonials.length > 0 && (
-        <section id="testimonios" className="scroll-mt-24 px-4 py-20 lg:px-8">
-          <div className="mx-auto max-w-[1360px] space-y-10">
-            <Reveal>
-              <SectionTitle eyebrow={sec("testimonials").eyebrow} title={sec("testimonials").title} />
-            </Reveal>
-            <Reveal>
-              <TestimonialCards items={testimonials.slice(0, 6)} />
-            </Reveal>
+        <section id="testimonios" className="scroll-mt-24 bg-white py-16 lg:py-[104px]">
+          <div className={`${WRAP} space-y-10`}>
+            <h2 className={H2}>{sec("testimonials").title}</h2>
+            <TestimonialCards items={testimonials.slice(0, 6)} />
           </div>
         </section>
       )}
 
-      {/* Reseñas de Google: solo si hay una copia vigente (Sitio web › Reseñas de Google) */}
       {sec("reviews").visible && <ReviewsBlock />}
 
       {/* Preguntas frecuentes */}
       {sec("faq").visible && faqs.length > 0 && (
-        <section id="preguntas-frecuentes" className="scroll-mt-24 bg-[var(--site-surface)] px-4 py-20 lg:px-8">
+        <section id="preguntas-frecuentes" className="scroll-mt-24 bg-white py-16 lg:py-[104px]">
           <FaqJsonLd faqs={faqs} />
-          <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-10 lg:grid-cols-[1fr_1.6fr]">
-            <Reveal className="space-y-4">
-              <SectionTitle eyebrow={sec("faq").eyebrow} title={sec("faq").title} center={false} />
-              <p className="text-[var(--site-text-2)]">{sec("faq").text}</p>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <Link href="/demo?tipo=contacto" className="site-btn site-btn-outline bg-white">
-                  Hacer una consulta
-                </Link>
-                <TextLink href="/preguntas-frecuentes">Ver todas</TextLink>
-              </div>
-            </Reveal>
-            <Reveal>
-              <FaqList faqs={faqs.slice(0, 6)} />
-            </Reveal>
-          </div>
-        </section>
-      )}
-
-      {/* Sellos */}
-      {sec("seals").visible && (
-        <section id="sellos" className="scroll-mt-24 px-4 py-14 lg:px-8">
-          <div className="mx-auto max-w-[1360px]">
-            <TrustSeals />
+          <div className={`${WRAP} grid gap-x-[72px] gap-y-8 lg:grid-cols-[1fr_1.7fr]`}>
+            <div className="space-y-4">
+              <h2 className={H2}>{sec("faq").title}</h2>
+              <p className={TXT}>{sec("faq").text}</p>
+              <p className="flex flex-wrap gap-x-7 gap-y-2">
+                <Link href="/demo?tipo=contacto" className={LINK}>Hacer una consulta</Link>
+                <Link href="/preguntas-frecuentes" className={LINK}>Ver todas</Link>
+              </p>
+            </div>
+            <div className={`border-b ${LINE}`}>
+              {faqs.slice(0, 6).map((f, i) => (
+                <details key={f.question} open={i === 0} className={`group border-t ${LINE} py-5`}>
+                  <summary className="flex cursor-pointer list-none justify-between gap-6 text-[19px] font-bold text-[var(--site-navy-title)] [&::-webkit-details-marker]:hidden">
+                    {f.question}
+                    <span aria-hidden="true" className="text-[26px] font-normal leading-7 text-[var(--site-action)] transition-transform group-open:rotate-45">+</span>
+                  </summary>
+                  <p className={`${TXT} max-w-[680px] whitespace-pre-line pt-3`}>{f.answer}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
       )}
@@ -431,7 +370,18 @@ export default async function HomePage() {
         </section>
       )}
 
-      <FinalCta s={s} />
+      {/* Cierre */}
+      <section className="grid bg-[var(--site-navy)] text-white lg:grid-cols-2">
+        <Photo name="calle" alt="Trabajador con casco azul, de espaldas, en la calle" className="h-[300px] w-full object-cover object-[50%_35%] lg:h-[480px]" />
+        <div className="flex max-w-[640px] flex-col justify-center gap-5 px-4 py-14 sm:px-6 lg:px-14">
+          <h2 className="text-balance font-display text-[30px] font-semibold leading-[1.15] tracking-[-0.02em] sm:text-[42px]">Deja el Excel y el papel. Ordena tu SST en un solo lugar.</h2>
+          <p className="max-w-[460px] text-[17px] leading-relaxed text-[#dbe6f2]">Regístrate con tu RUC y empieza con tu línea base. Te acompañamos en el camino.</p>
+          <div className="flex flex-wrap items-center gap-x-7 gap-y-3 pt-1">
+            <a href={demo} data-track="cta-final-demo" className="site-btn min-h-[54px] bg-[var(--site-amber)] px-7 text-[var(--site-navy-title)] hover:brightness-95">Agenda una demo</a>
+            <a href={trial} data-track="cta-final-prueba" className="py-2 font-bold underline underline-offset-[5px]">Prueba gratis</a>
+          </div>
+        </div>
+      </section>
     </>
   );
 }

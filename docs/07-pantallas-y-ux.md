@@ -77,7 +77,7 @@ El dueño entregó un diseño hecho en Google Stitch (`spec/diseno-stitch/`: lan
 
 | Elemento | Regla |
 |---|---|
-| Tipografía | Lexend en titulares (display 44/52 px escritorio, 32/40 px móvil; títulos 32, 24, 20 y 16 px) y Atkinson Hyperlegible Next en textos y controles (18, 15 y 13 px; etiquetas 14 y 12 px). Fuentes **alojadas en el proyecto** (`next/font` o archivos propios con `font-display: swap`), nunca cargadas de un CDN en producción. Mayúsculas solo en etiquetas pequeñas de estado |
+| Tipografía | Libre Franklin en titulares (display 44/52 px escritorio, 32/40 px móvil; títulos 32, 24, 20 y 16 px) y en textos y controles (18, 15 y 13 px; etiquetas 14 y 12 px). Fuentes **alojadas en el proyecto** (`next/font` o archivos propios con `font-display: swap`), nunca cargadas de un CDN en producción. Mayúsculas solo en etiquetas pequeñas de estado |
 | Rejilla | 12 columnas desde 1024 px (margen 2 rem, canal 1.5 rem, ancho máximo 1360 px); 8 columnas en tableta; 4 en móvil (margen y canal 1 rem); ritmo de 8 px |
 | Elevación | Nivel 0 sin sombra; tarjetas `0 4px 20px -2px rgba(13,59,110,.08)`; desplegables y hover `0 8px 24px -4px rgba(13,59,110,.12)` con subida de 2 px; modales `0 16px 40px -8px rgba(13,59,110,.20)` con fondo `rgba(13,59,110,.45)` y desenfoque de 4 px |
 | Formas | Tarjetas 12 px; botones y campos 8 a 10 px; chips 6 px; píldoras solo en avatares y contadores |

@@ -838,27 +838,53 @@ class DocsFieldRules extends RecordRules
     private function target(array &$values, ?object $current, array &$extra): void
     {
         // RN-POL-06: con el objetivo ligado a un indicador, el valor actual sale del último valor guardado del indicador.
-        $kpi = ($o = $this->value($values, $current, 'objective_id')) ? DB::selectOne('select indicator_kpi_id from sst_objectives where id = ?', [$o])?->indicator_kpi_id : null;
+        $o = ($id = $this->value($values, $current, 'objective_id')) ? DB::selectOne('select o.indicator_kpi_id, o.year, k.direction from sst_objectives o left join kpi_definitions k on k.id = o.indicator_kpi_id where o.id = ?', [$id]) : null;
+        $kpi = $o?->indicator_kpi_id;
+        $lower = $kpi && $o->direction === 'lower_better';
+        $until = $this->value($values, $current, 'target_on') ?? ($lower ? $o->year.'-12-31' : null);
         if ($kpi) {
             if (array_key_exists('actual_value', $values) && ! app()->bound('pol.kpi_refresh')) {
                 $this->fail('actual_value', 'Esta meta está ligada a un indicador: su valor actual se toma del indicador y no se edita a mano.');
             }
-            if (! $current && ($last = self::kpiValue($kpi, $this->value($values, $current, 'target_on')))) {
+            // En «menor es mejor», cero es un resultado (por ejemplo, cero accidentes) y no la falta de dato.
+            if (! $current && ($last = self::kpiValue($kpi, $until)) !== null && ($last || $lower)) {
                 $values['actual_value'] = $last;
             }
         }
         $target = $this->value($values, $current, 'target_value');
         $actual = $this->value($values, $current, 'actual_value');
-        if ($actual !== null && $target !== null && (float) $target != 0.0) {
-            $pct = round((float) $actual * 100 / (float) $target, 2);
+        if ($actual !== null && $target !== null && ($lower || (float) $target != 0.0)) {
+            // RN-POL-07: el umbral ámbar es el parámetro objective_amber_pct.
+            [$pct, $status] = self::achievement((float) $actual, (float) $target, LegalParams::number('objective_amber_pct', 70), $lower ? $until : null);
             $extra['achievement_pct'] = ['?', [$pct]];
             if (! array_key_exists('status', $values)) {
-                // RN-POL-07: el umbral ámbar es el parámetro objective_amber_pct.
-                $amber = LegalParams::number('objective_amber_pct', 70);
-                $values['status'] = $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk');
+                $values['status'] = $status;
             }
             $values['measured_at'] = $this->value($values, $current, 'measured_at') ?? now()->toIso8601String();
         }
+    }
+
+    /**
+     * Avance y estado de una meta.
+     * «Mayor es mejor»: valor / meta; con 100 % o más está lograda.
+     * «Menor es mejor» ($limitUntil = fin del periodo): la meta es un tope. Dentro del tope el avance es 100 %, pero solo queda
+     * lograda cuando termina el periodo, porque el indicador todavía puede subir; pasado el tope, meta / valor.
+     *
+     * @return array{0: float, 1: string}
+     */
+    private static function achievement(float $value, float $target, float $amber, ?string $limitUntil): array
+    {
+        if ($limitUntil !== null) {
+            if ($value <= $target) {
+                return [100.0, substr($limitUntil, 0, 10) < now('America/Lima')->toDateString() ? 'achieved' : 'on_track'];
+            }
+            $pct = round(max(0, $target) * 100 / $value, 2);
+
+            return [$pct, $pct >= $amber ? 'on_track' : 'at_risk'];
+        }
+        $pct = round($value * 100 / $target, 2);
+
+        return [$pct, $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk')];
     }
 
     /** Último valor guardado del indicador (toda la empresa) hasta la fecha de la meta. */
@@ -875,14 +901,17 @@ class DocsFieldRules extends RecordRules
     {
         $amber = (float) LegalParams::number('objective_amber_pct', 70);
         $n = 0;
-        foreach (DB::select("select t.id, t.status, t.target_value, t.target_on, o.indicator_kpi_id from objective_targets t join sst_objectives o on o.id = t.objective_id
-                              where t.deleted_at is null and o.deleted_at is null and o.indicator_kpi_id is not null and t.status <> 'achieved'") as $t) {
-            $v = self::kpiValue($t->indicator_kpi_id, $t->target_on);
-            if ($v === null || ! (float) $t->target_value) {
+        foreach (DB::select("select t.id, t.status, t.target_value, t.target_on, o.indicator_kpi_id, k.direction = 'lower_better' as lower, make_date(o.year, 12, 31)::text as year_end
+                               from objective_targets t join sst_objectives o on o.id = t.objective_id join kpi_definitions k on k.id = o.indicator_kpi_id
+                              where t.deleted_at is null and o.deleted_at is null
+                                and (t.status <> 'achieved' or (k.direction = 'lower_better' and coalesce(t.target_on, make_date(o.year, 12, 31)) >= date_trunc('year', current_date)))") as $t) {
+            // «Menor es mejor»: una meta de este año marcada como lograda se vuelve a medir, porque el indicador puede subir.
+            $until = $t->target_on ?? ($t->lower ? $t->year_end : null);
+            $v = self::kpiValue($t->indicator_kpi_id, $until);
+            if ($v === null || $t->target_value === null || (! $t->lower && ! (float) $t->target_value)) {
                 continue;
             }
-            $pct = round($v * 100 / (float) $t->target_value, 2);
-            $status = $pct >= 100 ? 'achieved' : ($pct >= $amber ? 'on_track' : 'at_risk');
+            [$pct, $status] = self::achievement($v, (float) $t->target_value, $amber, $t->lower ? $until : null);
             $n += DB::update('update objective_targets set actual_value = ?, achievement_pct = ?, status = ?, measured_at = now(), updated_at = now() where id = ?',
                 [$v, $pct, $status, $t->id]);
             if ($status !== $t->status) {

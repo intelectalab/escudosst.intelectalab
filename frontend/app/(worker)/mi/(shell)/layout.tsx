@@ -1,6 +1,6 @@
 "use client";
 
-// App del trabajador (PWA, docs/07 §5.2): estructura simple para el celular, sin el menú de gestión.
+// App del trabajador (PWA, docs/07 §5.2): estructura simple para el celular, con su propio menú lateral (no el de gestión).
 // Cabecera con la empresa y tu nombre, botón para volver y «Salir». Sin sesión: ingreso con PIN si este equipo ya se
 // activó, o el ingreso normal.
 
@@ -15,6 +15,7 @@ import { OfflinePinGate } from "@/components/OfflinePinGate";
 import { Icon } from "@/components/ui/Icon";
 import { HelpButton } from "@/components/HelpButton";
 import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
+import { WorkerMenu } from "@/components/worker/WorkerMenu";
 import { WorkerContext } from "@/components/worker/WorkerContext";
 import { api, ApiError } from "@/lib/api";
 import { normalizeLocale, type I18nKey } from "@/lib/i18n";
@@ -38,6 +39,14 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
   const [app, setApp] = useState<AppState | null>(null);
   const [home, setHome] = useState<WorkerHome | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [menu]);
 
   const reload = useCallback(async () => {
     setHome(await workerApi<WorkerHome>(""));
@@ -94,9 +103,21 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
   return (
     <AppContext.Provider value={app}>
       <WorkerContext.Provider value={{ home, reload }}>
-        <div className="min-h-screen bg-bg text-fg">
+        <div className="flex min-h-screen bg-bg text-fg">
+          <aside className="sticky top-0 hidden h-screen w-[17rem] shrink-0 bg-side text-white md:block">
+            <WorkerMenu home={home} companyId={app.company.company_id} onLogout={logout} />
+          </aside>
+          {menu && (
+            <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menú">
+              <button className="absolute inset-0 bg-black/40" aria-label="Cerrar menú" onClick={() => setMenu(false)} />
+              <aside className="relative h-full w-[85vw] max-w-80 bg-side pt-[env(safe-area-inset-top)] text-white">
+                <WorkerMenu home={home} companyId={app.company.company_id} onClose={() => setMenu(false)} onLogout={logout} />
+              </aside>
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-40 border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
-            <div className="mx-auto flex h-16 max-w-lg items-center gap-2 px-4">
+            <div className="mx-auto flex h-16 max-w-2xl items-center gap-2 px-4">
               {!isHome && (
                 <button onClick={() => (window.history.length > 1 ? router.back() : router.push("/mi"))} aria-label={t("common.back")}
                   className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line hover:border-brand">
@@ -110,17 +131,18 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
               {/* WEB-62 y WEB-32: novedades del producto y ayuda de la pantalla, como en la app de la empresa. */}
               <ProductUpdatesButton />
               <HelpButton noSupport screenName={screenLabel} />
-              <button onClick={logout} className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-semibold hover:border-brand">
-                <Icon name="logout" size={18} /> {t("common.exit")}
+              <button type="button" onClick={() => setMenu(true)} aria-expanded={menu} className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl border border-line px-3 font-semibold hover:border-brand md:hidden">
+                <Icon name="menu" size={18} /> Menú
               </button>
             </div>
           </header>
-          <main className="mx-auto max-w-lg space-y-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
+          <main className="mx-auto max-w-2xl space-y-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
             <OfflineIndicator />
             <OfflinePinGate />
             <LegalPendingGate />
             {children}
           </main>
+          </div>
         </div>
       </WorkerContext.Provider>
     </AppContext.Provider>
