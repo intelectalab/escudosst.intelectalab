@@ -118,6 +118,9 @@ h=\$(curl -s -D - -o /dev/null https://escudosst.com/ 2>/dev/null | tr -d '\r')
 echo "\$h" | grep -qi '^strict-transport-security: max-age=31536000' && echo "OK    P55 HSTS activo en escudosst.com" || echo "FALLA P55 Falta HSTS en escudosst.com (nginx del servidor)"
 echo "\$h" | grep -qi '^server: nginx/' && echo "FALLA P55 nginx muestra su versión" || echo "OK    P55 nginx no muestra su versión"
 grep -q 'antivirus_sync' deploy/escudo.sh && crontab -l 2>/dev/null | grep -q 'escudo.sh watchdog' && echo "OK    P56 El vigilante (cada 5 min) enciende o apaga el antivirus según el panel" || echo "FALLA P56 El vigilante no enciende el antivirus desde el panel"
+for f in marca/logo-escudosst.png sitio/portada.jpg sitio/app-inicio.jpg; do
+  [ "\$(curl -s -o /dev/null -w '%{http_code}' https://escudosst.com/\$f)" = "200" ] && echo "OK    P60 La portada nueva sirve /\$f" || echo "FALLA P60 No se encuentra /\$f"
+done
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')

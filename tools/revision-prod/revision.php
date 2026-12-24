@@ -635,7 +635,24 @@ try {
     check('P59 La regla de la segunda persona está activa', method_exists(App\Core\Support\Approvers::class, 'secondPerson'));
     check('P59 La llave de API se explica campo por campo', str_contains((string) file_get_contents(resource_path('registry/field_help.json')), 'api_clients.allowed_ips'));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P60...).
+    // ------------------------------------------------ P60: fases 1 y 2 de la entrega v3 (índices, metas, inicio por rol y Moodle).
+    check('P60 Los índices cuentan accidentes y horas de la misma población', App\Modules\EST\StatsPopulation::eventsSql(true) === '' && str_contains(App\Modules\EST\StatsPopulation::hoursSql(true), 'contractor_hours')
+        && str_contains(App\Modules\EST\StatsPopulation::eventsSql(false), 'contractor_id') && ! str_contains(App\Modules\EST\StatsPopulation::hoursSql(false), 'contractor_hours'));
+    $lms = collect(DB::connection('platform')->select("select distinct r.code from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id
+        where rp.account_id is null and r.account_id is null and p.resource = 'lms_connections'"))->pluck('code')->sort()->values()->all();
+    check('P60 La conexión con Moodle solo la tienen administrador, Jefe SST, consultora y auditor', $lms === ['account_admin', 'consultant', 'external_auditor', 'sst_manager'], implode(', ', $lms));
+    foreach (['area_lead' => 'people', 'sst_supervisor' => 'route', 'occupational_doctor' => 'appointments', 'health_staff' => 'schedule', 'hr' => 'starters'] as $roleCode => $block) {
+        // El cambio de rol vive solo en esta transacción, que se revierte al final.
+        DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS]);
+        $n = DB::update('update memberships set role_id = (select id from roles where account_id is null and code = ?) where company_id = ? and user_id = ? and deleted_at is null', [$roleCode, HUAYLAS, JEFE]);
+        App\Core\Auth\Permissions::flush();
+        app()->forgetInstance(App\Core\Tenancy\CompanyContext::class);
+        [$st, $j, $raw, , $cache] = req('GET', '/api/v1/dsh/home', [], $jefe, HUAYLAS);
+        check("P60 Inicio propio de {$roleCode}, sin guardar en el navegador y sin motivo del descanso", $n === 1 && $st === 200 && ($j['data']['role']['code'] ?? null) === $roleCode && array_key_exists($block, $j['data']['role'])
+            && str_contains($cache, 'no-store') && ! str_contains($raw, 'medical_leave'), "HTTP {$st}");
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P61...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
