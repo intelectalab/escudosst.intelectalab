@@ -4,7 +4,8 @@
 
 FROM php:8.4-fpm@sha256:89598ce2b089ebe8dd3772f7188a2d47300145fbcea6578de2db96c8e8f026bb
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# «apt-get upgrade» trae los arreglos de seguridad de Debian posteriores a la imagen fijada.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
         git unzip libpq-dev libicu-dev libzip-dev libpng-dev libjpeg-dev libfreetype6-dev libwebp-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" pdo_pgsql pgsql intl zip gd exif bcmath pcntl opcache \

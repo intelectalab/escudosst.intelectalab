@@ -28,6 +28,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     TZ=America/Lima
+# En producción solo corre «node server.js»: npm, corepack y yarn no se usan y traen sus propias dependencias con
+# vulnerabilidades, así que se quitan. «apk upgrade» trae los arreglos de seguridad de Alpine posteriores a la imagen fijada.
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Sin root: el servidor corre con el usuario «node» de la imagen.
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

@@ -3,9 +3,18 @@
 # PostgreSQL (PGDG) que ya trae la imagen, con paquetes firmados.
 FROM postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
 
+# Los arreglos de seguridad de Debian se aplican aquí; PostgreSQL se queda en la versión exacta de la imagen fijada.
 RUN apt-get update \
+ && apt-mark hold postgresql-17 postgresql-client-17 \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends pgbackrest \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest \
  && chown postgres:postgres /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest \
  && chmod 700 /var/lib/pgbackrest
+
+# «gosu» (con el que la imagen oficial deja de ser root al arrancar) viene compilado con una versión de Go con
+# vulnerabilidades. Se cambia por «setpriv», que ya trae Debian y hace lo mismo: gosu <usuario> <comando...>.
+RUN printf '%s\n' '#!/bin/sh' 'set -e' 'u="$1"; shift' 'HOME="$(getent passwd "$u" | cut -d: -f6)"; export HOME' \
+      'exec setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups "$@"' > /usr/local/sbin/gosu \
+ && rm /usr/local/bin/gosu && chmod 755 /usr/local/sbin/gosu && [ "$(gosu postgres id -un)" = postgres ]
