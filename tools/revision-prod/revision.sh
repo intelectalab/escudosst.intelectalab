@@ -121,6 +121,9 @@ grep -q 'antivirus_sync' deploy/escudo.sh && crontab -l 2>/dev/null | grep -q 'e
 for f in marca/logo-escudosst.png sitio/portada.jpg sitio/app-inicio.jpg; do
   [ "\$(curl -s -o /dev/null -w '%{http_code}' https://escudosst.com/\$f)" = "200" ] && echo "OK    P60 La portada nueva sirve /\$f" || echo "FALLA P60 No se encuentra /\$f"
 done
+\$DC exec -T web sh -c 'command -v npm || command -v npx || command -v yarn' </dev/null >/dev/null 2>&1 && echo "FALLA P61 La imagen web todavía trae npm o yarn" || echo "OK    P61 La imagen web no trae npm ni yarn"
+\$DC exec -T pg-main sh -c 'grep -q setpriv "\$(command -v gosu)" && [ ! -e /usr/local/bin/gosu ]' </dev/null 2>/dev/null && echo "OK    P61 La base principal arranca con setpriv (sin gosu)" || echo "FALLA P61 La base principal todavía trae gosu"
+\$DC exec -T -u postgres pg-main pgbackrest check </dev/null >/dev/null 2>&1 && echo "OK    P61 El respaldo continuo responde con la imagen nueva" || echo "FALLA P61 pgbackrest check no pasa"
 echo
 echo "== Paso 6 · política de seguridad de contenido (CSP) obligatoria"
 APPURL=\$(grep -E '^APP_URL=' deploy/backend.env | cut -d= -f2- | tr -d '"' | sed 's#/*\$##')
