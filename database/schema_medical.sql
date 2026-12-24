@@ -467,5 +467,7 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS trg_clinical_notes_immutable ON clinical_notes;
 CREATE TRIGGER trg_clinical_notes_immutable BEFORE UPDATE ON clinical_notes FOR EACH ROW EXECUTE FUNCTION trg_clinical_notes_immutable();
+-- Del mismo dueño que en las migraciones médicas: en una instalación nueva, la migración vuelve a pasar por esta función.
+ALTER FUNCTION public.trg_clinical_notes_immutable() OWNER TO escudo_med_owner;
 
 -- Fin del esquema.

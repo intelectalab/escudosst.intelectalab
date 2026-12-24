@@ -86,6 +86,15 @@ jobs:
           $DC run --rm --no-deps -e HOME=/tmp api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
           $DC run --rm --no-deps -e HOME=/tmp -e DB_DATABASE=escudo_main_test api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
 
+      - name: Migraciones de la base médica (igual que deploy/escudo.sh)
+        run: |
+          med() { $DC exec -T pg-medical psql -q -v ON_ERROR_STOP=1 -U postgres -d escudo_medical "$@"; }
+          med -c "CREATE TABLE IF NOT EXISTS medical_migrations (migration text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()); GRANT SELECT ON medical_migrations TO escudo_med_app;"
+          for f in backend/database/migrations/medical/*.sql; do
+            name="$(basename "$f" .sql)"
+            { echo "BEGIN; SET LOCAL ROLE escudo_med_owner;"; cat "$f"; echo ";"; echo "RESET ROLE; INSERT INTO medical_migrations (migration) VALUES ('$name'); COMMIT;"; } | med
+          done
+
       - name: schema_main.sql al día con las migraciones
         run: |
           # Base nueva solo con el esquema, comparada con la base ya migrada (database/tools/structure.sql).
