@@ -13,7 +13,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:DSH', 'permission:dsh.dash
     Route::get('history.xlsx', [DashboardController::class, 'history']);
     Route::post('history/reprocess', [DashboardController::class, 'reprocess'])->middleware(['permission:dsh.kpi_snapshots.generate', 'throttle:10,1']);
     Route::get('group', [DashboardController::class, 'group']);
+    Route::get('clients', [DashboardController::class, 'clients']);
     Route::get('home', \App\Modules\DSH\Http\HomeController::class);
+    Route::get('management-summary.pdf', [\App\Modules\DSH\Http\HomeController::class, 'managementSummary'])->middleware(['permission:dsh.kpi_snapshots.export', 'throttle:20,1']);
 });
 
 // Inicio propio de quien no ve el tablero de la empresa (contratista, capacitador, participante externo): solo su bloque.

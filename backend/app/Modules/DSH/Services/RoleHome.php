@@ -39,12 +39,17 @@ final class RoleHome
 
     public function for(string $role): ?array
     {
+        $board = new BoardHome($this->userId, $this->site, $this->today);
         $data = match ($role) {
             'area_lead' => ['people' => $this->people(), 'talk' => $this->talk(), 'week' => $this->week()],
             'sst_supervisor' => ['route' => $this->route(), 'blocked' => $this->blocked(), 'reports' => $this->reports()],
             'occupational_doctor' => ['appointments' => $this->appointments(), 'conclusions' => $this->conclusions(), 'returns' => $this->returns(), 'due' => $this->due()],
             'health_staff' => ['schedule' => $this->due(), 'certificates' => $this->certificates(), 'appointments' => $this->appointments(), 'clinic' => $this->clinic()],
             'hr' => ['starters' => $this->starters(), 'absent' => $this->absent(), 'risst' => $this->risst(), 'sctr' => $this->sctr()],
+            'committee_member' => ['meeting' => $board->meeting(), 'agreements' => $board->agreements()],
+            'management' => ['status' => $board->status(), 'attention' => $board->attention()],
+            // El administrador de la cuenta tiene todo lo del Jefe de SST.
+            'sst_manager', 'account_admin' => ['due' => $this->due(), 'report' => $board->report(), 'areas' => $board->areas()],
             default => null,
         };
 

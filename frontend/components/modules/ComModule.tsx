@@ -22,7 +22,7 @@ type Current = {
   committee: { id: string; committee_type: string; name: string; period_start_on: string; period_end_on: string; status: string; days_left: number; term_tone: Tone };
   members: Member[];
   counts: { employer: number; workers: number; alternates: number };
-  next_meeting: { id: string; number: number | null; meeting_type: string; scheduled_at: string | null; location: string | null; agenda: string | null; notified: boolean } | null;
+  next_meeting: { id: string; number: number | null; meeting_type: string; scheduled_at: string | null; location: string | null; agenda: string | null; notified: boolean; absent?: string[]; proposed?: { id: string; text: string; by: string | null }[] } | null;
   agreements: { id: string; number: number | null; description: string; due_on: string | null; status: string; meeting_number: number | null; responsible: string | null; is_overdue: boolean }[];
   meetings: Meeting[];
   can: { notify: boolean; sign_request: boolean };
@@ -165,6 +165,13 @@ function CommitteeTabs({ tab, readOnly }: { tab: "committee" | "meetings"; readO
                   <p className="font-semibold">{MEETING_TYPE[next.meeting_type] ?? next.meeting_type}{next.number ? ` N.° ${next.number}` : ""}</p>
                   <p className="text-sm text-muted">{fmtDateTime(next.scheduled_at)}{next.location ? ` · ${next.location}` : ""}</p>
                   {next.agenda && <p className="mt-1 line-clamp-3 text-sm">{next.agenda}</p>}
+                  {!!next.absent?.length && <p className="mt-2 text-sm"><b>No podrá ir:</b> {next.absent.join(", ")}</p>}
+                  {!!next.proposed?.length && (
+                    <div className="mt-2 text-sm">
+                      <b>Temas propuestos por los integrantes</b>
+                      <ul className="list-disc pl-5">{next.proposed.map((t) => <li key={t.id}>{t.text}{t.by ? <span className="text-muted"> · {t.by}</span> : null}</li>)}</ul>
+                    </div>
+                  )}
                   {data.can.notify && !readOnly && (
                     <Button className="mt-3" loading={busy} icon="mail" onClick={() => notify(next.id)}>
                       {next.notified ? "Reenviar convocatoria" : "Enviar convocatoria"}

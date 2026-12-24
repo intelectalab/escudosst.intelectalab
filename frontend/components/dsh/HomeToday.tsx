@@ -11,7 +11,7 @@ import { RoleMain, RoleSide } from "@/components/dsh/RoleHome";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
 import { recordsHref } from "@/lib/records";
-import { COVERED, OWN_HOME } from "@/lib/roleHome";
+import { coveredBy, OWN_HOME, roleTasks, TASKS_FIRST } from "@/lib/roleHome";
 import { phraseOf, shortcutLabel, shortcutsFor, type AlertLike, type TodayTask } from "@/lib/today";
 
 type Signature = { id: string; subject_module: string; subject_type: string; subject_id: string; subject_label: string | null; requested_by_name: string | null; mine?: boolean };
@@ -37,7 +37,8 @@ export function useTodayTasks(alerts: (AlertLike & { href: string })[] | null, h
   }, [fir]);
 
   if (!alerts) return null;
-  const covered = (home?.role && COVERED[home.role.code]) ?? [];
+  const covered = coveredBy(home?.role);
+  const named = roleTasks(home?.role);
   const fromAlerts = alerts.filter((a) => !covered.includes(a.link.table ?? ""))
     .map((a) => ({ a, p: phraseOf(a) }))
     .sort((x, y) => x.p.rank - y.p.rank)
@@ -55,12 +56,12 @@ export function useTodayTasks(alerts: (AlertLike & { href: string })[] | null, h
     text: x.requested_by_name ? `Te la pidió ${x.requested_by_name}.` : "Léelo antes de firmar.", action: "Leer y firmar",
     href: recordsHref(x.subject_module, x.subject_type, { open: x.subject_id }),
   }));
-  return [...approvals, ...fromAlerts.filter((x) => x.tone === "bad"), ...signatures, ...fromAlerts.filter((x) => x.tone !== "bad")];
+  return [...approvals, ...fromAlerts.filter((x) => x.tone === "bad"), ...named, ...signatures, ...fromAlerts.filter((x) => x.tone !== "bad")];
 }
 
 const FIRST = 4;
 
-export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | null; home: Home | null; year: number; empty: boolean }) {
+export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask[] | null; home: Home | null; year: number; empty: boolean; site?: string }) {
   const { company, modules } = useApp();
   const [all, setAll] = useState(false);
   const usable = (code: string) => modules.some((m) => m.code === code && m.role_can_use && moduleOn(m.mode));
@@ -71,13 +72,16 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
   const score = home?.management?.sunafil?.score;
   const role = tasks && !empty ? (home?.role ?? null) : null;
 
+  // La acción más importante va en azul: la primera de la lista principal, sea la del rol o la de tareas.
+  const second = role !== null && !TASKS_FIRST.includes(role.code);
+
   return (
     <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-10">
         {role && <RoleMain d={role} />}
-        {tasks && !((empty || role) && tasks.length === 0) && (
+        {tasks && !((empty || second) && tasks.length === 0) && (
           <section aria-labelledby="hoy">
-            <h2 id="hoy" className="pb-3 font-display text-xl font-semibold">Lo que depende de ti</h2>
+            <h2 id="hoy" className="pb-3 font-display text-xl font-semibold">{role?.code === "consultant" ? `Lo que depende de ti en ${company.name}` : "Lo que depende de ti"}</h2>
             {tasks.length === 0 ? (
               <p className="flex items-center gap-2 border-t border-line py-5 text-ok"><Icon name="check" size={18} /> No tienes nada pendiente ni por vencer.</p>
             ) : (
@@ -91,7 +95,7 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
                     </div>
                     <Link
                       href={t.href}
-                      className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded border border-brand px-5 font-semibold ${i === 0 && !role ? "bg-brand text-white hover:bg-brand-strong" : "bg-surface text-brand hover:bg-brand-soft/50"}`}
+                      className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded border border-brand px-5 font-semibold ${i === 0 && !second ? "bg-brand text-white hover:bg-brand-strong" : "bg-surface text-brand hover:bg-brand-soft/50"}`}
                     >
                       {t.action}
                       <span className="sr-only">: {t.title}</span>
@@ -142,7 +146,7 @@ export function HomeToday({ tasks, home, year, empty }: { tasks: TodayTask[] | n
       </div>
 
       <div className="grid gap-9 md:grid-cols-2 xl:grid-cols-1">
-        {role && <RoleSide d={role} />}
+        {role && <RoleSide d={role} site={site} />}
         {usable("SUN") && !empty && !OWN_HOME.includes(company.role.code) && (
           <section aria-labelledby="sunafil" className="rounded-md border border-line bg-surface p-6">
             <h2 id="sunafil" className="font-display text-xl font-semibold">Si SUNAFIL viniera hoy</h2>

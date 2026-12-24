@@ -138,20 +138,34 @@ class DashboardController extends Controller
                                           union select a.id from areas a join t on a.parent_area_id = t.id where a.deleted_at is null) select id from t', ['{'.implode(',', $roots).'}']), 'id');
     }
 
-    public function group(Request $request): JsonResponse
+    /**
+     * GET /dsh/clients — inicio de la consultora: sus clientes con asignación vigente y lo que cada uno tiene pendiente (mismas
+     * alertas del tablero de cada empresa), sin calcular los indicadores.
+     */
+    public function clients(): JsonResponse
     {
-        $current = (int) DB::selectOne("select extract(year from now() at time zone 'America/Lima')::int as y")->y;
-        $year = (int) ($request->query('year') ?: $current);
-        if ($year < 2000 || $year > $current) {
-            throw ApiProblem::badRequest('Elige un año entre 2000 y el actual.');
-        }
         $active = app(CompanyContext::class)->companyId;
-        $group = DB::selectOne('select a.name, a.account_type from companies c join accounts a on a.id = c.account_id where c.id = ?', [$active]);
-        $mine = DB::select('select membership_id, company_id, company_name, ruc, split_part(role_code, \':\', 1) as role_code from app_my_memberships() order by company_name');
+        $rows = $this->eachCompany(fn (object $m) => $m->role_code !== 'consultant' ? null : [
+            'company_id' => $m->company_id, 'name' => $m->company_name, 'is_active' => $m->company_id === $active,
+            'alerts' => (new KpiService)->forAreas(Scope::areaMode() ? Scope::areaIds() : [])->forSites(Scope::siteIds())->alerts(),
+        ]);
 
+        return response()->json(['data' => $rows])->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * Recorre las empresas donde la persona puede ver el tablero, cada una con su propio contexto y alcance; al terminar
+     * vuelve a la empresa activa. $fn devuelve la fila o null para omitirla.
+     *
+     * @param  callable(object): ?array  $fn
+     * @return list<array<string, mixed>>
+     */
+    private function eachCompany(callable $fn): array
+    {
+        $active = app(CompanyContext::class)->companyId;
         $rows = [];
         try {
-            foreach ($mine as $m) {
+            foreach (DB::select('select membership_id, company_id, company_name, ruc, split_part(role_code, \':\', 1) as role_code from app_my_memberships() order by company_name') as $m) {
                 DbContext::setCompany($m->company_id);
                 $can = DB::selectOne(
                     "select 1 as ok from memberships ms
@@ -172,26 +186,44 @@ class DashboardController extends Controller
                 app()->instance(CompanyContext::class, new CompanyContext($m->company_id, $m->membership_id, $m->role_code, (string) $m->company_name, trim((string) $m->ruc)));
                 Scope::flush();
                 try {
-                    $svc = (new KpiService)->forAreas(Scope::areaMode() ? Scope::areaIds() : [])->forSites(Scope::siteIds());
-                    $kpis = array_values(array_map(fn ($k) => array_intersect_key($k, array_flip(['code', 'name', 'module', 'locked', 'value', 'label', 'basis', 'color', 'link'])),
-                        $svc->overview($year, null)));
-                    $alerts = $year === $current ? $svc->alerts() : [];
-                    $workers = $svc->counts()['workers'];
+                    $row = $fn($m);
                 } finally {
                     app()->instance(CompanyContext::class, $prevCtx);
                     Scope::flush();
                 }
-                $red = count(array_filter($kpis, fn ($k) => ($k['color'] ?? null) === 'red'));
-                $amber = count(array_filter($kpis, fn ($k) => ($k['color'] ?? null) === 'amber'));
-                $rows[] = [
-                    'company_id' => $m->company_id, 'name' => $m->company_name, 'ruc' => trim($m->ruc), 'role' => $m->role_code, 'is_active' => $m->company_id === $active,
-                    'workers' => $workers, 'red' => $red, 'amber' => $amber,
-                    'alerts' => array_sum(array_column($alerts, 'count')), 'alert_items' => $alerts, 'kpis' => $kpis,
-                ];
+                if ($row !== null) {
+                    $rows[] = $row;
+                }
             }
         } finally {
             DbContext::setCompany($active);
         }
+
+        return $rows;
+    }
+
+    public function group(Request $request): JsonResponse
+    {
+        $current = (int) DB::selectOne("select extract(year from now() at time zone 'America/Lima')::int as y")->y;
+        $year = (int) ($request->query('year') ?: $current);
+        if ($year < 2000 || $year > $current) {
+            throw ApiProblem::badRequest('Elige un año entre 2000 y el actual.');
+        }
+        $active = app(CompanyContext::class)->companyId;
+        $group = DB::selectOne('select a.name, a.account_type from companies c join accounts a on a.id = c.account_id where c.id = ?', [$active]);
+        $rows = $this->eachCompany(function (object $m) use ($year, $current, $active) {
+            $svc = (new KpiService)->forAreas(Scope::areaMode() ? Scope::areaIds() : [])->forSites(Scope::siteIds());
+            $kpis = array_values(array_map(fn ($k) => array_intersect_key($k, array_flip(['code', 'name', 'module', 'locked', 'value', 'label', 'basis', 'color', 'link'])),
+                $svc->overview($year, null)));
+            $alerts = $year === $current ? $svc->alerts() : [];
+
+            return [
+                'company_id' => $m->company_id, 'name' => $m->company_name, 'ruc' => trim($m->ruc), 'role' => $m->role_code, 'is_active' => $m->company_id === $active,
+                'workers' => $svc->counts()['workers'], 'red' => count(array_filter($kpis, fn ($k) => ($k['color'] ?? null) === 'red')),
+                'amber' => count(array_filter($kpis, fn ($k) => ($k['color'] ?? null) === 'amber')),
+                'alerts' => array_sum(array_column($alerts, 'count')), 'alert_items' => $alerts, 'kpis' => $kpis,
+            ];
+        });
         // Orden por riesgo: más indicadores en rojo, luego más alertas, luego ámbar.
         usort($rows, fn ($a, $b) => [$b['red'], $b['alerts'], $b['amber']] <=> [$a['red'], $a['alerts'], $a['amber']]);
 

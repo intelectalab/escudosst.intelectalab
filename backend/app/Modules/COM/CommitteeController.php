@@ -26,6 +26,8 @@ use Illuminate\Support\Str;
  *  GET  /com/meetings/{id}/minutes            acta de la reunión con asistentes, acuerdos y firmas (para ver e imprimir)
  *  POST /com/meetings/{id}/attendance         «Tomar asistencia» {member_ids[]}: calcula el quórum (RN-COM-08) y marca la reunión realizada
  *  POST /com/meetings/{id}/request-signatures pide la firma del acta a los integrantes que asistieron (FIR)
+ *  POST /com/meetings/{id}/absence            «Avisar que no puedo ir» {absent: bool}: avisa al presidente y al secretario
+ *  POST /com/meetings/{id}/topics             «Proponer un tema» {text}: lo ven los demás integrantes; DELETE .../topics/{topic} retira el propio
  */
 class CommitteeController extends Controller
 {
@@ -49,6 +51,9 @@ class CommitteeController extends Controller
               where committee_id = ? and status = 'scheduled' and deleted_at is null and (scheduled_at is null or scheduled_at >= now() - interval '1 day')
               order by scheduled_at nulls last limit 1", [$c->id]);
         if ($next) {
+            $inputs = MeetingInputs::of($next->id, (string) auth()->id());
+            $next->proposed = $inputs['topics'];
+            $next->absent = $inputs['absent'];
             $next->notified = (bool) DB::selectOne('select 1 as ok from notifications where dedupe_key like ? and deleted_at is null limit 1', ['com.meeting_called:'.$next->id.':%']);
         }
         $agreements = DB::select(
@@ -188,6 +193,78 @@ class CommitteeController extends Controller
             'can_manage' => $this->can('com.committee_meetings.update'),
             'can_request_signatures' => $this->can('com.committee_meetings.update') && in_array($m->status, ['held', 'minutes_draft', 'minutes_signed'], true),
         ]]);
+    }
+
+    public function absence(Request $request): JsonResponse
+    {
+        $m = $this->ownMeeting((string) $request->route('id'));
+        $absent = $request->boolean('absent', true);
+        $me = (string) auth()->id();
+        $changed = $absent
+            ? DB::affectingStatement("insert into committee_meeting_inputs (company_id, meeting_id, kind, user_id) values (?, ?, 'absence', ?) on conflict do nothing", [$m->company_id, $m->id, $me])
+            : DB::update("update committee_meeting_inputs set deleted_at = now() where meeting_id = ? and user_id = ? and kind = 'absence' and deleted_at is null", [$m->id, $me]);
+        if ($changed) {
+            $name = auth()->user()->full_name;
+            $this->tellMembers($m, $absent ? "{$name} no podrá ir a la reunión del Comité" : "{$name} sí podrá ir a la reunión del Comité", 'com.meeting_absence', fn ($x) => in_array($x->role_in_committee, ['president', 'secretary'], true));
+            $this->accounts->audit($me, 'committee_meeting_absence', 'committee_meetings', $m->id, ['absent' => $absent]);
+        }
+
+        return response()->json(['data' => MeetingInputs::of($m->id, $me)]);
+    }
+
+    public function proposeTopic(Request $request): JsonResponse
+    {
+        $m = $this->ownMeeting((string) $request->route('id'));
+        $d = $request->validate(['text' => ['required', 'string', 'min:3', 'max:200']], ['text.required' => 'Escribe el tema.', 'text.min' => 'Escribe el tema con un poco más de detalle.', 'text.max' => 'Escribe el tema en menos de 200 letras.']);
+        $text = trim((string) preg_replace('/\s+/u', ' ', strip_tags($d['text'])));
+        if (mb_strlen($text) < 3) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Escribe el tema.', ['errors' => ['text' => ['Escribe el tema.']]]);
+        }
+        $me = (string) auth()->id();
+        DB::insert("insert into committee_meeting_inputs (company_id, meeting_id, kind, body, user_id) values (?, ?, 'topic', ?, ?)", [$m->company_id, $m->id, $text, $me]);
+        $this->tellMembers($m, 'Tema propuesto para la reunión del Comité', 'com.meeting_topic', fn () => true, auth()->user()->full_name.": {$text}");
+        $this->accounts->audit($me, 'committee_meeting_topic', 'committee_meetings', $m->id, ['length' => mb_strlen($text)]);
+
+        return response()->json(['data' => MeetingInputs::of($m->id, $me)], 201);
+    }
+
+    public function withdrawTopic(string $id, string $topic): JsonResponse
+    {
+        $m = $this->ownMeeting($id);
+        $me = (string) auth()->id();
+        if (! DB::update("update committee_meeting_inputs set deleted_at = now() where id = ? and meeting_id = ? and user_id = ? and kind = 'topic' and deleted_at is null", [$topic, $m->id, $me])) {
+            throw ApiProblem::notFound('El tema no existe o lo propuso otra persona.');
+        }
+
+        return response()->json(['data' => MeetingInputs::of($m->id, $me)]);
+    }
+
+    /** Reunión programada del comité del que la persona es integrante. */
+    private function ownMeeting(string $id): object
+    {
+        $m = $this->meeting($id);
+        if (! MeetingInputs::canReply($m->committee_id, (string) auth()->id())) {
+            throw ApiProblem::forbidden('Solo los integrantes del comité responden a la convocatoria.');
+        }
+        if ($m->status !== 'scheduled') {
+            throw new ApiProblem(409, 'conflict', 'Reunión no programada', 'La reunión ya se realizó o se canceló.');
+        }
+
+        return $m;
+    }
+
+    /** Aviso en la app a los integrantes con usuario, menos a quien lo escribe. */
+    private function tellMembers(object $m, string $title, string $event, callable $who, ?string $body = null): void
+    {
+        $when = $m->scheduled_at ? \Illuminate\Support\Carbon::parse($m->scheduled_at)->timezone('America/Lima')->format('d/m/Y H:i') : 'fecha por confirmar';
+        foreach ($this->members($m->committee_id) as $x) {
+            if ($x->user_id && $x->user_id !== (string) auth()->id() && $who($x)) {
+                DB::insert(
+                    "insert into notifications (company_id, event_code, subject_type, subject_id, recipient_user_id, recipient_worker_id, title, body, link, priority, dedupe_key)
+                     values (?, ?, 'committee_meetings', ?, ?, ?, ?, ?, '/m/com', 'normal', ?)",
+                    [$m->company_id, $event, $m->id, $x->user_id, $x->worker_id, mb_substr($title, 0, 200), mb_substr($body ?? "Reunión del {$when}.", 0, 500), $event.':'.$m->id.':'.$x->user_id.':'.Str::uuid7()]);
+            }
+        }
     }
 
     public function attendance(Request $request): JsonResponse

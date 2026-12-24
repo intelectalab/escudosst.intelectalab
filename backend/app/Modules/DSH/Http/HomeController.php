@@ -3,9 +3,11 @@
 namespace App\Modules\DSH\Http;
 
 use App\Core\Auth\Scope;
+use App\Core\Contracts\PdfRenderer;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\DSH\Services\BoardHome;
 use App\Modules\DSH\Services\KpiService;
 use App\Modules\DSH\Services\RoleHome;
 use App\Modules\EST\SummaryController;
@@ -13,6 +15,7 @@ use App\Modules\REC\Registry;
 use App\Modules\SUN\DiagnosisController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -82,6 +85,21 @@ class HomeController extends Controller
 
         // Lleva nombres de personas: ningún navegador ni intermediario la guarda.
         return response()->json(['data' => $data])->header('Cache-Control', 'no-store, private');
+    }
+
+    /** GET /dsh/management-summary.pdf?site_id= — «Para tu reunión»: el resumen de Gerencia en una página, con los datos de hoy. */
+    public function managementSummary(Request $request): Response
+    {
+        $request->query->set('year', now('America/Lima')->year);
+        $request->query->set('view', 'management');
+        $d = $this->__invoke($request)->getData(true)['data'];
+        $board = new BoardHome((string) $request->user()->id, $request->query('site_id') ?: null, now('America/Lima')->toDateString());
+        $ctx = app(CompanyContext::class);
+        $html = view('reports.management_summary', ['company' => DB::selectOne('select legal_name, ruc from companies where id = ?', [$ctx->companyId]), 'site' => $request->query('site_id') ? DB::selectOne('select name from sites where id = ?', [$request->query('site_id')])?->name : null,
+            'today' => now('America/Lima'), 'status' => $board->status(), 'attention' => $board->attention(), 'passt' => $d['passt'], 'm' => $d['management'], 'by' => $request->user()->full_name])->render();
+
+        return response(app(PdfRenderer::class)->render($html, ['paper' => 'A4']), 200, ['Content-Type' => 'application/pdf', 'Cache-Control' => 'no-store, private',
+            'Content-Disposition' => 'attachment; filename="resumen-gerencia-'.now('America/Lima')->toDateString().'.pdf"']);
     }
 
     /** Indicadores acotados al alcance de la membresía (sedes y, si las tiene, áreas). */

@@ -17,7 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
 import { ActionsCard, ActivityCard, HeatCard, ManagementPanel, MonthlyCard, PasstCard, type Home } from "@/components/dsh/HomeBlocks";
 import { HomeToday, useTodayTasks } from "@/components/dsh/HomeToday";
-import { OWN_HOME, roleHeadline, type RoleHomeData } from "@/lib/roleHome";
+import { OWN_HOME, roleHeadline, type Client, type RoleHomeData } from "@/lib/roleHome";
 import { firstName, headline, SETUP_ROLES } from "@/lib/today";
 import { Onboarding } from "@/components/modules/Onboarding";
 import { ElectionHomeCard } from "@/components/modules/ComVoteLinks";
@@ -42,6 +42,8 @@ type Kpi = {
 };
 
 type Link_ = { module: string | null; table: string | null; filters: Record<string, string> };
+
+const limaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date());
 
 /** A dónde lleva una tarjeta: la lista ya filtrada de los registros que la componen. */
 const hrefOf = (l: Link_) => (l.module && l.table ? recordsHref(l.module, l.table, { filters: l.filters }) : l.module ? `/m/${l.module.toLowerCase()}` : "/inicio");
@@ -88,6 +90,7 @@ export function Dashboard() {
   const [board, setBoard] = useState("");
   const [home, setHome] = useState<Home | null>(null);
   const isManagement = company.role.code === "management";
+  const isConsultant = company.role.code === "consultant";
 
   const dsh = modules.find((m) => m.code === "DSH");
   const canSee = !!dsh && dsh.role_can_use && (dsh.mode === "enabled" || dsh.mode === "read_only");
@@ -106,9 +109,14 @@ export function Dashboard() {
     if (isManagement) qh.set("view", "management");
     setHome(null);
     api<{ data: Home }>(`/dsh/home?${qh}`, { withCompany: true })
-      .then((r) => setHome(r.data))
+      .then(async (r) => {
+        if (!isConsultant) return setHome(r.data);
+        // La consultora ve primero a sus clientes; si esa consulta falla, queda el inicio general.
+        const clients = await api<{ data: Client[] }>("/dsh/clients", { withCompany: true }).then((x) => x.data, () => null);
+        setHome(clients ? { ...r.data, role: { code: "consultant", today: limaToday(), clients } } : r.data);
+      })
       .catch(() => setHome(null));
-  }, [year, site, area, canSee, isManagement]);
+  }, [year, site, area, canSee, isManagement, isConsultant]);
 
   // Contratista, capacitador y participante externo: sin tablero, pero con su propio inicio.
   const ownRole = !canSee && OWN_HOME.includes(company.role.code);
@@ -146,7 +154,9 @@ export function Dashboard() {
   const empty = !!data && !site && !area && data.counts.workers === 0 && SETUP_ROLES.includes(company.role.code);
 
   const role = mine ?? home?.role;
-  const own = year === now && !empty && role ? roleHeadline(first, role) : null;
+  // Decisiones y firmas que esperan a la persona (Gerencia las lee en su titular).
+  const decisions = tasks?.filter((t) => t.tone === "plain").length ?? 0;
+  const own = year === now && !empty && role ? roleHeadline(first, role, decisions) : null;
 
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
@@ -233,7 +243,7 @@ export function Dashboard() {
         </div>
       )}
 
-      {data && <HomeToday tasks={year === now ? tasks : null} home={home} year={data.year} empty={empty} />}
+      {data && <HomeToday tasks={year === now ? tasks : null} home={home} year={data.year} empty={empty} site={site} />}
 
       {data && (
         <div className="border-t border-line pt-6">

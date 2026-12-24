@@ -13,6 +13,10 @@ Route::middleware(['auth:sanctum', 'company', 'module:COM'])->prefix('com')->gro
     Route::get('meetings/{id}/minutes', [CommitteeController::class, 'minutes'])->whereUuid('id')->middleware('permission:com.committee_meetings.read');
     Route::get('committees/{id}/minutes-book', [CommitteeController::class, 'minutesBook'])->whereUuid('id')->middleware('permission:com.committee_meetings.read');
     Route::post('meetings/{id}/attendance', [CommitteeController::class, 'attendance'])->whereUuid('id')->middleware('permission:com.committee_meetings.update');
+    // Un integrante avisa que no puede ir o propone un tema; lo suyo lo puede retirar.
+    Route::post('meetings/{id}/absence', [CommitteeController::class, 'absence'])->whereUuid('id')->middleware(['permission:com.committee_meetings.read', 'throttle:20,1']);
+    Route::post('meetings/{id}/topics', [CommitteeController::class, 'proposeTopic'])->whereUuid('id')->middleware(['permission:com.committee_meetings.read', 'throttle:20,1']);
+    Route::delete('meetings/{id}/topics/{topic}', [CommitteeController::class, 'withdrawTopic'])->whereUuid(['id', 'topic'])->middleware('permission:com.committee_meetings.read');
     Route::post('meetings/{id}/request-signatures', [CommitteeController::class, 'requestSignatures'])->whereUuid('id')->middleware('permission:com.committee_meetings.update');
 
     Route::middleware('permission:com.elections.read')->group(function () {

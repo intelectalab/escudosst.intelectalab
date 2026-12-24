@@ -25,7 +25,7 @@ final class KpiService
     private string $from;
     private string $to;
     private string $today;
-    private ?string $site;
+    private ?string $site = null;
 
     /** @param string|null $asOf  fecha de corte (por defecto hoy); la usa la historia de indicadores (KpiSnapshots). */
     public function overview(int $year, ?string $site, ?string $asOf = null): array
@@ -70,6 +70,8 @@ final class KpiService
     /** Alertas para actuar hoy, con el módulo donde se resuelven. Solo de módulos habilitados. */
     public function alerts(): array
     {
+        // También se piden sin haber calculado antes los indicadores (inicio de la consultora).
+        $this->today ??= DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         $enabled = array_column(DB::select("select module_code from feature_flags where mode in ('enabled', 'read_only') and deleted_at is null"), 'module_code');
         $soon = DB::selectOne("select (?::date + 30) as d", [$this->today])->d;
         $site = fn (string $col, ?string $area = null) => $this->siteSql($col).($area ? $this->areaSql($area) : '');

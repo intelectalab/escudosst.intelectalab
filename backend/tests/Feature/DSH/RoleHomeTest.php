@@ -183,7 +183,7 @@ it('Recursos Humanos ve quién empieza y qué le falta, y quién no está hoy si
 });
 
 it('un rol sin inicio propio no recibe el bloque', function () {
-    expect($this->getJson('/api/v1/dsh/home', authHeaders(tokenFor(CORPORATIVO_EMAIL), HUAYLAS_ID))->assertOk()->json('data.role'))->toBeNull();
+    expect($this->getJson('/api/v1/dsh/home', rhMember('consultant', $this->sites[0]))->assertOk()->json('data.role'))->toBeNull();
 });
 
 it('la conexión con Moodle solo la tienen los roles que la configuran y el auditor en lectura (RN-AUL-43)', function () {

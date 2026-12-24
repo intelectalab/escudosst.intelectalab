@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CommitteeMain, CommitteeSide, ConsultantMain, ConsultantSide, ManagementSide, ManagerSide } from "@/components/dsh/BoardHome";
 import { ContractorMain, ContractorSide, LearnerMain, LearnerSide, TrainerMain, TrainerSide } from "@/components/dsh/OwnHome";
 import { Block, button, LINK, none, Pairs, Panel, Row, Task } from "@/components/dsh/RoleHomeParts";
 import { useApp } from "@/components/AppContext";
@@ -315,19 +316,29 @@ export function RoleMain({ d }: { d: RoleHomeData }) {
     case "occupational_doctor": return <DoctorMain d={d} />;
     case "health_staff": return <HealthMain d={d} />;
     case "hr": return <HrMain d={d} />;
+    case "committee_member": return <CommitteeMain d={d} />;
+    case "consultant": return <ConsultantMain d={d} />;
+    case "management":
+    case "sst_manager":
+    case "account_admin": return null; // su lista principal es «Lo que depende de ti»
     case "contractor_admin": return <ContractorMain d={d} />;
     case "trainer": return <TrainerMain d={d} />;
     case "external_learner": return <LearnerMain d={d} />;
   }
 }
 
-export function RoleSide({ d }: { d: RoleHomeData }) {
+export function RoleSide({ d, site = "" }: { d: RoleHomeData; site?: string }) {
   const { modules } = useApp();
   const usable = (code: string) => modules.some((m) => m.code === code && m.role_can_use && (m.mode === "enabled" || m.mode === "read_only"));
   switch (d.code) {
     case "area_lead": return <AreaLeadSide d={d} usable={usable} />;
     case "sst_supervisor": return <SupervisorSide d={d} usable={usable} />;
     case "occupational_doctor": return <DoctorSide d={d} />;
+    case "committee_member": return <CommitteeSide d={d} />;
+    case "consultant": return <ConsultantSide d={d} />;
+    case "management": return <ManagementSide d={d} site={site} />;
+    case "sst_manager":
+    case "account_admin": return <ManagerSide d={d} />;
     case "health_staff": return <HealthSide d={d} />;
     case "hr": return <HrSide d={d} />;
     case "contractor_admin": return <ContractorSide d={d} />;

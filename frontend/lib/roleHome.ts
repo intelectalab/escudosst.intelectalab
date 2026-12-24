@@ -1,7 +1,8 @@
 // Bloque «role» de /dsh/home (App\Modules\DSH\Services\RoleHome): lo que cada rol necesita ver hoy. Aquí están los tipos y
 // las frases; los datos llegan ya recortados por permisos y sede. Un bloque en null no se muestra.
 
-import { inWords } from "@/lib/today";
+import { recordsHref } from "@/lib/records";
+import { inWords, phraseOf, type AlertLike, type TodayTask } from "@/lib/today";
 
 export type Person = { id: string; name: string; position: string | null; credential_id: string | null; state: "no" | "warn" | "ok" | "unknown" | "away"; notes: string[]; until: string | null };
 type Exam = { id: string; name: string; exam: string; clinic: string | null; days: number | null };
@@ -17,6 +18,20 @@ export type LearnerCourse = {
   exam: { title: string; attempts_left: number | null; open: boolean; reason: string | null; waiting: boolean } | null; access_until: string | null;
 };
 
+type Topic = { id: string; text: string; by: string | null; mine: boolean };
+export type MeetingInputs = { topics: Topic[]; absent: string[]; mine: boolean };
+export type Meeting = { id: null; committee: string | null } | { id: string; committee: string; type: string; on: string; at: string; place: string | null; virtual: boolean; topics: string[]; proposed: Topic[]; absent: string[]; my_absence: boolean; members: number; can_reply: boolean };
+export type ClientAlert = AlertLike & { link: { module: string | null; table: string | null; filters: Record<string, string> } };
+export type Client = { company_id: string; name: string; is_active: boolean; alerts: ClientAlert[] };
+
+/** Lo más urgente de un cliente primero: atrasado antes que por vencer y, a igual tono, en el orden de las tareas de hoy. */
+export const topAlert = (c: Client): ClientAlert | null =>
+  [...c.alerts].sort((a, b) => Number(b.tone === "bad") - Number(a.tone === "bad") || phraseOf(a).rank - phraseOf(b).rank)[0] ?? null;
+export const byUrgency = (list: Client[]): Client[] => {
+  const score = (c: Client) => { const a = topAlert(c); return !a ? 1000 : (a.tone === "bad" ? 0 : 100) + phraseOf(a).rank; };
+  return [...list].sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, "es"));
+};
+
 /** Roles que no ven el tablero de la empresa: su inicio llega de /dsh/home/mine y solo trae lo suyo. */
 export const OWN_HOME = ["contractor_admin", "trainer", "external_learner"];
 
@@ -25,6 +40,10 @@ export type RoleHomeData = { today: string } & (
   | { code: "sst_supervisor"; route: RouteStop[]; blocked: { total: number; items: { id: string; name: string; credential_id: string; note: string; more: number }[] } | null; reports: { recent: number; unassigned: number } | null }
   | { code: "occupational_doctor"; appointments: Appointment[] | null; conclusions: { total: number; items: Exam[] } | null; returns: { id: string; name: string; back_on: string }[] | null; due: Due | null }
   | { code: "health_staff"; schedule: Due | null; certificates: { total: number; items: { id: string; name: string; starts_on: string; ends_on: string; received: boolean }[] } | null; appointments: Appointment[] | null; clinic: { total: number; items: Exam[] } | null }
+  | { code: "committee_member"; meeting: Meeting | null; agreements: { id: string; title: string; due: string | null; late: number | null; state: "done" | "late" | "open" }[] | null }
+  | { code: "management"; status: { injured: number | null; year: { total: number; fatal: number; disabling: number } | null; fit: { fit: number; total: number } | null }; attention: { area_id: string; area: string; count: number; total: number } | null }
+  | { code: "sst_manager" | "account_admin"; due: Due | null; report: { id: string; text: string; name: string | null; area: string | null; on: string; photo: boolean; total: number } | null; areas: { id: string; name: string; open: number; late: number; person: string | null }[] | null }
+  | { code: "consultant"; clients: Client[] }
   | { code: "contractor_admin"; name: string; principal: string | null; tomorrow: string; people: { total: number; checked: number; ready: number; items: Crew[] } | null; papers: Paper[] | null; insurance: { items: { kind: string; state: "missing" | "expired" | "expiring"; until: string | null }[]; blocks_entry: boolean } | null; contact: { name: string; role: string; email: string } | null }
   | { code: "trainer"; grading: { id: string; title: string; count: number }[] | null; classes: { id: string; title: string; on: string; at: string; place: string | null; people: number }[] | null; lagging: { days: number; courses: { id: string; title: string; names: string[]; total: number; can_message: boolean }[] } | null }
   | { code: "external_learner"; courses: LearnerCourse[] | null; certificates: { id: string; title: string; issued_on: string | null; expires_on: string | null; status: string }[] | null }
@@ -49,8 +68,37 @@ export const onDay = (iso: string, today: string) => {
 export const people = (n: number) => `${inWords(n)} ${n === 1 ? "persona" : "personas"}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Tareas del Jefe de SST que nombran a la persona en vez de solo contarla; reemplazan a las alertas de COVERED. */
+export function roleTasks(d: RoleHomeData | null | undefined): TodayTask[] {
+  if (d?.code !== "sst_manager" && d?.code !== "account_admin") return [];
+  const out: TodayTask[] = [];
+  if (d.due && d.due.total > 0) {
+    const { total, items, can_create } = d.due;
+    const p = items[0];
+    const others = total - 1;
+    const past = p.until !== null && p.until < d.today;
+    out.push({
+      key: "role-due", tone: past ? "bad" : "amber", when: p.until ? `${past ? "Venció" : "Vence"} ${onDay(p.until, d.today)}` : undefined,
+      title: others === 0 ? `${p.name} necesita su examen médico` : `${p.name} y ${people(others)} más necesitan su examen médico`,
+      text: total === 1 ? `No tiene aptitud vigente o le vence en los próximos ${d.due.days} días, y no tiene cita.` : `No tienen aptitud vigente o les vence en los próximos ${d.due.days} días, y no tienen cita.`,
+      action: can_create ? "Programar las citas" : "Ver a quiénes", href: "/m/emo#por-citar",
+    });
+  }
+  if (d.report) {
+    const r = d.report;
+    const text = r.text.length > 90 ? `${r.text.slice(0, 87).trimEnd()}…` : r.text;
+    out.push({
+      key: "role-report", tone: "amber", when: r.on === d.today ? "Desde hoy" : `Desde ${onDay(r.on, d.today)}`,
+      title: `${r.name ?? "Alguien"} avisó${r.area ? ` en ${r.area}` : ""}: ${text}`,
+      text: `${r.photo ? "Lo envió con foto. " : ""}Está esperando tu respuesta.${r.total > 1 ? ` Hay ${r.total === 2 ? "otro aviso" : `otros ${inWords(r.total - 1)} avisos`} sin responder.` : ""}`,
+      action: "Ver y responder", href: recordsHref("ACT", "substandard_reports", { open: r.id }),
+    });
+  }
+  return out;
+}
+
 /** Titular propio del rol; null = usar el saludo general (no hay nada propio que decir hoy). */
-export function roleHeadline(first: string, d: RoleHomeData): { title: string; text: string | null } | null {
+export function roleHeadline(first: string, d: RoleHomeData, decisions = 0): { title: string; text: string | null } | null {
   if (d.code === "area_lead" && d.people && d.people.total > 0) {
     const { total, checked, counts } = d.people;
     const ok = (counts.ok ?? 0) + (counts.warn ?? 0);
@@ -81,6 +129,22 @@ export function roleHeadline(first: string, d: RoleHomeData): { title: string; t
       text: missing.length === 0 ? "Tienen todo listo." : missing.length === 1 ? `A ${missing[0].name} todavía le falta algo para poder ingresar.` : `A ${people(missing.length)} todavía les falta algo para poder ingresar.`,
     };
   }
+  if (d.code === "committee_member" && d.meeting?.id) {
+    const n = d.meeting.topics.length;
+    return { title: `${first}, la reunión del Comité es ${onDay(d.meeting.on, d.today)}`, text: n === 0 ? null : n === 1 ? "Hay un tema por tratar." : `Hay ${inWords(n)} temas por tratar.` };
+  }
+  if (d.code === "management" && d.status.injured !== null) {
+    const n = d.status.injured;
+    return { title: n === 0 ? `${first}, este mes nadie salió lastimado` : `${first}, este mes ${n === 1 ? "una persona salió lastimada" : `${inWords(n)} personas salieron lastimadas`}`,
+      text: decisions === 0 ? "No hay decisiones que te esperen." : decisions === 1 ? "Hay una decisión que te espera." : `Hay ${inWords(decisions)} decisiones que te esperan.` };
+  }
+  if (d.code === "consultant" && d.clients.length > 0) {
+    const need = d.clients.filter((c) => c.alerts.length > 0).length;
+    const rest = d.clients.length - need;
+    if (need === 0) return { title: `${first}, tus clientes van bien`, text: "Ninguno tiene pendientes atrasados ni por vencer." };
+    if (d.clients.length === 1) return { title: `${first}, tu cliente te necesita hoy`, text: null };
+    return { title: `${first}, ${need === 1 ? "uno de tus clientes te necesita" : `${inWords(need)} de tus clientes te necesitan`} hoy`, text: rest === 0 ? null : rest === 1 ? "El otro va bien." : `Los otros ${inWords(rest)} van bien.` };
+  }
   if (d.code === "contractor_admin" && d.people && d.people.total > 0) {
     const { total, checked, ready, items } = d.people;
     if (checked < total) return { title: `Hola, ${first}. Revisa quién puede entrar mañana`, text: null };
@@ -104,9 +168,18 @@ export function roleHeadline(first: string, d: RoleHomeData): { title: string; t
   return null;
 }
 
+/** Roles cuya lista principal es «Lo que depende de ti»: no llevan otra lista encima. */
+export const TASKS_FIRST: RoleHomeData["code"][] = ["management", "sst_manager", "account_admin"];
+
 /** Alertas del tablero que el bloque del rol ya muestra con más detalle: no se repiten en «Lo que depende de ti». */
 export const COVERED: Partial<Record<RoleHomeData["code"], string[]>> = {
   sst_supervisor: ["substandard_reports"],
   occupational_doctor: ["fitness_status"],
   health_staff: ["fitness_status"],
 };
+/** Para el Jefe de SST solo se omite la alerta que su tarea con nombre ya reemplazó. */
+export function coveredBy(d: RoleHomeData | null | undefined): string[] {
+  if (!d) return [];
+  const named = roleTasks(d).map((t) => (t.key === "role-due" ? "fitness_status" : "substandard_reports"));
+  return [...(COVERED[d.code] ?? []), ...named];
+}
