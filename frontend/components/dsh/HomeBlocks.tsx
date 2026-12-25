@@ -10,6 +10,7 @@ import { useState } from "react";
 import { recordsHref } from "@/lib/records";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
+import { limaDay } from "@/lib/limaDay";
 
 export type Month = { month: number; accidents: number; lost_days: number; fi: number | null; si: number | null; ai: number | null };
 export type YearSummary = { year: number; months: Month[]; total: { accidents: number; lost_days: number; fi: number | null; si: number | null; ai: number | null } };
@@ -212,7 +213,7 @@ export function MonthlyCard({ data }: { data: NonNullable<Home["monthly"]> }) {
 // ─── Acciones correctivas ─────────────────────────────────
 
 export function ActionsCard({ data }: { data: NonNullable<Home["actions"]> }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   return (
     <Card title="Acciones correctivas abiertas" extra={<span className="text-xs text-muted">{data.open} abierta(s)</span>} link={["Ver todas", recordsHref("ACR", "corrective_actions", { filters: { status: "open,in_progress,overdue" } })]}>
       {data.items.length === 0 ? (

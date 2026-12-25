@@ -16,6 +16,7 @@ import { Toast } from "@/components/ui/Toast";
 import { FileViewer } from "./CtrShared";
 import { RefSelect } from "./RefSelect";
 import { Bar, Card } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type InboxRow = {
   id: string; document_id: string; version_number: number; version_label: string | null; change_summary: string | null; file_id: string | null;
@@ -196,7 +197,7 @@ function DecisionModal({ row, kind, onClose, onDone }: { row: InboxRow; kind: "a
       {approve ? (
         <div className="space-y-3">
           <p className="text-sm text-muted">
-            Tu contraseña equivale a tu firma de aprobación. {row.effective_on && row.effective_on > new Date().toISOString().slice(0, 10)
+            Tu contraseña equivale a tu firma de aprobación. {row.effective_on && row.effective_on > limaDay()
               ? `Quedará vigente desde el ${fmtDate(row.effective_on)}.`
               : "Queda vigente desde hoy y la versión anterior pasa a obsoleta."}
           </p>

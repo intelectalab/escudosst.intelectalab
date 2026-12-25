@@ -685,7 +685,11 @@ try {
     $q = App\Core\Support\RichText::forCard('<p>Muy <strong>práctico</strong><script>x</script><img src="https://x.test/a.png"></p>', 5, 600, fn () => null);
     check('P64 El testimonio guarda el formato sin código ni imágenes', $q === '<p>Muy <strong>práctico</strong></p>', $q);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P65...).
+    // ------------------------------------------------ P65: «hoy» se cuenta en hora de Lima y los mensajes lo dicen en español.
+    $m = validator(['exam_on' => '2099-01-01'], ['exam_on' => 'before_or_equal:today'])->errors()->first();
+    check('P65 El mensaje de fecha futura dice «hoy» y la hora del servidor es la de Lima', str_contains($m, 'anterior a hoy') && config('app.timezone') === 'America/Lima', $m);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P66...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

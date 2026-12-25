@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Res = { table_a: number; score_a: number; table_b: number; score_b: number; table_c: number; score: number; risk_level: string; action: string; id?: string };
 type Opt = { id: string; name: string };
@@ -29,7 +30,7 @@ export function RebaForm({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
     lower: 1, wrist: 1, wristDev: false, coupling: 0, act1: false, act2: false, act3: false });
   const [positions, setPositions] = useState<Opt[]>([]);
   const [position, setPosition] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(limaDay());
   const [task, setTask] = useState("");
   const [rec, setRec] = useState("");
   const [res, setRes] = useState<Res | null>(null);

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Opt = { id: string; name: string };
 const LEVEL: Record<string, [string, string]> = { low: ["Bajo", "text-ok"], medium: ["Medio", "text-amber-ink"], high: ["Alto", "text-bad"], very_high: ["Muy alto", "text-bad"] };
@@ -35,7 +36,7 @@ export function RulaForm({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
     neck: 1, neckTwist: false, neckSide: false, trunk: 1, trunkTwist: false, trunkSide: false, legs: 1, bodyMuscle: false, bodyForce: 0 });
   const positions = usePositions();
   const [position, setPosition] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(limaDay());
   const [task, setTask] = useState("");
   const [rec, setRec] = useState("");
   const [res, setRes] = useState<Rula | null>(null);
@@ -115,7 +116,7 @@ export function Rm375Form({ readOnly, onSaved }: { readOnly: boolean; onSaved: (
   const [ans, setAns] = useState<Record<string, { present: boolean; notes: string }>>({});
   const positions = usePositions();
   const [position, setPosition] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(limaDay());
   const [level, setLevel] = useState("");
   const [rec, setRec] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -161,7 +162,7 @@ export function OwasForm({ readOnly, onSaved }: { readOnly: boolean; onSaved: ()
   const [f, setF] = useState({ back: 1, arms: 1, legs: 2, load: 1 });
   const positions = usePositions();
   const [position, setPosition] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(limaDay());
   const [task, setTask] = useState("");
   const [rec, setRec] = useState("");
   const [res, setRes] = useState<Owas | null>(null);

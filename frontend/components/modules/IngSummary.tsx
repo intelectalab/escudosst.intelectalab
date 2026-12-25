@@ -12,6 +12,7 @@ import type { PermissionsResponse } from "@/lib/types";
 import { Icon } from "@/components/ui/Icon";
 import { InsideList, type InsidePerson } from "./IngGate";
 import { Kpi } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Kpis = { granted_today: number; denied_today: number; overridden_today: number; inside: number };
 
@@ -55,9 +56,9 @@ export function IngSummary({ readOnly }: { readOnly?: boolean }) {
         </Link>
       )}
       <div className="flex flex-wrap gap-2">
-        <ReportButton path="/ing/reports.xlsx?by=day" file={`ingresos-por-dia-${new Date().toISOString().slice(0, 10)}.xlsx`} label="Ingresos por día" />
-        <ReportButton path="/ing/reports.xlsx?by=point" file={`ingresos-por-punto-${new Date().toISOString().slice(0, 10)}.xlsx`} label="Por punto" />
-        <ReportButton path="/ing/reports.xlsx?by=contractor" file={`ingresos-por-empresa-${new Date().toISOString().slice(0, 10)}.xlsx`} label="Por empresa contratista" />
+        <ReportButton path="/ing/reports.xlsx?by=day" file={`ingresos-por-dia-${limaDay()}.xlsx`} label="Ingresos por día" />
+        <ReportButton path="/ing/reports.xlsx?by=point" file={`ingresos-por-punto-${limaDay()}.xlsx`} label="Por punto" />
+        <ReportButton path="/ing/reports.xlsx?by=contractor" file={`ingresos-por-empresa-${limaDay()}.xlsx`} label="Por empresa contratista" />
       </div>
       {people === null ? (
         <div className="h-24 animate-pulse rounded-xl bg-surface" />

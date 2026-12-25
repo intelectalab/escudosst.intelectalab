@@ -37,6 +37,7 @@ import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
 import { useApp } from "@/components/AppContext";
 import { IpercSuggest, type IpercTask } from "@/components/addons/IaaGuided";
+import { limaDay } from "@/lib/limaDay";
 
 const fmt = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 const refField = (name: string, label: string, ref: string): RecordField => ({ name, label, type: "ref", ref });
@@ -114,8 +115,8 @@ function MatrixList({ schema, readOnly, onOpen }: { schema: ModuleSchema; readOn
   }, [linkFilters]);
 
   if (!res) return <p className="text-muted">Tu rol no puede ver las matrices.</p>;
-  const today = new Date().toISOString().slice(0, 10);
-  const soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const today = limaDay();
+  const soon = limaDay(30);
 
   return (
     <section className="space-y-4">

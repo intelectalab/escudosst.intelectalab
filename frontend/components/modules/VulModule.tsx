@@ -14,6 +14,7 @@ import { Toast } from "@/components/ui/Toast";
 import { RefSelect } from "./RefSelect";
 import { Card, Chip, Kpi, type Tone } from "./Summary";
 import { errMsg, fmtDate, MedNotice, MedReauth, useMedicalKey, type MedFetch } from "./MedicalGate";
+import { limaDay } from "@/lib/limaDay";
 
 type Conflict = { row_id: string; matrix: string; activity: string; task: string; hazard: string; risk: string; risk_level: string; family: string; family_label: string };
 type Compat = { position: { id: string; name: string } | null; conflicts: Conflict[]; compatible: boolean; relocated: boolean; minor: boolean; alerts: string[] };
@@ -182,7 +183,7 @@ function Row({ a, open, onToggle, onEdit, families, statusLabel, statusTone }: {
 }
 
 function AdjustmentForm({ initial, families, onClose, onSaved }: { initial: Adjustment | null; families: Record<string, string>; onClose: () => void; onSaved: (m: string) => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const [f, setF] = useState({
     worker_id: initial?.worker_id ?? "", adjustment_category: initial?.adjustment_category ?? "environment", description: initial?.description ?? "",
     restricted_hazard_families: initial?.restricted_hazard_families ?? ([] as string[]), new_position_id: initial?.new_position_id ?? "",
@@ -298,7 +299,7 @@ function AdjustmentForm({ initial, families, onClose, onSaved }: { initial: Adju
 }
 
 function RecordForm({ med, initial, onClose, onSaved }: { med: MedFetch; initial?: VulRecord; onClose: () => void; onSaved: (m: string) => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const [f, setF] = useState({
     worker_id: initial?.worker_id ?? "", vulnerability_type: initial?.vulnerability_type ?? "pregnancy", starts_on: initial?.starts_on?.slice(0, 10) ?? today,
     expected_end_on: initial?.expected_end_on?.slice(0, 10) ?? "", ends_on: initial?.ends_on?.slice(0, 10) ?? "", details: initial?.details ?? "",

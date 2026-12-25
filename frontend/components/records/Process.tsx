@@ -46,6 +46,7 @@ import { useApp } from "@/components/AppContext";
 import { submitInspectionAnswers } from "@/lib/offline";
 import { AtsSignRound } from "@/components/modules/FieldWork";
 import { fieldPlace } from "@/lib/geo";
+import { limaDay } from "@/lib/limaDay";
 
 /** Texto de un filtro que llegó por enlace (chips «Mostrando solo: …»). */
 export function describeFilter(res: RecordResource, key: string, value: string): string {
@@ -421,7 +422,7 @@ function CorrectiveFlow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: 
     }
   };
   const move = (body: Record<string, unknown>) => act(() => records.update("ACR", "corrective_actions", row.id, body));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const overdue = ["open", "in_progress", "overdue"].includes(status) && String(row.due_on) < today;
   const idx = ACR_STEPS.findIndex(([s]) => s === status);
   const closed = status === "verified" || status === "cancelled";
@@ -874,7 +875,7 @@ function ProgramFlow({ code, table, row, canEdit, onChanged }: { code: string; t
 // ─────────────── PAS: registrar la ejecución de una actividad ───────────────
 
 function ActivityExecution({ row, onChanged }: { row: RecordRow; onChanged: () => void }) {
-  const [form, setForm] = useState({ executed_on: new Date().toISOString().slice(0, 10), quantity: "1", description: "" });
+  const [form, setForm] = useState({ executed_on: limaDay(), quantity: "1", description: "" });
   const [file, setFile] = useState<File | null>(null);
   const [list, setList] = useState<RecordRow[]>([]);
   const [msg, setMsg] = useState<string | null>(null);

@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Alert, Empty, Loading, Panel, Pill, Title } from "@/components/worker/WorkerUi";
 import { CertificatePreviewModal } from "@/components/records/CertificatePreviewModal";
 import { errorText, fmtDate, workerApi } from "@/lib/workerApp";
+import { limaDay } from "@/lib/limaDay";
 
 type Data = {
   attendances: { id: string; title: string; starts_at: string; hours: number | null; attended: boolean; status: string }[];
@@ -22,7 +23,7 @@ type Data = {
   recommended: { id: string; title: string; hours: number | null; message: string; allow_self_enrollment: boolean }[];
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => limaDay();
 
 export default function MyTrainingsPage() {
   const [d, setD] = useState<Data | null>(null);

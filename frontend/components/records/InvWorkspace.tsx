@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { records, uploadFile, type RecordRow } from "@/lib/records";
 import { ApiError } from "@/lib/api";
+import { limaDay } from "@/lib/limaDay";
 
 type Step = { at: string; what: string };
 type Interview = { name: string; role: string; on: string; summary: string };
@@ -59,7 +60,7 @@ export function InvWorkspace({ row, readOnly, onChanged }: { row: RecordRow; rea
         ))}
         {!locked && (
           <div className="flex gap-2">
-            <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={() => setInts([...ints, { name: "", role: "", on: new Date().toISOString().slice(0, 10), summary: "" }])}>Agregar entrevista</button>
+            <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={() => setInts([...ints, { name: "", role: "", on: limaDay(), summary: "" }])}>Agregar entrevista</button>
             <button type="button" className="rounded-lg bg-brand px-3 py-1.5 font-semibold text-white" onClick={() => save({ interviews: ints })}>Guardar entrevistas</button>
           </div>
         )}

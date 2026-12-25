@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Card } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Person = { name: string; role: string | null; signed_at: string | null; late: boolean };
 type Form = { id: string; code: string; task: string; location: string | null; status: string; high_risk: boolean; supervisor: string | null; participants: Person[] };
@@ -14,7 +15,7 @@ const ROLE: Record<string, string> = { leader: "Líder", executor: "Ejecutor", s
 const hour = (s: string) => new Date(s).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 
 export function AtsDay() {
-  const today = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+  const today = limaDay();
   const [date, setDate] = useState(today);
   const [d, setD] = useState<Day | null>(null);
   useEffect(() => { api<{ data: Day }>(`/ats/day?date=${date}`, { withCompany: true }).then((r) => setD(r.data)).catch(() => setD(null)); }, [date]);

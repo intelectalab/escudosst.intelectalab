@@ -13,6 +13,7 @@ import { openDocumentPreview } from "@/components/DocumentPreview";
 import { ReportButton } from "./CtrExtras";
 import { Kpi } from "./Summary";
 import { EmoReports, FotReports } from "./FotEmoReports";
+import { limaDay } from "@/lib/limaDay";
 
 const EXCEL: Record<string, [string, string, string]> = {
   TRB: ["/reports/workers.xlsx", "padron-trabajadores.xlsx", "Padrón de trabajadores activos (Excel)"],
@@ -72,7 +73,7 @@ export function ModuleReports({ code }: { code: string }) {
 
 /** M-ACC §11: reporte agrupado del periodo que elige el usuario (por defecto, del 1 de enero a hoy). */
 function AccReport() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const [p, setP] = useState({ from: `${today.slice(0, 4)}-01-01`, to: today });
   const ok = !!p.from && !!p.to && p.from <= p.to;
   return (

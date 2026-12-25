@@ -19,6 +19,7 @@ import { Toast } from "@/components/ui/Toast";
 import { useApp } from "@/components/AppContext";
 import { EditAccessModal, expiresText, lastAccess, MfaChip, RolesMatrix, ScopeFields, scopeText, type Scope } from "@/components/usr/UsersExtras";
 import { CustomRoles } from "@/components/usr/CustomRoles";
+import { limaDay } from "@/lib/limaDay";
 
 type Member = {
   id: string;
@@ -553,7 +554,7 @@ function SensitiveAudit({ filters }: { filters: AuditFilters }) {
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `accesos-datos-sensibles-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `accesos-datos-sensibles-${limaDay()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {

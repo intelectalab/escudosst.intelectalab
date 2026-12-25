@@ -11,6 +11,7 @@ import { Card } from "./Summary";
 import { ReportButton } from "./CtrExtras";
 import { TalkSignRound } from "./FieldWork";
 import { uploadFile } from "@/lib/records";
+import { limaDay } from "@/lib/limaDay";
 
 type Opt = { id: string; name: string; site_id?: string | null };
 type Worker = { id: string; full_name: string; document: string | null; position: string | null; area?: string | null };
@@ -18,7 +19,7 @@ type Shift = { id: string; name: string; start_time: string; end_time: string };
 type Topic = { id: string; title: string; content: string | null; hazard_keywords: string[]; duration_minutes: number | null; is_active: boolean };
 type Topics = { topics: Topic[]; hazards: string[]; suggested: { id: string; title: string; hazards: string[] }[] };
 type Cov = { id: string; area: string; site: string | null; workers: number; attended: number; talks: number; pct: number | null };
-const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const today = () => limaDay();
 
 export function Ch5Talks({ readOnly, onSaved }: { readOnly: boolean; onSaved: () => void }) {
   const [sites, setSites] = useState<Opt[]>([]);

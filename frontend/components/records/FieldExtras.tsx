@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { api, type ApiError } from "@/lib/api";
 import type { RecordRow } from "@/lib/records";
 import { QrCode } from "@/components/mfa/QrCode";
+import { limaDay } from "@/lib/limaDay";
 
 const err = (e: unknown) => { const x = e as ApiError; return x.errors ? Object.values(x.errors).flat()[0] : (x.detail ?? x.title); };
 const EVENT: [string, string][] = [["dangerous_incident", "Incidente peligroso"], ["incident", "Incidente"], ["minor_accident", "Accidente leve"],
@@ -38,7 +39,7 @@ export function EscalateReport({ row, onChanged }: { row: RecordRow; onChanged: 
           <select className="input !w-auto" value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo de evento">{EVENT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           {type === "occupational_disease" && (
             <label className="text-xs">Fecha del diagnóstico
-              <input type="date" className="input mt-1 !w-40" value={diagnosed} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDiagnosed(e.target.value)} />
+              <input type="date" className="input mt-1 !w-40" value={diagnosed} max={limaDay()} onChange={(e) => setDiagnosed(e.target.value)} />
             </label>
           )}
           <button type="button" onClick={go} className="rounded-lg bg-bad px-3 py-1.5 font-semibold text-white">Escalar</button>

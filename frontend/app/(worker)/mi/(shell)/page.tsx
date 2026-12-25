@@ -10,6 +10,7 @@ import { BigCard } from "@/components/worker/WorkerUi";
 import { useWorker } from "@/components/worker/WorkerContext";
 import { inWords } from "@/lib/today";
 import { FITNESS, fmtDate } from "@/lib/workerApp";
+import { limaDay } from "@/lib/limaDay";
 
 const WORK_TITLE: Record<string, string> = { ok: ". Puedes trabajar hoy", warn: ". Puedes trabajar hoy", no: ". Hoy no puedes trabajar todavía", away: ". Hoy no te toca trabajar" };
 
@@ -26,7 +27,7 @@ export default function WorkerHomePage() {
   const { home } = useWorker();
   const { modules: m, summary: s, worker: w } = home;
   const cred = s.credential;
-  const enabled = (cred?.status === "enabled" || cred?.status === "expiring") && (!cred.expires_on || cred.expires_on >= new Date().toISOString().slice(0, 10));
+  const enabled = (cred?.status === "enabled" || cred?.status === "expiring") && (!cred.expires_on || cred.expires_on >= limaDay());
   const e = s.election;
   const { work, tasks, report, talk } = home.today;
 

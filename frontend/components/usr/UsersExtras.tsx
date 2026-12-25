@@ -10,6 +10,7 @@ import { FilterBar, FilterSelect, SearchInput } from "@/components/ui/FilterBar"
 import { FormField } from "@/components/ui/Form";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { limaDay } from "@/lib/limaDay";
 
 export type Scope = { type: "site" | "area" | "module" | "contractor"; id: string | null; name: string };
 type ScopeOptions = { sites: { id: string; name: string }[]; areas: { id: string; name: string; site_id: string }[] };
@@ -56,7 +57,7 @@ export function ScopeFields({
     const list = value[key].includes(id) ? value[key].filter((x) => x !== id) : [...value[key], id];
     onChange({ ...value, [key]: list });
   };
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
 
   return (
     <>

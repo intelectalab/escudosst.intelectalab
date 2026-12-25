@@ -12,6 +12,7 @@ import { Card, Dot, Kpi, fmtNum, toneOf, TONE_CHIP } from "./Summary";
 import { CapCompliance, CapToValidate } from "./CapCompliance";
 import { CapMatrixImport } from "./CapMatrixImport";
 import { CapMatrixProposals } from "./CapMatrixProposals";
+import { limaDay } from "@/lib/limaDay";
 
 type Matrix = {
   positions: { id: string; name: string; workers: number }[];
@@ -59,7 +60,7 @@ export function CapMatrix() {
         action={
           <span className="flex items-center gap-3">
           <label className="flex items-center gap-1 text-xs text-muted">Ver al
-            <input type="date" className="input !h-8 !w-auto !py-0 text-xs" aria-label="Ver la matriz a una fecha" value={asOf} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setAsOf(e.target.value)} />
+            <input type="date" className="input !h-8 !w-auto !py-0 text-xs" aria-label="Ver la matriz a una fecha" value={asOf} max={limaDay()} onChange={(e) => setAsOf(e.target.value)} />
           </label>
           {asOf && <button type="button" className="text-xs font-semibold text-brand underline" onClick={() => setAsOf("")}>Hoy</button>}
           <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-brand" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

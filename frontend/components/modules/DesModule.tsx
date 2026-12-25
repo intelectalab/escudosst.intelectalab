@@ -14,6 +14,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { Card, Chip, Kpi, fmtNum } from "./Summary";
 import { errMsg, fmtDate, MedNotice, MedReauth, useMedicalKey, type MedFetch, type MedKey } from "./MedicalGate";
+import { limaMonth } from "@/lib/limaDay";
 
 type AreaRow = { area_id: string | null; area: string; workers: number; months: { month: string; days: number; rate: number | null }[] };
 type Indicators = {
@@ -41,7 +42,7 @@ function cellTone(rate: number | null) {
 }
 
 export function DesModule() {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => limaMonth());
   const [data, setData] = useState<Indicators | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +69,7 @@ export function DesModule() {
         action={
           <label className="flex items-center gap-2 text-sm text-muted">
             Mes
-            <input type="month" className="input h-9 w-auto" value={month} max={new Date().toISOString().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Mes" />
+            <input type="month" className="input h-9 w-auto" value={month} max={limaMonth()} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Mes" />
           </label>
         }
       >

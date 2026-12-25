@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { downloadFile, type RecordRow } from "@/lib/records";
+import { limaDay } from "@/lib/limaDay";
 
 const errText = (e: unknown) => (e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : "No se pudo completar.");
 
@@ -27,7 +28,7 @@ export function CtrSummary() {
   const [rows, setRows] = useState<Row[] | null>(null);
   useEffect(() => { api<{ data: Row[] }>("/ctr/summary", { withCompany: true }).then((r) => setRows(r.data)).catch(() => setRows(null)); }, []);
   if (!rows) return null;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   return (
     <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">

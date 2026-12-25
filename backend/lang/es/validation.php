@@ -42,6 +42,22 @@ return [
 
     // Valores mostrados en los mensajes (p. ej. «igual o anterior a hoy»).
     'values' => [
+        'access_until' => ['today' => 'hoy'],
+        'as_of' => ['today' => 'hoy'],
+        'at' => ['now' => 'ahora'],
+        'consent_on' => ['today' => 'hoy'],
+        'due_on' => ['today' => 'hoy'],
+        'effective_from' => ['today' => 'hoy'],
+        'exam_on' => ['today' => 'hoy'],
+        'issue_date' => ['today' => 'hoy'],
+        'observed_on' => ['today' => 'hoy'],
+        'occurred_at' => ['now' => 'ahora'],
+        'paid_at' => ['today' => 'hoy'],
         'paid_on' => ['today' => 'hoy'],
+        'start_on' => ['today' => 'hoy'],
+        'starts_at' => ['now' => 'ahora'],
+        'target_date' => ['today' => 'hoy'],
+        'until' => ['today' => 'hoy'],
+        'valid_until' => ['today' => 'hoy'],
     ],
 ];

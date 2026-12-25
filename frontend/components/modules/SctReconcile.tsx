@@ -11,6 +11,7 @@ import { api, API_URL, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
 import { Button } from "@/components/ui/Button";
 import { Card, Kpi } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Policy = { id: string; coverage_kind: string; insurer_name: string | null; policy_number: string | null; starts_on: string; ends_on: string; contractor_id: string | null };
 type Person = { full_name?: string; document: string; position?: string | null; site?: string | null; status?: string; already?: boolean };
@@ -95,7 +96,7 @@ export function SctReconcile({ readOnly }: { readOnly: boolean }) {
   return (
     <Card title="Conciliar la planilla de asegurados del periodo">
       <div className="mb-3 flex flex-wrap gap-2">
-        <ReportButton path="/sct/coverage.xlsx" file={`cobertura-sctr-${new Date().toISOString().slice(0, 10)}.xlsx`} label="Reporte de cobertura del SCTR (hoy)" />
+        <ReportButton path="/sct/coverage.xlsx" file={`cobertura-sctr-${limaDay()}.xlsx`} label="Reporte de cobertura del SCTR (hoy)" />
         {/* M-SCT §11: cobertura por periodo y trabajador, con el periodo elegido abajo. */}
         <ReportButton path={`/sct/coverage-period.xlsx?from=${from}&to=${to}`} file={`cobertura-sctr-${from}-al-${to}.xlsx`} label={`Cobertura del periodo ${dmy(from)} al ${dmy(to)}`} />
       </div>

@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
+import { limaDay } from "@/lib/limaDay";
 
 type Version = { id: string; value: string; valid_from: string; valid_to: string | null; to_confirm: boolean; confirmed_by: string | null; legal_reference: string | null };
 type Param = { key: string; current: Version | null; history: Version[] };
@@ -228,7 +229,7 @@ export default function CalculadoraPanelPage() {
 
 function EditModal({ k, p, onClose, onDone }: { k: keyof Data["params"]; p: Param; onClose: () => void; onDone: () => void }) {
   const isTable = k === "micro" || k === "small" || k === "non_mype";
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const minDate = p.current && p.current.valid_from >= today ? new Date(new Date(p.current.valid_from + "T12:00").getTime() + 86400000).toISOString().slice(0, 10) : today;
   const empty: Row = { workers_from: "", workers_to: "", minor: { min: 0, max: 0 }, serious: { min: 0, max: 0 }, very_serious: { min: 0, max: 0 } };
   const [rows, setRows] = useState<Row[]>(isTable ? (rowsOf(p).length ? rowsOf(p) : [{ ...empty, workers_from: 1 }]) : []);

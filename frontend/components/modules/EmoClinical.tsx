@@ -10,6 +10,7 @@ import { session } from "@/lib/session";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { MedReauth } from "@/components/modules/MedicalGate";
+import { limaDay } from "@/lib/limaDay";
 
 type Fitness = "pending" | "fit" | "fit_with_restrictions" | "unfit";
 type ExamFile = { id: string; file_kind: string; name: string; mime_type: string; size_bytes: number; created_at: string };
@@ -287,7 +288,7 @@ function ResultForm({ med, order, exam, canFitness, onCancel, onSaved }: {
   med: Med; order: Order; exam: Exam | null; canFitness: boolean; onCancel?: () => void; onSaved: () => void;
 }) {
   const [f, setF] = useState({
-    exam_on: exam?.exam_on?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+    exam_on: exam?.exam_on?.slice(0, 10) ?? limaDay(),
     clinic_name: exam?.clinic_name ?? order.clinic_name ?? "", clinic_ruc: exam?.clinic_ruc ?? order.clinic_ruc ?? "",
     examining_doctor_name: exam?.examining_doctor_name ?? "", examining_doctor_cmp: exam?.examining_doctor_cmp ?? "",
     observations: exam?.observations ?? "", recommendations: exam?.recommendations ?? "", restrictions_clinical: exam?.restrictions_clinical ?? "",

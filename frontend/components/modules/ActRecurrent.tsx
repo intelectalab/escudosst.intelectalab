@@ -9,6 +9,7 @@ import { api, type ApiError } from "@/lib/api";
 import { Chip } from "@/components/ui/Display";
 import { Card } from "./Summary";
 import { ReportButton } from "./CtrExtras";
+import { limaDay } from "@/lib/limaDay";
 
 type Group = { condition: string | null; site: string | null; area: string | null; location: string | null; count: number; months: number; open: number; after_close: number;
   first_on: string; last_on: string; recurrent: boolean };
@@ -20,7 +21,7 @@ const fmt = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
 export function ActRecurrent() {
   const year = new Date().getFullYear();
   const [from, setFrom] = useState(`${year}-01-01`);
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [to, setTo] = useState(limaDay());
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

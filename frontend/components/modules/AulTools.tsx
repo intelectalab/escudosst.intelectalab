@@ -16,6 +16,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Bar, Kpi, fmtNum } from "./Summary";
 import { errorText } from "./Wizard";
 import { AulCrumbs, ENROLL_STATUS, hm } from "./AulAdmin";
+import { limaDay } from "@/lib/limaDay";
 
 const fmtDate = (v: string | null) => (v ? new Date(v.length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
 const DIFF: Record<string, string> = { easy: "Baja", medium: "Media", hard: "Alta" };
@@ -486,7 +487,7 @@ export function QuestionStats({ stats }: { stats: ExamStats | undefined }) {
 export function EnrollmentAction({ kind, enrollment, exams, onClose, onDone }: {
   kind: "extend" | "reset"; enrollment: { id: string; name: string; access_until: string | null }; exams: { id: string; title: string }[]; onClose: () => void; onDone: () => void;
 }) {
-  const [until, setUntil] = useState(() => new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
+  const [until, setUntil] = useState(() => limaDay(15));
   const [lesson, setLesson] = useState("");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string[]>>({});

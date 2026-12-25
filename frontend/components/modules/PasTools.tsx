@@ -9,6 +9,7 @@ import { api, type ApiError } from "@/lib/api";
 import { uploadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Card } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Mine = { id: string; code: string | null; title: string; program: string; executions: { id: string; executed_on: string; status: string; validated: boolean }[] };
 type Pending = { id: string; executed_on: string; status: string; description: string | null; source_module: string | null; code: string | null; activity: string; recorded_by: string | null };
@@ -36,7 +37,7 @@ export function PasTools({ readOnly }: { readOnly: boolean }) {
     if (!form) return;
     setMsg(null);
     try {
-      await api("/records/PAS/activity_executions", { method: "POST", withCompany: true, body: { activity_id: form.id, executed_on: new Date().toISOString().slice(0, 10), quantity: 1,
+      await api("/records/PAS/activity_executions", { method: "POST", withCompany: true, body: { activity_id: form.id, executed_on: limaDay(), quantity: 1,
         status: form.status, description: form.description, evidence_file_id: form.file || null } });
       setForm(null);
       setMsg({ ok: true, text: "Ejecución registrada." });

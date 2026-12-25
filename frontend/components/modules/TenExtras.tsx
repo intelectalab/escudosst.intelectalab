@@ -7,6 +7,7 @@ import { confirmDialog } from "@/components/ui/Dialogs";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ReportButton } from "./CtrExtras";
+import { limaDay } from "@/lib/limaDay";
 
 type Model = { model: string | null; workers: number; threshold: number; suggested: string };
 type Co = { id: string; ruc: string; legal_name: string; sst_model: string | null; status: string; plan: string | null; workers: number };
@@ -22,7 +23,7 @@ export function TenPanel({ readOnly, isAccountAdmin }: { readOnly: boolean; isAc
     api<{ data: Model }>("/ten/sst-model", { method: "POST", withCompany: true, body: { model: m.suggested, reason: `Trabajadores activos: ${m.workers}` } })
       .then((r) => { setM(r.data); setMsg({ ok: true, text: "Modelo SST actualizado." }); }).catch((e) => setMsg({ ok: false, text: errText(e) }));
   };
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   return (
     <div className="space-y-3">
       <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">

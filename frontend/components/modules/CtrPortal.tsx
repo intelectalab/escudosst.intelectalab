@@ -18,6 +18,7 @@ import { AccreditationChip, type DocState, fmtDate, StateChip } from "./CtrShare
 import { CtrSctrCard, CtrWorkersImport } from "./CtrPortalExtras";
 import { CtrRisstCard, HomSelfAssessment } from "./HomViews";
 import { CertificatePreviewModal } from "@/components/records/CertificatePreviewModal";
+import { limaDay } from "@/lib/limaDay";
 
 type ReqItem = {
   id: string;
@@ -438,7 +439,7 @@ function WorkerModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
 }
 
 function AccreditationModal({ sites, defaultService, onClose, onDone }: { sites: { id: string; name: string }[]; defaultService: string; onClose: () => void; onDone: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = limaDay();
   const [f, setF] = useState({ service_description: defaultService, contract_reference: "", starts_on: today, ends_on: "" });
   const [siteIds, setSiteIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string[]>>({});

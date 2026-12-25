@@ -8,6 +8,7 @@ import { api, type ApiError } from "@/lib/api";
 import { downloadFile, uploadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
 import { Card } from "./Summary";
+import { limaDay } from "@/lib/limaDay";
 
 type Hom = { rating: string | null; total_score: number | null; valid_until: string | null; status: string };
 type Ctr = { id: string; ruc: string; legal_name: string; status: string; homologation: Hom | null };
@@ -26,7 +27,7 @@ export function HomRatings() {
         <tbody>{rows.map((c) => {
           const h = c.homologation;
           const l = h?.rating ? LETTER[h.rating] : null;
-          const expired = h?.status === "expired" || (h?.valid_until && h.valid_until < new Date().toISOString().slice(0, 10));
+          const expired = h?.status === "expired" || (h?.valid_until && h.valid_until < limaDay());
           return (
             <tr key={c.id} className="border-b border-line last:border-0">
               <td className="py-1.5">{c.legal_name}</td><td>{c.ruc}</td>

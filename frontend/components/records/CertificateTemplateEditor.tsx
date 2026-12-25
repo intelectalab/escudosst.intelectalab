@@ -4,12 +4,13 @@
 // solo de lo que se escribe. Los botones para insertar datos están en el editor del texto. Se dibuja con el mismo componente que el certificado impreso (lo que se ve aquí es lo que sale al imprimir).
 
 import { CertificateView, type CertData } from "./CertificateView";
+import { limaDay } from "@/lib/limaDay";
 
 type Values = Record<string, unknown>;
 
 const SAMPLE: Omit<CertData, "template"> = {
   certificate_code: "CERT-2026-000123", holder_name: "María Pérez Quispe", holder_document_masked: "****5678", course_title: "Trabajos en altura",
-  hours: 8, score: 17, issued_on: new Date().toISOString().slice(0, 10), expires_on: `${new Date().getFullYear() + 1}-12-31`, status: "validated", instructor: "Capacitador interno",
+  hours: 8, score: 17, issued_on: limaDay(), expires_on: `${new Date().getFullYear() + 1}-12-31`, status: "validated", instructor: "Capacitador interno",
   company: { name: "Tu empresa", legal_name: "Tu empresa S.A.C.", ruc: "20000000000" }, verify_url: "https://escudosst.com/verificar/certificado/EJEMPLO", signature: null, signer_name: null,
 };
 
