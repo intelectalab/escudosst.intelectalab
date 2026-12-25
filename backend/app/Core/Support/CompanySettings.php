@@ -60,6 +60,15 @@ final class CompanySettings
             'read' => 'pca.training_programs.read', 'edit' => 'usr.roles.update',
             'label' => 'Capacitaciones mínimas al año en horario de trabajo',
             'help' => 'El programa se envía a aprobación solo si tiene al menos este número de temas marcados «En horario de trabajo». También es la meta anual por trabajador de la matriz de capacitación. Sin valor, rige el predeterminado: 4 (Ley 29783, art. 35).'],
+        // Con «general»: sin valor propio rige el que el Dueño fijó en Panel › Catálogos globales › Parámetros legales.
+        'aul_idle_minutes' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 120, 'unit' => 'minutos', 'general' => 5,
+            'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Minutos sin actividad para dejar de contar el tiempo de una lección',
+            'help' => 'Si el participante deja la lección abierta sin usarla durante estos minutos, ese tiempo no se suma a su permanencia. Al volver a usarla, el tiempo sigue contando.'],
+        'training_expiry_notice_days' => ['module' => 'CAP', 'type' => 'integer', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => 30,
+            'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Días de anticipación para avisar que vence una capacitación',
+            'help' => 'Desde estos días antes del vencimiento, la capacitación sale «por vencer» y se avisa al trabajador, a su jefe de área y al Jefe SST.'],
         'kpi:safe_behavior' => ['module' => 'OBS', 'type' => 'kpi_target', 'kpi' => 'safe_behavior', 'read' => 'obs.behavior_observations.read', 'edit' => 'dsh.kpi_definitions.update',
             'label' => 'Meta del indicador «% de comportamiento seguro»',
             'help' => '% seguro = comportamientos seguros ÷ comportamientos observados. Verde desde el primer valor; ámbar desde el segundo; debajo, rojo. Sin meta, el tablero lo muestra sin color.'],
@@ -86,6 +95,7 @@ final class CompanySettings
                 $item['direction'] = $k->direction ?? 'higher_better';
             } else {
                 $item['value'] = self::value($key);
+                $item['general'] = isset($d['general']) ? self::general($key, $d['general']) : null;
                 if ($d['type'] === 'kpi_list') {
                     $item['options'] = array_map(fn ($r) => ['code' => $r->code, 'name' => $r->name],
                         DB::select('select distinct on (code) code, name from kpi_definitions where deleted_at is null and is_active order by code, company_id nulls last'));
@@ -95,6 +105,15 @@ final class CompanySettings
         }
 
         return $out;
+    }
+
+    /** Valor general de la plataforma, sin mirar el propio de la empresa. */
+    private static function general(string $key, int $default): int
+    {
+        $v = DB::selectOne('select value from legal_parameters where key = ? and company_id is null and valid_from <= current_date
+                and (valid_to is null or valid_to >= current_date) and deleted_at is null order by valid_from desc limit 1', [$key])?->value;
+
+        return is_numeric($v) ? (int) $v : $default;
     }
 
     /** Valor propio de la empresa activa, o de $company (revisión diaria); null si no lo fijó. bool | int | list<string>. */

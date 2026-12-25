@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
 import { Toast } from "@/components/ui/Toast";
+import { useHashScroll } from "@/lib/useHashScroll";
 import { api, ApiError } from "@/lib/api";
 
 type Prov = {
@@ -39,6 +40,7 @@ export default function ProveedoresPage() {
     api<{ data: Prov[] }>("/internal/providers").then((r) => setItems(r.data));
   }, []);
   useEffect(load, [load]);
+  useHashScroll(items !== null);
 
   return (
     <div className="w-full space-y-6">
@@ -113,7 +115,7 @@ function ProviderCard({ p, canEdit, onSaved }: { p: Prov; canEdit: boolean; onSa
   const chip = p.live ? (p.modes ? p.modes.live : "En vivo") : p.pending ? "Pendiente de definir proveedor" : p.modes ? "Desactivada" : "Modo de prueba";
 
   return (
-    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-sm">
+    <section id={`proveedor-${p.code}`} className="scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold">{p.name}</h2>

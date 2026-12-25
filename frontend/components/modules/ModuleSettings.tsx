@@ -9,9 +9,9 @@ import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 
 type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target"; label: string; help: string; unit: string | null;
-  min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
+  general?: number | null; min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
-const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA"];
+const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA", "AUL", "CAP"];
 
 const errText = (e: unknown, fallback: string) =>
   e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : fallback;
@@ -63,9 +63,14 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
       )}
       {s.type === "integer" && (
         <label className="flex items-center gap-2">
-          <input className="input w-28" type="number" min={s.min ?? undefined} max={s.max ?? undefined} disabled={ro} value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="input w-28" type="number" aria-label={s.label} placeholder={s.general != null ? String(s.general) : undefined} min={s.min ?? undefined} max={s.max ?? undefined} disabled={ro} value={text} onChange={(e) => setText(e.target.value)} />
           {s.unit && <span className="text-muted">{s.unit}</span>}
         </label>
+      )}
+      {s.general != null && (
+        <p className="text-xs text-muted">
+          {s.value == null ? `Hoy usas el valor general de EscudoSST: ${s.general} ${s.unit ?? ""}.` : `Este valor es de tu empresa. El general de EscudoSST es ${s.general} ${s.unit ?? ""}; con «Quitar valor» vuelves a él.`}
+        </p>
       )}
       {s.type === "list" && (
         <textarea className="input min-h-24 w-full" disabled={ro} placeholder="Una por línea" value={text} onChange={(e) => setText(e.target.value)} />

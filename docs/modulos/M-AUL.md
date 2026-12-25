@@ -271,6 +271,6 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 **Preguntas abiertas:**
 
 - ¿La cuenta de Vimeo es una cuenta propia de EscudoSST compartida por empresas o cada empresa usa su propia cuenta? (decisión abierta).
-- ¿Valores por defecto de `aul_heartbeat_seconds` y `aul_idle_minutes`? Los define el dueño del producto; son configuración, no ley.
+- ¿Valor por defecto de `aul_heartbeat_seconds`? Hoy 30 segundos. `aul_idle_minutes` ya se cambia en pantalla: valor general (5) en Panel › Catálogos globales › Parámetros legales; el administrador de cada empresa pone el suyo en Aula virtual › Ajustes.
 - ¿Los valores por defecto del límite de envíos y del periodo de atribución de conversión los define cada empresa o el dueño del producto?
 - ¿Se requiere tutoría con reserva de horario del capacitador además de su disponibilidad informativa?

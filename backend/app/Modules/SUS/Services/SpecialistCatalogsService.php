@@ -56,6 +56,9 @@ class SpecialistCatalogsService
     public function setOverride(string $paramId, string $companyId, string $value, string $reason, string $actor): array
     {
         $p = $this->globalParam($paramId);
+        if (in_array($p->key, CatalogsService::PLATFORM_ONLY, true)) {
+            throw new ApiProblem(409, 'conflict', 'No se puede realizar la acción', 'Este valor es solo del panel: no cambia por empresa.');
+        }
         $company = $this->company($companyId);
         $value = $this->catalogs->assertParameterValue($p, $value);
 

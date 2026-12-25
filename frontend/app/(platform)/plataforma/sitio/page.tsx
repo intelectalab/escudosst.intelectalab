@@ -10,6 +10,7 @@ import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/ui/Toast";
+import { useHashScroll } from "@/lib/useHashScroll";
 import { api, ApiError } from "@/lib/api";
 
 type Settings = {
@@ -67,6 +68,8 @@ export default function SitioPage() {
       .then((r) => setForm({ ...r.data, social_links: r.data.social_links ?? {}, announcement_bar: r.data.announcement_bar ?? { text: "", link: "", active: false, until: null } }))
       .catch((e) => setError(e instanceof ApiError ? e.message : "No pudimos cargar los ajustes."));
   }, []);
+
+  useHashScroll(form !== null);
 
   if (error) return <p className="rounded-xl border border-bad/30 bg-bad-soft p-4 text-bad">{error}</p>;
   if (!form) return <div className="h-96 w-full animate-pulse rounded-2xl bg-line/40" role="status" aria-label="Cargando" />;

@@ -1,13 +1,16 @@
 // Inicio del panel de la plataforma: tipos de /internal/home y las frases de cada pendiente.
 
+import { formatPrice } from "@/lib/plans";
 import { inWords } from "@/lib/today";
 
 type List<T> = { total: number; items: T[] };
+export type SetupItem = { key: "phone" | "email" | "price" | "testimonials" | "antivirus"; done: boolean; value: string | null };
 export type PlatformHome = {
+  setup: SetupItem[];
   requests: List<{ id: string; type: "demo" | "contact" | "quote"; name: string; plan: string | null; headcount: number | null; at: string }> | null;
   payments: List<{ id: string; name: string; at: string }> | null;
   late: List<{ account_id: string; name: string; plan: string; status: string; at: string | null }> | null;
-  idle: List<{ account_id: string; name: string; plan: string; trial: boolean; phone: string | null; days: number | null }> | null;
+  idle: (List<{ account_id: string; name: string; plan: string; trial: boolean; phone: string | null; days: number | null }> & { after_days: number }) | null;
   trials: List<{ account_id: string; name: string; days: number }> | null;
   month: { active: number; new: number; gone: number } | null;
   tickets: List<{ id: string; topic: string; subject: string; person: string; name: string; at: string }> | null;
@@ -25,6 +28,24 @@ export function waiting(at: string, now: number): string {
   const d = Math.floor(h / 24);
   return `Hace ${d === 1 ? "un día" : `${d} días`}`;
 }
+
+const SETUP: Record<SetupItem["key"], { icon: string; title: string; href: string; text: (x: SetupItem) => string }> = {
+  phone: { icon: "phone", title: "Teléfono", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
+  email: { icon: "mail", title: "Correo de contacto", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
+  price: {
+    icon: "receipt", title: "Precio de Consultora", href: "/plataforma/planes#plan-consultora",
+    text: (x) => (x.value === null ? "Falta ponerlo" : `${formatPrice(x.value)}${x.done ? "" : ": revísalo y guarda el plan"}`),
+  },
+  testimonials: {
+    icon: "star", title: "Testimonios", href: "/plataforma/sitio/contenido?tab=testimonials",
+    text: (x) => (!x.done ? "Falta publicar uno real" : x.value === "1" ? "Uno publicado" : `${x.value} publicados`),
+  },
+  antivirus: { icon: "shield", title: "Antivirus", href: "/plataforma/proveedores#proveedor-antivirus", text: (x) => (x.done ? "Encendido" : "Apagado") },
+};
+
+/** Tarjetas de lo que falta para salir en vivo: primero lo pendiente. */
+export const setupCards = (items: SetupItem[]) =>
+  items.map((x) => ({ key: x.key, done: x.done, icon: SETUP[x.key].icon, title: SETUP[x.key].title, href: SETUP[x.key].href, text: SETUP[x.key].text(x) })).sort((a, b) => Number(a.done) - Number(b.done));
 
 /** Primero quien quiere pagar o contratar, luego quien se atrasó o podría irse. */
 export function platformTasks(d: PlatformHome, support: boolean, now: number): PlatformTask[] {

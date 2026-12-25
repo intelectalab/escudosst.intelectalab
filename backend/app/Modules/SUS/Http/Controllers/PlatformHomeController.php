@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Core\Auth\PlatformAccess;
+use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Http\JsonResponse;
@@ -15,8 +16,8 @@ use Illuminate\Support\Facades\DB;
  */
 class PlatformHomeController extends Controller
 {
-    /** Días sin que nadie de la empresa entre para avisar al Dueño. */
-    public const IDLE_DAYS = 14;
+    /** Días sin que nadie de la empresa entre para avisar al Dueño, si el parámetro sus.idle_company_days no está. */
+    private const IDLE_DAYS = 14;
 
     private const LIMIT = 6;
 
@@ -28,6 +29,7 @@ class PlatformHomeController extends Controller
         $on = fn (string $section, callable $fn) => in_array($section, $sees, true) ? $fn() : null;
 
         return response()->json(['data' => [
+            'setup' => $this->setup($request),
             'requests' => $on('site', fn () => $this->requests()),
             'payments' => $on('site', fn () => $this->payments()),
             'late' => $on('accounts', fn () => $this->late()),
@@ -37,6 +39,35 @@ class PlatformHomeController extends Controller
             'tickets' => $on('tickets', fn () => $this->tickets()),
             'topics' => $on('tickets', fn () => $this->topics()),
         ]])->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * Lo que el equipo completa antes de salir en vivo. Cada dato llega solo a quien puede cambiarlo.
+     *
+     * @return list<array{key: string, done: bool, value: ?string}>
+     */
+    private function setup(Request $request): array
+    {
+        $can = fn (string $section) => PlatformAccess::canManage($request->user(), $section);
+        $item = fn (string $key, bool $done, mixed $value = null) => ['key' => $key, 'done' => $done, 'value' => $value === null ? null : (string) $value];
+        $out = [];
+        if ($can('site')) {
+            $s = $this->db()->selectOne("select nullif(trim(contact_phone), '') as phone, nullif(trim(contact_email), '') as email from site_settings where singleton and deleted_at is null");
+            $n = (int) $this->db()->selectOne("select count(*) as n from site_testimonials where status = 'published' and publication_consent and not is_example and deleted_at is null")->n;
+            $out = [$item('phone', isset($s->phone), $s->phone ?? null), $item('email', isset($s->email), $s->email ?? null)];
+        }
+        if ($can('plans')) {
+            $p = $this->db()->selectOne("select price_reference, price_confirmed_at from plans where code = 'K' and deleted_at is null");
+            $out[] = $item('price', isset($p->price_reference, $p->price_confirmed_at), $p->price_reference ?? null);
+        }
+        if ($can('site')) {
+            $out[] = $item('testimonials', $n > 0, $n);
+        }
+        if ($can('providers')) {
+            $out[] = $item('antivirus', trim((string) config('escudo.antivirus.host')) !== '' || Providers::live('antivirus'));
+        }
+
+        return $out;
     }
 
     /** Solicitudes nuevas del sitio (cotización, demostración o consulta), la que más espera primero. */
@@ -61,21 +92,23 @@ class PlatformHomeController extends Controller
 
     private function idle(AccountsService $accounts): array
     {
+        $limit = max(1, (int) ($this->db()->selectOne("select value from legal_parameters where key = 'sus.idle_company_days' and company_id is null and deleted_at is null
+                and valid_from <= current_date and (valid_to is null or valid_to >= current_date) order by valid_from desc limit 1")->value ?? self::IDLE_DAYS));
         $rows = $this->db()->select('select x.company_id, x.account_id, x.status, coalesce(c.trade_name, c.legal_name) as name, c.phone, p.name as plan, c.created_at from ('.self::CURRENT.") x join companies c on c.id = x.company_id join plans p on p.id = x.plan_id
-                                      where x.status in ('active', 'trialing', 'past_due') and c.created_at < now() - make_interval(days => ?)", [self::IDLE_DAYS]);
+                                      where x.status in ('active', 'trialing', 'past_due') and c.created_at < now() - make_interval(days => ?::int)", [$limit]);
         $out = [];
         foreach ($rows as $r) {
             // El ingreso está en las membresías, que solo se leen dentro de cada empresa. Un acceso de soporte no cuenta.
             $last = $accounts->withCompany($r->company_id, fn ($db) => $db->selectOne(
                 'select max(last_access_at) as at from memberships where company_id = ? and deleted_at is null and not coalesce(is_support_session, false)', [$r->company_id]))->at;
             $days = $last ? (int) floor((time() - strtotime($last)) / 86400) : null;
-            if ($days === null || $days >= self::IDLE_DAYS) {
+            if ($days === null || $days >= $limit) {
                 $out[] = ['account_id' => $r->account_id, 'name' => $r->name, 'plan' => $r->plan, 'trial' => $r->status === 'trialing', 'phone' => $r->phone, 'days' => $days];
             }
         }
         usort($out, fn ($a, $b) => [$a['trial'], -($a['days'] ?? 99999)] <=> [$b['trial'], -($b['days'] ?? 99999)]);
 
-        return ['total' => count($out), 'items' => array_slice($out, 0, self::LIMIT)];
+        return ['total' => count($out), 'after_days' => $limit, 'items' => array_slice($out, 0, self::LIMIT)];
     }
 
     private function trials(): array

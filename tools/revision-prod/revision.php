@@ -669,7 +669,23 @@ try {
     check('P63 Las notas del auditor solo las lee quien las escribe', str_contains((string) DB::selectOne("select string_agg(qual, ' ') q from pg_policies where tablename = 'auditor_notes'")?->q, 'app_user_id'));
     check('P63 El panel tiene inicio propio y no lo abre un usuario de empresa', req('GET', '/api/v1/internal/home', [], $jefe)[0] === 403 && $mw('api/v1/internal/home') !== []);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P64...).
+    // ------------------------------------------------ P64: valores editables, testimonios con formato y lo que falta completar.
+    foreach (['aul_idle_minutes', 'training_expiry_notice_days', 'sus.idle_company_days'] as $k) {
+        $r = DB::connection('platform')->selectOne('select value from legal_parameters where company_id is null and key = ? and deleted_at is null and valid_from <= current_date order by valid_from desc limit 1', [$k]);
+        check("P64 {$k}: tiene valor general y se edita en el panel", is_numeric($r?->value), (string) $r?->value);
+    }
+    foreach (['aul_idle_minutes', 'training_expiry_notice_days'] as $k) {
+        check("P64 {$k}: cada empresa puede poner el suyo", isset(App\Core\Support\CompanySettings::DEFS[$k]['general']));
+    }
+    $owner = (new App\Models\User)->forceFill(['is_platform_staff' => true, 'platform_role' => 'owner']);
+    $rq = Illuminate\Http\Request::create('/api/v1/internal/home');
+    $rq->setUserResolver(fn () => $owner);
+    $setup = array_column(app()->call(App\Modules\SUS\Http\Controllers\PlatformHomeController::class, ['request' => $rq])->getData(true)['data']['setup'], 'key');
+    check('P64 El inicio del panel dice qué falta completar', $setup === ['phone', 'email', 'price', 'testimonials', 'antivirus'], implode(',', $setup));
+    $q = App\Core\Support\RichText::forCard('<p>Muy <strong>práctico</strong><script>x</script><img src="https://x.test/a.png"></p>', 5, 600, fn () => null);
+    check('P64 El testimonio guarda el formato sin código ni imágenes', $q === '<p>Muy <strong>práctico</strong></p>', $q);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P65...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

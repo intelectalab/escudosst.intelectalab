@@ -263,6 +263,12 @@ class RichText
         return $value;
     }
 
+    /** Como forSave, sin imágenes: textos cortos que se publican dentro de una tarjeta (testimonios). */
+    public static function forCard(string $raw, int $min, int $max, callable $fail): string
+    {
+        return self::forSave(preg_replace('#<img\b[^>]*>#i', '', $raw) ?? '', $min, $max, $fail);
+    }
+
     /** Para mostrar: el HTML se limpia otra vez; el texto simple de antes se deja tal cual (la pantalla lo arma). */
     public static function forDisplay(?string $value): ?string
     {

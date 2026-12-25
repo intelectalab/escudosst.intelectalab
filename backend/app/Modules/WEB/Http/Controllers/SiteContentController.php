@@ -5,6 +5,7 @@ namespace App\Modules\WEB\Http\Controllers;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\ImageClean;
+use App\Core\Support\RichText;
 use App\Core\Support\UploadGuard;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
@@ -65,7 +66,7 @@ class SiteContentController extends Controller
                from site_testimonials where status = 'published' and deleted_at is null and (publication_consent or is_example)
               order by sort_order, created_at");
 
-        return response()->json(['data' => array_map(fn ($r) => (array) $r + ['is_example' => (bool) $r->is_example], $rows)])->header('Cache-Control', 'public, max-age=60');
+        return response()->json(['data' => array_map(fn ($r) => ['quote' => RichText::forDisplay($r->quote)] + (array) $r, $rows)])->header('Cache-Control', 'public, max-age=60');
     }
 
     /** SCR-WEB-23: consentimiento del autor, logo de la empresa o consentimiento de la empresa (archivo). */
@@ -192,7 +193,7 @@ class SiteContentController extends Controller
                 'author_name' => ['required', 'string', 'min:2', 'max:80'],
                 'author_role' => ['nullable', 'string', 'max:80'],
                 'company_name' => ['nullable', 'string', 'max:120'],
-                'quote' => ['required', 'string', 'min:10', 'max:600'],
+                'quote' => ['required', 'string', 'max:6000'],   // el largo se mide en texto visible (prepare)
                 'rating' => ['nullable', 'integer', 'between:1,5'],
                 'publication_consent' => ['boolean'],
                 'consent_evidence' => ['nullable', 'string', 'max:300'],   // SCR-WEB-23: nota opcional; lo que se exige es el archivo del consentimiento
@@ -224,6 +225,9 @@ class SiteContentController extends Controller
             $fail = function (string $msg) {
                 throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['status' => [$msg]]]);
             };
+            $row['quote'] = RichText::forCard((string) $row['quote'], 10, 600, function (string $msg) {
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['quote' => [$msg]]]);
+            });
             $status = $row['status'];
             $was = $current->status ?? 'draft';
             // docs/05 §4.10: Soporte carga el testimonio y lo envía a aprobación; aprobar, publicar y rechazar es del Dueño.

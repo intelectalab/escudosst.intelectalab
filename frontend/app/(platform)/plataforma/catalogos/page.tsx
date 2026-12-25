@@ -40,6 +40,9 @@ export default function CatalogosPage() {
   const [tab, setTab] = useState<Tab>("parameters");
   const [paramFilter, setParamFilter] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  // Enlace directo a un parámetro (?param=clave), p. ej. desde el inicio del panel.
+  const [paramKey, setParamKey] = useState("");
+  useEffect(() => setParamKey(new URLSearchParams(window.location.search).get("param") ?? ""), []);
   const closeToast = useCallback(() => setToast(null), []);
 
   const load = useCallback(() => {
@@ -103,7 +106,7 @@ export default function CatalogosPage() {
       </div>
 
       {tab === "parameters" && (
-        <ParametersTab key={paramFilter} params={data.parameters} hazards={data.hazards} canEdit={owner} onChanged={changed} initialState={paramFilter} onGoHolidays={() => go("holidays")} />
+        <ParametersTab key={`${paramFilter}:${paramKey}`} initialQuery={paramKey} params={data.parameters} hazards={data.hazards} canEdit={owner} onChanged={changed} initialState={paramFilter} onGoHolidays={() => go("holidays")} />
       )}
       {tab === "norms" && <NormsTab norms={data.norms} canEdit={owner} onChanged={changed} />}
       {tab === "hazards" && <HazardsTab hazards={data.hazards} onChanged={changed} />}

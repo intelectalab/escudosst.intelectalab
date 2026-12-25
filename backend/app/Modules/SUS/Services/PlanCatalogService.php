@@ -78,6 +78,7 @@ class PlanCatalogService
             'default_period_months' => (int) ($data['default_period_months'] ?? 1),
             'is_public' => $data['is_public'],
             'is_active' => $data['is_active'],
+            'price_confirmed_at' => isset($data['price_reference']) ? now() : null,   // guardar el plan con su precio es darlo por bueno
             'updated_by' => $actorUserId,
         ];
         foreach (self::LIMIT_FIELDS as $f) {
@@ -130,7 +131,7 @@ class PlanCatalogService
     {
         $changes = [];
         foreach ($after as $k => $v) {
-            if ($k === 'updated_by') {
+            if (in_array($k, ['updated_by', 'price_confirmed_at'], true)) {
                 continue;
             }
             $old = $before[$k] ?? null;

@@ -209,3 +209,26 @@ it('RIS: la meta del % RISST entregado la fija la empresa desde la página del m
     $row = DB::selectOne("select green_threshold, amber_threshold from kpi_definitions where code = 'risst_delivered' and company_id = ? and deleted_at is null", [HUAYLAS_ID]);
     expect((float) $row->green_threshold)->toBe(95.0)->and((float) $row->amber_threshold)->toBe(80.0);
 });
+
+it('la empresa pone su propio valor sobre el general en el aula y en los vencimientos de capacitación', function () {
+    DB::update("update feature_flags set mode = 'enabled' where company_id = ? and module_code in ('AUL', 'CAP') and deleted_at is null", [HUAYLAS_ID]);
+    $admin = DB::selectOne("select id from roles where account_id is null and code = 'account_admin'")->id;
+    DB::update('update memberships set role_id = ? where user_id = ? and company_id = ?', [$admin, $this->uid, HUAYLAS_ID]);
+    app('auth')->forgetGuards();
+    Permissions::flush();
+    foreach ([['AUL', 'aul_idle_minutes', 5, 12, 121], ['CAP', 'training_expiry_notice_days', 30, 60, 366]] as [$module, $key, $general, $own, $tooMuch]) {
+        $row = fn () => collect($this->getJson("/api/v1/company-settings/{$module}", $this->h)->assertOk()->json('data'))->firstWhere('key', $key);
+        expect($row())->toMatchArray(['value' => null, 'general' => $general, 'can_edit' => true]);
+        $this->putJson("/api/v1/company-settings/{$key}", ['value' => $tooMuch], $this->h)->assertStatus(422);
+        $this->putJson("/api/v1/company-settings/{$key}", ['value' => $own], $this->h)->assertOk();
+        expect($row())->toMatchArray(['value' => $own, 'general' => $general]);
+        expect((int) cvAs(fn () => App\Core\Support\LegalParams::number($key, 0)))->toBe($own);
+    }
+    expect(cvAs(fn () => App\Modules\AUL\Heartbeats::idleSeconds()))->toBe(12 * 60);
+    // Otra empresa sigue con el valor general; al quitarlo, esta también.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    expect(App\Modules\AUL\Heartbeats::idleSeconds())->toBe(5 * 60);
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $this->putJson('/api/v1/company-settings/aul_idle_minutes', ['value' => null], $this->h)->assertOk();
+    expect(cvAs(fn () => App\Modules\AUL\Heartbeats::idleSeconds()))->toBe(5 * 60);
+});

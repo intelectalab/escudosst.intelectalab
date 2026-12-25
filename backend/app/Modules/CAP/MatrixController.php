@@ -75,10 +75,11 @@ class MatrixController extends Controller
                from training_attendances a join training_sessions s on s.id = a.session_id
               where a.deleted_at is null and s.deleted_at is null and a.attended and a.worker_id is not null
                 and extract(year from s.starts_at at time zone 'America/Lima') = ?", [$year])->h;
+        $notice = (int) LegalParams::number('training_expiry_notice_days', 30);
         $certs = DB::selectOne(
             "select count(*) filter (where status = 'pending_validation') as pending,
-                    count(*) filter (where status = 'validated' and expires_on between ?::date and ?::date + 30) as expiring
-               from training_certificates where deleted_at is null", [$today, $today]);
+                    count(*) filter (where status = 'validated' and expires_on between ?::date and ?::date + ?::int) as expiring
+               from training_certificates where deleted_at is null", [$today, $today, $notice]);
 
         return response()->json(['data' => [
             'as_of' => $asOf,

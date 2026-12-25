@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { Toast } from "@/components/ui/Toast";
+import { useHashScroll } from "@/lib/useHashScroll";
 import { api, ApiError } from "@/lib/api";
 import { CATALOG_GROUPS, formatLimit, formatPrice, MATRIX_PLANS, MODULE_KIND, periodsText, PLAN_ACCENT } from "@/lib/plans";
 import type { Addon, PlanMatrix, PlanMatrixModule, PlanSummary } from "@/lib/types";
@@ -54,6 +55,8 @@ export default function PlanesPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useHashScroll(matrix !== null);
 
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -232,7 +235,7 @@ export default function PlanesPage() {
             </span>
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 id="plan-consultora" className="font-display text-lg font-semibold">
+                <h2 id="plan-consultora" className="scroll-mt-32 font-display text-lg font-semibold">
                   Plan {consultora.name}
                 </h2>
                 <Chip tone={consultora.is_active ? "ok" : "na"} dot>

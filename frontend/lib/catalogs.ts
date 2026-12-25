@@ -19,7 +19,9 @@ export type LegalParameter = {
   norm_number: string | null;
   norm_title: string | null;
   is_current: boolean;
-  area: "sst" | "privacy" | "sales" | "web" | "billing";
+  area: "sst" | "privacy" | "sales" | "web" | "billing" | "platform";
+  /** Solo lo usa el panel: no lleva valor por empresa. */
+  platform_only?: boolean;
   kind: "legal" | "internal" | "pending" | "reference";
   /** Dónde lo usa el sistema, en lenguaje simple. */
   used_in: string[];
@@ -79,6 +81,7 @@ export const PARAM_AREAS: Record<LegalParameter["area"], string> = {
   sales: "Venta de cursos",
   web: "Sitio web",
   billing: "Cobro de suscripciones",
+  platform: "Panel de la plataforma",
 };
 
 export type LegalNorm = {

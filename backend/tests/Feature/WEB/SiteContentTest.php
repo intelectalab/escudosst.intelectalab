@@ -76,6 +76,17 @@ it('un testimonio rechazado lleva motivo y uno de ejemplo no pide consentimiento
     site('PATCH', "testimonials/{$id}", $base + ['status' => 'draft'])->assertNoContent();
 });
 
+it('el testimonio guarda el formato del editor, sin código ni imágenes, y mide solo el texto visible', function () {
+    $base = ['author_name' => 'Marta R.', 'is_example' => true, 'status' => 'draft'];
+    site('POST', 'testimonials', $base + ['quote' => '<p><strong>Corto</strong></p>'])->assertStatus(422)->assertJsonValidationErrors('quote');
+    site('POST', 'testimonials', $base + ['quote' => '<p>'.str_repeat('a', 601).'</p>'])->assertStatus(422)->assertJsonValidationErrors('quote');
+    $id = site('POST', 'testimonials', $base + ['quote' => '<p>Nos ayuda <strong>cada día</strong><script>alert(1)</script><img src="https://x.test/a.png" onerror="alert(1)"></p>'])->assertCreated()->json('data.id');
+    expect(DB::connection('platform')->selectOne('select quote from site_testimonials where id = ?', [$id])->quote)->toBe('<p>Nos ayuda <strong>cada día</strong></p>');
+    // El texto simple de antes sigue igual.
+    site('PATCH', "testimonials/{$id}", $base + ['quote' => 'Muy práctico en campo.'])->assertNoContent();
+    expect(DB::connection('platform')->selectOne('select quote from site_testimonials where id = ?', [$id])->quote)->toBe('Muy práctico en campo.');
+});
+
 it('otros productos: enlace https y visibles en el sitio', function () {
     site('POST', 'products', ['name' => 'Producto QA', 'url' => 'http://inseguro.test'])->assertStatus(422)->assertJsonValidationErrors('url');
     $id = site('POST', 'products', ['name' => 'Producto QA', 'description' => 'Prueba', 'url' => 'https://qa.test', 'is_visible' => true])->assertCreated()->json('data.id');

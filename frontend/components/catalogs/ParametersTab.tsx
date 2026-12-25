@@ -43,6 +43,7 @@ export function ParametersTab({
   params,
   onChanged,
   initialState = "",
+  initialQuery = "",
   onGoHolidays,
   hazards,
   canEdit,
@@ -50,11 +51,12 @@ export function ParametersTab({
   params: LegalParameter[];
   onChanged: (msg: string) => void;
   initialState?: string;
+  initialQuery?: string;
   onGoHolidays: () => void;
   hazards: Hazard[];
   canEdit: boolean;
 }) {
-  const [f, setF] = useState({ ...EMPTY, state: initialState });
+  const [f, setF] = useState({ ...EMPTY, state: initialState, q: initialQuery });
   const [open, setOpen] = useState<string | null>(null);
   const [edit, setEdit] = useState<LegalParameter | null>(null);
   const [confirm, setConfirm] = useState<LegalParameter | null>(null);
@@ -88,8 +90,10 @@ export function ParametersTab({
     <div className="space-y-4">
       <p className="flex items-start gap-2 rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink">
         <Icon name="shield" size={16} className="mt-0.5 shrink-0" />
-        Los plazos y cantidades que usa el sistema están aquí, no en el código. Los <b className="mx-1">legales</b> los confirma un especialista SST o legal; los
-        <b className="mx-1">internos</b> son decisiones de EscudoSST. Cambiar un valor crea una versión nueva desde una fecha: el historial se conserva.
+        <span>
+          Los plazos y cantidades que usa el sistema están aquí, no en el código. Los <b>legales</b> los confirma un especialista SST o legal; los <b>internos</b> son
+          decisiones de EscudoSST. Cambiar un valor crea una versión nueva desde una fecha: el historial se conserva.
+        </span>
       </p>
 
       <FilterBar count={`${filtered.length} de ${groups.length} parámetros`} onClear={f.q || f.state ? () => setF(EMPTY) : undefined}>
@@ -240,7 +244,7 @@ export function ParametersTab({
                     ))}
                   </ol>
                 )}
-                {expanded && c.kind !== "reference" && c.kind !== "pending" && <CompanyValues param={c} hazards={hazards} canEdit={canEdit} onChanged={onChanged} />}
+                {expanded && !c.platform_only && c.kind !== "reference" && c.kind !== "pending" && <CompanyValues param={c} hazards={hazards} canEdit={canEdit} onChanged={onChanged} />}
               </li>
             );
           })}

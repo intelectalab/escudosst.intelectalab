@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Http\ApiProblem;
+use App\Core\Support\CompanySettings;
 use App\Core\Support\RichText;
 use App\Modules\MRL\NormChanges;
 use App\Modules\PSE\PackPublished;
@@ -68,15 +69,24 @@ class CatalogsService
             'Trabajadores: no deja asignar a un menor a un puesto cuyo IPERC tenga estas familias de peligro.',
             'Grupos vulnerables: bloquea la reubicación de un menor a esos puestos y lo muestra en la compatibilidad.',
         ],
+        'aul_idle_minutes' => ['Aula virtual: deja de contar el tiempo de una lección abierta sin usar. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'training_expiry_notice_days' => ['Capacitaciones: avisa y marca «por vencer». Cada empresa puede poner su propio valor en Capacitaciones › Ajustes.'],
+        'sus.idle_company_days' => ['Inicio del panel: aviso de empresas que no entran al sistema.'],
         'adjustment_notice_days' => ['Grupos vulnerables: aviso de adecuación de puesto por vencer.'],
     ];
+
+    /** Parámetros que solo usa el panel: no llevan valor por empresa. */
+    public const PLATFORM_ONLY = ['sus.idle_company_days'];
+
+    /** Mínimo y máximo de los parámetros del panel; los de empresa usan los de su ajuste (CompanySettings). */
+    private const RANGES = ['sus.idle_company_days' => [1, 365]];
 
     /** Valores JSON con forma conocida: lista de familias de peligro del catálogo base. */
     private const FAMILY_LIST_KEYS = ['minor_forbidden_hazard_families'];
 
     public function legalParameters(): array
     {
-        return array_map(fn ($r) => (array) $r + ['is_current' => (bool) $r->is_current, 'used_in' => self::USAGE[$r->key] ?? []] + self::classify($r), $this->db()->select(
+        return array_map(fn ($r) => (array) $r + ['is_current' => (bool) $r->is_current, 'used_in' => self::USAGE[$r->key] ?? [], 'platform_only' => in_array($r->key, self::PLATFORM_ONLY, true)] + self::classify($r), $this->db()->select(
             'select p.id, p.key, p.value, p.value_type, p.unit, p.description, p.legal_reference, p.source, p.sector,
                     p.valid_from, p.valid_to, p.to_confirm, p.confirmed_by, p.confirmed_at,
                     n.id as norm_id, n.number as norm_number, n.title as norm_title,
@@ -89,7 +99,7 @@ class CatalogsService
 
     /**
      * Clasifica un parámetro para mostrarlo y tratarlo bien:
-     *  - area: sst | privacy (datos personales) | sales (venta de cursos) | web (sitio web) | billing (cobro de suscripciones)
+     *  - area: sst | privacy (datos personales) | sales (venta de cursos) | web (sitio web) | billing (cobro de suscripciones) | platform (panel)
      *  - kind: legal (lo valida un especialista SST/legal) | internal (valor de la plataforma, no legal)
      *          | pending (aún sin valor: «por definir» o tabla vacía) | reference (apunta a otro catálogo)
      *
@@ -99,6 +109,7 @@ class CatalogsService
     {
         $key = (string) $p->key;
         $area = match (true) {
+            in_array($key, self::PLATFORM_ONLY, true) => 'platform',
             str_starts_with($key, 'web.') => 'web',
             str_starts_with($key, 'sus.') => 'billing',
             str_starts_with($key, 'arco_') || str_starts_with($key, 'data_breach') => 'privacy',
@@ -422,6 +433,12 @@ class CatalogsService
             $list = array_values(array_unique($list));
             sort($list);
             $value = json_encode($list);
+        }
+
+        $own = CompanySettings::DEFS[$p->key] ?? [];
+        [$min, $max] = self::RANGES[$p->key] ?? [$own['min'] ?? null, $own['max'] ?? null];
+        if ($min !== null && $max !== null && ((int) $value < $min || (int) $value > $max)) {
+            throw $this->validation('value', "Escribe un número entre {$min} y {$max}.");
         }
 
         return $value;

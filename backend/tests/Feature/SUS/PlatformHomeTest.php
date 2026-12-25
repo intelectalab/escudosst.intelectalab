@@ -33,7 +33,7 @@ it('ordena las consultas por espera y suma las solicitudes nuevas', function () 
     expect($r['tickets']['total'])->toBe($before['tickets']['total'] + 2)->and($r['tickets']['items'][0]['subject'])->toBe('T-VIEJA')
         ->and($r['requests']['total'])->toBe($before['requests']['total'] + 1)
         ->and($r['topics']['total'])->toBe($before['topics']['total'] + 1)
-        ->and($r['month'])->toHaveKeys(['active', 'new', 'gone'])->and($r['idle'])->toHaveKeys(['total', 'items']);
+        ->and($r['month'])->toHaveKeys(['active', 'new', 'gone'])->and($r['idle'])->toHaveKeys(['total', 'after_days', 'items']);
 });
 
 it('un rol propio solo recibe los bloques de sus secciones', function () {
@@ -50,4 +50,45 @@ it('un rol propio solo recibe los bloques de sus secciones', function () {
 
 it('no la ve un usuario de empresa', function () {
     $this->getJson('/api/v1/internal/home', authHeaders(tokenFor(ESENCIAL_EMAIL)))->assertForbidden();
+});
+
+it('dice qué falta completar antes de salir en vivo y lo marca al llenarlo', function () {
+    $db = DB::connection('platform');
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $db->update('update site_settings set contact_phone = null, contact_email = null where singleton');
+    $db->update("update site_testimonials set status = 'withdrawn' where status = 'published' and not is_example");
+    $db->update("update plans set price_confirmed_at = null where code = 'K'");
+    $setup = fn () => collect($this->getJson('/api/v1/internal/home', $h)->assertOk()->json('data.setup'))->keyBy('key');
+    expect($setup()->map(fn ($x) => $x['done'])->all())->toMatchArray(['phone' => false, 'email' => false, 'price' => false, 'testimonials' => false]);
+
+    $db->update("update site_settings set contact_phone = '01 555 0100', contact_email = 'hola@example.com' where singleton");
+    // Un testimonio de ejemplo no cuenta como real.
+    $db->insert("insert into site_testimonials (author_name, quote, status, is_example, publication_consent, approved_at) values ('Muestra', 'Texto de ejemplo', 'published', true, false, now())");
+    expect($setup()['testimonials']['done'])->toBeFalse();
+    $db->insert("insert into site_testimonials (author_name, quote, status, publication_consent, approved_at) values ('Rosa P.', 'Nos ayuda cada día', 'published', true, now())");
+    $plan = collect($this->getJson('/api/v1/internal/plans', $h)->json('data.plans') ?? $this->getJson('/api/v1/internal/plans', $h)->json('plans'))->firstWhere('code', 'K');
+    $this->patchJson('/api/v1/internal/plans/K', ['name' => $plan['name'], 'price_reference' => 4000, 'billing_periods' => ['monthly'], 'is_public' => true, 'is_active' => true, 'limits' => $plan['limits']], $h)->assertNoContent();
+    $s = $setup();
+    expect($s['phone'])->toMatchArray(['done' => true, 'value' => '01 555 0100'])->and($s['email']['done'])->toBeTrue()
+        ->and($s['price'])->toMatchArray(['done' => true, 'value' => '4000.00'])->and($s['testimonials'])->toMatchArray(['done' => true, 'value' => '1']);
+});
+
+it('no muestra lo que falta completar a quien no lo puede cambiar', function () {
+    $user = (new User)->forceFill(['is_platform_staff' => true, 'platform_role' => 'support']);
+    $request = Request::create('/api/v1/internal/home');
+    $request->setUserResolver(fn () => $user);
+    expect(app()->call(PlatformHomeController::class, ['request' => $request])->getData(true)['data']['setup'])->toBe([]);
+});
+
+it('los días sin entrar se cambian desde el panel, con límites y sin valor por empresa', function () {
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $param = fn () => collect($this->getJson('/api/v1/internal/catalogs/legal-parameters', $h)->assertOk()->json('data'))->where('key', 'sus.idle_company_days')->firstWhere('is_current', true);
+    $p = $param();
+    expect($p)->toMatchArray(['area' => 'platform', 'kind' => 'internal', 'platform_only' => true]);
+    $body = fn ($v) => ['value' => (string) $v, 'valid_from' => now('America/Lima')->toDateString(), 'reason' => 'Prueba de cambio'];
+    $url = "/api/v1/internal/catalogs/legal-parameters/{$p['id']}";
+    $this->postJson("{$url}/versions", $body(0), $h)->assertStatus(422)->assertJsonValidationErrors('value');
+    $this->putJson("{$url}/companies/".HUAYLAS_ID, ['value' => '5', 'reason' => 'Prueba'], $h)->assertStatus(409);
+    $this->postJson("{$url}/versions", $body(21), $h)->assertSuccessful();
+    expect($this->getJson('/api/v1/internal/home', $h)->json('data.idle.after_days'))->toBe(21);
 });

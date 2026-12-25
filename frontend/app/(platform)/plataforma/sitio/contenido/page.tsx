@@ -12,7 +12,9 @@ import { Chip, type ChipTone, EmptyState, PageHeader } from "@/components/ui/Dis
 import { ChoiceCards, FormField, FormSection, SwitchRow } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { RichTextEditor } from "@/components/ui/RichTextEditor";
 import { Toast } from "@/components/ui/Toast";
+import { htmlToText } from "@/lib/richText";
 import { api, API_URL, ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { session } from "@/lib/session";
@@ -56,11 +58,19 @@ const T_LABEL: Record<string, [string, string]> = {
   rejected: ["Rechazar", "Con motivo."],
 };
 
+const short = (t: string) => (t.length > 110 ? `${t.slice(0, 110)}…` : t);
+
 export default function ContenidoPage() {
   const [kind, setKind] = useState<Kind>("faqs");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Enlace directo a una pestaña (?tab=testimonials), p. ej. desde el inicio del panel.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (TABS.some(([k]) => k === t)) setKind(t as Kind);
+  }, []);
 
   const load = useCallback(() => {
     setRows(null);
@@ -120,7 +130,7 @@ export default function ContenidoPage() {
                   )}
                 </span>
                 <b className="font-display text-[15px] group-hover:text-brand-strong">
-                  {kind === "faqs" ? String(r.question) : kind === "testimonials" ? `«${String(r.quote).slice(0, 110)}${String(r.quote).length > 110 ? "…" : ""}»` : String(r.name)}
+                  {kind === "faqs" ? String(r.question) : kind === "testimonials" ? `«${short(htmlToText(String(r.quote)))}»` : String(r.name)}
                 </b>
                 <span className="text-sm text-muted">
                   {kind === "faqs"
@@ -260,8 +270,8 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
                   <input className="input" maxLength={120} value={str("company_name")} onChange={(e) => set("company_name", e.target.value)} />
                 </FormField>
               </div>
-              <FormField label="Comentario" error={err("quote")} counter={`${str("quote").length}/600`}>
-                <textarea className="input min-h-[100px]" maxLength={600} value={str("quote")} onChange={(e) => set("quote", e.target.value)} />
+              <FormField label="Comentario" error={err("quote")} >
+                <RichTextEditor value={str("quote")} onChange={(v) => set("quote", v)} maxLength={600} minHeight={110} ariaLabel="Comentario del cliente" noImages />
               </FormField>
               <div>
                 <p className="mb-1.5 text-sm font-semibold">Calificación (opcional)</p>

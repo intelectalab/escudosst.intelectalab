@@ -2,6 +2,8 @@
 // Contenido editado en el panel: Sitio web › Preguntas y testimonios.
 
 import { Icon } from "@/components/ui/Icon";
+import { RichTextView } from "@/components/ui/RichTextView";
+import { isHtml } from "@/lib/richText";
 import { topicName } from "@/lib/faq";
 import { assetUrl, type Faq, type Testimonial } from "@/lib/site";
 
@@ -55,7 +57,7 @@ export function TestimonialCards({ items }: { items: Testimonial[] }) {
               <span className="text-[#d5dde7]">{"★".repeat(5 - t.rating)}</span>
             </p>
           )}
-          <blockquote className="flex-1 text-[16px] leading-relaxed text-[var(--site-text)]">«{t.quote}»</blockquote>
+          <blockquote className="flex-1 text-[16px] leading-relaxed text-[var(--site-text)]">{isHtml(t.quote) ? <RichTextView value={t.quote} className="[&>*:first-child]:before:content-['«'] [&>*:last-child]:after:content-['»']" /> : <>«{t.quote}»</>}</blockquote>
           <footer className="mt-5 flex items-center gap-3 border-t border-[var(--site-border)] pt-4">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--site-surface)] font-display font-bold text-[var(--site-action)]">{t.author_name.slice(0, 1)}</span>
             <span className="min-w-0 flex-1 text-sm">

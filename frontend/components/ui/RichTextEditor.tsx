@@ -8,6 +8,7 @@
 // Si recibe un texto simple de antes, lo convierte a párrafos para poder seguir editándolo.
 
 import "quill/dist/quill.snow.css";
+export { RichTextView } from "@/components/ui/RichTextView";
 import { promptDialog, alertDialog } from "@/components/ui/Dialogs";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { htmlToText, isHtml, plainToHtml, sanitizeHtml } from "@/lib/richText";
@@ -252,16 +253,3 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
     </div>
   );
 });
-
-/**
- * Muestra un texto con formato: limpio (lista blanca) si es HTML; si es texto simple de antes, convertido a párrafos.
- * Se pinta en el navegador para limpiar con el DOM (en el servidor de Next se muestra el texto sin formato).
- */
-export function RichTextView({ value, className = "" }: { value: string | null | undefined; className?: string }) {
-  const [html, setHtml] = useState<string | null>(null);
-  useEffect(() => {
-    setHtml(sanitizeHtml(toEditorHtml(value)));
-  }, [value]);
-  if (html === null) return <div className={`rich-text whitespace-pre-line ${className}`}>{htmlToText(value)}</div>;
-  return <div className={`rich-text ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
-}
