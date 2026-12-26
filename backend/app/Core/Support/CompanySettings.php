@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 final class CompanySettings
 {
     /**
-     * Ajustes por clave: módulo, tipo (boolean | integer | list | kpi_list | kpi_target), etiqueta, ayuda, permiso para verlo
+     * Ajustes por clave: módulo, tipo (boolean | integer | list | choice | user | kpi_list | kpi_target), etiqueta, ayuda, permiso para verlo
      * y para cambiarlo. «kpi_target» guarda el umbral verde y ámbar del indicador «kpi».
      */
     public const DEFS = [
@@ -60,6 +60,16 @@ final class CompanySettings
             'read' => 'pca.training_programs.read', 'edit' => 'usr.roles.update',
             'label' => 'Capacitaciones mínimas al año en horario de trabajo',
             'help' => 'El programa se envía a aprobación solo si tiene al menos este número de temas marcados «En horario de trabajo». También es la meta anual por trabajador de la matriz de capacitación. Sin valor, rige el predeterminado: 4 (Ley 29783, art. 35).'],
+        // ESC-NOT-03 (DA-61): casillas electrónicas oficiales de la empresa.
+        'electronic_mailboxes' => ['module' => 'NOT', 'type' => 'list', 'max_items' => 10, 'read' => 'not.notification_rules.read', 'edit' => 'usr.roles.update',
+            'label' => 'Casillas electrónicas que revisa la empresa',
+            'help' => 'Escribe una por línea, por ejemplo la de SUNAFIL y la del MTPE. Con la lista llena, cada día hábil se recuerda revisarlas. EscudoSST no entra a las casillas. Sin lista, no hay recordatorio.'],
+        'mailbox_responsible_user_id' => ['module' => 'NOT', 'type' => 'user', 'read' => 'not.notification_rules.read', 'edit' => 'usr.roles.update',
+            'label' => 'Quién revisa las casillas',
+            'help' => 'Recibe el recordatorio y registra la revisión. Sin elegir a nadie, le llega al administrador de la cuenta.'],
+        'mailbox_reminder_hour' => ['module' => 'NOT', 'type' => 'integer', 'min' => 0, 'max' => 23, 'unit' => 'hora', 'read' => 'not.notification_rules.read', 'edit' => 'usr.roles.update',
+            'label' => 'Hora del recordatorio de las casillas',
+            'help' => 'Hora de Lima, de 0 a 23. Sin valor, sale a la hora del resumen diario de avisos.'],
         // Con «general»: sin valor propio rige el que el Dueño fijó en Panel › Catálogos globales › Parámetros legales.
         'aul_idle_minutes' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 120, 'unit' => 'minutos', 'general' => 5,
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
@@ -125,6 +135,9 @@ final class CompanySettings
                 if ($d['type'] === 'choice') {
                     $item['options'] = array_map(fn ($code, $name) => ['code' => $code, 'name' => $name], array_keys($d['options']), array_values($d['options']));
                 }
+                if ($d['type'] === 'user') {
+                    $item['options'] = array_map(fn ($r) => ['code' => $r->id, 'name' => $r->full_name], self::members());
+                }
                 if ($d['type'] === 'kpi_list') {
                     $item['options'] = array_map(fn ($r) => ['code' => $r->code, 'name' => $r->name],
                         DB::select('select distinct on (code) code, name from kpi_definitions where deleted_at is null and is_active order by code, company_id nulls last'));
@@ -134,6 +147,14 @@ final class CompanySettings
         }
 
         return $out;
+    }
+
+    /** @return list<object> personas activas de la empresa, sin trabajadores ni sesiones de soporte */
+    private static function members(): array
+    {
+        return DB::select("select distinct u.id, u.full_name from memberships m join users u on u.id = m.user_id join roles r on r.id = m.role_id
+                            where m.company_id = ? and m.status = 'active' and m.deleted_at is null and not m.is_support_session
+                              and coalesce(r.base_role_code, r.code) not in ('worker', 'external_learner', 'contractor_admin', 'external_auditor') order by u.full_name", [app(CompanyContext::class)->companyId]);
     }
 
     /** Valor general de la plataforma, sin mirar el propio de la empresa. */
@@ -170,6 +191,7 @@ final class CompanySettings
             'boolean' => filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
             'integer' => preg_match('/^\d+$/', trim($raw)) ? (int) $raw : null,
             'choice' => isset($d['options'][trim($raw)]) ? trim($raw) : null,
+            'user' => trim($raw),
             default => is_array($l = json_decode($raw, true)) ? array_values(array_map('strval', $l)) : null,
         };
     }
@@ -197,6 +219,7 @@ final class CompanySettings
 
         return match ($d['type']) {
             'choice' => is_string($v) && isset($d['options'][$v]) ? $v : $fail('Elige una opción de la lista.'),
+            'user' => is_string($v) && in_array($v, array_column(self::members(), 'id'), true) ? $v : $fail('Elige a una persona activa de la empresa.'),
             'boolean' => is_bool($v) ? ($v ? 'true' : 'false') : $fail('Elige sí o no.'),
             'integer' => is_numeric($v) && (int) $v == $v && (int) $v >= ($d['min'] ?? 0) && (int) $v <= ($d['max'] ?? PHP_INT_MAX)
                 ? (string) (int) $v : $fail('Escribe un número entero entre '.($d['min'] ?? 0).' y '.($d['max'] ?? '…').'.'),
@@ -233,7 +256,7 @@ final class CompanySettings
 
             return null;
         }
-        $type = ['boolean' => 'boolean', 'integer' => 'integer', 'choice' => 'text'][$d['type']] ?? 'json';
+        $type = ['boolean' => 'boolean', 'integer' => 'integer', 'choice' => 'text', 'user' => 'text'][$d['type']] ?? 'json';
         if (DB::update('update legal_parameters set value = ?, deleted_at = null, valid_to = null, updated_by = ? where key = ? and company_id = ? and valid_from = current_date',
             [$value, $uid, $key, $company]) === 0) {
             DB::insert("insert into legal_parameters (company_id, key, value, value_type, unit, description, source, valid_from, to_confirm, created_by)

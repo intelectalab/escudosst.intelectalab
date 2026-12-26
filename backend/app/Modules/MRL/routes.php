@@ -14,5 +14,6 @@ Route::middleware(['auth:sanctum', 'company', 'module:MRL'])->prefix('mrl')->gro
     Route::post('catalog/add', [NormCatalogController::class, 'add'])->middleware('permission:mrl.legal_requirements.create');
     // Novedades normativas (SCR-MRL-05): requisitos que requieren revisión por cambio de su norma.
     Route::get('news', [NewsController::class, 'index'])->middleware('permission:mrl.legal_requirements.read');
+    Route::post('parameters/{id}/reviewed', [NewsController::class, 'parameterReviewed'])->whereUuid('id');
     Route::post('requirements/{id}/reviewed', [NewsController::class, 'reviewed'])->whereUuid('id');
 });

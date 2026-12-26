@@ -63,8 +63,8 @@ class NotRulesController extends Controller
             DB::update('update notification_rules set name = ?, module_code = ?, recipients_spec = ?::jsonb, channels = ?::text[], lead_days = ?::int[], is_active = ?, updated_by = ?, updated_at = now() where id = ?',
                 [...$vals, $id]);
         } else {
-            DB::insert("insert into notification_rules (company_id, event_code, name, module_code, recipients_spec, channels, lead_days, is_active, updated_by, created_by, template_code, priority)
-                        values (?, ?, ?, ?, ?::jsonb, ?::text[], ?::int[], ?, ?, ?, ?, ?)", [$company, $event, ...$vals, $uid, $event, $e['priority']]);
+            DB::insert('insert into notification_rules (company_id, event_code, name, module_code, recipients_spec, channels, lead_days, is_active, updated_by, created_by, template_code, priority)
+                        values (?, ?, ?, ?, ?::jsonb, ?::text[], ?::int[], ?, ?, ?, ?, ?)', [$company, $event, ...$vals, $uid, $event, $e['priority']]);
         }
         $ctx = app(CompanyContext::class);
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', 'update', 'NOT', 'notification_rules', ?, ?::jsonb)",
@@ -77,7 +77,11 @@ class NotRulesController extends Controller
     /** @return array<string, array{module: string, title: string, priority: string, default_roles: list<string>}> */
     private static function events(): array
     {
-        $out = [];
+        // Los de casillas no salen de una consulta: van al responsable designado y, si el día cierra sin revisión, a gerencia.
+        $out = [
+            Mailboxes::REVIEW => ['module' => 'NOT', 'title' => 'Revisar las casillas electrónicas', 'priority' => 'high', 'default_roles' => []],
+            Mailboxes::MISSED => ['module' => 'NOT', 'title' => 'Día hábil sin revisar las casillas electrónicas', 'priority' => 'critical', 'default_roles' => ['management']],
+        ];
         foreach (SstAlerts::checks() as $c) {
             $out[$c[2]] ??= ['module' => $c[0], 'title' => $c[4], 'priority' => $c[3], 'default_roles' => array_values($c[7] ?? [])];
         }

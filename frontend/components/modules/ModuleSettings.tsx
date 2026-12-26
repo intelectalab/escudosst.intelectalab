@@ -8,10 +8,10 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 
-type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target" | "choice"; label: string; help: string; unit: string | null;
+type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target" | "choice" | "user"; label: string; help: string; unit: string | null;
   general?: number | boolean | string | null; min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
-const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA", "AUL", "CAP"];
+const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA", "AUL", "CAP", "NOT"];
 
 const errText = (e: unknown, fallback: string) =>
   e instanceof ApiError ? Object.values(e.errors ?? {})[0]?.[0] ?? e.detail ?? e.title : fallback;
@@ -20,7 +20,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
   const initial = (): string => {
     if (s.value === null || s.value === undefined) return "";
     if (s.type === "list") return (s.value as string[]).join("\n");
-    if (s.type === "integer" || s.type === "choice") return String(s.value);
+    if (s.type === "integer" || s.type === "choice" || s.type === "user") return String(s.value);
     return "";
   };
   const [text, setText] = useState(initial);
@@ -35,7 +35,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
     let value: unknown = null;
     if (!clear) {
       if (s.type === "boolean") value = bool;
-      else if (s.type === "choice") value = text === "" ? null : text;
+      else if (s.type === "choice" || s.type === "user") value = text === "" ? null : text;
       else if (s.type === "integer") value = text.trim() === "" ? null : Number(text);
       else if (s.type === "list") value = text.split("\n").map((x) => x.trim()).filter(Boolean);
       else if (s.type === "kpi_list") value = kpis;
@@ -63,9 +63,9 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
           <option value="0">No</option>
         </select>
       )}
-      {s.type === "choice" && (
+      {(s.type === "choice" || s.type === "user") && (
         <select className="input w-full" aria-label={s.label} disabled={ro} value={text} onChange={(e) => setText(e.target.value)}>
-          <option value="">Usar el valor general</option>
+          <option value="">{s.type === "user" ? "Sin elegir" : "Usar el valor general"}</option>
           {(s.options ?? []).map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
         </select>
       )}

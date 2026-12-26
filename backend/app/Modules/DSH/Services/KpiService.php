@@ -4,7 +4,10 @@ namespace App\Modules\DSH\Services;
 
 use App\Core\Support\LegalParams;
 use App\Modules\EST\StatsPopulation;
+use App\Modules\NOT\Mailboxes;
+use App\Modules\PAS\ProgramProgress;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Indicadores SST (docs/modulos/M-DSH.md). Cada KPI es un dato (kpi_definitions) con su formula_key;
@@ -30,18 +33,22 @@ final class KpiService
     private const DEFAULT_PCT = [90, 70];
 
     private string $from;
+
     private string $to;
+
     private string $today;
+
     private ?string $site = null;
 
     /** De quién se pide el valor: null = como lo muestra la empresa; all, own o contractor (y uno en particular). */
     private ?string $population = null;
+
     private ?string $contractor = null;
 
     public function forPopulation(?string $population, ?string $contractor = null): self
     {
         $this->population = in_array($population, ['all', 'own', 'contractor'], true) ? $population : null;
-        $this->contractor = $this->population === 'contractor' && $contractor && \Illuminate\Support\Str::isUuid($contractor) ? $contractor : null;
+        $this->contractor = $this->population === 'contractor' && $contractor && Str::isUuid($contractor) ? $contractor : null;
 
         return $this;
     }
@@ -50,8 +57,8 @@ final class KpiService
     public const EFFECTIVE = '(k.company_id is not null or not exists (select 1 from kpi_definitions o where o.company_id is not null and o.code = k.code and o.deleted_at is null))';
 
     /**
-     * @param string|null $asOf  fecha de corte (por defecto hoy); la usa la historia de indicadores (KpiSnapshots).
-     * @param 'main'|'all'|list<string> $set  los del tablero principal, todos, o solo estos códigos
+     * @param  string|null  $asOf  fecha de corte (por defecto hoy); la usa la historia de indicadores (KpiSnapshots).
+     * @param  'main'|'all'|list<string>  $set  los del tablero principal, todos, o solo estos códigos
      */
     public function overview(int $year, ?string $site, ?string $asOf = null, string|array $set = 'main'): array
     {
@@ -61,13 +68,13 @@ final class KpiService
         $this->site = $site;
 
         $defs = DB::select(
-            "select k.code, k.name, k.description, k.module_code, k.formula_key, k.unit, k.direction, k.green_threshold, k.amber_threshold, k.legal_parameter_key, k.granularity,
+            'select k.code, k.name, k.description, k.module_code, k.formula_key, k.unit, k.direction, k.green_threshold, k.amber_threshold, k.legal_parameter_key, k.granularity,
                     coalesce(k.required_feature, k.module_code) as feature, f.mode, m.plan_code, m.name as module_name
                from kpi_definitions k
                left join modules m on m.code = coalesce(k.required_feature, k.module_code)
                left join feature_flags f on f.module_code = m.code and f.deleted_at is null
               where k.deleted_at is null and k.is_active
-                and ".self::EFFECTIVE."
+                and '.self::EFFECTIVE."
               order by array_position(array['passt_progress','training_compliance','inspection_compliance','corrective_actions_overdue','corrective_actions_closed',
                 'legal_compliance','baseline_score','ppe_compliance','emo_valid','events_notified_on_time','frequency_index','severity_index','accident_rate',
                 'substandard_reports','credentials_enabled'], k.code), k.name"
@@ -105,7 +112,7 @@ final class KpiService
         // También se piden sin haber calculado antes los indicadores (inicio de la consultora).
         $this->today ??= DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         $enabled = array_column(DB::select("select module_code from feature_flags where mode in ('enabled', 'read_only') and deleted_at is null"), 'module_code');
-        $soon = DB::selectOne("select (?::date + 30) as d", [$this->today])->d;
+        $soon = DB::selectOne('select (?::date + 30) as d', [$this->today])->d;
         $site = fn (string $col, ?string $area = null) => $this->siteSql($col).($area ? $this->areaSql($area) : '');
         $f = fn (array $x) => $this->site ? $x + ['site_id' => $this->site] : $x;
         $checks = [
@@ -139,6 +146,11 @@ final class KpiService
             if ($n > 0) {
                 $out[] = ['module' => $module, 'tone' => $tone, 'count' => $n, 'text' => $text, 'link' => ['module' => $module, 'table' => $table, 'filters' => $filters]];
             }
+        }
+        // ESC-NOT-03: el último día hábil cerró sin revisar las casillas y hoy tampoco se revisaron.
+        $company = DB::selectOne("select nullif(current_setting('app.company_id', true), '') as c")->c;
+        if ($company && in_array('NOT', $enabled, true) && Mailboxes::missed($company, $this->today) && ! Mailboxes::reviewOf($company, $this->today)) {
+            $out[] = ['module' => 'NOT', 'tone' => 'bad', 'count' => 1, 'text' => 'día hábil sin revisar las casillas electrónicas', 'link' => ['module' => 'NOT', 'table' => null, 'filters' => []]];
         }
 
         return $out;
@@ -243,8 +255,8 @@ final class KpiService
                    .$this->pop('a.contractor_id').$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
                 'ATS firmados por todos antes de iniciar el trabajo'),
             'ats_late_signatures_count' => $this->count(
-                "select count(*) filter (where p.late_signature) as num, count(*) as den from ats_participants p join ats_forms a on a.id = p.ats_form_id
-                  where p.deleted_at is null and a.deleted_at is null and p.signed_at is not null and a.performed_on between ? and ?"
+                'select count(*) filter (where p.late_signature) as num, count(*) as den from ats_participants p join ats_forms a on a.id = p.ats_form_id
+                  where p.deleted_at is null and a.deleted_at is null and p.signed_at is not null and a.performed_on between ? and ?'
                   .$this->pop('a.contractor_id').$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
                 'firmas de ATS registradas tarde'),
             'ppe_compliance_pct' => $this->ratio(
@@ -267,7 +279,7 @@ final class KpiService
                 'notificaciones obligatorias hechas dentro del plazo'),
             'frequency_index', 'severity_index', 'accident_rate' => $this->index($key),
             'substandard_reports_count' => $this->count(
-                "select count(*) as num, null as den from substandard_reports where deleted_at is null and reported_at::date between ? and ?".$this->pop('contractor_id').$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
+                'select count(*) as num, null as den from substandard_reports where deleted_at is null and reported_at::date between ? and ?'.$this->pop('contractor_id').$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
                 'reportes de actos y condiciones subestándar en el año'),
             // M-RIS §12: entregas firmadas de la versión vigente del RISST / trabajadores activos (la ficha no da meta).
             // M-OBS RN-OBS-02: % seguro = comportamientos seguros / comportamientos observados (seguros + en riesgo) del año.
@@ -479,8 +491,8 @@ final class KpiService
     /** RN-PAS-01: actividades-mes ejecutadas (validadas, «parcial» con su peso) de las programadas hasta el mes de corte. */
     private function programProgress(int $year): array
     {
-        $p = \App\Modules\PAS\ProgramProgress::programFor($year);
-        $t = $p ? \App\Modules\PAS\ProgramProgress::total($p->id, $year) : ['planned' => 0, 'executed' => 0.0, 'pct' => null];
+        $p = ProgramProgress::programFor($year);
+        $t = $p ? ProgramProgress::total($p->id, $year) : ['planned' => 0, 'executed' => 0.0, 'pct' => null];
         if (! $t['planned']) {
             return ['value' => null, 'numerator' => 0, 'denominator' => 0, 'label' => 'No aplica', 'basis' => 'Aún no hay registros para medir: actividades-mes del programa anual programadas a la fecha.'];
         }
@@ -528,7 +540,7 @@ final class KpiService
         try {
             $levels = [];
             if ($areas) {
-                $sites = array_column(DB::select("select distinct site_id from areas where id = any(?::uuid[]) and site_id is not null", ['{'.implode(',', $areas).'}']), 'site_id');
+                $sites = array_column(DB::select('select distinct site_id from areas where id = any(?::uuid[]) and site_id is not null', ['{'.implode(',', $areas).'}']), 'site_id');
                 if (count($sites) === 1 || $site) {
                     $levels[] = [$site ?? $sites[0], 'de la sede '.(DB::selectOne('select name from sites where id = ?', [$site ?? $sites[0]])?->name ?? '')];
                 }
@@ -588,7 +600,7 @@ final class KpiService
     /** @param list<string> $areas */
     public function forAreas(array $areas): self
     {
-        $this->areas = array_values(array_filter($areas, fn ($a) => \Illuminate\Support\Str::isUuid($a)));
+        $this->areas = array_values(array_filter($areas, fn ($a) => Str::isUuid($a)));
 
         return $this;
     }
@@ -608,7 +620,7 @@ final class KpiService
     /** @param list<string> $sites  sedes del alcance (vacío = toda la empresa) */
     public function forSites(array $sites): self
     {
-        $this->scopeSites = array_values(array_filter($sites, fn ($a) => \Illuminate\Support\Str::isUuid($a)));
+        $this->scopeSites = array_values(array_filter($sites, fn ($a) => Str::isUuid($a)));
 
         return $this;
     }

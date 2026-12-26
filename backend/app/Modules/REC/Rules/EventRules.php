@@ -2,6 +2,7 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\BusinessDays;
 use App\Core\Support\LegalParams;
 use App\Modules\IAA\Sensitive;
 use App\Modules\NOT\Notify;
@@ -657,10 +658,6 @@ class EventRules extends RecordRules
 
     private function isBusiness(\DateTimeImmutable $d): bool
     {
-        if ((int) $d->format('N') >= 6) {
-            return false;
-        }
-
-        return ! DB::selectOne("select 1 as ok from holidays where holiday_on = ? and is_non_working and scope = 'national' and deleted_at is null", [$d->format('Y-m-d')]);
+        return BusinessDays::is($d);
     }
 }

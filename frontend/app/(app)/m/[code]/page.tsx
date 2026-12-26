@@ -41,6 +41,7 @@ import { ModuleActions } from "@/components/modules/ModuleActions";
 import { SctReconcile } from "@/components/modules/SctReconcile";
 import { SctCoverage } from "@/components/modules/SctCoverage";
 import { Ch5Talks } from "@/components/modules/Ch5Talks";
+import { MailboxPanel } from "@/components/modules/MailboxPanel";
 import { EmoImportButton } from "@/components/modules/EmoImport";
 import { EmoProtocols } from "@/components/modules/EmoProtocols";
 import { SimRun } from "@/components/modules/SimRun";
@@ -328,6 +329,7 @@ export default function ModulePage() {
         </div>
       ) : m.code === "NOT" ? (
         <div className="space-y-5">
+          <MailboxPanel readOnly={m.mode === "read_only"} />
           <NotRules readOnly={m.mode === "read_only"} />
           <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
         </div>

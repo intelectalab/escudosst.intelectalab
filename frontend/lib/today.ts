@@ -15,6 +15,10 @@ const PHRASES: Record<string, Phrase> = {
     rank: 2, action: "Ver las pólizas",
     one: "Venció un seguro de trabajo de riesgo (SCTR)", many: (n) => `Vencieron ${n} seguros de trabajo de riesgo (SCTR)`, text: "Sin seguro vigente, esas personas no deberían hacer trabajos de alto riesgo.",
   },
+  electronic_mailboxes: {
+    rank: 2, action: "Registrar la revisión",
+    one: "Nadie revisó las casillas electrónicas el último día hábil", many: () => "Hay días hábiles sin revisar las casillas electrónicas", text: "Lo que llega ahí cuenta como notificado ese mismo día: puede haber plazos corriendo.",
+  },
   corrective_actions: {
     rank: 3, action: "Ponerla al día", actionMany: "Ver cuáles",
     one: "Una corrección prometida está atrasada", many: (n) => `${n} correcciones prometidas están atrasadas`, text: "Pasó la fecha acordada y el problema sigue abierto.",
@@ -52,7 +56,7 @@ const PHRASES: Record<string, Phrase> = {
 export type AlertLike = { module: string; tone: "bad" | "amber"; count: number; text: string; link: { table: string | null } };
 
 export function phraseOf(a: AlertLike): Phrase {
-  const t = a.link.table ?? "";
+  const t = a.link.table ?? (a.module === "NOT" ? "electronic_mailboxes" : "");
   const found = t === "iperc_matrices" ? PHRASES[a.text.includes("vencida") ? "iperc_matrices:overdue" : "iperc_matrices:draft"] : PHRASES[t];
   // Una alerta nueva del servidor que aún no tiene frase se muestra con su propio texto: nunca se pierde.
   return found ?? { rank: 50, one: `1 · ${a.text}`, many: (n) => `${n} · ${a.text}`, text: "", action: "Ver" };

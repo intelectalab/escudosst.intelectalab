@@ -8,10 +8,11 @@ use App\Core\Support\CompanySettings;
 use App\Core\Support\LegalParams;
 use App\Modules\Consultora\MailBrand;
 use App\Modules\DSH\Services\KpiService;
+use App\Modules\MRL\ParameterChanges;
 use App\Modules\PAS\OverdueActions;
 use App\Modules\PSI\PsychosocialMonitoring;
-use App\Modules\PSI\StandingRest;
 use App\Modules\PSI\PsychosocialSurvey;
+use App\Modules\PSI\StandingRest;
 use App\Modules\REC\AnnualPlanDocs;
 use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
@@ -1051,6 +1052,12 @@ final class SstAlerts
 
         if (in_array('PSI', $enabled, true)) {
             $created += self::surveyReminders($db, $company);
+        }
+        if (in_array('NOT', $enabled, true)) {
+            $created += Mailboxes::daily($company, $rules);
+        }
+        if (in_array('MRL', $enabled, true)) {
+            $created += ParameterChanges::daily($company);
         }
         $created += AckCampaigns::daily($db, $company, $enabled);
         $created += $this->extras($db, $company, $enabled);

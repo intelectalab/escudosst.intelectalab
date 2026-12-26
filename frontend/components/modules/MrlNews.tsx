@@ -14,7 +14,8 @@ type Flagged = {
   norm_type: string; number: string; norm_title: string; norm_status: string; responsible_name: string | null;
 };
 type Recent = { id: string; norm_type: string; number: string; title: string; status: string; updated_at: string; is_new: boolean; linked_count: number; review_count: number };
-type News = { needs_review: Flagged[]; recent_norms: Recent[]; can_review: boolean };
+type Param = { id: string; key: string; description: string | null; unit: string | null; value: string; before: string; valid_from: string; reference: string | null; to_confirm: boolean; has_own: boolean; reviewed_at: string | null; reviewed_by: string | null };
+type News = { parameters: Param[]; needs_review: Flagged[]; recent_norms: Recent[]; can_review: boolean };
 
 const TYPES: Record<string, string> = { law: "Ley", supreme_decree: "D.S.", ministerial_resolution: "R.M.", technical_standard: "Norma técnica", ordinance: "Ordenanza", directive: "Directiva", other: "" };
 const name = (n: { norm_type: string; number: string }) => `${TYPES[n.norm_type] ?? ""} ${n.number}`.trim();
@@ -32,11 +33,11 @@ export function MrlNews({ readOnly, version = 0, onChanged }: { readOnly: boolea
   }, []);
   useEffect(() => { load(); }, [load, version]);
 
-  const reviewed = async (id: string) => {
+  const reviewed = async (id: string, kind: "requirements" | "parameters" = "requirements") => {
     setBusy(id);
     setError(null);
     try {
-      await api(`/mrl/requirements/${id}/reviewed`, { method: "POST", withCompany: true, body: {} });
+      await api(`/mrl/${kind}/${id}/reviewed`, { method: "POST", withCompany: true, body: {} });
       load();
       onChanged?.();
     } catch (e) {
@@ -48,10 +49,11 @@ export function MrlNews({ readOnly, version = 0, onChanged }: { readOnly: boolea
   };
 
   if (!data) return error ? <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">{error}</p> : null;
-  if (data.needs_review.length === 0 && data.recent_norms.length === 0) return null;
+  if (data.needs_review.length === 0 && data.recent_norms.length === 0 && data.parameters.length === 0) return null;
+  const pending = data.needs_review.length + data.parameters.filter((p) => !p.reviewed_at).length;
 
   return (
-    <Card title="Novedades normativas" action={data.needs_review.length > 0 ? <Chip tone="warn">{data.needs_review.length} por revisar</Chip> : undefined}>
+    <Card title="Novedades normativas" action={pending > 0 ? <Chip tone="warn">{pending} por revisar</Chip> : undefined}>
       <div className="space-y-3">
         {data.needs_review.length > 0 ? (
           <>
@@ -78,6 +80,26 @@ export function MrlNews({ readOnly, version = 0, onChanged }: { readOnly: boolea
           </>
         ) : (
           <p className="text-sm text-muted">Ningún requisito de tu matriz requiere revisión por cambios normativos.</p>
+        )}
+        {data.parameters.length > 0 && (
+          <div>
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Valores legales que cambiaron (últimos 90 días)</p>
+            <ul className="divide-y divide-line rounded-xl border border-line">
+              {data.parameters.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <b>{p.description ?? p.key}</b> {p.to_confirm && <Chip tone="warn">Valor a confirmar</Chip>}
+                    <span className="block">Antes {p.before} {p.unit}. Desde el {p.valid_from.split("-").reverse().join("/")}: {p.value} {p.unit}</span>
+                    <span className="block text-xs text-muted">
+                      {[p.reference, p.has_own ? "tu empresa usa su propio valor" : null, p.reviewed_at ? `revisado el ${date(p.reviewed_at)}${p.reviewed_by ? ` por ${p.reviewed_by}` : ""}` : null].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  {!p.reviewed_at && !readOnly && data.can_review && <Button size="sm" icon="check" loading={busy === p.id} onClick={() => reviewed(p.id, "parameters")}>Revisado</Button>}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-muted">Los registros anteriores a la fecha del cambio siguen calculándose con el valor de su día.</p>
+          </div>
         )}
         {data.recent_norms.length > 0 && (
           <div>
