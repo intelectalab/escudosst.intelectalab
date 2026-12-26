@@ -80,8 +80,8 @@ SET LOCAL ROLE escudo_app;
 SELECT set_config('app.company_id', '00000000-0000-7000-8000-0000000000a1', true);
 SELECT set_config('app.user_id', '00000000-0000-7000-8000-0000000000f1', true);
 SELECT pg_temp.expect((SELECT count(*) FROM sites) = 1, 'ALFA: seed creó exactamente una sede principal');
-SELECT pg_temp.expect((SELECT count(*) FROM feature_flags WHERE mode IN ('enabled', 'disabled_by_company')) = 39, 'ALFA (Profesional): 39 módulos incluidos en el plan');
-SELECT pg_temp.expect((SELECT count(*) FROM feature_flags WHERE mode = 'enabled') = 38, 'ALFA: 38 módulos efectivos (VTA desactivado por defecto)');
+SELECT pg_temp.expect((SELECT count(*) FROM feature_flags WHERE mode IN ('enabled', 'disabled_by_company')) = 40, 'ALFA (Profesional): 40 módulos incluidos en el plan');
+SELECT pg_temp.expect((SELECT count(*) FROM feature_flags WHERE mode = 'enabled') = 39, 'ALFA: 39 módulos efectivos (VTA desactivado por defecto)');
 SELECT pg_temp.expect((SELECT company_enabled FROM feature_flags WHERE module_code = 'AUL') AND app_module_enabled('AUL'), 'ALFA: AUL activo por defecto');
 SELECT pg_temp.expect((SELECT mode = 'disabled_by_company' AND source = 'company_setting' AND NOT company_enabled FROM feature_flags WHERE module_code = 'VTA')
                       AND NOT app_module_enabled('VTA'), 'ALFA: VTA disabled_by_company por defecto (company_setting)');
