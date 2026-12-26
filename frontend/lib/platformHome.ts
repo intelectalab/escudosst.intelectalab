@@ -4,7 +4,7 @@ import { formatPrice } from "@/lib/plans";
 import { inWords } from "@/lib/today";
 
 type List<T> = { total: number; items: T[] };
-export type SetupItem = { key: "phone" | "email" | "price" | "testimonials" | "antivirus"; done: boolean; value: string | null };
+export type SetupItem = { key: "legal_address" | "complaints" | "privacy" | "sales" | "payment" | "email" | "phone" | "whatsapp" | "support" | "price" | "testimonials" | "antivirus" | "captcha"; done: boolean; value: string | null };
 export type PlatformHome = {
   setup: SetupItem[];
   requests: List<{ id: string; type: "demo" | "contact" | "quote"; name: string; plan: string | null; headcount: number | null; at: string }> | null;
@@ -29,9 +29,16 @@ export function waiting(at: string, now: number): string {
   return `Hace ${d === 1 ? "un día" : `${d} días`}`;
 }
 
-const SETUP: Record<SetupItem["key"], { icon: string; title: string; href: string; text: (x: SetupItem) => string }> = {
-  phone: { icon: "phone", title: "Teléfono", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
-  email: { icon: "mail", title: "Correo de contacto", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
+const SETUP: Record<SetupItem["key"], { icon: string; title: string; href: string; urgent?: true; text: (x: SetupItem) => string }> = {
+  legal_address: { urgent: true, icon: "building", title: "Domicilio legal", href: "/plataforma/sitio#legal", text: (x) => x.value ?? "Falta: va en el pie y en el Libro de Reclamaciones" },
+  complaints: { urgent: true, icon: "book", title: "Libro de Reclamaciones", href: "/plataforma/sitio#legal", text: (x) => x.value ?? "Falta el responsable y su correo" },
+  privacy: { urgent: true, icon: "lock", title: "Correo de privacidad", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: ahí piden ver o borrar sus datos" },
+  sales: { urgent: true, icon: "inbox", title: "Correo de ventas", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: ahí te avisamos cada solicitud" },
+  payment: { urgent: true, icon: "wallet", title: "Datos para pagar", href: "/plataforma/sitio/cotizaciones#datos-pago", text: (x) => x.value ?? "Faltan: sin ellos no se envían cotizaciones" },
+  phone: { urgent: true, icon: "phone", title: "Teléfono", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
+  email: { urgent: true, icon: "mail", title: "Correo de contacto", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie del sitio" },
+  whatsapp: { icon: "chat", title: "WhatsApp de ventas", href: "/plataforma/sitio#whatsapp", text: (x) => x.value ?? "Falta: activa el botón del sitio" },
+  support: { icon: "help", title: "Correo de soporte", href: "/plataforma/sitio#contacto", text: (x) => x.value ?? "Falta: va al pie, para clientes" },
   price: {
     icon: "receipt", title: "Precio de Consultora", href: "/plataforma/planes#plan-consultora",
     text: (x) => (x.value === null ? "Falta ponerlo" : `${formatPrice(x.value)}${x.done ? "" : ": revísalo y guarda el plan"}`),
@@ -41,11 +48,12 @@ const SETUP: Record<SetupItem["key"], { icon: string; title: string; href: strin
     text: (x) => (!x.done ? "Falta publicar uno real" : x.value === "1" ? "Uno publicado" : `${x.value} publicados`),
   },
   antivirus: { icon: "shield", title: "Antivirus", href: "/plataforma/proveedores#proveedor-antivirus", text: (x) => (x.done ? "Encendido" : "Apagado") },
+  captcha: { icon: "bot", title: "Captcha", href: "/plataforma/proveedores#proveedor-captcha", text: (x) => (x.done ? "Encendido" : "Apagado: frena robots en los formularios") },
 };
 
 /** Tarjetas de lo que falta para salir en vivo: primero lo pendiente. */
 export const setupCards = (items: SetupItem[]) =>
-  items.map((x) => ({ key: x.key, done: x.done, icon: SETUP[x.key].icon, title: SETUP[x.key].title, href: SETUP[x.key].href, text: SETUP[x.key].text(x) })).sort((a, b) => Number(a.done) - Number(b.done));
+  items.map((x) => ({ key: x.key, done: x.done, icon: SETUP[x.key].icon, title: SETUP[x.key].title, href: SETUP[x.key].href, urgent: !!SETUP[x.key].urgent, text: SETUP[x.key].text(x) })).sort((a, b) => Number(a.done) - Number(b.done));
 
 /** Primero quien quiere pagar o contratar, luego quien se atrasó o podría irse. */
 export function platformTasks(d: PlatformHome, support: boolean, now: number): PlatformTask[] {

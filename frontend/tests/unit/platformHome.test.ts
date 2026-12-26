@@ -29,5 +29,6 @@ describe("inicio del panel", () => {
     expect(c.map((x) => x.key)).toEqual(["price", "testimonials", "phone"]);
     expect(c[0]).toMatchObject({ href: "/plataforma/planes#plan-consultora", text: "S/ 5,054.00: revísalo y guarda el plan" });
     expect(c[1].text).toBe("Falta publicar uno real");
+    expect(c.map((x) => x.urgent)).toEqual([false, false, true]);
   });
 });

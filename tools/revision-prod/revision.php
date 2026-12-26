@@ -681,7 +681,7 @@ try {
     $rq = Illuminate\Http\Request::create('/api/v1/internal/home');
     $rq->setUserResolver(fn () => $owner);
     $setup = array_column(app()->call(App\Modules\SUS\Http\Controllers\PlatformHomeController::class, ['request' => $rq])->getData(true)['data']['setup'], 'key');
-    check('P64 El inicio del panel dice qué falta completar', $setup === ['phone', 'email', 'price', 'testimonials', 'antivirus'], implode(',', $setup));
+    check('P64 El inicio del panel dice qué falta completar', ! array_diff(['phone', 'email', 'price', 'testimonials', 'antivirus'], $setup), implode(',', $setup));
     $q = App\Core\Support\RichText::forCard('<p>Muy <strong>práctico</strong><script>x</script><img src="https://x.test/a.png"></p>', 5, 600, fn () => null);
     check('P64 El testimonio guarda el formato sin código ni imágenes', $q === '<p>Muy <strong>práctico</strong></p>', $q);
 

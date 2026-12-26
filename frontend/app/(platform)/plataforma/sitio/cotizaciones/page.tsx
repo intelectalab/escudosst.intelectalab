@@ -4,6 +4,7 @@
 // la constancia de pago del cliente y la confirmación que crea la cuenta. Aquí también van los datos para el pago.
 
 import Link from "next/link";
+import { useHashScroll } from "@/lib/useHashScroll";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Chip, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
@@ -55,6 +56,7 @@ export default function CotizacionesPage() {
       .catch(() => undefined);
   }, []);
   useEffect(load, [load]);
+  useHashScroll(settings !== null && rows !== null);
 
   const count = useMemo(() => {
     const c = (f: Filter) => (rows ?? []).filter((r) => FILTERS[f].includes(r.status)).length;
@@ -98,7 +100,7 @@ export default function CotizacionesPage() {
       </ol>
 
       {settings && (
-        <section className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${settings.payment_instructions ? "border-line bg-surface" : "border-amber/40 bg-amber-soft"}`}>
+        <section id="datos-pago" className={`flex scroll-mt-20 flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${settings.payment_instructions ? "border-line bg-surface" : "border-amber/40 bg-amber-soft"}`}>
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-strong">
             <Icon name="lock" size={18} />
           </span>

@@ -52,9 +52,17 @@ class PlatformHomeController extends Controller
         $item = fn (string $key, bool $done, mixed $value = null) => ['key' => $key, 'done' => $done, 'value' => $value === null ? null : (string) $value];
         $out = [];
         if ($can('site')) {
-            $s = $this->db()->selectOne("select nullif(trim(contact_phone), '') as phone, nullif(trim(contact_email), '') as email from site_settings where singleton and deleted_at is null");
+            $s = (array) $this->db()->selectOne("select nullif(trim(legal_address), '') as legal_address,
+                    case when nullif(trim(complaints_officer_email), '') is not null then nullif(trim(complaints_officer_name), '') end as complaints,
+                    nullif(trim(privacy_email), '') as privacy, nullif(trim(sales_email), '') as sales,
+                    case when nullif(trim(payment_instructions), '') is not null then 'Escritos' end as payment,
+                    nullif(trim(contact_email), '') as email, nullif(trim(contact_phone), '') as phone,
+                    nullif(trim(whatsapp_number), '') as whatsapp, nullif(trim(support_email), '') as support
+                    from site_settings where singleton and deleted_at is null");
             $n = (int) $this->db()->selectOne("select count(*) as n from site_testimonials where status = 'published' and publication_consent and not is_example and deleted_at is null")->n;
-            $out = [$item('phone', isset($s->phone), $s->phone ?? null), $item('email', isset($s->email), $s->email ?? null)];
+            foreach (['legal_address', 'complaints', 'privacy', 'sales', 'payment', 'email', 'phone', 'whatsapp', 'support'] as $key) {
+                $out[] = $item($key, isset($s[$key]), $s[$key] ?? null);
+            }
         }
         if ($can('plans')) {
             $p = $this->db()->selectOne("select price_reference, price_confirmed_at from plans where code = 'K' and deleted_at is null");
@@ -65,6 +73,7 @@ class PlatformHomeController extends Controller
         }
         if ($can('providers')) {
             $out[] = $item('antivirus', trim((string) config('escudo.antivirus.host')) !== '' || Providers::live('antivirus'));
+            $out[] = $item('captcha', Providers::live('captcha'));
         }
 
         return $out;

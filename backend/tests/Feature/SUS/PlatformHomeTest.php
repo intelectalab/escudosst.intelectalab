@@ -61,6 +61,11 @@ it('dice qué falta completar antes de salir en vivo y lo marca al llenarlo', fu
     $setup = fn () => collect($this->getJson('/api/v1/internal/home', $h)->assertOk()->json('data.setup'))->keyBy('key');
     expect($setup()->map(fn ($x) => $x['done'])->all())->toMatchArray(['phone' => false, 'email' => false, 'price' => false, 'testimonials' => false]);
 
+    $db->update("update site_settings set legal_address = null, complaints_officer_name = 'Ana Ríos', complaints_officer_email = null, payment_instructions = 'Cuenta 1' where singleton");
+    // Un responsable sin correo todavía no sirve: el reclamo no llegaría a nadie. Los datos de pago no viajan al inicio.
+    expect($setup()['complaints'])->toMatchArray(['done' => false, 'value' => null])->and($setup()['legal_address']['done'])->toBeFalse()
+        ->and($setup()['payment'])->toMatchArray(['done' => true, 'value' => 'Escritos'])->and($setup()->keys()->all())->toContain('captcha', 'whatsapp', 'privacy', 'sales', 'support');
+
     $db->update("update site_settings set contact_phone = '01 555 0100', contact_email = 'hola@example.com' where singleton");
     // Un testimonio de ejemplo no cuenta como real.
     $db->insert("insert into site_testimonials (author_name, quote, status, is_example, publication_consent, approved_at) values ('Muestra', 'Texto de ejemplo', 'published', true, false, now())");
