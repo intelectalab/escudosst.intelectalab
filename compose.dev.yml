@@ -107,7 +107,7 @@ services:
   #   docker compose -f compose.dev.yml --profile pdf up -d pdf
   # y la API lo usa con PDF_DRIVER=gotenberg y PDF_URL=http://pdf:3000 en backend/.env (sin eso, usa el motor interno).
   pdf:
-    image: gotenberg/gotenberg:8@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    image: gotenberg/gotenberg:9@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d
     container_name: escudo_pdf
     profiles: ["pdf"]
     command: ["gotenberg", "--api-timeout=90s", "--chromium-start-timeout=60s", "--chromium-disable-javascript", "--chromium-allow-list=^file:///tmp/.*",
