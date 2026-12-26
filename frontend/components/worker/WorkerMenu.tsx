@@ -18,6 +18,7 @@ export function WorkerMenu({ home, companyId, onClose, onLogout }: { home: Worke
     ["/mi/reportar", "Avisar de un peligro", !!(m.ACT || m.ACC)],
     ["/mi/fotocheck", "Mi fotocheck", !!m.FOT],
     ["/mi/capacitaciones", "Mis cursos", !!(m.CAP || m.AUL)],
+    ["/mi/foros", "Mis foros", !!m.AUL],
     ["/mi/epp", "Mis equipos de protección", !!m.EPP],
     ["/mi/salud", "Mi salud", !!m.EMO],
     ["/mi/avisos", "Mis avisos", true, s.notices],

@@ -17,6 +17,7 @@ import { FormField } from "@/components/ui/Form";
 import { Bar } from "./Summary";
 import { RefSelect } from "./RefSelect";
 import { errorText } from "./Wizard";
+import { Unanswered } from "./AulForums";
 import { AulCrumbs, MODALITY, WEEKDAYS } from "./AulAdmin";
 
 type Slot = { id: string; weekday: number; start_time: string; end_time: string; modality: string | null; site_id: string | null; site: string | null; date_from: string | null; date_to: string | null };
@@ -152,6 +153,7 @@ export function AulMyCourses({ readOnly }: { readOnly: boolean }) {
         <p className="text-sm text-muted">Tus cursos publicados con lo pendiente del día: evaluaciones por calificar, participantes rezagados y mensajes.</p>
       </div>
       {error && <p className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
+      <Unanswered compact />
       {!data ? <div className="h-48 animate-pulse rounded-xl bg-surface" /> : data.courses.length === 0 ? (
         <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">No tienes cursos publicados asignados.</div>
       ) : (

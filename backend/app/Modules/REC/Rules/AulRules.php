@@ -37,6 +37,11 @@ class AulRules extends RecordRules
         if ($res['table'] === 'course_enrollments' && ! $current && ! empty($values['course_id'])) {
             \App\Modules\AUL\TrainerAccess::require((string) $values['course_id'], 'can_enroll', 'No tienes permiso para matricular en este curso.');
         }
+        // El foro y el paquete SCORM se eligen al agregar la lección en el contenido del curso (necesitan su foro o su paquete).
+        if ($res['table'] === 'course_lessons' && isset($values['lesson_type']) && $values['lesson_type'] !== ($current->lesson_type ?? null)
+            && (in_array($values['lesson_type'], ['forum', 'scorm'], true) || in_array($current->lesson_type ?? null, ['forum', 'scorm'], true))) {
+            $this->fail('lesson_type', 'Una lección de foro o de paquete SCORM se agrega en el contenido del curso y no cambia de tipo.');
+        }
         if (! $current) {
             return;
         }

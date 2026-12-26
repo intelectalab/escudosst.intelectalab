@@ -5,6 +5,8 @@ namespace App\Modules\AUL;
 use App\Core\Contracts\MailChannel;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\AUL\Forum\ForumAlerts;
+use App\Modules\AUL\Scorm\PackageLibrary;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
@@ -27,6 +29,7 @@ use Throwable;
  *                        termina, course_due_notice_days antes de la fecha a la que se comprometió (target_date) → participante
  *  aul.inactive_learner  participante sin actividad (aul_inactive_learner_days) → capacitadores del curso y Jefe SST
  *  aul.recommendations_pending resumen diario (desde digest_hour) de recomendaciones por aprobar → Jefe SST
+ *  aul.forum_*           avisos de los foros del curso (Forum\ForumAlerts)
  *  vta.order_expiring    pedido por vencer sin pago (order_expiry_notice_minutes) → comprador (correo)
  *  vta.paid_without_enrollment pedido pagado con una línea sin matrícula ni cupos → Jefe SST (administra la venta)
  *  además archiva las versiones cerradas de cursos sin matrículas en curso (M-AUL §9),
@@ -72,6 +75,8 @@ final class AulAlerts
             $n += $this->inactive($db, $company);
             $n += $this->commitmentPending($db, $company);
             $n += $this->commitmentReminder($db, $company);
+            $n += ForumAlerts::forCompany($db, $company, $digest);
+            PackageLibrary::archiveReplaced($db);   // RN-AUL-45: la versión reemplazada se archiva cuando ningún curso la usa
             if ($digest ?? ((int) now('America/Lima')->format('G') >= self::days('digest_hour', 7))) {
                 $n += $this->pendingRecommendations($db, $company);
             }
@@ -422,7 +427,7 @@ final class AulAlerts
     }
 
     /** Capacitadores asignados al curso (permiso vigente del curso y membresía activa). @return list<string> */
-    private static function trainers(ConnectionInterface $db, string $course): array
+    public static function trainers(ConnectionInterface $db, string $course): array
     {
         return array_column($db->select(
             "select distinct tp.trainer_user_id as user_id from trainer_permissions tp
@@ -433,7 +438,7 @@ final class AulAlerts
     }
 
     /** @return list<string> */
-    private static function roleUsers(ConnectionInterface $db, array $roles): array
+    public static function roleUsers(ConnectionInterface $db, array $roles): array
     {
         return array_column($db->select(
             "select distinct m.user_id from memberships m join roles r on r.id = m.role_id
@@ -442,7 +447,7 @@ final class AulAlerts
     }
 
     /** Aviso en la campana (sin repetir: la clave lleva al destinatario). */
-    private static function note(ConnectionInterface $db, string $company, string $event, string $subjectId, ?string $user, ?string $worker, string $title, string $body,
+    public static function note(ConnectionInterface $db, string $company, string $event, string $subjectId, ?string $user, ?string $worker, string $title, string $body,
         string $link, string $priority, string $dedupe): int
     {
         if (! $user && ! $worker) {

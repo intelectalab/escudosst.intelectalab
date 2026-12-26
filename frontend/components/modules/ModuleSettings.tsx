@@ -8,8 +8,8 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 
-type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target"; label: string; help: string; unit: string | null;
-  general?: number | null; min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
+type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target" | "choice"; label: string; help: string; unit: string | null;
+  general?: number | boolean | string | null; min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
 const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA", "AUL", "CAP"];
 
@@ -20,7 +20,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
   const initial = (): string => {
     if (s.value === null || s.value === undefined) return "";
     if (s.type === "list") return (s.value as string[]).join("\n");
-    if (s.type === "integer") return String(s.value);
+    if (s.type === "integer" || s.type === "choice") return String(s.value);
     return "";
   };
   const [text, setText] = useState(initial);
@@ -35,6 +35,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
     let value: unknown = null;
     if (!clear) {
       if (s.type === "boolean") value = bool;
+      else if (s.type === "choice") value = text === "" ? null : text;
       else if (s.type === "integer") value = text.trim() === "" ? null : Number(text);
       else if (s.type === "list") value = text.split("\n").map((x) => x.trim()).filter(Boolean);
       else if (s.type === "kpi_list") value = kpis;
@@ -49,6 +50,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
     }
   };
   const ro = !s.can_edit;
+  const general = typeof s.general === "boolean" ? (s.general ? "Sí" : "No") : s.type === "choice" ? s.options?.find((o) => o.code === s.general)?.name ?? "" : `${s.general} ${s.unit ?? ""}`.trim();
 
   return (
     <div className={`space-y-2 rounded-xl border border-line p-4 ${s.type === "kpi_list" ? "md:col-span-2" : ""}`}>
@@ -61,6 +63,12 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
           <option value="0">No</option>
         </select>
       )}
+      {s.type === "choice" && (
+        <select className="input w-full" aria-label={s.label} disabled={ro} value={text} onChange={(e) => setText(e.target.value)}>
+          <option value="">Usar el valor general</option>
+          {(s.options ?? []).map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+        </select>
+      )}
       {s.type === "integer" && (
         <label className="flex items-center gap-2">
           <input className="input w-28" type="number" aria-label={s.label} placeholder={s.general != null ? String(s.general) : undefined} min={s.min ?? undefined} max={s.max ?? undefined} disabled={ro} value={text} onChange={(e) => setText(e.target.value)} />
@@ -69,7 +77,7 @@ function SettingRow({ s, onSaved }: { s: Setting; onSaved: () => void }) {
       )}
       {s.general != null && (
         <p className="text-xs text-muted">
-          {s.value == null ? `Hoy usas el valor general de EscudoSST: ${s.general} ${s.unit ?? ""}.` : `Este valor es de tu empresa. El general de EscudoSST es ${s.general} ${s.unit ?? ""}; con «Quitar valor» vuelves a él.`}
+          {s.value == null ? `Hoy usas el valor general de EscudoSST: ${general}.` : `Este valor es de tu empresa. El general de EscudoSST es: ${general}; con «Quitar valor» vuelves a él.`}
         </p>
       )}
       {s.type === "list" && (

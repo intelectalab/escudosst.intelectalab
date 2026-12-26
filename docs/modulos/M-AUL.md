@@ -97,6 +97,11 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-AUL-21 | Recomendados para ti (app del trabajador y portal del participante externo) | Recomendaciones personales | Tarjetas de curso con el motivo visible, botón «Matricularme» (trabajador, si el curso permite automatrícula) o «Ver curso y comprar» (participante externo), «No me interesa» con motivo opcional |
 | SCR-AUL-22 | Reproductor del curso | Recorrido | Índice de secciones con bloqueo secuencial, contenido a pantalla completa, indicador de permanencia acumulada, botón de evaluación; funciona en celular |
 | SCR-AUL-23 | Rendir evaluación | Intento | Preguntas sorteadas, temporizador si aplica, guardado automático de respuestas, envío y resultado según configuración |
+| SCR-AUL-24 | Paquetes SCORM | Biblioteca de paquetes | Paquetes con estándar y edición, partes, tamaño, resultado de la revisión, versión y cursos donde se usan; subir el .zip, subir una versión nueva, archivar. Todavía no se abren dentro del curso (RN-AUL-46) |
+| SCR-AUL-27 | Foros del curso | Gestión | Foros del curso con tipo, quién puede publicar, moderación, plazo de respuesta, si cuenta para completar y su mínimo de participación; temas, mensajes y último movimiento; abrir, cerrar o archivar |
+| SCR-AUL-28 | Foro | Conversación | Temas con autor, respuestas y última actividad; fijar, cerrar o mover un tema; responder, marcar una respuesta como la respuesta del capacitador; aviso de los temas sin responder dentro del plazo |
+| SCR-AUL-29 | Moderación del foro | Bandeja | Mensajes pendientes de aprobación, mensajes reportados con el motivo y el número de reportes, y mensajes ocultos; aprobar, ocultar con motivo o rechazar; ver el historial de edición de un mensaje |
+| SCR-AUL-30 | Mis foros (participante) | Consultas | Foros de los cursos en que está matriculado, con sus temas, respuestas y suscripción; abrir un tema o responder; reportar un mensaje |
 
 ## 7. Flujos principales
 
@@ -183,6 +188,17 @@ flowchart TD
 - **RN-AUL-35.** El capacitador solo recomienda cursos que tiene asignados; la recomendación manual queda con `recommended_by` en la bitácora.
 - **RN-AUL-36.** A Moodle y a Vimeo solo se envían los datos necesarios (nombre, documento, correo y cargo a Moodle; nada personal a Vimeo); nunca datos médicos.
 - **RN-AUL-43.** La conexión con Moodle (`lms_connections`) solo la configuran el Administrador de cuenta, el Jefe SST y la consultora que actúa por la empresa; el auditor externo solo la lee y nadie más accede.
+- **RN-AUL-45.** Un paquete se acepta solo si el manifiesto declara un estándar soportado (SCORM 1.2, SCORM 2004, AICC, cmi5 o xAPI) y un recurso de lanzamiento, y si no supera `aul.scorm_package_max_mb`; lo que falle queda en el informe de validación y el paquete no pasa a `ready`.
+- **RN-AUL-46.** Subir y validar un paquete no depende del dominio aislado; **ejecutarlo sí**. Sin `aul.scorm_content_domain` configurado, la biblioteca de paquetes funciona y el curso con una lección de paquete no se publica, indicando qué falta.
+- **RN-AUL-54.** Un foro pertenece a un curso y solo participan sus matriculados (y el capacitador asignado y el administrador del aula); un participante externo ve solo los foros de los cursos que compró o le asignaron por cupo.
+- **RN-AUL-55.** El foro es asíncrono. Con moderación previa (`before`) ningún mensaje se publica sin aprobación; con moderación posterior (`after`) se publica y puede ocultarse con motivo; sin moderación (`none`) se publica y solo se oculta por reporte.
+- **RN-AUL-56.** Un mensaje se edita dentro de `aul.forum_edit_window_minutes`; después queda fijo. Toda edición guarda el texto original y aumenta el contador: lo que se dijo en una capacitación no se reescribe sin rastro.
+- **RN-AUL-57.** Un mensaje no se borra: se oculta o se rechaza con motivo, autor y fecha, y el hilo conserva el lugar. Lo que sí se borra, a pedido del titular, es el dato personal de tercero que el mensaje contenga, y queda registrado en la bitácora.
+- **RN-AUL-58.** Al llegar a `aul.forum_reports_to_hide` reportes, el mensaje se oculta automáticamente hasta que un moderador decida; el reporte es inalterable y una misma persona no reporta dos veces el mismo mensaje.
+- **RN-AUL-59.** Cuando la participación en el foro cuenta para completar la lección, solo cuentan los mensajes publicados —no los pendientes, ocultos ni rechazados— y el participante ve cuántos le faltan.
+- **RN-AUL-60.** El foro no reemplaza la evidencia de la capacitación: lo que acredita horas es la permanencia y lo que acredita el tema es el certificado de [CAP](M-CAP.md). El foro aporta el indicador de respuesta y, si el curso lo configura, el requisito de participación.
+- **RN-AUL-61.** El foro no admite datos de salud ni datos personales de terceros; el aviso está en el formulario y el retiro se hace por moderación. El capacitador no pide por el foro información médica de un participante: para eso están [EMO](M-EMO.md) y [VMD](M-VMD.md), con sus propios accesos.
+- **RN-AUL-62.** Los avisos del foro respetan la suscripción y la frecuencia elegida (inmediata, resumen diario a la hora de `aul.forum_daily_digest_hour` o ninguna) y las preferencias de notificación del usuario; un foro con `subscribed_by_default` suscribe al matricularse y el participante puede silenciarlo.
 
 ## 9. Estados y transiciones
 
@@ -264,8 +280,10 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 **Fuera de alcance:**
 
 - Clases en vivo por videoconferencia dentro del aula (las sesiones en vivo se registran en [CAP](M-CAP.md) con su enlace).
-- Paquetes SCORM y xAPI.
-- Foros y chat en tiempo real entre participantes.
+- Abrir los paquetes SCORM dentro del curso y su seguimiento: espera la aprobación del dominio aislado (DA-71). La biblioteca y la revisión del paquete sí están hechas.
+- Declaraciones xAPI y conexión con un LRS.
+- Chat en tiempo real entre participantes (los foros son asíncronos).
+- Plazo de conservación de los foros: falta definirlo.
 - Catálogo de cursos producidos por EscudoSST para todas las empresas (no forma parte de esta decisión).
 
 **Preguntas abiertas:**

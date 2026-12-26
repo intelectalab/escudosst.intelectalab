@@ -16,6 +16,7 @@ import { IpercModule } from "@/components/ipc/IpercModule";
 import { Dashboard } from "@/components/dsh/Dashboard";
 import { VmdModule } from "@/components/vmd/VmdModule";
 import { IaaModule } from "@/components/addons/IaaModule";
+import { MyForums } from "@/components/addons/Forum";
 import { MyCourses } from "@/components/addons/AulLearner";
 import { VtaCampaign, VtaDashboard, VtaPortal } from "@/components/addons/VtaPanels";
 import { VtaBillingReports, VtaGatewayPanel, VtaInvoicesPanel } from "@/components/addons/VtaBillingPanels";
@@ -346,6 +347,7 @@ export default function ModulePage() {
         ["worker", "external_learner"].includes(company.role.code) ? (
           <div className="space-y-5">
             <MyCourses />
+            <MyForums base="/aula/foros" hideEmpty />
             <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
           </div>
         ) : (

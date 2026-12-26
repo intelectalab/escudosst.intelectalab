@@ -12,6 +12,7 @@ use App\Core\Support\UploadGuard;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\Forum\ForumAccess;
 use App\Modules\CTR\ContractorStatus;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
@@ -249,6 +250,9 @@ class FilesController extends Controller
         if ((string) $f->uploaded_by === (string) auth()->id()) {
             return true;
         }
+        if ($f->entity_type === 'forum_posts') {
+            return ForumAccess::mayReadFile((string) $f->id);   // RN-AUL-54: solo quien participa en el foro
+        }
         $outsider = in_array(app(CompanyContext::class)->roleCode, ['contractor_admin', 'external_learner'], true);
         $res = $f->entity_type ? (Registry::data()['resources'][$f->entity_type] ?? null) : null;
         if ($res !== null && $f->entity_id) {
@@ -282,6 +286,9 @@ class FilesController extends Controller
     {
         if ((string) $f->uploaded_by === (string) auth()->id()) {
             return true;
+        }
+        if ($f->entity_type === 'forum_posts') {
+            return ForumAccess::mayReadFile((string) $f->id);   // RN-AUL-54: solo quien participa en el foro
         }
         $workerId = WorkerSelf::id();
         if ($f->entity_type === 'workers' && (string) $f->entity_id === $workerId) {

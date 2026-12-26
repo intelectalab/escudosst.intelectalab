@@ -145,6 +145,12 @@ export function AulLanding({ readOnly }: { readOnly: boolean }) {
         <Link href="/m/aul/banco" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
           <Icon name="file" size={17} /> Banco de preguntas
         </Link>
+        <Link href="/m/aul/foros" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
+          <Icon name="chat" size={17} /> Foros
+        </Link>
+        <Link href="/m/aul/paquetes" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
+          <Icon name="box" size={17} /> Paquetes SCORM
+        </Link>
         <Link href="/m/aul/recomendaciones" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">
           <Icon name="star" size={17} /> Recomendaciones
         </Link>

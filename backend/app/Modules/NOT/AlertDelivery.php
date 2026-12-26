@@ -46,6 +46,8 @@ final class AlertDelivery
         // M-AUL §10 «Compromiso de culminación pendiente» (app y correo) y M-VTA §10 «Cupos sin asignar por vencer» (correo).
         'aul.commitment_pending', 'vta.license_unassigned',
         'vta.document_rejected', 'vta.webhook_invalid_signature',
+        // M-AUL §10, foros: respuesta nueva (inmediata o resumen diario), consulta sin responder y mensaje reportado.
+        'aul.forum_reply', 'aul.forum_digest', 'aul.forum_unanswered', 'aul.forum_reported',
         // Canal «correo» de la tabla §10 de cada ficha (además de la campana).
         'acc.notification_overdue', 'acr.overdue', 'aui.upcoming', 'aui.external_due', 'cap.certificate_valid', 'cap.certificate_voided', 'cap.session_call', 'cap.expired_required',
         'cap.pending_validation', 'com.term_ending', 'com.meeting_upcoming', 'doc.review_pending', 'doc.review_due', 'dsh.kpi_red', 'emo.appointment', 'est.month_missing',

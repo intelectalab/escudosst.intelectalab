@@ -699,7 +699,19 @@ try {
         check("P66 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P67...).
+    // ------------------------------------------------ P67: fase 5 de la entrega v3 (primera parte): foros de los cursos y paquetes SCORM.
+    foreach (['course_forums', 'forum_threads', 'forum_posts', 'forum_subscriptions', 'forum_reports', 'scorm_packages'] as $t) {
+        check("P67 {$t} separa los datos de cada empresa", (bool) DB::selectOne('select 1 as ok from pg_class where relname = ? and relrowsecurity and relforcerowsecurity', [$t]));
+    }
+    check('P67 Los valores de los foros están en Parámetros', (int) DB::connection('platform')->selectOne("select count(*) n from legal_parameters where company_id is null and deleted_at is null and key in ('aul.forum_default_on_new_course', 'aul.forum_moderation_default', 'aul.forum_answer_sla_hours', 'aul.forum_edit_window_minutes', 'aul.forum_reports_to_hide', 'aul.forum_daily_digest_hour', 'aul.scorm_completion_source_default')")->n === 7);
+    foreach (['aul_forum_answer_sla_pct', 'aul_forum_participation_pct', 'aul_forum_moderation_pending_count'] as $k) {
+        check("P67 El indicador {$k} ya se calcula", App\Modules\DSH\Services\KpiCatalog::pending($k) === null);
+    }
+    foreach (['aul/forums/mine', 'aul/admin/forums', 'aul/admin/forums/moderation', 'aul/admin/reports/forums', 'aul/admin/scorm'] as $u) {
+        check("P67 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P68...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

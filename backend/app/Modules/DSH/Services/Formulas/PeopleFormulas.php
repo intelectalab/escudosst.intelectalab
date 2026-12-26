@@ -94,6 +94,22 @@ trait PeopleFormulas
                 "select count(distinct (p.trainer_user_id, p.course_id)) as num, count(distinct p.trainer_user_id) as den from trainer_permissions p join courses c on c.id = p.course_id and c.deleted_at is null and c.status = 'published'
                   where p.deleted_at is null and (p.valid_from is null or p.valid_from <= ?::date) and (p.valid_until is null or p.valid_until >= ?::date)", [$this->today, $this->today],
                 'cursos por capacitador', 'capacitadores con curso asignado'),
+            // Consultas del periodo ya respondidas o con el plazo vencido; las que siguen en plazo aún no se juzgan.
+            'aul_forum_answer_sla_pct' => $this->ratio(
+                "select count(*) filter (where q.first_answer_at <= q.due) as num, count(*) as den from (
+                    select t.first_answer_at, t.created_at + make_interval(hours => coalesce(f.answer_sla_hours, ?::int)) as due from forum_threads t
+                      join course_forums f on f.id = t.forum_id and f.deleted_at is null and f.forum_type = 'questions' join course_enrollments e on e.id = t.author_enrollment_id left join workers w on w.id = e.worker_id
+                     where t.deleted_at is null and t.moderation_status = 'published' and {$this->day('t.created_at')} between ? and ?".$this->workerScope().') q where q.first_answer_at is not null or q.due <= now()',
+                [max(1, (int) LegalParams::number('aul.forum_answer_sla_hours', 48)), ...$period], 'consultas del foro respondidas en plazo'),
+            // Cuenta la lección obligatoria de foro con participación mínima (la da por hecha Forums::syncLesson).
+            'aul_forum_participation_pct' => $this->ratio(
+                "select count(*) filter (where coalesce((e.lesson_progress -> l.id::text ->> 'done')::boolean, false)) as num, count(*) as den from course_enrollments e join workers w on w.id = e.worker_id
+                   join courses c on c.id = e.course_id and c.deleted_at is null and c.status in ('published', 'closed')
+                   join course_forums f on f.course_id = e.course_id and f.deleted_at is null and f.counts_for_completion join course_lessons l on l.id = f.lesson_id and l.deleted_at is null and l.is_required
+                  where e.deleted_at is null and e.status in ('enrolled', 'in_progress', 'completed')".$this->workerScope(), [], 'participantes que cumplieron el foro que exige su curso'),
+            'aul_forum_moderation_pending_count' => $this->count(
+                "select count(*) as num, null as den from forum_posts p join course_forums f on f.id = p.forum_id and f.deleted_at is null where p.deleted_at is null and p.moderation_status = 'pending'", [],
+                'mensajes del foro esperando a un moderador'),
             default => null,
         };
     }

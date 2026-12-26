@@ -99,8 +99,8 @@ final class KpiCatalog
         'aul_quiz_first_attempt_pass_pct' => ['Exámenes aprobados en el primer intento ÷ primeros intentos calificados', false, true, 'AUL', null],
         'aul_recommendation_conversion_pct' => ['Recomendaciones que terminaron en matrícula o compra ÷ recomendaciones enviadas', false, false, 'AUL', null],
         'aul_trainer_active_courses' => ['Cursos publicados asignados ÷ capacitadores con curso asignado', false, false, 'AUL', null],
-        'aul_forum_answer_sla_pct' => ['Consultas respondidas en plazo ÷ consultas del foro', false, false, 'AUL', null],
-        'aul_forum_participation_pct' => ['Participantes que cumplieron el foro ÷ participantes con foro obligatorio', false, false, 'AUL', null],
+        'aul_forum_answer_sla_pct' => ['Consultas respondidas en plazo ÷ consultas del foro', false, true, 'AUL', null],
+        'aul_forum_participation_pct' => ['Participantes que cumplieron el foro ÷ participantes con foro obligatorio', false, true, 'AUL', null],
         'aul_forum_moderation_pending_count' => ['Mensajes del foro por moderar', false, false, 'AUL', null],
         'aul_scorm_rejected_commits_pct' => ['Envíos rechazados ÷ envíos de paquetes SCORM', false, false, 'AUL', null],
         'aul_video_delivered_minutes' => ['Minutos de video entregados por el proveedor', false, false, 'AUL', null],
@@ -117,10 +117,7 @@ final class KpiCatalog
 
     /** RN-DSH-13: fórmulas del catálogo que todavía no se pueden calcular, con el motivo que se muestra. */
     private const PENDING = [
-        'aul_forum_answer_sla_pct' => 'Se calculará cuando el aula tenga foros.',
-        'aul_forum_participation_pct' => 'Se calculará cuando el aula tenga foros.',
-        'aul_forum_moderation_pending_count' => 'Se calculará cuando el aula tenga foros.',
-        'aul_scorm_rejected_commits_pct' => 'Se calculará cuando el aula reciba paquetes SCORM.',
+        'aul_scorm_rejected_commits_pct' => 'Se calculará cuando los paquetes SCORM se puedan abrir dentro del curso.',
         'aul_video_delivered_minutes' => 'Se calculará cuando la empresa conecte su proveedor de video.',
         'aul_video_processing_errors_count' => 'Se calculará cuando la empresa conecte su proveedor de video.',
         'surveillance_coverage_pct' => 'Los casos de vigilancia médica solo se leen con la identificación del médico: falta definir un conteo que no abra esos datos.',

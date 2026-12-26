@@ -22,6 +22,8 @@ import { errorText } from "./Wizard";
 import { AulCrumbs, CATEGORIES, COURSE_STATUS, ENROLL_STATUS, PermEditor, bandOf, hm, type AulCan, type TrainerPerm } from "./AulAdmin";
 import { EnrollmentAction, QuestionStats, useExamStats } from "./AulTools";
 import { AulParticipantImport } from "./AulImport";
+import { CourseForums, type Forum } from "./AulForums";
+import { COMPLETION_SOURCE, type ScormPackage } from "./AulScorm";
 import { ReportButton } from "./CtrExtras";
 
 type Course = {
@@ -34,7 +36,8 @@ type Section = { id: string; section_number: number; title: string; sort_order: 
 type Lesson = {
   id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; external_url: string | null; file_id: string | null;
   duration_minutes: number | null; is_required: boolean; question_bank_id: string | null; bank_name: string | null; bank_questions: number; passing_score: string | number | null;
-  max_attempts: number | null; time_limit_minutes: number | null;
+  max_attempts: number | null; time_limit_minutes: number | null; package_title?: string | null; package_version?: number | null; scorm_completion_source?: string | null;
+  forum_id?: string | null; forum_title?: string | null; forum_status?: string | null; min_posts_for_completion?: number | null;
   exam_config: { num_questions?: number; shuffle_questions?: boolean; shuffle_options?: boolean; show_feedback?: string; weight?: number; bank_ids?: string[];
     difficulty_mix?: { easy?: number; medium?: number; hard?: number }; manual_grading?: boolean } | null;
 };
@@ -50,8 +53,8 @@ type Grades = {
   attempts: { id: string; attempt_number: number; score: string | null; max_score: string | null; passed: boolean | null; submitted_at: string | null; lesson: string | null; name: string; status: string }[];
 };
 
-const TYPE: Record<string, [string, string]> = { text: ["file", "Texto"], video: ["play", "Video"], document: ["file", "Documento"], link: ["link", "Enlace"], exam: ["checklist", "Evaluación"] };
-const TABS = ["Contenido", "Participantes", "Calificaciones", "Evaluaciones", "Configuración"] as const;
+const TYPE: Record<string, [string, string]> = { text: ["file", "Texto"], video: ["play", "Video"], document: ["file", "Documento"], link: ["link", "Enlace"], exam: ["checklist", "Evaluación"], forum: ["chat", "Foro"], scorm: ["box", "Paquete SCORM"] };
+const TABS = ["Contenido", "Participantes", "Calificaciones", "Evaluaciones", "Foros", "Configuración"] as const;
 const n = (v: string | number | null | undefined) => (v == null || v === "" ? null : Number(v));
 const fmtDate = (v: string | null) => (v ? new Date(v.length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
 
@@ -151,6 +154,7 @@ export function AulCourse({ id, readOnly }: { id: string; readOnly: boolean }) {
       {tab === "Participantes" && <ParticipantsTab course={c} can={can} exams={d.lessons.filter((l) => l.lesson_type === "exam")} onChanged={load} />}
       {tab === "Calificaciones" && <GradesTab course={c} />}
       {tab === "Evaluaciones" && <ExamsTab d={d} can={can} onChanged={load} />}
+      {tab === "Foros" && <CourseForums courseId={id} canEdit={can.edit_content} onChanged={load} />}
       {tab === "Configuración" && <ConfigTab d={d} can={can} onChanged={load} />}
     </div>
   );
@@ -278,7 +282,9 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                 step++;
                 const [ic, tl] = TYPE[l.lesson_type] ?? ["file", l.lesson_type];
                 const meta = l.lesson_type === "video" ? `Vimeo ${l.video_external_id ?? ""}` : l.lesson_type === "link" ? (l.external_url ?? "") : l.lesson_type === "exam"
-                  ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "sin límite de"} intentos · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto" : "Lectura";
+                  ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "sin límite de"} intentos · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto"
+                  : l.lesson_type === "forum" ? `${l.forum_title ?? "sin foro"}${l.min_posts_for_completion ? ` · pide ${l.min_posts_for_completion} mensaje(s)` : ""}${l.forum_status && l.forum_status !== "open" ? " · foro sin abrir" : ""}`
+                  : l.lesson_type === "scorm" ? `${l.package_title ?? "sin paquete"} (versión ${l.package_version ?? 1})` : "Lectura";
                 return (
                   <li key={l.id} draggable={edit} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${edit ? "cursor-grab" : ""} ${drag?.id === l.id ? "opacity-50" : ""} ${edit && over === l.id ? "border-t-2 border-brand" : ""}`}
                     onDragStart={(e) => { if (!edit) return; e.dataTransfer.effectAllowed = "move"; setDrag({ kind: "lesson", id: l.id }); }} onDragEnd={endDrag}
@@ -292,6 +298,7 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                     {c.sequential && <span className="text-xs text-muted">Paso {step}</span>}
                     <Chip tone={l.is_required ? "brand" : "na"}>{l.is_required ? "Obligatorio" : "Opcional"}</Chip>
                     {l.lesson_type === "exam" && !edit && <Button size="sm" variant="ghost" onClick={goEval}>Configurar</Button>}
+                    {l.lesson_type === "forum" && l.forum_id && !edit && <Link className="text-sm font-semibold text-brand hover:underline" href={`/m/aul/foros/${l.forum_id}`}>Entrar</Link>}
                     {l.lesson_type === "video" && l.video_external_id && !edit && (
                       <a className="text-sm font-semibold text-brand hover:underline" href={`https://vimeo.com/${l.video_external_id}`} target="_blank" rel="noreferrer">Ver</a>
                     )}
@@ -372,6 +379,13 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const [x, setX] = useState({ forum_id: "", min_posts: "1", min_replies: "", package_id: "", source: "" });
+  const [forums, setForums] = useState<Forum[]>([]);
+  const [packages, setPackages] = useState<{ rows: ScormPackage[]; source: string } | null>(null);
+  useEffect(() => {
+    if (type === "forum") api<{ data: Forum[] }>(`/aul/admin/forums?course_id=${course.course.id}`, { withCompany: true }).then((r) => setForums(r.data.filter((v) => !v.lesson_title && (v.status === "open" || v.status === "draft")))).catch(() => setForums([]));
+    if (type === "scorm") api<{ data: ScormPackage[]; meta: { completion_source_default: string } }>("/aul/admin/scorm", { withCompany: true }).then((r) => setPackages({ rows: r.data.filter((v) => v.status === "ready"), source: r.meta.completion_source_default })).catch(() => setPackages({ rows: [], source: "both" }));
+  }, [type, course.course.id]);
   const sec = course.sections.find((s) => s.id === sectionId);
   const upload = async (file: File | undefined) => {
     if (!file) return;
@@ -398,6 +412,8 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
           video_url: type === "video" ? f.video_url : null, external_url: type === "link" ? f.external_url : null, file_id: type === "document" ? f.file_id || null : null,
           question_bank_id: type === "exam" ? f.question_bank_id || null : null, num_questions: type === "exam" ? nn(f.num_questions) : null,
           passing_score: type === "exam" ? nn(f.passing_score) : null, max_attempts: type === "exam" ? nn(f.max_attempts) : null, time_limit_minutes: type === "exam" ? nn(f.time_limit_minutes) : null,
+          ...(type === "forum" ? { forum_id: x.forum_id || null, min_posts: nn(x.min_posts), min_replies: nn(x.min_replies) } : {}),
+          ...(type === "scorm" ? { scorm_package_id: x.package_id || null, scorm_completion_source: x.source || null } : {}),
         },
       });
       onSaved();
@@ -441,6 +457,25 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
             <FormField label="Nota mínima (%)" hint="Vacío: la del curso."><input className="input" inputMode="decimal" value={f.passing_score} onChange={(e) => set({ passing_score: e.target.value })} /></FormField>
             <FormField label="Intentos" hint="Vacío: los del curso."><input className="input" inputMode="numeric" value={f.max_attempts} onChange={(e) => set({ max_attempts: e.target.value })} /></FormField>
             <FormField label="Tiempo límite (min)" hint="Vacío: sin límite."><input className="input" inputMode="numeric" value={f.time_limit_minutes} onChange={(e) => set({ time_limit_minutes: e.target.value })} /></FormField>
+          </div>
+        )}
+        {type === "forum" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Foro" hint="Sin elegir, se crea uno nuevo con el título de la lección." error={err("forum_id")}>
+              <select className="input" value={x.forum_id} onChange={(e) => setX({ ...x, forum_id: e.target.value })}><option value="">Crear un foro nuevo</option>{forums.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}</select>
+            </FormField>
+            <span />
+            <FormField label="Mensajes que se piden" hint="Vacío: el participante marca la lección como vista." error={err("min_posts")}><input className="input" inputMode="numeric" value={x.min_posts} onChange={(e) => setX({ ...x, min_posts: e.target.value })} /></FormField>
+            <FormField label="De ellos, respuestas en temas de otros" hint="Vacío: no se piden." error={err("min_replies")}><input className="input" inputMode="numeric" value={x.min_replies} onChange={(e) => setX({ ...x, min_replies: e.target.value })} /></FormField>
+          </div>
+        )}
+        {type === "scorm" && (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink">Los paquetes todavía no se abren dentro del curso: con esta lección, el curso se queda en borrador.</p>
+            <FormField label="Paquete *" hint={packages?.rows.length === 0 ? "No hay paquetes listos: súbelos en Aula virtual › Paquetes SCORM." : undefined} error={err("scorm_package_id")}>
+              <select className="input" value={x.package_id} onChange={(e) => setX({ ...x, package_id: e.target.value })}><option value="">Elige un paquete</option>{(packages?.rows ?? []).map((p) => <option key={p.id} value={p.id}>{p.title} (versión {p.package_version})</option>)}</select>
+            </FormField>
+            <FormField label="Qué da por hecha la lección"><select className="input" value={x.source || packages?.source || "both"} onChange={(e) => setX({ ...x, source: e.target.value })}>{Object.entries(COMPLETION_SOURCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></FormField>
           </div>
         )}
         {type !== "exam" && <FormField label="Duración estimada (min)"><input className="input" inputMode="numeric" value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} /></FormField>}

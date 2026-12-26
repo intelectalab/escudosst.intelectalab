@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\Forum\Forums;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -182,6 +183,11 @@ class AulController extends Controller
                 $l->last_result = $last ? ['score_pct' => (float) $last->max_score > 0 ? round((float) $last->score * 100 / (float) $last->max_score, 2) : null, 'label' => $last->grade_label,
                     'passed' => (bool) $last->passed, 'feedback' => $last->feedback] : null;
             }
+            if ($l->lesson_type === 'forum' && ($forum = Forums::ofLesson($l->id))) {
+                $part = $e ? Forums::participation($forum, self::learnerUserOf($e)) : null;
+                $l->forum = ['id' => $forum->id, 'title' => $forum->title, 'description' => $forum->description, 'status' => $forum->status, 'counts' => (bool) $forum->counts_for_completion,
+                    'min_posts' => $forum->min_posts_for_completion, 'min_replies' => $forum->min_replies_for_completion, 'missing' => $part && ! $part['complete'] ? Forums::missingText($part) : null];
+            }
             unset($l->exam_config, $l->question_bank_id, $l->course_id);
         }
         foreach (self::locks($course, $sections, $lessons, $progress) as $lid => $why) {
@@ -243,13 +249,18 @@ class AulController extends Controller
     /** RN-AUL-05/09: el servidor no acepta avance en una lección bloqueada. */
     private function assertOpen(object $e, object $l): void
     {
+        if (($why = self::lockedReason($e, $l->id)) !== null) {
+            throw new ApiProblem(409, 'locked', 'Lección bloqueada', $why);
+        }
+    }
+
+    public static function lockedReason(object $e, string $lessonId): ?string
+    {
         $course = DB::selectOne('select sequential from courses where id = ?', [$e->course_id]);
         $sections = DB::select('select id, unlock_rule, unlock_on from course_sections where course_id = ? and deleted_at is null and is_visible order by sort_order, section_number', [$e->course_id]);
         $lessons = DB::select('select id, section_id, title, is_required from course_lessons where course_id = ? and deleted_at is null order by sort_order, lesson_number', [$e->course_id]);
-        $why = self::locks($course, $sections, $lessons, json_decode($e->lesson_progress ?? '{}', true) ?: [])[$l->id] ?? null;
-        if ($why !== null) {
-            throw new ApiProblem(409, 'locked', 'Lección bloqueada', $why);
-        }
+
+        return self::locks($course, $sections, $lessons, json_decode($e->lesson_progress ?? '{}', true) ?: [])[$lessonId] ?? null;
     }
 
     public static function attemptView(object $a): array
@@ -267,8 +278,15 @@ class AulController extends Controller
         if ($l->lesson_type === 'exam') {
             throw new ApiProblem(409, 'conflict', 'Es un examen', 'Esta lección es un examen: se completa al aprobarlo.');
         }
+        if ($l->lesson_type === 'scorm') {
+            throw new ApiProblem(409, 'conflict', 'Paquete SCORM', 'El paquete todavía no se puede abrir dentro del curso.');
+        }
         $this->requireCommitment($e);
         $this->assertOpen($e, $l);
+        // RN-AUL-59: la lección de foro se completa con los mensajes publicados que pide el foro.
+        if ($l->lesson_type === 'forum' && ($forum = Forums::ofLesson($l->id)) && ! ($part = Forums::participation($forum, self::learnerUserOf($e)))['complete']) {
+            throw new ApiProblem(409, 'not_seen', 'Aún no se completa', Forums::missingText($part));
+        }
         // RN-AUL-04/09: el servidor comprueba que la lección se vio: texto y documento con su permanencia mínima, video con su % reproducido.
         $seen = DB::selectOne('select coalesce(sum(active_seconds), 0) as active, coalesce(max(video_max_position_seconds), 0) as pos, coalesce(sum(video_seconds), 0) as video
                                  from learning_activity_sessions where enrollment_id = ? and lesson_id = ? and deleted_at is null and not is_flagged', [$e->id, $l->id]);
@@ -376,6 +394,13 @@ class AulController extends Controller
         DB::update('update questions set options = ?::jsonb, updated_by = ? where id = ?', [json_encode($opts, JSON_UNESCAPED_UNICODE), (string) auth()->id(), $id]);
 
         return response()->json(['data' => ['options' => $opts]]);
+    }
+
+    /** Cuenta de la persona matriculada (sus mensajes del foro van con su cuenta), aunque la lección la marque el personal. */
+    private static function learnerUserOf(object $e): string
+    {
+        return (string) ($e->user_id ?? DB::selectOne('select coalesce((select user_id from workers where id = ?), (select user_id from memberships where worker_id = ? and deleted_at is null limit 1),
+            (select user_id from external_learners where id = ?)) as id', [$e->worker_id, $e->worker_id, $e->external_learner_id])->id ?? auth()->id());
     }
 
     private function me(): array

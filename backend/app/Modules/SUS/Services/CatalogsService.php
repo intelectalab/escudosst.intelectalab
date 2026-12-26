@@ -70,16 +70,25 @@ class CatalogsService
             'Grupos vulnerables: bloquea la reubicación de un menor a esos puestos y lo muestra en la compatibilidad.',
         ],
         'aul_idle_minutes' => ['Aula virtual: deja de contar el tiempo de una lección abierta sin usar. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_default_on_new_course' => ['Aula virtual: al crear un curso. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_moderation_default' => ['Aula virtual: al crear un foro. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_answer_sla_hours' => ['Aula virtual: aviso y porcentaje de consultas respondidas en plazo. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_edit_window_minutes' => ['Aula virtual: tiempo para corregir un mensaje propio del foro. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_reports_to_hide' => ['Aula virtual: oculta un mensaje reportado hasta moderarlo. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_daily_digest_hour' => ['Aula virtual: hora del resumen diario de los foros. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.scorm_completion_source_default' => ['Aula virtual: al agregar una lección de paquete SCORM. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.forum_attachment_max_mb' => ['Aula virtual: tamaño máximo del adjunto de un mensaje del foro. Sin valor rige el máximo general de archivos.'],
+        'aul.scorm_package_max_mb' => ['Aula virtual: tamaño máximo al subir un paquete SCORM. Sin valor rige el tope del servidor (60 MB).'],
         'training_expiry_notice_days' => ['Capacitaciones: avisa y marca «por vencer». Cada empresa puede poner su propio valor en Capacitaciones › Ajustes.'],
         'sus.idle_company_days' => ['Inicio del panel: aviso de empresas que no entran al sistema.'],
         'adjustment_notice_days' => ['Grupos vulnerables: aviso de adecuación de puesto por vencer.'],
     ];
 
     /** Parámetros que solo usa el panel: no llevan valor por empresa. */
-    public const PLATFORM_ONLY = ['sus.idle_company_days'];
+    public const PLATFORM_ONLY = ['sus.idle_company_days', 'aul.forum_attachment_max_mb', 'aul.scorm_package_max_mb'];
 
     /** Mínimo y máximo de los parámetros del panel; los de empresa usan los de su ajuste (CompanySettings). */
-    private const RANGES = ['sus.idle_company_days' => [1, 365]];
+    private const RANGES = ['sus.idle_company_days' => [1, 365], 'aul.forum_attachment_max_mb' => [1, 60], 'aul.scorm_package_max_mb' => [1, 60]];
 
     /** Valores JSON con forma conocida: lista de familias de peligro del catálogo base. */
     private const FAMILY_LIST_KEYS = ['minor_forbidden_hazard_families'];
@@ -436,6 +445,9 @@ class CatalogsService
         }
 
         $own = CompanySettings::DEFS[$p->key] ?? [];
+        if (($own['type'] ?? null) === 'choice' && ! isset($own['options'][$value])) {
+            throw $this->validation('value', 'Escribe uno de estos valores: '.implode(', ', array_keys($own['options'])).'.');
+        }
         [$min, $max] = self::RANGES[$p->key] ?? [$own['min'] ?? null, $own['max'] ?? null];
         if ($min !== null && $max !== null && ((int) $value < $min || (int) $value > $max)) {
             throw $this->validation('value', "Escribe un número entre {$min} y {$max}.");

@@ -5,11 +5,14 @@ use App\Modules\AUL\AulController;
 use App\Modules\AUL\AulReportsController;
 use App\Modules\AUL\AulToolsController;
 use App\Modules\AUL\AulWorkController;
+use App\Modules\AUL\Forum\ForumAdminController;
+use App\Modules\AUL\Forum\ForumController;
 use App\Modules\AUL\ModuleSettingsController;
 use App\Modules\AUL\MoodleController;
 use App\Modules\AUL\ParticipantImport;
 use App\Modules\AUL\QuestionImport;
 use App\Modules\AUL\RecommendationOptOut;
+use App\Modules\AUL\Scorm\PackageLibrary;
 use App\Modules\AUL\VtaBillingController;
 use App\Modules\AUL\VtaCampaignController;
 use App\Modules\AUL\VtaCatalogController;
@@ -114,6 +117,44 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul')->gro
     Route::post('enrollments/{id}/lessons/{lesson}/exam', [AulController::class, 'exam'])->whereUuid(['id', 'lesson'])->middleware('throttle:20,1');
     Route::post('enrollments/{id}/heartbeat', [AulController::class, 'heartbeat'])->whereUuid('id')->middleware('throttle:120,1');
     Route::put('questions/{id}/options', [AulController::class, 'options'])->whereUuid('id');
+});
+
+// Foros del curso: participar, atender y moderar (SCR-AUL-28 a 30). Quién entra a cada foro lo decide ForumAccess (RN-AUL-54).
+Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/forums')->controller(ForumController::class)->group(function () {
+    Route::get('mine', 'mine')->middleware('permission:aul.course_forums.read');
+    Route::get('threads/{id}', 'thread')->whereUuid('id')->middleware('permission:aul.forum_threads.read');
+    Route::post('threads/{id}/posts', 'reply')->whereUuid('id')->middleware(['permission:aul.forum_posts.create', 'throttle:20,1']);
+    Route::post('threads/{id}/state', 'state')->whereUuid('id')->middleware('permission:aul.forum_threads.close');
+    Route::put('posts/{id}', 'edit')->whereUuid('id')->middleware(['permission:aul.forum_posts.update', 'throttle:20,1']);
+    Route::post('posts/{id}/report', 'report')->whereUuid('id')->middleware(['permission:aul.forum_reports.create', 'throttle:20,1']);
+    Route::post('posts/{id}/answer', 'answer')->whereUuid('id')->middleware('permission:aul.forum_posts.update');
+    Route::post('posts/{id}/moderate', 'moderate')->whereUuid('id')->middleware('permission:aul.forum_posts.approve');
+    Route::post('posts/{id}/redact', 'redact')->whereUuid('id')->middleware('permission:aul.forum_posts.approve');
+    Route::get('{id}', 'show')->whereUuid('id')->middleware('permission:aul.course_forums.read');
+    Route::post('{id}/threads', 'openThread')->whereUuid('id')->middleware(['permission:aul.forum_threads.create', 'throttle:10,1']);
+    Route::put('{id}/subscription', 'subscribe')->whereUuid('id')->middleware('permission:aul.forum_subscriptions.create');
+});
+
+// Gestión de foros (SCR-AUL-27 y 29) y biblioteca de paquetes SCORM (SCR-AUL-23).
+Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin')->group(function () {
+    Route::controller(ForumAdminController::class)->group(function () {
+        Route::get('forums', 'index')->middleware('permission:aul.course_forums.read');
+        Route::get('forums/unanswered', 'unanswered')->middleware('permission:aul.forum_threads.read');
+        Route::get('forums/moderation', 'moderation')->middleware('permission:aul.forum_reports.read');
+        Route::post('courses/{id}/forums', 'store')->whereUuid('id')->middleware('permission:aul.course_forums.create');
+        Route::put('forums/{id}', 'update')->whereUuid('id')->middleware('permission:aul.course_forums.update');
+        Route::post('forums/{id}/status', 'status')->whereUuid('id')->middleware('permission:aul.course_forums.close');
+        Route::delete('forums/{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.course_forums.delete');
+        Route::get('reports/forums', 'activity')->middleware('permission:aul.forum_posts.export');
+        Route::get('reports/forums.xlsx', 'activityXlsx')->middleware('permission:aul.forum_posts.export');
+    });
+    Route::controller(PackageLibrary::class)->prefix('scorm')->group(function () {
+        Route::get('/', 'index')->middleware('permission:aul.scorm_packages.read');
+        Route::post('/', 'store')->middleware(['permission:aul.scorm_packages.create', 'throttle:20,1']);
+        Route::put('{id}', 'update')->whereUuid('id')->middleware('permission:aul.scorm_packages.update');
+        Route::post('{id}/archive', 'archive')->whereUuid('id')->middleware('permission:aul.scorm_packages.update');
+        Route::delete('{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.scorm_packages.delete');
+    });
 });
 
 // Administración del aula (M-AUL SCR-AUL-01..19): panel, curso por dentro, banco de preguntas, capacitadores y recomendaciones.

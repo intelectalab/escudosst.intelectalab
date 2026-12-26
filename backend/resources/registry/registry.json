@@ -15463,6 +15463,14 @@
       {
        "value": "exam",
        "label": "Examen"
+      },
+      {
+       "value": "forum",
+       "label": "Foro"
+      },
+      {
+       "value": "scorm",
+       "label": "Paquete SCORM"
       }
      ],
      "required": true,

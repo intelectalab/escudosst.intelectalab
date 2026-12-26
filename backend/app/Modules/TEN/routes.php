@@ -22,7 +22,7 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('ten')->group(function ()
 // Ajustes propios de la empresa para datos que la ficha deja a su criterio (App\Core\Support\CompanySettings).
 Route::middleware(['auth:sanctum', 'company'])->prefix('company-settings')->group(function () {
     Route::get('{module}', [\App\Modules\TEN\CompanySettingsController::class, 'index'])->where('module', '[A-Za-z]{3}');
-    Route::put('{key}', [\App\Modules\TEN\CompanySettingsController::class, 'update'])->where('key', '[a-z_:]{4,60}')->middleware('throttle:30,1');
+    Route::put('{key}', [\App\Modules\TEN\CompanySettingsController::class, 'update'])->where('key', '[a-z_:.]{4,60}')->middleware('throttle:30,1');
 });
 
 // Catálogos de referencia que las fichas no traen (ubigeo INEI, trabajos prohibidos para menores, columnas obligatorias de los

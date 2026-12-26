@@ -6,6 +6,7 @@
 
 import Link from "next/link";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { RichTextView } from "@/components/ui/RichTextEditor";
 import { api, ApiError } from "@/lib/api";
@@ -43,6 +44,7 @@ type Attempt = { id: string; attempt_number: number; started_at: string; expires
 type Lesson = {
   id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; external_url: string | null;
   is_required: boolean; done: boolean; locked?: boolean; locked_reason?: string | null; best_score: number | null; max_attempts: number | null; time_limit_minutes: number | null;
+  forum?: { id: string; title: string; description: string | null; status: string; counts: boolean; missing: string | null } | null;
   num_questions?: number | null; attempts_used?: number; pending_review?: boolean; open_attempt?: Attempt | null;
   last_result?: { score_pct: number | null; label: string | null; passed: boolean; feedback: string | null } | null;
 };
@@ -156,6 +158,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
   const [active, setActive] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [activeSeconds, setActiveSeconds] = useState(0);
+  const forums = usePathname().startsWith("/mi") ? "/mi/foros" : "/aula/foros";
   const video = useRef<VideoWatch>({ seconds: 0, position: 0, last: -1 });
   useEffect(() => { video.current = { seconds: 0, position: 0, last: -1 }; }, [active]);
   const load = useCallback(() => {
@@ -223,11 +226,20 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
               <div className="aspect-video overflow-hidden rounded-xl bg-black"><VimeoPlayer key={l.id} videoId={l.video_external_id} title={l.title} watch={video} /></div>
             )}
             {l.lesson_type === "link" && l.external_url && <a href={l.external_url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">Abrir el material ↗</a>}
+            {l.lesson_type === "forum" && l.forum && (
+              <div className="space-y-2 text-sm">
+                {l.forum.description && <p className="whitespace-pre-line">{l.forum.description}</p>}
+                {!preview && l.forum.counts && l.forum.missing && <p className={`rounded-lg px-3 py-2 font-semibold ${l.done ? "bg-ok-soft text-ok" : "bg-amber-soft text-amber-ink"}`}>{l.forum.missing}</p>}
+                {!preview && !l.locked && <Link href={`${forums}/${l.forum.id}`} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-strong">Entrar al foro</Link>}
+              </div>
+            )}
+            {l.lesson_type === "scorm" && <p className="text-sm text-muted">Este contenido todavía no se puede abrir.</p>}
             {l.lesson_type === "document" && <p className="text-sm text-muted">Revisa el documento adjunto de esta lección.</p>}
             {l.lesson_type === "exam" ? (
               preview ? <PreviewExam key={l.id} courseId={id} lesson={l} /> : <Exam key={l.id} enrollmentId={id} lesson={l} onDone={load} />
-            ) : preview ? <p className="text-sm text-muted">Quien aprende marca aquí la lección como vista.</p>
-              : l.done ? <p className="text-sm text-ok">Lección vista ✓</p> : <Button variant="primary" disabled={!!l.locked} onClick={done}>Marcar como vista</Button>}
+            ) : l.lesson_type === "scorm" || (l.lesson_type === "forum" && l.forum?.counts && !l.done) ? (preview && l.lesson_type === "forum" ? <p className="text-sm text-muted">La lección se completa sola al cumplir la participación.</p> : null)
+              : preview ? <p className="text-sm text-muted">Quien aprende marca aquí la lección como vista.</p>
+              : l.done ? <p className="text-sm text-ok">{l.lesson_type === "forum" ? "Participación cumplida ✓" : "Lección vista ✓"}</p> : <Button variant="primary" disabled={!!l.locked} onClick={done}>Marcar como vista</Button>}
             {msg && <p className={msg.ok ? "text-ok" : "text-bad"}>{msg.text}</p>}
           </section>
         )}

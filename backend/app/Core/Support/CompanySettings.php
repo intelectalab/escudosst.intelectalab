@@ -65,6 +65,29 @@ final class CompanySettings
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Minutos sin actividad para dejar de contar el tiempo de una lección',
             'help' => 'Si el participante deja la lección abierta sin usarla durante estos minutos, ese tiempo no se suma a su permanencia. Al volver a usarla, el tiempo sigue contando.'],
+        'aul.forum_default_on_new_course' => ['module' => 'AUL', 'type' => 'boolean', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Crear un foro de consultas en cada curso nuevo',
+            'help' => 'Con el ajuste activo, todo curso nuevo nace con el foro «Consultas del curso» abierto. Los cursos que ya existen no cambian.'],
+        'aul.forum_moderation_default' => ['module' => 'AUL', 'type' => 'choice', 'general' => 'after', 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'options' => ['after' => 'Se publica y se puede ocultar después', 'before' => 'Cada mensaje espera aprobación', 'none' => 'Sin moderación: solo se oculta lo que reportan'],
+            'label' => 'Moderación con la que nace un foro',
+            'help' => 'Se puede cambiar en cada foro. Modera el capacitador del curso y, si no tiene, el Jefe SST.'],
+        'aul.forum_answer_sla_hours' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 720, 'unit' => 'horas', 'general' => 48, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Horas para responder una consulta del foro',
+            'help' => 'Si pasa este tiempo sin respuesta, se avisa al capacitador y al Jefe SST. Cada foro puede tener su propio plazo.'],
+        'aul.forum_edit_window_minutes' => ['module' => 'AUL', 'type' => 'integer', 'min' => 0, 'max' => 1440, 'unit' => 'minutos', 'general' => 15, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Minutos para corregir un mensaje propio del foro',
+            'help' => 'Después el mensaje queda fijo. Al corregirlo se guarda el texto original. Con 0 no se puede corregir.'],
+        'aul.forum_reports_to_hide' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 50, 'unit' => 'reportes', 'general' => 3, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Reportes que ocultan un mensaje del foro',
+            'help' => 'Cuando esta cantidad de personas reporta el mismo mensaje, se oculta hasta que un moderador decida.'],
+        'aul.forum_daily_digest_hour' => ['module' => 'AUL', 'type' => 'integer', 'min' => 0, 'max' => 23, 'unit' => 'hora', 'general' => 8, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Hora del resumen diario de los foros',
+            'help' => 'Hora de Lima, de 0 a 23, desde la que sale el resumen a quien eligió recibir un solo aviso al día.'],
+        'aul.scorm_completion_source_default' => ['module' => 'AUL', 'type' => 'choice', 'general' => 'both', 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'options' => ['both' => 'El paquete y el tiempo medido por el aula', 'package' => 'Solo lo que declara el paquete', 'activity_time' => 'Solo el tiempo medido por el aula'],
+            'label' => 'Qué da por hecha una lección de paquete SCORM',
+            'help' => 'Valor con el que nace cada lección SCORM; se puede cambiar al agregarla.'],
         'training_expiry_notice_days' => ['module' => 'CAP', 'type' => 'integer', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => 30,
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Días de anticipación para avisar que vence una capacitación',
@@ -95,7 +118,10 @@ final class CompanySettings
                 $item['direction'] = $k->direction ?? 'higher_better';
             } else {
                 $item['value'] = self::value($key);
-                $item['general'] = isset($d['general']) ? self::general($key, $d['general']) : null;
+                $item['general'] = isset($d['general']) ? self::general($key, $d) : null;
+                if ($d['type'] === 'choice') {
+                    $item['options'] = array_map(fn ($code, $name) => ['code' => $code, 'name' => $name], array_keys($d['options']), array_values($d['options']));
+                }
                 if ($d['type'] === 'kpi_list') {
                     $item['options'] = array_map(fn ($r) => ['code' => $r->code, 'name' => $r->name],
                         DB::select('select distinct on (code) code, name from kpi_definitions where deleted_at is null and is_active order by code, company_id nulls last'));
@@ -108,12 +134,16 @@ final class CompanySettings
     }
 
     /** Valor general de la plataforma, sin mirar el propio de la empresa. */
-    private static function general(string $key, int $default): int
+    private static function general(string $key, array $d): int|bool|string
     {
         $v = DB::selectOne('select value from legal_parameters where key = ? and company_id is null and valid_from <= current_date
                 and (valid_to is null or valid_to >= current_date) and deleted_at is null order by valid_from desc limit 1', [$key])?->value;
 
-        return is_numeric($v) ? (int) $v : $default;
+        return match ($d['type']) {
+            'boolean' => filter_var($v, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $d['general'],
+            'choice' => isset($d['options'][(string) $v]) ? $v : $d['general'],
+            default => is_numeric($v) ? (int) $v : $d['general'],
+        };
     }
 
     /** Valor propio de la empresa activa, o de $company (revisión diaria); null si no lo fijó. bool | int | list<string>. */
@@ -136,6 +166,7 @@ final class CompanySettings
         return match ($d['type']) {
             'boolean' => filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
             'integer' => preg_match('/^\d+$/', trim($raw)) ? (int) $raw : null,
+            'choice' => isset($d['options'][trim($raw)]) ? trim($raw) : null,
             default => is_array($l = json_decode($raw, true)) ? array_values(array_map('strval', $l)) : null,
         };
     }
@@ -162,6 +193,7 @@ final class CompanySettings
         $fail = fn (string $m) => throw new ApiProblem(422, 'validation_failed', 'Revisa el valor', $m, ['errors' => ['value' => [$m]]]);
 
         return match ($d['type']) {
+            'choice' => is_string($v) && isset($d['options'][$v]) ? $v : $fail('Elige una opción de la lista.'),
             'boolean' => is_bool($v) ? ($v ? 'true' : 'false') : $fail('Elige sí o no.'),
             'integer' => is_numeric($v) && (int) $v == $v && (int) $v >= ($d['min'] ?? 0) && (int) $v <= ($d['max'] ?? PHP_INT_MAX)
                 ? (string) (int) $v : $fail('Escribe un número entero entre '.($d['min'] ?? 0).' y '.($d['max'] ?? '…').'.'),
@@ -198,7 +230,7 @@ final class CompanySettings
 
             return null;
         }
-        $type = ['boolean' => 'boolean', 'integer' => 'integer'][$d['type']] ?? 'json';
+        $type = ['boolean' => 'boolean', 'integer' => 'integer', 'choice' => 'text'][$d['type']] ?? 'json';
         if (DB::update('update legal_parameters set value = ?, deleted_at = null, valid_to = null, updated_by = ? where key = ? and company_id = ? and valid_from = current_date',
             [$value, $uid, $key, $company]) === 0) {
             DB::insert("insert into legal_parameters (company_id, key, value, value_type, unit, description, source, valid_from, to_confirm, created_by)

@@ -9,6 +9,9 @@ use App\Core\Support\LegalParams;
 use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\Forum\ForumAccess;
+use App\Modules\AUL\Forum\Forums;
+use App\Modules\AUL\Scorm\PackageLibrary;
 use App\Modules\AUL\Video\Videos;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
@@ -134,6 +137,9 @@ class AulAdminController extends Controller
             $code = sprintf('CUR-%03d', $n++);
         } while (DB::selectOne('select 1 as ok from courses where code = ? and company_id is not null', [$code]));
         $row = $this->records->create(Registry::resource('AUL', 'courses'), ['code' => $code, 'source' => 'internal', 'status' => 'draft'] + $d);
+        if (LegalParams::flag('aul.forum_default_on_new_course', false)) {   // P-120
+            Forums::create($row['id'], ['title' => 'Consultas del curso']);
+        }
 
         return response()->json(['data' => ['id' => $row['id'], 'code' => $code]], 201);
     }
@@ -144,9 +150,11 @@ class AulAdminController extends Controller
         $sections = DB::select('select id, section_number, title, description, sort_order, is_visible, unlock_rule, unlock_on from course_sections where course_id = ? and deleted_at is null order by sort_order, section_number', [$id]);
         $lessons = DB::select(
             "select l.id, l.section_id, l.lesson_number, l.title, l.lesson_type, l.content_html, l.file_id, l.video_external_id, l.external_url, l.duration_minutes,
-                    l.is_required, l.min_view_pct, l.question_bank_id, l.exam_config, l.passing_score, l.max_attempts, l.time_limit_minutes, l.sort_order, b.name as bank_name,
+                    l.scorm_package_id, l.scorm_completion_source, sp.title as package_title, sp.package_version, cf.id as forum_id, cf.title as forum_title, cf.status as forum_status, cf.min_posts_for_completion,
+                    cf.min_replies_for_completion, l.is_required, l.min_view_pct, l.question_bank_id, l.exam_config, l.passing_score, l.max_attempts, l.time_limit_minutes, l.sort_order, b.name as bank_name,
                     (select count(*) from questions q where q.question_bank_id = l.question_bank_id and q.deleted_at is null and q.status = 'active') as bank_questions
-               from course_lessons l left join question_banks b on b.id = l.question_bank_id
+               from course_lessons l left join question_banks b on b.id = l.question_bank_id left join scorm_packages sp on sp.id = l.scorm_package_id
+               left join course_forums cf on cf.lesson_id = l.id and cf.deleted_at is null
               where l.course_id = ? and l.deleted_at is null order by l.sort_order, l.lesson_number", [$id]);
         foreach ($lessons as $l) {
             $l->exam_config = $l->exam_config ? json_decode($l->exam_config, true) : null;
@@ -201,6 +209,14 @@ class AulAdminController extends Controller
                 $errors[] = "La evaluación «{$e->title}» necesita {$e->need} pregunta(s) activas en su banco y tiene {$e->n}.";
             }
         }
+        foreach (DB::select("select l.title, l.lesson_type, f.id as forum, f.status from course_lessons l left join course_forums f on f.lesson_id = l.id and f.deleted_at is null
+                              where l.course_id = ? and l.deleted_at is null and l.lesson_type in ('scorm', 'forum')", [$id]) as $l) {
+            if ($l->lesson_type === 'scorm') {   // RN-AUL-46
+                $errors[] = "«{$l->title}»: ".PackageLibrary::NOT_RUNNABLE;
+            } elseif (! $l->forum || $l->status !== 'open') {
+                $errors[] = "El foro de la lección «{$l->title}» no está abierto: ábrelo en la pestaña Foros.";
+            }
+        }
         if ($c->hours === null) {
             $errors[] = 'Indica las horas que acredita el curso.';
         }
@@ -246,19 +262,28 @@ class AulAdminController extends Controller
                         delivery_mode, sequential, grading_scale_id, passing_score, max_attempts, randomize_questions, randomize_options, completion_commitment, commitment_text, hours,
                         min_active_time_pct, certificate_enabled, certificate_template_id, certificate_validity_months, public_verification_enabled, is_mandatory_induction,
                         allow_self_enrollment, 'draft', ?, id, ?, ? from courses where id = ? returning id", [mb_substr($base, 0, 40)."-V{$v}", $v, $uid, $uid, $c->id])->id;
-            $map = [];
+            $map = $lessons = [];
             foreach (DB::select('select * from course_sections where course_id = ? and deleted_at is null order by sort_order', [$c->id]) as $sct) {
                 $map[$sct->id] = DB::selectOne('insert into course_sections (company_id, course_id, section_number, title, description, sort_order, is_visible, created_by, updated_by)
                                                  values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id', [$sct->company_id, $new, $sct->section_number, $sct->title, $sct->description, $sct->sort_order,
                     $sct->is_visible ? 'true' : 'false', $uid, $uid])->id;
             }
             foreach (DB::select('select * from course_lessons where course_id = ? and deleted_at is null order by sort_order', [$c->id]) as $l) {
-                DB::insert('insert into course_lessons (company_id, course_id, section_id, lesson_number, title, lesson_type, content_html, file_id, video_provider, video_external_id, external_url,
-                                duration_minutes, is_required, min_view_pct, question_bank_id, exam_config, passing_score, max_attempts, time_limit_minutes, sort_order, created_by, updated_by)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)',
+                $lessons[$l->id] = DB::selectOne('insert into course_lessons (company_id, course_id, section_id, lesson_number, title, lesson_type, content_html, file_id, video_provider, video_external_id, external_url,
+                                duration_minutes, is_required, min_view_pct, question_bank_id, exam_config, passing_score, max_attempts, time_limit_minutes, sort_order, created_by, updated_by, scorm_package_id, scorm_completion_source)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?) returning id',
                     [$l->company_id, $new, $l->section_id ? ($map[$l->section_id] ?? null) : null, $l->lesson_number, $l->title, $l->lesson_type, $l->content_html, $l->file_id, $l->video_provider,
                         $l->video_external_id, $l->external_url, $l->duration_minutes, $l->is_required ? 'true' : 'false', $l->min_view_pct, $l->question_bank_id, $l->exam_config,
-                        $l->passing_score, $l->max_attempts, $l->time_limit_minutes, $l->sort_order, $uid, $uid]);
+                        $l->passing_score, $l->max_attempts, $l->time_limit_minutes, $l->sort_order, $uid, $uid, $l->scorm_package_id, $l->scorm_completion_source])->id;
+            }
+            // Los foros pasan con su configuración y sin conversaciones: los temas se quedan en la versión en que se escribieron.
+            foreach (DB::select("select * from course_forums where course_id = ? and deleted_at is null and status in ('draft', 'open') order by created_at", [$c->id]) as $f) {
+                if ($f->lesson_id && ! isset($lessons[$f->lesson_id])) {
+                    $f->lesson_id = null;
+                    $f->counts_for_completion = false;
+                }
+                Forums::create($new, ['lesson_id' => $f->lesson_id ? $lessons[$f->lesson_id] : null] + array_intersect_key((array) $f, array_flip(['title', 'description', 'forum_type', 'who_can_post', 'moderation',
+                    'allow_attachments', 'allow_replies', 'subscribed_by_default', 'counts_for_completion', 'min_posts_for_completion', 'min_replies_for_completion', 'answer_sla_hours', 'status'])));
             }
 
             return response()->json(['data' => ['id' => $new, 'version_number' => $v]], 201);
@@ -285,7 +310,7 @@ class AulAdminController extends Controller
         TrainerAccess::require($id, 'can_edit_content', 'No tienes permiso para editar los contenidos de este curso.');
         $d = $request->validate([
             'section_id' => ['nullable', 'uuid'],
-            'lesson_type' => ['required', 'in:text,video,document,link,exam'],
+            'lesson_type' => ['required', 'in:text,video,document,link,exam,forum,scorm'],
             'title' => ['required', 'string', 'max:200'],
             'is_required' => ['boolean'],
             'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
@@ -299,7 +324,13 @@ class AulAdminController extends Controller
             'max_attempts' => ['nullable', 'integer', 'min:1', 'max:20'],
             'time_limit_minutes' => ['nullable', 'integer', 'min:1', 'max:600'],
             'num_questions' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'forum_id' => ['nullable', 'uuid'],
+            'min_posts' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'min_replies' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'scorm_package_id' => ['required_if:lesson_type,scorm', 'nullable', 'uuid'],
+            'scorm_completion_source' => ['nullable', 'in:package,activity_time,both'],
         ], [
+            'scorm_package_id.required_if' => 'Elige un paquete de la biblioteca.',
             'title.required' => 'Escribe el título.',
             'content_html.required_if' => 'Escribe el texto que leerá el participante.',
             'video_url.required_if' => 'Pega el enlace o el número del video en Vimeo.',
@@ -312,6 +343,9 @@ class AulAdminController extends Controller
         }
         $values = ['course_id' => $id, 'section_id' => $d['section_id'] ?? null, 'lesson_type' => $d['lesson_type'], 'title' => $d['title'],
             'is_required' => $d['is_required'] ?? true, 'duration_minutes' => $d['duration_minutes'] ?? null];
+        if (in_array($d['lesson_type'], ['forum', 'scorm'], true)) {
+            return $this->addForumOrPackage($c, $d, $values);
+        }
         switch ($d['lesson_type']) {
             case 'text':
                 $values['content_html'] = RichText::cleanOrNull($d['content_html']);
@@ -355,6 +389,48 @@ class AulAdminController extends Controller
         }
 
         return response()->json(['data' => $row], 201);
+    }
+
+    /** Lección de foro (uno del curso o uno nuevo, con su participación mínima) o de paquete SCORM listo de la biblioteca. */
+    private function addForumOrPackage(object $c, array $d, array $values): JsonResponse
+    {
+        $forum = null;
+        if ($d['lesson_type'] === 'scorm') {
+            $p = PackageLibrary::ready($d['scorm_package_id']);
+            if ($c->status !== 'draft') {
+                $this->fail('scorm_package_id', 'El curso está publicado: '.PackageLibrary::NOT_RUNNABLE);
+            }
+            $values += ['scorm_package_id' => $p->id, 'scorm_completion_source' => $d['scorm_completion_source'] ?? PackageLibrary::sourceDefault()];
+        } else {
+            if (! ForumAccess::has('course_forums.create')) {
+                throw ApiProblem::forbidden('Tu rol no crea foros.');
+            }
+            if (($d['min_replies'] ?? 0) > ($d['min_posts'] ?? ($d['min_replies'] ?? 0))) {
+                $this->fail('min_replies', 'Las respuestas son parte de los mensajes: no pueden ser más que ellos.');
+            }
+            if (! empty($d['forum_id']) && ! $forum = DB::selectOne("select f.* from course_forums f left join course_lessons l on l.id = f.lesson_id and l.deleted_at is null
+                                                                       where f.id = ? and f.course_id = ? and f.deleted_at is null and f.status in ('draft', 'open') and l.id is null", [$d['forum_id'], $c->id])) {
+                $this->fail('forum_id', 'Elige un foro abierto de este curso que no sea ya una lección.');
+            }
+        }
+
+        return DB::transaction(function () use ($c, $d, $values, $forum) {
+            $n = DB::selectOne('select coalesce(max(lesson_number), 0) + 1 as n, coalesce(max(sort_order), 0) + 1 as o from course_lessons where course_id = ?', [$c->id]);
+            $row = array_filter($values, fn ($v) => $v !== null) + ['company_id' => $c->company_id, 'lesson_number' => (int) $n->n, 'sort_order' => (int) $n->o,
+                'created_by' => (string) auth()->id(), 'updated_by' => (string) auth()->id()];
+            $row['is_required'] = $row['is_required'] ? 'true' : 'false';
+            $lid = DB::selectOne('insert into course_lessons ('.implode(', ', array_keys($row)).') values ('.implode(', ', array_fill(0, count($row), '?')).') returning id', array_values($row))->id;
+            if ($d['lesson_type'] === 'forum') {
+                $posts = $d['min_posts'] ?? $d['min_replies'] ?? null;   // pedir solo respuestas también pide esos mensajes
+                $set = ['lesson_id' => $lid, 'counts_for_completion' => $posts !== null, 'min_posts_for_completion' => $posts, 'min_replies_for_completion' => $d['min_replies'] ?? null];
+                $forum ? DB::update('update course_forums set lesson_id = ?, counts_for_completion = ?::boolean, min_posts_for_completion = ?, min_replies_for_completion = ?, updated_by = ? where id = ?',
+                    [$lid, $posts !== null ? 'true' : 'false', $posts, $d['min_replies'] ?? null, (string) auth()->id(), $forum->id])
+                    : Forums::create($c->id, $set + ['title' => $d['title'], 'forum_type' => 'activity']);
+            }
+            Forums::audit('aul.lesson_added', 'course_lessons', $lid, ['title' => $d['title'], 'type' => $d['lesson_type']]);
+
+            return response()->json(['data' => ['id' => $lid, 'title' => $d['title'], 'lesson_type' => $d['lesson_type']]], 201);
+        });
     }
 
     public function order(Request $request, string $id): JsonResponse
