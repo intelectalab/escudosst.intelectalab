@@ -60,7 +60,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Construir imagen API (local para escaneo)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/php/Dockerfile.prod
@@ -72,7 +72,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=api
 
       - name: Construir imagen Web (local para escaneo)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: frontend/Dockerfile
@@ -88,7 +88,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
 
       - name: Construir imagen PostgreSQL principal (pg-main + pgBackRest)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/postgres/Dockerfile.main
