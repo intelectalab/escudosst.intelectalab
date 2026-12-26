@@ -2,6 +2,7 @@
 
 namespace App\Modules\REC\Rules;
 
+use App\Core\Support\LegalParams;
 use App\Modules\PSI\PsychosocialSurvey;
 use Illuminate\Support\Facades\DB;
 
@@ -67,6 +68,39 @@ class PsiRules extends RecordRules
         if ($to === 'reported' && ! $current->results) {
             $this->fail('status', 'Primero cierra la encuesta para calcular los resultados.');
         }
+        if ($to === 'reported') {
+            // RN-PSI-06 (P-83): con comité, los resultados se presentan en una sesión realizada cuya acta sigue abierta.
+            $model = DB::selectOne('select sst_model from companies where id = ?', [$current->company_id])?->sst_model;
+            if ($model === 'committee' && LegalParams::flag('psychosocial.report_to_committee', true)) {
+                $meeting = $this->value($values, $current, 'committee_meeting_id');
+                if (! $meeting) {
+                    $this->fail('committee_meeting_id', 'Indica la sesión del Comité SST donde se presentaron los resultados.');
+                }
+                $m = DB::selectOne('select status, quorum_reached from committee_meetings where id = ? and deleted_at is null', [$meeting]);
+                if (! in_array($m?->status, ['held', 'minutes_draft'], true) || ! $m->quorum_reached) {
+                    $this->fail('committee_meeting_id', 'Elige una sesión realizada, con quórum y con el acta aún sin firmar: ahí queda anotada la presentación.');
+                }
+            }
+            $extra['reported_on'] = ['?', [now('America/Lima')->toDateString()]];
+        }
+    }
+
+    /** La presentación de los resultados queda como punto del acta de la sesión. */
+    public function after(string $op, array $res, string $id, array $values, ?object $current): void
+    {
+        if ($res['table'] !== 'psychosocial_surveys' || ($values['status'] ?? null) !== 'reported' || $current?->status === 'reported') {
+            return;
+        }
+        $s = DB::selectOne('select company_id, title, committee_meeting_id, results from psychosocial_surveys where id = ?', [$id]);
+        if (! $s->committee_meeting_id) {
+            return;
+        }
+        $n = (int) (json_decode((string) $s->results, true)['responses'] ?? 0);
+        $user = (string) auth()->id();
+        $this->lockSeries('meeting_agreements:'.$s->committee_meeting_id);
+        DB::insert("insert into meeting_agreements (company_id, meeting_id, number, description, status, fulfilled_at, created_by, updated_by)
+                    select ?, ?, coalesce(max(number), 0) + 1, ?, 'fulfilled', now(), ?, ? from meeting_agreements where meeting_id = ?",
+            [$s->company_id, $s->committee_meeting_id, "Se presentaron al comité los resultados del monitoreo psicosocial «{$s->title}» ({$n} respuestas anónimas).", $user, $user, $s->committee_meeting_id]);
     }
 
     public function prepareDelete(array $res, object $current): void

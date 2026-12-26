@@ -84,8 +84,8 @@ it('muestra la matriz de 61 módulos, los 3 planes y los complementos', function
     $res = $this->getJson('/api/v1/internal/plans', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk();
 
     expect($res->json('modules'))->toHaveCount(61)
-        ->and(collect($res->json('plans'))->pluck('modules_count', 'code')->all())->toBe(['E' => 22, 'P' => 39, 'C' => 51, 'K' => 1])
-        ->and($res->json('addons'))->toHaveCount(7);
+        ->and(collect($res->json('plans'))->pluck('modules_count', 'code')->all())->toBe(['E' => 22, 'P' => 40, 'C' => 48, 'K' => 1])
+        ->and($res->json('addons'))->toHaveCount(10);
 
     $mrl = collect($res->json('modules'))->firstWhere('code', 'MRL');
     expect($mrl['plans'])->toBe(['E' => null, 'P' => 'native', 'C' => 'inherited'])

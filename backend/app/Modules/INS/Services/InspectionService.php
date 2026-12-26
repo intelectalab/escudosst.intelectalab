@@ -112,6 +112,14 @@ final class InspectionService
             throw new ApiProblem(422, 'validation_failed', 'Falta la foto', 'Adjunta la foto de evidencia de: '.implode('; ', array_slice(array_column($noPhoto, 'question'), 0, 3))
                 .(count($noPhoto) > 3 ? '…' : '').'.', ['missing_photo' => array_values(array_column($noPhoto, 'id'))]);
         }
+        // RN-PSI-09: en la verificación del descanso sentado, cada «no cumple» describe el hallazgo.
+        if ($i->inspection_type === 'standing_rest') {
+            $noText = array_filter($data['items'], fn ($it) => $it['is_compliant'] === false && trim((string) $it['comment']) === '');
+            if ($noText !== []) {
+                throw new ApiProblem(422, 'validation_failed', 'Describe el hallazgo', 'Escribe qué encontraste en: '.implode('; ', array_column($noText, 'question')).'.',
+                    ['missing_comment' => array_values(array_column($noText, 'id'))]);
+            }
+        }
         // RN-INS-08: una inspección con participación del comité incluye al menos a un miembro vigente del comité.
         if ($i->committee_participation && ! $this->hasCommitteeMember($i)) {
             throw new ApiProblem(422, 'validation_failed', 'Falta el comité', 'Esta inspección es con participación del comité: registra entre los participantes a un miembro vigente del comité SST.');

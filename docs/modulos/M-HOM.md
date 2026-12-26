@@ -9,7 +9,7 @@
 | Nombre | Homologación de proveedores |
 | Grupo | 7. Contratistas y terceros |
 | Plan | + · Complemento |
-| Fase | 5 · Complementos restantes |
+| Fase | 3 · Diferenciadores (cierra la versión 1) |
 | Origen | Mercado |
 | Resuelve | Evaluación y calificación de proveedores |
 | Tablas del catálogo | `vendor_evaluation_templates`, `vendor_evaluations` |
@@ -40,12 +40,14 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `vendor_evaluation_templates` | principal | Plantilla | company_id, name, criteria (jsonb con pesos), passing_score, validity_months |
-| `vendor_evaluations` | principal | Evaluación | company_id, contractor_id, template_id, evaluated_on, scores (jsonb), total_score, rating (A/B/C), valid_until, status |
+| `vendor_evaluation_templates` | principal | Plantilla | `code`, `name`, `criteria`, `passing_score`, `version_number`, `status` (draft, active, retired) |
+| `vendor_evaluations` | principal | Evaluación | `template_id` → `vendor_evaluation_templates`, `contractor_id` → `contractors`, `vendor_ruc`, `vendor_name`, `evaluated_on`, `evaluator_user_id` → `users`, `scores`, `total_score`, `rating` (approved, conditionally_approved, rejected), `valid_until`, `file_id` → `files`, `status` (draft, completed, approved, expired) |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

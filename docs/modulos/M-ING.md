@@ -8,8 +8,8 @@
 | Número | 7.3 |
 | Nombre | Ingreso de terceros por QR |
 | Grupo | 7. Contratistas y terceros |
-| Plan | C · Corporativo |
-| Fase | 4 · Plan Corporativo |
+| Plan | + · Complemento |
+| Fase | 3 · Diferenciadores (cierra la versión 1) |
 | Origen | Mercado |
 | Resuelve | Habilitado o no habilitado en portería |
 | Tablas del catálogo | `access_points`, `access_events` |
@@ -41,12 +41,14 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `access_points` | principal | Punto de acceso | company_id, site_id, name, direction (entrada/salida/ambas), device_id, is_active |
-| `access_events` | principal | Evento de acceso (inalterable) | company_id, access_point_id, credential_id, worker_id, contractor_worker_id, visitor_name, occurred_at, direction, result (habilitado, no habilitado, desconocido), reason_code, operator_user_id, override_reason |
+| `access_points` | principal | Punto de acceso | `site_id` → `sites`, `code`, `name`, `point_type` (main_gate, vehicle_gate, turnstile, area_access, other), `device_id` → `devices`, `requires_credential`, `allows_visitors`, `latitude`, `longitude`, `is_active` |
+| `access_events` | principal | Evento de acceso (inalterable) | `access_point_id` → `access_points`, `occurred_at`, `direction` (in, out), `subject_type` (worker, contractor_worker, visitor, vehicle), `worker_id` → `workers`, `contractor_worker_id` → `contractor_workers`, `credential_id` → `credentials`, `visitor_name`, `visitor_document_masked`, `result` (granted, denied, overridden), `deny_reasons`, `guard_user_id` → `users`, `override_reason` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

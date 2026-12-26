@@ -17,6 +17,7 @@ use App\Modules\REC\AnnualPlanDocs;
 use App\Modules\REC\AuditToolsController;
 use App\Modules\REC\LinkedRecords;
 use App\Modules\REC\WorkerExposures;
+use App\Modules\PSI\StandingRest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -554,10 +555,29 @@ class ImprovementRules extends RecordRules
         }
     }
 
+    /** Descanso sentado y teletrabajo tienen su propio flujo (StandingRestController y TeleworkController): solo desde ahí se escriben. */
+    private static bool $special = false;
+
+    /** Ejecuta la escritura propia de esos flujos. */
+    public static function special(callable $fn): mixed
+    {
+        self::$special = true;
+        try {
+            return $fn();
+        } finally {
+            self::$special = false;
+        }
+    }
+
     /** RN-PSI-03: completar la evaluación exige el nivel de riesgo; alto o muy alto genera su acción (en after). */
     private function ergonomic(array &$values, ?object $current): void
     {
-        if (($values['status'] ?? null) === 'completed' && ! $this->value($values, $current, 'risk_level')) {
+        $method = $this->value($values, $current, 'method');
+        if (! self::$special && in_array($method, [StandingRest::METHOD, StandingRest::TELEWORK], true)) {
+            $this->fail('method', $method === StandingRest::METHOD ? 'El descanso sentado se declara en la sección «Descanso sentado (Ley 32721)» de esta misma página.'
+                : 'La autoevaluación se asigna y se cierra en la sección «Teletrabajo» de esta misma página.');
+        }
+        if (($values['status'] ?? null) === 'completed' && $method !== StandingRest::METHOD && ! $this->value($values, $current, 'risk_level')) {
             $this->fail('risk_level', 'Indica el nivel de riesgo resultante de la evaluación.');
         }
         if ($current && $current->status === 'reviewed' && $values !== []) {

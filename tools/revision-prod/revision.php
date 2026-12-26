@@ -726,7 +726,20 @@ try {
     $cd = App\Modules\AUL\Scorm\ContentDomain::lastCheck();
     check('P68 Dominio de los paquetes: '.(App\Modules\AUL\Scorm\ContentDomain::host() ?? 'sin configurar (los paquetes se guardan, pero no se abren)'), ! App\Modules\AUL\Scorm\ContentDomain::configured() || $cd === null || $cd['ok']);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P69...).
+    // ------------------------------------------------ P69: fase 6: planes y normas de 2026.
+    $plans = [];
+    foreach (DB::connection('platform')->select("select p.code, count(*) n from plan_modules pm join plans p on p.id = pm.plan_id where pm.deleted_at is null group by 1") as $r) $plans[trim($r->code)] = (int) $r->n;
+    check('P69 Módulos por plan: Esencial 22, Profesional 40, Corporativo 48', ($plans['E'] ?? 0) === 22 && ($plans['P'] ?? 0) === 40 && ($plans['C'] ?? 0) === 48, json_encode($plans));
+    check('P69 Contratistas, Control de ingreso y API son complementos', (int) DB::connection('platform')->selectOne("select count(*) n from modules where code in ('CTR', 'ING', 'API') and is_addon")->n === 3);
+    check('P69 Las normas de 2026 están en el catálogo legal', (bool) DB::connection('platform')->selectOne("select 1 as ok from legal_norms where company_id is null and number = '32721' and deleted_at is null"));
+    check('P69 Los valores de 2026 están en Parámetros', (int) DB::connection('platform')->selectOne("select count(*) n from legal_parameters where company_id is null and deleted_at is null and (key like 'ruv.%' or key like 'chair.%' or key like 'telework.%' or key like 'psychosocial.%')")->n === 17);
+    check('P69 La plantilla de descanso sentado tiene sus 4 preguntas', (int) DB::connection('platform')->selectOne("select count(*) n from inspection_template_items i join inspection_templates t on t.id = i.template_id where t.company_id is null and t.code = 'INS-SIL' and i.deleted_at is null")->n === 4);
+    check('P69 El peligro de radiación solar está en el catálogo', App\Modules\IPC\Services\UvRadiation::hazardId() !== null);
+    foreach (['psi/standing-rest', 'psi/telework'] as $u) {
+        check("P69 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P70...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

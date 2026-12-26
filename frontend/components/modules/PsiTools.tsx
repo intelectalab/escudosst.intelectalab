@@ -214,7 +214,7 @@ export type ErgoReport = {
   positions: { position_id: string; position: string; workers: number; id: string | null; method: string | null; assessed_on: string | null; score: string | null; risk_level: string | null;
     recommendations: string | null; assessor: string | null; action_code: string | null; action_status: string | null }[];
 };
-export const METHOD: Record<string, string> = { REBA: "REBA", RULA: "RULA", OWAS: "OWAS", NIOSH: "NIOSH", OCRA: "OCRA", checklist_rm375: "Lista R.M. 375", other: "Otro" };
+export const METHOD: Record<string, string> = { REBA: "REBA", RULA: "RULA", OWAS: "OWAS", NIOSH: "NIOSH", OCRA: "OCRA", checklist_rm375: "Lista R.M. 375", standing_rest_32721: "Descanso sentado", self_assessment_telework: "Teletrabajo", other: "Otro" };
 
 export function ErgoSummary() {
   const [d, setD] = useState<ErgoReport | null>(null);

@@ -17,6 +17,7 @@ use App\Modules\MAP\LegendController;
 use App\Modules\NOT\FichaEvents;
 use App\Modules\NOT\Notify;
 use App\Modules\PSI\PsychosocialSurvey;
+use App\Modules\PSI\StandingRest;
 use App\Modules\REC\AtsTrainingController;
 use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\PeopleRules;
@@ -769,6 +770,14 @@ class WorkerSelfController extends Controller
                 }
                 $items[] = ['kind' => 'survey', 'id' => $s->id, 'title' => "Encuesta: {$s->title}", 'detail' => 'Es anónima'.($s->ends_on ? ' · hasta el '.date('d/m/Y', strtotime($s->ends_on)) : ''),
                     'due' => $s->ends_on, 'at' => $s->created_at, 'url' => '/mi/encuesta/'.$s->id];
+            }
+        }
+        if (WorkerSelf::usable('PSI')) {
+            foreach (DB::select("select id, checklist, created_at from ergonomic_assessments where worker_id = ? and method = ? and status = 'draft' and deleted_at is null
+                                  and checklist->>'submitted_at' is null order by created_at", [$w->id, StandingRest::TELEWORK]) as $t) {
+                $done = ! empty(json_decode((string) $t->checklist, true)['instructed_at']);
+                $items[] = ['kind' => 'telework', 'id' => $t->id, 'title' => 'Autoevaluación de tu teletrabajo', 'detail' => $done ? 'Llena el formulario y envíalo' : 'Primero lee la instrucción',
+                    'due' => null, 'at' => $t->created_at, 'url' => '/mi/teletrabajo/'.$t->id];
             }
         }
         if (WorkerSelf::usable('COM') && ($e = $this->election($w->id)) && $e['on_roll'] && ! $e['has_voted']) {

@@ -4,8 +4,8 @@ namespace App\Modules\IAA;
 
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
-use App\Core\Support\LegalParams;
 use App\Http\Controllers\Controller;
+use App\Modules\PSI\StandingRest;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
@@ -138,7 +138,7 @@ class IaaApplyController extends Controller
         if (Sensitive::has($text)) {
             Sensitive::reject('document_reading', 'RIS', 'risst_version_id', 'El reglamento tiene datos de salud de personas: el asistente no lo procesa.');
         }
-        $sections = LegalParams::list('ris_risst_sections');
+        $sections = StandingRest::risstSections();
         if ($sections === []) {
             throw new ApiProblem(409, 'conflict', 'Sin secciones', 'No están configuradas las secciones mínimas del RISST (parámetro ris_risst_sections).');
         }
@@ -166,7 +166,7 @@ class IaaApplyController extends Controller
     /** Al aceptar: marca en el borrador las secciones confirmadas (la persona puede quitar o sumar antes de aceptar). */
     public static function applyRisst(object $s, array $payload, array $edit): array
     {
-        $allowed = LegalParams::list('ris_risst_sections');
+        $allowed = StandingRest::risstSections();
         $list = array_key_exists('content_outline', $edit) ? array_values(array_intersect($allowed, (array) $edit['content_outline'])) : $payload['content_outline'];
         $res = Registry::resource('RIS', 'risst_versions');
         $records = app(RecordsService::class);

@@ -60,9 +60,9 @@ Precios: **por definir** (en pantallas usar «S/ —»).
 | Plan | Código | Para quién | Módulos |
 |---|---|---|---|
 | Esencial | E | Menos de 20 trabajadores, con Supervisor SST | 22 |
-| Profesional | P | 20 a 200 trabajadores, con Comité SST | 39 (Esencial + 17) |
-| Corporativo | C | Empresas grandes, contratistas, alto riesgo | 51 (Profesional + 12) |
-| Complementos (7) | + | Contratables con cualquier plan | MOC, OFF, IAA, PSE, ISO, AMB, HOM |
+| Profesional | P | 20 a 200 trabajadores, con Comité SST | 40 (Esencial + 18) |
+| Corporativo | C | Empresas grandes, varias sedes, alto riesgo | 48 (Profesional + 8) |
+| Complementos (10) | + | Contratables con cualquier plan | MOC, OFF, IAA, PSE, ISO, AMB, HOM, CTR, ING, API |
 | Consultora | K | Consultoras SST con varios clientes | CON. Precio por empresa gestionada. Cada empresa cliente conserva su propio plan |
 | Interno | I | Equipo EscudoSST | SUS (panel del dueño del SaaS) y WEB (sitio web público y CMS) |
 
@@ -96,7 +96,7 @@ Los planes son acumulativos: Profesional incluye Esencial; Corporativo incluye a
 | IPC | 3.1 | Matriz IPERC | Gestión de riesgos | Esencial | 1 |
 | MAP | 3.2 | Mapa de riesgos | Gestión de riesgos | Profesional | 2 |
 | MAG | 3.3 | Monitoreo de agentes | Gestión de riesgos | Profesional | 2 |
-| PSI | 3.4 | Riesgos ergonómicos y psicosociales | Gestión de riesgos | Corporativo | 4 |
+| PSI | 3.4 | Riesgos ergonómicos y psicosociales | Gestión de riesgos | Profesional | 2 |
 | PET | 3.5 | PETS y procedimientos | Gestión de riesgos | Corporativo | 4 |
 | MOC | 3.6 | Gestión del cambio | Gestión de riesgos | Complemento | 5 |
 | INS | 4.1 | Inspecciones | Operación en campo | Esencial | 1 |
@@ -115,7 +115,7 @@ Los planes son acumulativos: Profesional incluye Esencial; Corporativo incluye a
 | VMD | 5.5 | Vigilancia médica | Personas y salud ocupacional | Corporativo | 4 |
 | DES | 5.6 | Descansos médicos y ausentismo | Personas y salud ocupacional | Corporativo | 4 |
 | VUL | 5.7 | Grupos vulnerables | Personas y salud ocupacional | Corporativo | 4 |
-| VTA | 5.8 | Venta de cursos y pagos | Personas y salud ocupacional | Profesional | 2 |
+| VTA | 5.8 | Venta de cursos y pagos | Personas y salud ocupacional | Profesional | 3 |
 | ACC | 6.1 | Accidentes, incidentes y enfermedades | Eventos y mejora continua | Esencial | 1 |
 | INV | 6.2 | Investigación de causas | Eventos y mejora continua | Profesional | 2 |
 | ACR | 6.3 | Acciones correctivas | Eventos y mejora continua | Esencial | 1 |
@@ -123,10 +123,10 @@ Los planes son acumulativos: Profesional incluye Esencial; Corporativo incluye a
 | EST | 6.5 | Estadísticas SST | Eventos y mejora continua | Esencial | 1 |
 | RVD | 6.6 | Revisión por la dirección | Eventos y mejora continua | Corporativo | 4 |
 | REG | 6.7 | Registros obligatorios | Eventos y mejora continua | Esencial | 1 |
-| CTR | 7.1 | Acreditación de contratistas | Contratistas y terceros | Corporativo | 4 |
+| CTR | 7.1 | Acreditación de contratistas | Contratistas y terceros | Complemento | 3 |
 | SCT | 7.2 | Control de SCTR | Contratistas y terceros | Profesional | 2 |
-| ING | 7.3 | Ingreso de terceros por QR | Contratistas y terceros | Corporativo | 4 |
-| HOM | 7.4 | Homologación de proveedores | Contratistas y terceros | Complemento | 5 |
+| ING | 7.3 | Ingreso de terceros por QR | Contratistas y terceros | Complemento | 3 |
+| HOM | 7.4 | Homologación de proveedores | Contratistas y terceros | Complemento | 3 |
 | SUN | 8.1 | Modo Inspección SUNAFIL | Diferenciadores e integraciones | Profesional | 2 |
 | OFF | 8.2 | App móvil offline | Diferenciadores e integraciones | Complemento | 3 |
 | IAA | 8.3 | Asistente IA | Diferenciadores e integraciones | Complemento | 3 |
@@ -134,7 +134,7 @@ Los planes son acumulativos: Profesional incluye Esencial; Corporativo incluye a
 | PSE | 8.5 | Paquetes sectoriales | Diferenciadores e integraciones | Complemento | 3 |
 | ISO | 8.6 | Sistema integrado ISO | Diferenciadores e integraciones | Complemento | 5 |
 | AMB | 8.7 | Medio ambiente (SSOMA) | Diferenciadores e integraciones | Complemento | 5 |
-| API | 8.8 | API e integraciones | Diferenciadores e integraciones | Corporativo | 4 |
+| API | 8.8 | API e integraciones | Diferenciadores e integraciones | Complemento | 3 |
 
 ## 5. Diferenciadores
 
@@ -156,7 +156,7 @@ Diferenciadores comerciales transversales:
 
 ### 5.1 Aula virtual propia y venta de cursos (plan Profesional)
 
-- **Aula virtual propia (AUL)**, sin depender de otra plataforma: todo se trabaja dentro del curso (contenido, participantes, calificaciones, evaluaciones y configuración); contenidos de texto, video alojado en Vimeo, documento, enlace y evaluación; recorrido secuencial; bancos de preguntas generales y por curso con importación desde Excel y preguntas al azar; escalas de calificación por curso (0-20, 0-10, 0-100, AD/A/B/C, A/B/C/D); capacitador con permisos configurables y su disponibilidad; compromiso de culminación; **tiempo de permanencia real por actividad**, no por ventana abierta. La conexión con Moodle por API es opcional para quien ya lo use.
+- **Aula virtual propia (AUL)**, sin depender de otra plataforma: todo se trabaja dentro del curso (contenido, participantes, calificaciones, evaluaciones y configuración); contenidos de texto, video, documento, enlace, evaluación, **paquete SCORM/cmi5/xAPI** y **foro**; recorrido secuencial; bancos de preguntas generales y por curso con importación desde Excel y preguntas al azar; escalas de calificación por curso (0-20, 0-10, 0-100, AD/A/B/C, A/B/C/D); capacitador con permisos configurables y su disponibilidad; compromiso de culminación; **tiempo de permanencia real por actividad**, no por ventana abierta. El video se aloja en el **proveedor que configura cada empresa** (Vimeo, Bunny Stream, Cloudflare Stream, Mux o su propio almacenamiento) con reproducción firmada y restringida por dominio. Las conexiones con el Moodle o el LRS del cliente son opcionales para quien ya los use.
 - **Capacitaciones (CAP)** con **matriz de capacitación por cargo**, control de vencimientos y **certificados** con plantilla, validación del administrador, anulación y verificación pública por código.
 - **Venta de cursos y pagos (VTA)**: catálogo público por empresa, precio definido por la empresa, cupones, carrito, pasarela de pagos (por definir), matrícula automática al confirmarse el pago, venta de cupos a empresas, portal del participante externo, comprobantes electrónicos de la empresa vendedora y reembolsos.
 - **Recomendación de cursos (funcionalidad destacada, pedida por los clientes).** El aula recomienda a trabajadores, participantes externos y empresas compradoras el curso que necesitan: por **reglas automáticas** (brechas de la matriz por cargo, recapacitación antes de que venza un certificado, siguiente curso de una ruta, complementarios del curso aprobado, cursos ligados a hallazgos de inspección o accidentes del área, perfil similar de compra), por **recomendación manual** del Jefe SST, el capacitador o el administrador, y con el complemento IAA por **sugerencias de IA que una persona aprueba**. Se muestran en «Recomendados para ti» y en el catálogo público, y se envían por correo o WhatsApp con consentimiento y límite de envíos; nunca usan datos médicos y se mide su conversión (vista, clic, matrícula o compra).
@@ -215,11 +215,11 @@ Las fases no tienen fechas. El orden es obligatorio: una fase se apoya en la ant
 | Fase | Nombre | Contenido | Versión |
 |---|---|---|---|
 | 0 | Cimientos | Multiempresa, usuarios y permisos, trabajadores, documentos, notificaciones, dashboard, firma, auditoría, suscripciones | V1 |
-| 1 | Plan Esencial | Los 15 módulos de ley para empezar: línea base, política, plan y programa, comité, IPERC, inspecciones, actos, EPP, capacitaciones, accidentes, acciones, estadísticas, registros; y el sitio web público con su CMS (WEB, interno) para captar clientes | V1 |
-| 2 | Plan Profesional | Los 16 módulos que completan el plan de entrada, incluidos SUN, FOT, el aula virtual (AUL) y la venta de cursos (VTA) | V1 |
-| 3 | Diferenciadores | OFF, IAA, CON, PSE. **Cierra la versión 1** | V1 |
-| 4 | Plan Corporativo | PRE, PSI, PET, PTR, OBS, VMD, DES, VUL, RVD, CTR, ING, API | Posterior |
-| 5 | Complementos restantes | MOC, HOM, ISO, AMB | Posterior |
+| 1 | Plan Esencial | Los 15 módulos de ley para empezar: línea base, política, plan y programa, comité, IPERC, inspecciones, actos, EPP, capacitaciones, accidentes, acciones, estadísticas, registros; y **WEB-1**, el sitio web mínimo con el que se puede vender y que cumple la ley (portada y páginas de venta, planes, SEO, políticas, cookies, Libro de Reclamaciones y formularios de demo) | V1 |
+| 2 | Plan Profesional | Los 17 módulos que completan el plan de entrada, incluidos SUN, FOT, PSI (riesgos ergonómicos y psicosociales), el aula virtual (AUL) y la venta de cursos (VTA) | V1 |
+| 3 | Diferenciadores, contratistas e integraciones | OFF, IAA, CON, PSE; el paquete de contratistas (**CTR**, **ING**, **HOM**) y **API** como complementos; **VTA** (venta de cursos, desactivada por defecto) y **WEB-2**, las herramientas de captación del sitio. **Cierra la versión 1** | V1 |
+| 4 | Plan Corporativo | PRE, PET, PTR, OBS, VMD, DES, VUL, RVD | Posterior |
+| 5 | Complementos restantes | MOC, ISO, AMB | Posterior |
 
 ```mermaid
 flowchart LR

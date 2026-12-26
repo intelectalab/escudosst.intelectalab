@@ -9,6 +9,7 @@ use App\Core\Support\Xlsx;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\ACR\AutoAction;
 use App\Modules\REC\Rules\WorkerRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -86,6 +87,57 @@ class PsiController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="resultados-psicosociales.xlsx"',
         ]);
+    }
+
+    /** GET /psi/surveys/{id}/follow-up — sesiones del comité para presentar los resultados, punto de acta, acciones y próximo monitoreo. */
+    public function followUp(string $id): JsonResponse
+    {
+        $this->canPsi('psi.psychosocial_surveys.read');
+        $s = DB::selectOne('select id, company_id, committee_meeting_id, reported_on, status from psychosocial_surveys where id = ? and deleted_at is null', [$id])
+            ?? throw ApiProblem::notFound('La encuesta no existe.');
+        $committee = DB::selectOne('select sst_model from companies where id = ?', [$s->company_id])?->sst_model === 'committee' && LegalParams::flag('psychosocial.report_to_committee', true);
+
+        return response()->json(['data' => [
+            'needs_meeting' => $committee,
+            'meetings' => $committee && $s->status === 'closed' ? DB::select(
+                "select m.id, c.name as committee, (m.held_at at time zone 'America/Lima')::date as held_on from committee_meetings m join committees c on c.id = m.committee_id
+                  where m.deleted_at is null and m.status in ('held', 'minutes_draft') and m.quorum_reached order by m.held_at desc nulls last limit 20") : [],
+            'presented' => $s->committee_meeting_id ? DB::selectOne("select m.id, c.name as committee, (m.held_at at time zone 'America/Lima')::date as held_on from committee_meetings m join committees c on c.id = m.committee_id where m.id = ?", [$s->committee_meeting_id]) : null,
+            'actions' => DB::select("select a.id, a.code, a.title, a.status, a.due_on, u.full_name as responsible from corrective_actions a left join users u on u.id = a.responsible_user_id
+                                      where a.source_type = 'other' and a.source_id = ? and a.deleted_at is null order by a.created_at", [$id]),
+            'can_act' => in_array('psi.psychosocial_surveys.update', Permissions::effective(), true) && in_array($s->status, ['closed', 'reported'], true),
+            'monitoring' => PsychosocialMonitoring::status(),
+        ]]);
+    }
+
+    /** POST /psi/surveys/{id}/actions — medida de mejora del monitoreo, con responsable y plazo; se sigue en Acciones correctivas. */
+    public function action(Request $request, string $id): JsonResponse
+    {
+        $this->canPsi('psi.psychosocial_surveys.update');
+        $s = DB::selectOne('select id, title, status from psychosocial_surveys where id = ? and deleted_at is null', [$id]) ?? throw ApiProblem::notFound('La encuesta no existe.');
+        if (! in_array($s->status, ['closed', 'reported'], true)) {
+            throw new ApiProblem(409, 'conflict', 'Sin resultados', 'Las medidas se registran cuando la encuesta está cerrada.');
+        }
+        $d = $request->validate(['title' => ['required', 'string', 'min:5', 'max:300'], 'responsible_user_id' => ['required', 'uuid'], 'due_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:today']],
+            ['title.required' => 'Escribe la medida.', 'title.min' => 'Describe un poco más la medida.', 'responsible_user_id.required' => 'Elige un responsable.', 'due_on.required' => 'Indica la fecha límite.',
+                'due_on.after_or_equal' => 'La fecha límite debe ser hoy o posterior.']);
+        $company = app(CompanyContext::class)->companyId;
+        if (! DB::selectOne("select 1 as ok from memberships where user_id = ? and company_id = ? and status = 'active' and deleted_at is null", [$d['responsible_user_id'], $company])) {
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', 'Elige un responsable de la empresa.', ['errors' => ['responsible_user_id' => ['Elige un responsable de la empresa.']]]);
+        }
+        $action = DB::transaction(fn () => AutoAction::create($company, 'other', $id, trim($d['title']), "Medida del monitoreo psicosocial «{$s->title}».", $d['responsible_user_id'], $d['due_on']));
+
+        return response()->json(['data' => ['id' => $action]], 201);
+    }
+
+    private function canPsi(string $permission): void
+    {
+        if (app(CompanyContext::class)->roleCode === 'worker') {
+            throw ApiProblem::forbidden('Tu rol no ve el seguimiento de las encuestas.');   // el rol lee PSI para lo suyo, que llega por /me/worker
+        }
+        if (! in_array($permission, Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no puede hacer esto en las encuestas psicosociales.');
+        }
     }
 
     public function show(string $company, string $survey, string $sig): JsonResponse

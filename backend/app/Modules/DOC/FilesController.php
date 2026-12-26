@@ -90,7 +90,12 @@ class FilesController extends Controller
     {
         // docs/03 §8: con el almacenamiento del plan lleno no se suben más archivos (los ya subidos siguen disponibles).
         PlanLimits::assertCanCreate('storage', (int) $file->getSize());
-        $medical = $module && in_array($module, Permissions::MEDICAL_MODULES, true);
+        // Ergonomía, teletrabajo e informes psicosociales agregados (PSI) no son datos clínicos. Un adjunto clínico no se guarda en
+        // esta base (ck_files_1): va en la historia médica, con su propia clave.
+        if ($module && $module !== 'PSI' && in_array($module, Permissions::MEDICAL_MODULES, true)) {
+            throw new ApiProblem(422, 'validation_failed', 'No se adjunta aquí', 'Los archivos de salud se guardan en la historia médica del trabajador, no en esta ficha.');
+        }
+        $medical = false;
         // docs/10 §6: las fotos se guardan re-codificadas, sin EXIF (ubicación, equipo, fecha).
         $clean = ImageClean::uploaded($file, $mime);
         $size = (int) filesize((string) $file->getRealPath());   // ya re-codificada

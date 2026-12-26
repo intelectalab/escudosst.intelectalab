@@ -26,6 +26,7 @@ import { Modal } from "@/components/ui/Modal";
 import { RefSelect } from "./ModuleRecords";
 import { GasEditor, gasValues, type GasLimit, type GasValues } from "./GasEditor";
 import { PsiPanel } from "./PsiPanel";
+import { PsiFollowUp } from "./PsiFollowUp";
 import { CriteriaEditor, ScoreForm } from "@/components/addons/HomPanels";
 import { IsoAssess, PseApply } from "@/components/addons/IsoPsePanels";
 import { LinkedRecordsList, asLinked } from "./LinkedRecordsPicker";
@@ -288,6 +289,7 @@ function RecordActionsInner({
     return (
       <div className="space-y-3">
         <PsiPanel row={row} />
+        <PsiFollowUp row={row} canEdit={res.can.update && !readOnly} onChanged={onChanged} />
         <StepButtons code={code} table={res.table} row={row} canEdit={res.can.update} onChanged={onChanged} />
       </div>
     );
@@ -568,7 +570,7 @@ type Item = {
   photo_file_id: string | null;
 };
 type Checklist = {
-  inspection: { status: string; score_pct: number | null; template_name: string | null };
+  inspection: { status: string; score_pct: number | null; template_name: string | null; inspection_type?: string };
   items: Item[];
   findings: { id: string; description: string; severity: string; status: string; corrective_action_id: string | null; action_code: string | null }[];
   editable: boolean;
@@ -702,7 +704,7 @@ function InspectionRun({ row, onChanged }: { row: RecordRow; onChanged: () => vo
                   <input className="input" disabled={!data.editable} aria-label={it.question} value={answers[it.id]?.answer ?? ""}
                     onChange={(e) => setAnswers((x) => ({ ...x, [it.id]: { ...x[it.id], answer: e.target.value } }))} />
                 )}
-                <input className="input !h-9 text-sm" placeholder="Comentario (opcional)" aria-label={`Comentario de ${it.question}`} disabled={!data.editable}
+                <input className="input !h-9 text-sm" placeholder={data.inspection.inspection_type === "standing_rest" && answers[it.id]?.answer === "no" ? "Describe el hallazgo (obligatorio)" : "Comentario (opcional)"} aria-label={`Comentario de ${it.question}`} disabled={!data.editable}
                   value={answers[it.id]?.comment ?? ""} onChange={(e) => setAnswers((x) => ({ ...x, [it.id]: { ...x[it.id], comment: e.target.value } }))} />
                 {["no", "noncompliant"].includes(answers[it.id]?.answer ?? "") && (it.is_critical || it.requires_photo_on_fail) && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1474,11 +1476,10 @@ const STEPS: Record<string, { help: string; steps: Step[] }> = {
     ],
   },
   psychosocial_surveys: {
-    help: "Borrador → abierta (los trabajadores responden con el enlace) → cerrada (se calculan los resultados) → informada.",
+    help: "Borrador → abierta (los trabajadores responden con el enlace) → cerrada (se calculan los resultados) → informada (se presentan al Comité SST y queda en el acta).",
     steps: [
       { from: ["draft"], label: "Abrir encuesta", body: { status: "open" }, primary: true },
       { from: ["open"], label: "Cerrar y calcular resultados", body: { status: "closed" }, primary: true },
-      { from: ["closed"], label: "Marcar como informada", body: { status: "reported" }, primary: true },
       { from: ["closed"], label: "Reabrir", body: { status: "open" } },
     ],
   },

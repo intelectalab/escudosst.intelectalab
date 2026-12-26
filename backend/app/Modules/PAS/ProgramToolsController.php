@@ -137,9 +137,11 @@ class ProgramToolsController extends Controller
                  values (?, ?, ?, ?, 'draft', ?, ?, 0, ?, ?) returning id", [$p->company_id, $p->year, $p->annual_plan_id, $p->title, $v, $p->id, $uid, $uid])->id;
             DB::insert(
                 "insert into program_activities (company_id, program_id, annual_plan_item_id, objective_id, code, title, description, activity_type, linked_module, responsible_user_id,
-                        planned_months, starts_on, ends_on, frequency, goal_quantity, executed_quantity, budget_line_id, status, progress_pct, previous_activity_id, created_by, updated_by)
+                        planned_months, starts_on, ends_on, frequency, goal_quantity, executed_quantity, budget_line_id, status, progress_pct, previous_activity_id,
+                        site_id, area_id, indicator, resources, auto_execution_rule, is_outdoor, starts_at_time, ends_at_time, uv_justification, created_by, updated_by)
                  select company_id, ?, annual_plan_item_id, objective_id, code, title, description, activity_type, linked_module, responsible_user_id,
-                        planned_months, starts_on, ends_on, frequency, goal_quantity, 0, budget_line_id, 'planned', 0, id, ?, ?
+                        planned_months, starts_on, ends_on, frequency, goal_quantity, 0, budget_line_id, 'planned', 0, id,
+                        site_id, area_id, indicator, resources, auto_execution_rule, is_outdoor, starts_at_time, ends_at_time, uv_justification, ?, ?
                    from program_activities where program_id = ? and deleted_at is null and status <> 'cancelled'", [$new, $uid, $uid, $p->id]);
 
             return response()->json(['data' => ['id' => $new, 'version_number' => $v]], 201);

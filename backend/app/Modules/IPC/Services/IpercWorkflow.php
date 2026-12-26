@@ -4,6 +4,7 @@ namespace App\Modules\IPC\Services;
 
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
+use App\Core\Support\LegalParams;
 use App\Core\Support\Approvers;
 use App\Core\Support\FileKey;
 use App\Core\Tenancy\CompanyContext;
@@ -66,7 +67,24 @@ final class IpercWorkflow
                 ? (int) DB::selectOne("select count(*) as n from workers where current_position_id = ? and deleted_at is null and status in ('active','on_leave')", [$m->position_id])->n
                 : (collect($rows)->max('exposed_workers') === null ? null : (int) collect($rows)->max('exposed_workers')),
             'issues' => $version->status === 'draft' ? $this->issues($selected, $criteria, $rows, json_decode((string) $version->participants, true) ?? []) : [],
+            'notices' => $version->status === 'draft' ? $this->notices($rows) : [],
+            'uv_hazard_id' => UvRadiation::hazardId(),
         ];
+    }
+
+    /** Avisos que no impiden aprobar. P-81: los factores psicosociales deben figurar en el IPERC. @return list<string> */
+    private function notices(array $rows): array
+    {
+        if ($rows === [] || ! LegalParams::flag('psychosocial.in_iperc_required', true)) {
+            return [];
+        }
+        $ids = array_values(array_unique(array_filter(array_column($rows, 'hazard_catalog_id'))));
+        $has = $ids && DB::selectOne("select 1 as ok from hazard_catalog where hazard_family = 'psychosocial' and id = any(?::uuid[]) limit 1", ['{'.implode(',', $ids).'}']);
+        foreach ($rows as $r) {
+            $has = $has || preg_match('/psicosocial|estr[eé]s laboral|carga mental/iu', $r['hazard'].' '.$r['risk']);
+        }
+
+        return $has ? [] : ['La matriz no tiene factores de riesgo psicosocial. La norma pide que figuren en el IPERC (Ley 29783, art. 56, y D.S. 005-2012-TR, art. 103): agrégalos aquí o en otra matriz del mismo puesto.'];
     }
 
     /**
@@ -111,17 +129,17 @@ final class IpercWorkflow
             $rowId = DB::selectOne(
                 'insert into iperc_rows (company_id, iperc_version_id, row_number, process, activity, task, is_routine, position_id, hazard_catalog_id,
                     hazard, risk, consequence, exposed_workers, probability_value, probability_detail, severity_value, risk_level, is_significant,
-                    residual_probability, residual_severity, residual_level, legal_requirement_id, notes, created_by, updated_by)
+                    residual_probability, residual_severity, residual_level, legal_requirement_id, notes, uv_exposure_level, created_by, updated_by)
                  select company_id, ?, row_number, process, activity, task, is_routine, position_id, hazard_catalog_id, hazard, risk, consequence,
                     exposed_workers, probability_value, probability_detail, severity_value, risk_level, is_significant, residual_probability,
-                    residual_severity, residual_level, legal_requirement_id, notes, ?, ? from iperc_rows where id = ? returning id',
+                    residual_severity, residual_level, legal_requirement_id, notes, uv_exposure_level, ?, ? from iperc_rows where id = ? returning id',
                 [$new, $user, $user, $r->id]
             )->id;
             DB::insert(
                 "insert into iperc_controls (company_id, iperc_row_id, hierarchy, description, is_existing, responsible_user_id, due_on, status,
-                    corrective_action_id, ppe_item_id, procedure_id, training_id, created_by, updated_by)
+                    corrective_action_id, ppe_item_id, procedure_id, training_id, requirement_key, created_by, updated_by)
                  select company_id, ?, hierarchy, description, is_existing, responsible_user_id, due_on, status, corrective_action_id, ppe_item_id,
-                    procedure_id, training_id, ?, ? from iperc_controls where iperc_row_id = ? and deleted_at is null and status <> 'cancelled'",
+                    procedure_id, training_id, requirement_key, ?, ? from iperc_controls where iperc_row_id = ? and deleted_at is null and status <> 'cancelled'",
                 [$rowId, $user, $user, $r->id]
             );
         }
@@ -230,6 +248,7 @@ final class IpercWorkflow
         $this->archivePdf($versionId);
         $actions = $this->openActions($v);
         $this->ppeRequirements($v);
+        UvRadiation::requireTraining($versionId);
         $this->audit('approve', $versionId, ['next_review_on' => $next, 'corrective_actions' => $actions]);
 
         return ['next_review_on' => $next, 'corrective_actions' => $actions];
@@ -310,7 +329,7 @@ final class IpercWorkflow
         $rows = DB::select(
             'select r.id, r.row_number, r.process, r.activity, r.task, r.is_routine, r.position_id, p.name as position_name, r.hazard_catalog_id,
                     r.hazard, r.risk, r.consequence, r.exposed_workers, r.probability_value, r.probability_detail, r.severity_value, r.risk_score,
-                    r.risk_level, r.is_significant, r.residual_probability, r.residual_severity, r.residual_score, r.residual_level, r.notes, r.ai_assisted
+                    r.risk_level, r.is_significant, r.residual_probability, r.residual_severity, r.residual_score, r.residual_level, r.notes, r.ai_assisted, r.uv_exposure_level
                from iperc_rows r left join positions p on p.id = r.position_id
               where r.iperc_version_id = ? and r.deleted_at is null order by r.row_number',
             [$versionId]
@@ -318,7 +337,7 @@ final class IpercWorkflow
         $controls = collect(DB::select(
             "select c.id, c.iperc_row_id, c.hierarchy, c.description, c.is_existing, c.responsible_user_id, u.full_name as responsible_name, c.due_on,
                     c.status, c.corrective_action_id, c.ppe_item_id, pi.name as ppe_item_name, c.procedure_id, nullif(concat_ws(' · ', pr.code, pr.title), '') as procedure_name,
-                    c.training_id, nullif(concat_ws(' · ', tr.code, tr.title), '') as training_name
+                    c.training_id, nullif(concat_ws(' · ', tr.code, tr.title), '') as training_name, c.requirement_key
                from iperc_controls c join iperc_rows r on r.id = c.iperc_row_id left join users u on u.id = c.responsible_user_id
                     left join ppe_items pi on pi.id = c.ppe_item_id left join procedures pr on pr.id = c.procedure_id left join trainings tr on tr.id = c.training_id
               where r.iperc_version_id = ? and c.deleted_at is null
@@ -342,8 +361,14 @@ final class IpercWorkflow
         if ($rows === []) {
             $out[] = ['row' => null, 'text' => 'La matriz no tiene filas.'];
         }
+        $uv = UvRadiation::hazardId();
         foreach ($rows as $r) {
             $n = "Fila {$r['row_number']}";
+            if ($uv !== null && $r['hazard_catalog_id'] === $uv) {
+                foreach (UvRadiation::issues($r) as $text) {
+                    $out[] = ['row' => $r['id'], 'text' => "{$n}: {$text}"];
+                }
+            }
             if (! $r['position_id']) {
                 $out[] = ['row' => $r['id'], 'text' => "{$n}: indica el puesto expuesto (RN-IPC-05)."];
             }

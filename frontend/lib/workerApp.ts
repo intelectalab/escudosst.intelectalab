@@ -77,7 +77,7 @@ export type WorkerHome = {
   };
 };
 
-export type PendingItem = { kind: "signature" | "document" | "risst" | "ppe" | "talk" | "ats" | "iperc" | "drill" | "course" | "survey" | "election"; id: string; title: string; detail: string; due: string | null; url?: string };
+export type PendingItem = { kind: "signature" | "document" | "risst" | "ppe" | "talk" | "ats" | "iperc" | "drill" | "course" | "survey" | "election" | "telework"; id: string; title: string; detail: string; due: string | null; url?: string };
 
 export type SignKind = "signature" | "document" | "risst" | "ppe" | "talk" | "ats" | "iperc" | "drill";
 

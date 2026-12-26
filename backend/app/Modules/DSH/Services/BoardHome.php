@@ -5,6 +5,7 @@ namespace App\Modules\DSH\Services;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\Scope;
 use App\Modules\COM\MeetingInputs;
+use App\Modules\PSI\StandingRest;
 use Illuminate\Support\Facades\DB;
 
 /** Bloques del inicio de quienes dirigen y vigilan: Comité, Gerencia y Jefe de SST (los usa RoleHome). */
@@ -140,6 +141,14 @@ final class BoardHome
         $r = DB::selectOne("select r.id, r.description, w.full_name as name, a.name as area, (r.reported_at at time zone 'America/Lima')::date as on, r.photo_file_id is not null as photo {$where} order by r.reported_at limit 1");
 
         return $r ? ['id' => $r->id, 'text' => $r->description, 'name' => $r->name, 'area' => $r->area, 'on' => $r->on, 'photo' => (bool) $r->photo, 'total' => (int) DB::selectOne("select count(*) as n {$where}")->n] : null;
+    }
+
+    /** Normas de 2026: puestos que no cumplen el descanso sentado y cláusula que le falta al reglamento interno. */
+    public function norms(): ?array
+    {
+        $out = StandingRest::gaps($this->can('psi.ergonomic_assessments.read') && $this->on('PSI'), $this->can('ris.risst_versions.read') && $this->on('RIS'));
+
+        return $out ?: null;
     }
 
     /** Documentos que el auditor externo pidió y nadie respondió. */

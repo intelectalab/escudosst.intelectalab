@@ -9,6 +9,8 @@ use App\Core\Support\LegalParams;
 use App\Modules\Consultora\MailBrand;
 use App\Modules\DSH\Services\KpiService;
 use App\Modules\PAS\OverdueActions;
+use App\Modules\PSI\PsychosocialMonitoring;
+use App\Modules\PSI\StandingRest;
 use App\Modules\PSI\PsychosocialSurvey;
 use App\Modules\REC\AnnualPlanDocs;
 use App\Modules\REC\Registry;
@@ -297,6 +299,29 @@ final class SstAlerts
                         '/m/iso?t=iso_evidences&open='.$e->id, 'iso.evidence_obsolete:'.$e->id.':'.date('o-W'));
                 }
             }
+        }
+        // Normas de 2026: monitoreo psicosocial (P-82) y adecuación al descanso sentado (Ley 32721, P-77).
+        if (in_array('PSI', $enabled, true)) {
+            $today = $lima->toDateString();
+            $due = PsychosocialMonitoring::status()['due'];
+            if ($due && $due <= $today) {
+                if (in_array('PAS', $enabled, true)) {
+                    PsychosocialMonitoring::schedule($due);
+                }
+                $ins($sst, 'psi.monitoring_due', 'PSI', $company, 'Toca el monitoreo psicosocial', 'El plazo desde el último informe se cumplió el '.date('d/m/Y', strtotime($due)).': programa la nueva encuesta.',
+                    '/m/psi?t=psychosocial_surveys', 'psi.monitoring_due:'.$due);
+            }
+            $deadline = StandingRest::deadline();
+            if ($deadline && $today >= date('Y-m-d', strtotime($deadline.' -'.self::days('chair.adaptation_notice_days', 30).' days'))) {
+                $left = count(array_filter(StandingRest::positions(), fn ($p) => $p->state === 'undeclared' && $p->workers > 0));
+                if ($left > 0) {
+                    $ins($sst, 'psi.standing_rest_deadline', 'PSI', $company, 'Descanso sentado sin declarar', "{$left} puesto(s) con trabajadores no tienen declarado su esquema de asientos. El plazo de la Ley 32721 es el "
+                        .date('d/m/Y', strtotime($deadline)).'.', '/m/psi#descanso-sentado', 'psi.standing_rest_deadline:'.$lima->format('o-W'), $today > $deadline ? 'high' : 'normal');
+                }
+            }
+        }
+        if (in_array('RIS', $enabled, true) && ($gap = StandingRest::gaps(false, true))) {
+            $ins($sst, 'ris.chair_clause', 'RIS', $company, $gap[0]['title'], $gap[0]['detail'].' Referencia: Ley 32721.', '/m/ris', 'ris.chair_clause:'.$lima->format('o-W'), $gap[0]['tone'] === 'red' ? 'high' : 'normal');
         }
         // M-PSE §10: nueva versión publicada de un paquete sectorial instalado → Jefe SST (una vez por versión).
         if (in_array('PSE', $enabled, true)) {

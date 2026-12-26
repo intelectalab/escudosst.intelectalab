@@ -28,6 +28,7 @@
 - D.S. 005-2012-TR, art. 74: contenido mínimo del RISST (objetivos y alcance, liderazgo, organización, estándares de seguridad, preparación y respuesta a emergencias).
 - Ley 29783, art. 35 literal a y D.S. 005-2012-TR, art. 75: entrega de copia a cada trabajador (física o electrónica) y a contratistas/intermediadores que presten servicios.
 - D.S. 005-2012-TR, art. 42 literal d: el comité aprueba el RISST.
+- Ley 32721 («Ley Silla», vigente 09/07/2026): las reglas de descanso sentado y alternancia de postura se incorporan al RISST (P-76), con plazo de adecuación de las empresas en P-77.
 
 > Todo valor legal citado (plazos, periodicidades, umbrales, factores) se implementa como parámetro con vigencia y queda «a confirmar por especialista SST/legal»; nunca como constante en código.
 
@@ -46,12 +47,14 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `risst_versions` | principal | Versión del RISST | company_id, version_label, content_outline (jsonb con secciones mínimas del art. 74), document_version_id, status, committee_meeting_id, approved_at, effective_from |
-| `risst_deliveries` | principal | Entrega a un trabajador (cargo) | company_id, risst_version_id, worker_id, contractor_worker_id, delivery_method (electrónica/física), delivered_on, signature_id, scanned_file_id, delivered_by |
+| `risst_versions` | principal | Versión del RISST | `version_number`, `title`, `content_html`, `file_id` → `files`, `change_summary`, `status` (draft, in_review, approved, current, obsolete), `prepared_by` → `users`, `committee_meeting_id` → `committee_meetings`, `approved_by` → `users`, `approved_at`, `effective_on`, `obsoleted_at` |
+| `risst_deliveries` | principal | Entrega a un trabajador (cargo) | `risst_version_id` → `risst_versions`, `worker_id` → `workers`, `delivered_on`, `method` (app_signature, physical_signed, email, in_person), `signature_id` → `signatures`, `acknowledgement_file_id` → `files`, `delivered_by` → `users`, `status` (pending, delivered, signed) |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

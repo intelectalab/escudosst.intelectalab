@@ -7,8 +7,8 @@
 -- Contraseña de todos: EscudoDemo2026
 --
 --   esencial@escudo.test      AgroExport Valle de Chincha   plan Esencial    (22 módulos)
---   profesional@escudo.test   Industrias Andinas del Sur    plan Profesional (39 módulos)
---   corporativo@escudo.test   Constructora Huaylas          plan Corporativo (51 módulos)
+--   profesional@escudo.test   Industrias Andinas del Sur    plan Profesional (40 módulos)
+--   corporativo@escudo.test   Constructora Huaylas          plan Corporativo (48 módulos) y los complementos CTR, ING y API
 
 BEGIN;
 
@@ -40,6 +40,13 @@ SELECT v.id::uuid, '01900000-0000-7000-8000-000000000001', v.company_id::uuid, p
                ('01900000-0000-7000-8000-000000000202', '01900000-0000-7000-8000-000000000102', 'C')) v(id, company_id, plan)
   JOIN plans p ON p.code = v.plan
 ON CONFLICT (id) DO NOTHING;
+
+-- Complementos de la empresa Corporativa: contratistas, ingreso por QR y API (docs/03 §8)
+INSERT INTO subscription_addons (account_id, subscription_id, addon_id, company_id, status)
+SELECT s.account_id, s.id, a.id, s.company_id, 'active'
+  FROM subscriptions s JOIN addons a ON a.code IN ('CTR', 'ING', 'API')
+ WHERE s.id = '01900000-0000-7000-8000-000000000202'
+   AND NOT EXISTS (SELECT 1 FROM subscription_addons x WHERE x.subscription_id = s.id AND x.addon_id = a.id AND x.deleted_at IS NULL);
 
 -- Sede principal, área General, criterios, etc. y feature flags según el plan
 SELECT set_config('app.company_id', '01900000-0000-7000-8000-000000000103', true);

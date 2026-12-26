@@ -12,6 +12,7 @@ use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\CTR\ContractorStatus;
 use App\Modules\NOT\AckCampaigns;
+use App\Modules\PSI\StandingRest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -76,9 +77,22 @@ class RisstToolsController extends Controller
             'contractors' => $contractors,
             'grace_days' => $grace,
             'drafts' => array_values(array_filter($rows, fn ($r) => in_array($r->status, ['draft', 'submitted', 'approved'], true))),
-            'sections' => LegalParams::list('ris_risst_sections'),
+            'sections' => StandingRest::risstSections(),
+            'chair' => $this->chair(),
             'can_deliver' => in_array('ris.risst_deliveries.create', Permissions::effective(), true),
         ]]);
+    }
+
+    /** Ley 32721: cláusula de descanso sentado exigida (P-76), si el reglamento vigente la tiene y el plazo de adecuación (P-77). */
+    private function chair(): ?array
+    {
+        if (! StandingRest::clauseRequired()) {
+            return null;
+        }
+        $deadline = StandingRest::deadline();
+
+        return ['clause' => StandingRest::CLAUSE, 'present' => StandingRest::clausePresent(), 'deadline' => $deadline,
+            'overdue' => $deadline !== null && now('America/Lima')->toDateString() > $deadline, 'reference' => 'Ley 32721'];
     }
 
     public function deliverAll(): JsonResponse

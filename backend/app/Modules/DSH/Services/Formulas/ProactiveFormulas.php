@@ -71,7 +71,7 @@ trait ProactiveFormulas
             'psychosocial_coverage_pct' => $this->psychosocialCoverage(),
             // La vigencia sale de monitoring_frequency_months: el plazo general para volver a medir un agente.
             'ergonomic_assessments_done_pct' => $this->ratio(
-                "select count(*) filter (where exists (select 1 from ergonomic_assessments e where e.position_id = p.id and e.deleted_at is null and e.status in ('completed', 'reviewed')
+                "select count(*) filter (where exists (select 1 from ergonomic_assessments e where e.position_id = p.id and e.deleted_at is null and e.status in ('completed', 'reviewed') and e.method not in ('standing_rest_32721', 'self_assessment_telework')
                                                           and e.assessed_on <= ?::date and e.assessed_on + make_interval(months => ?::int) >= ?::date)) as num, count(*) as den
                    from positions p left join areas a on a.id = p.area_id where p.deleted_at is null and p.status = 'active' and p.is_critical".$this->siteSql('a.site_id').$this->areaSql('p.area_id'),
                 [$this->today, (int) LegalParams::number('monitoring_frequency_months', 12), $this->today], 'puestos críticos con evaluación ergonómica vigente'),

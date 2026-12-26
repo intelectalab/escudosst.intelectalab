@@ -11,7 +11,7 @@ import { Card } from "./Summary";
 type Protocol = { id: string; code: string; name: string; exams: string[]; exposures: string | null; notes: string | null };
 type Position = { id: string; code: string | null; name: string; area: string | null; requires_emo: boolean | null; emo_protocol_code: string | null; emo_periodicity_param: string | null;
   periodicity_months: number | null; workers: number; valid: number; due_soon: number; missing: number; unfit: number; exposures: string[];
-  mag_exposures?: { agent: string; workers: number }[] };
+  mag_exposures?: { agent: string; workers: number }[]; required_exams?: { name: string; months: number | null }[] };
 type Data = { protocols: Protocol[]; positions: Position[]; periodicity: Record<string, number>; notice_days: number };
 const blank = { id: "", code: "", name: "", exams: "", exposures: "", notes: "" };
 
@@ -128,7 +128,10 @@ export function EmoProtocols({ readOnly }: { readOnly: boolean }) {
                   <td className="px-2 py-2 text-right text-ok">{p.valid}</td>
                   <td className="px-2 py-2 text-right text-amber-ink">{p.due_soon}</td>
                   <td className={`px-2 py-2 text-right ${p.missing ? "font-semibold text-bad" : ""}`}>{p.missing}</td>
-                  <td className="px-2 py-2 text-xs text-muted">{p.exposures.length ? p.exposures.join(", ") : "—"}</td>
+                  <td className="px-2 py-2 text-xs text-muted">{p.exposures.length ? p.exposures.join(", ") : "—"}
+                    {!!p.required_exams?.length && (
+                      <span className="mt-1 block text-amber-ink">Por radiación solar (D.S. 003-2026-SA): {p.required_exams.map((x) => `${x.name} (${x.months ? `cada ${x.months} meses` : "periodicidad por definir"})`).join(" y ")}</span>
+                    )}</td>
                   <td className="px-2 py-2 text-xs">{p.mag_exposures?.length
                     ? p.mag_exposures.map((x) => `${x.agent} (${x.workers} trab.)`).join(", ") : <span className="text-muted">—</span>}</td>
                 </tr>

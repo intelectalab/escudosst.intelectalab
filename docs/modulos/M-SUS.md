@@ -41,24 +41,26 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `plans` | principal | Planes comerciales | code (E, P, C, K), name, description, max_companies, max_workers, price_reference (nulo: «Por definir»), is_active |
-| `plan_modules` | principal | Módulos incluidos por plan | plan_id, module_code |
-| `addons` | principal | Complementos contratables | code (MOC, OFF, IAA, PSE, ISO, AMB, HOM), name, module_code, is_active |
-| `subscriptions` | principal | Suscripción de una cuenta | account_id, plan_id, status, period (mensual/anual), started_at, current_period_end, cancel_at, managed_companies (consultora) |
-| `subscription_addons` | principal | Complementos de una suscripción | subscription_id, addon_id, company_id (opcional), started_at, ended_at |
-| `invoices` | principal | Comprobantes emitidos | account_id, subscription_id, series, number, issue_date, currency (PEN), amounts, sunat_status, pdf_file_id, xml_file_id |
-| `payments` | principal | Pagos recibidos | invoice_id, method, reference, paid_at, amount, status |
-| `feature_flags` | principal | Habilitación efectiva por empresa y módulo | company_id, module_code, mode (enabled/read_only/locked/disabled_by_company), source (plan/addon/override/trial/downgrade/core/company_setting), company_enabled (interruptor de la empresa, solo AUL y VTA), toggled_by, toggled_at, reason, set_by, valid_until |
+| `plans` | principal | Planes comerciales | `code` (E, P, C, K, I), `name`, `description`, `sort_order`, `includes_plan_codes`, `max_companies`, `max_workers`, `max_sites`, `max_management_users`, `storage_gb`, `ai_requests_month`, `qr_report_points`, `price_reference`, `currency`, `billing_periods`, `is_public`, `is_active` |
+| `plan_modules` | principal | Módulos incluidos por plan | `plan_id` → `plans`, `module_code` → `modules`, `inclusion` (native, inherited) |
+| `addons` | principal | Complementos contratables | `code`, `name`, `description`, `module_code` → `modules`, `is_per_sector`, `available_in_v1`, `price_reference`, `currency`, `is_active` |
+| `subscriptions` | principal | Suscripción de una cuenta | `account_id` → `accounts`, `company_id` → `companies`, `plan_id` → `plans`, `payer` (company_account, consultancy), `payer_account_id` → `accounts`, `status` (trialing, active, past_due, read_only, pending_cancellation, cancelled, …), `billing_period` (monthly, annual), `started_at`, `trial_ends_at`, `current_period_start`, `current_period_end`, `grace_until`, `cancel_at`, `cancelled_at`, `cancel_reason`, `managed_companies`, `external_ref` |
+| `subscription_addons` | principal | Complementos de una suscripción | `account_id` → `accounts`, `subscription_id` → `subscriptions`, `addon_id` → `addons`, `company_id` → `companies`, `sector_pack_id` → `sector_packs`, `quantity`, `status` (pending, active, ended), `started_at`, `ended_at` |
+| `invoices` | principal | Comprobantes emitidos | `account_id` → `accounts`, `subscription_id` → `subscriptions`, `document_type` (invoice, receipt, credit_note, debit_note), `series`, `number`, `issue_on`, `due_on`, `customer_tax_id`, `customer_name`, `currency`, `subtotal`, `tax`, `total`, `lines`, `status` (draft, issued, overdue, paid, voided, refunded), `sunat_status` (pending, accepted, observed, rejected, not_applicable), `sunat_ticket`, `pdf_file_key`, `xml_file_key`, `cdr_file_key` |
+| `payments` | principal | Pagos recibidos | `account_id` → `accounts`, `invoice_id` → `invoices`, `method` (card, transfer, deposit, yape, plin, other), `gateway`, `reference`, `amount`, `currency`, `paid_at`, `status` (pending, confirmed, failed, refunded), `gateway_payload` |
+| `feature_flags` | principal | Habilitación efectiva por empresa y módulo | `module_code` → `modules`, `mode` (enabled, read_only, locked, disabled_by_company), `source` (plan, addon, override, trial, downgrade, core, …), `reason`, `valid_from`, `valid_until`, `set_by` → `users`, `company_enabled`, `toggled_by` → `users`, `toggled_at` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 
 | ID | Pantalla | Propósito | Elementos principales |
 |---|---|---|---|
-| SCR-SUS-01 | Planes y módulos | Configurar matriz plan × módulo | Tabla de 61 módulos con casillas por plan (Esencial 22, Profesional 39, Corporativo 51), 7 complementos; complementos; precios mostrados como «Por definir» |
+| SCR-SUS-01 | Planes y módulos | Configurar matriz plan × módulo | Tabla de 61 módulos con casillas por plan (Esencial 22, Profesional 40, Corporativo 48), 10 complementos; complementos; precios mostrados como «Por definir» |
 | SCR-SUS-02 | Cuentas y suscripciones | Gestionar clientes | Lista de cuentas con plan, estado, empresas; acciones cambiar plan, suspender, reactivar |
 | SCR-SUS-03 | Detalle de suscripción | Historial y complementos | Línea de tiempo de cambios; complementos por empresa; feature flags resultantes |
 | SCR-SUS-04 | Comprobantes y pagos | Facturación | Emisión vía OSE, estado SUNAT, registro de pagos |

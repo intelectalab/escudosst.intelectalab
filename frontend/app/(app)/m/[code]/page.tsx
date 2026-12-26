@@ -51,6 +51,7 @@ import { MagFollowUp, MagTools } from "@/components/modules/MagTools";
 import { MagOverview } from "@/components/modules/MagOverview";
 import { MagLimits } from "@/components/modules/MagLimits";
 import { ErgoSummary, OwasForm, PsiInstruments, Rm375Form, RulaForm } from "@/components/modules/PsiTools";
+import { StandingRestPanel, TeleworkPanel } from "@/components/modules/PsiNorms";
 import { ObsModule } from "@/components/modules/ObsModule";
 import { RebaForm } from "@/components/modules/RebaForm";
 import { PolOverview } from "@/components/modules/PolOverview";
@@ -466,6 +467,14 @@ function PsiPage({ readOnly }: { readOnly: boolean }) {
       <details id="crear-rm375" className="scroll-mt-20 rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Lista de verificación R.M. 375-2008-TR</summary>
         <div className="border-t border-line p-4"><Rm375Form readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
+      </details>
+      <details id="crear-descanso" open className="scroll-mt-20 rounded-xl border border-line bg-surface">
+        <summary id="descanso-sentado" className="scroll-mt-20 cursor-pointer px-4 py-3 text-sm font-semibold">Descanso sentado (Ley 32721)</summary>
+        <div className="border-t border-line p-4"><StandingRestPanel readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
+      </details>
+      <details id="crear-teletrabajo" open className="scroll-mt-20 rounded-xl border border-line bg-surface">
+        <summary id="teletrabajo" className="scroll-mt-20 cursor-pointer px-4 py-3 text-sm font-semibold">Teletrabajo: autoevaluación del puesto</summary>
+        <div className="border-t border-line p-4"><TeleworkPanel readOnly={readOnly} onSaved={() => setV((x) => x + 1)} /></div>
       </details>
       <ErgoSummary key={`e${v}`} />
       <PsiInstruments readOnly={readOnly} />

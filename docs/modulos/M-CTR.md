@@ -8,10 +8,10 @@
 | Número | 7.1 |
 | Nombre | Acreditación de contratistas |
 | Grupo | 7. Contratistas y terceros |
-| Plan | C · Corporativo |
-| Fase | 4 · Plan Corporativo |
+| Plan | + · Complemento |
+| Fase | 3 · Diferenciadores (cierra la versión 1) |
 | Origen | Mercado |
-| Resuelve | Documentos, vigencias y aprobación |
+| Resuelve | Documentos, vigencias y aprobación, con lectura asistida de documentos |
 | Tablas del catálogo | `contractors`, `contractor_workers`, `contractor_requirements`, `contractor_documents`, `contractor_accreditations` |
 | Dependencias | [TRB](M-TRB.md) (Trabajadores y legajo), [DOC](M-DOC.md) (Gestión documental), [SCT](M-SCT.md) (Control de SCTR), [CAP](M-CAP.md) (Capacitaciones e inducciones), [EMO](M-EMO.md) (EMOs y aptitud), [FOT](M-FOT.md) (Fotocheck SST con QR) |
 | Prefijo de permisos | `ctr.<tabla>.<acción>` |
@@ -44,15 +44,17 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `contractors` | principal | Empresa contratista | company_id (principal), ruc, legal_name, contact_name, contact_email, service_description, risk_level, status, invited_at |
-| `contractor_workers` | principal | Trabajador del contratista | contractor_id, company_id, document_type, document_number, full_name, position_name, photo_file_id, status, credential_id |
-| `contractor_requirements` | principal | Requisito exigido | company_id, level (empresa/trabajador), requirement_type (SCTR salud, SCTR pensión, EMO apto, inducción del principal, capacitación, IPERC del servicio, PETS, plan de seguridad, póliza, ficha RUC, otro), applies_to_risk_levels, requires_expiry, is_blocking |
-| `contractor_documents` | principal | Documento cargado | contractor_id, contractor_worker_id, requirement_id, file_id, issued_on, expires_on, status (pendiente, aprobado, observado, vencido), reviewer_user_id, review_comment |
-| `contractor_accreditations` | principal | Acreditación de un servicio | contractor_id, company_id, service, site_ids, start_date, end_date, worker_ids, status, approved_by, approved_at |
+| `contractors` | principal | Empresa contratista | `ruc`, `legal_name`, `trade_name`, `contact_name`, `contact_email`, `contact_phone`, `services_description`, `risk_level` (low, medium, high, very_high), `status` (active, suspended, blocked, inactive) |
+| `contractor_workers` | principal | Trabajador del contratista | `contractor_id` → `contractors`, `document_type` (DNI, CE, PTP, PASSPORT, OTHER), `document_number`, `document_number_hash`, `document_last4`, `first_name`, `paternal_last_name`, `maternal_last_name`, `position_text`, `phone_e164`, `photo_file_id` → `files`, `emo_fitness` (fit, fit_with_restrictions, unfit, pending, unknown), `emo_valid_until`, `access_enabled`, `status` (active, inactive, blocked) |
+| `contractor_requirements` | principal | Requisito exigido | `applies_to` (company, worker), `requirement_code`, `name`, `description`, `document_kind`, `is_mandatory`, `validity_months`, `risk_levels`, `service_types`, `is_active` |
+| `contractor_documents` | principal | Documento cargado | `contractor_id` → `contractors`, `contractor_worker_id` → `contractor_workers`, `requirement_id` → `contractor_requirements`, `document_kind`, `file_id` → `files`, `issued_on`, `expires_on`, `uploaded_by` → `users`, `reviewed_by` → `users`, `reviewed_at`, `review_comments`, `status` (pending, submitted, approved, observed, rejected, expired) |
+| `contractor_accreditations` | principal | Acreditación de un servicio | `contractor_id` → `contractors`, `contract_reference`, `service_description`, `site_id` → `sites`, `starts_on`, `ends_on`, `expires_on`, `status` (draft, submitted, under_review, observed, accredited, expiring, …), `submitted_at`, `reviewed_by` → `users`, `reviewed_at`, `approved_by` → `users`, `approved_at`, `observations`, `rejection_reason`, `suspended_reason` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

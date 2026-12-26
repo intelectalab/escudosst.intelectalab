@@ -3,6 +3,7 @@
 namespace App\Modules\REC\Rules;
 
 use App\Modules\IPC\Services\RiskEvaluator;
+use App\Modules\IPC\Services\UvRadiation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -88,6 +89,10 @@ class IpercRules extends RecordRules
 
     public function after(string $op, array $res, string $id, array $values, ?object $current): void
     {
+        if ($res['table'] === 'iperc_rows') {
+            // D.S. 003-2026-SA: con exposición alta a la radiación solar, la rotación aparece como control exigible.
+            UvRadiation::syncRotation($id);
+        }
         if ($res['table'] !== 'iperc_matrices') {
             return;
         }
@@ -118,6 +123,10 @@ class IpercRules extends RecordRules
         }
         if ($res['table'] === 'iperc_controls') {
             $this->draftVersion($this->rowVersion($current->iperc_row_id));
+            if ($current->requirement_key === UvRadiation::ROTATION
+                && UvRadiation::rotationRequired(DB::selectOne('select uv_exposure_level from iperc_rows where id = ?', [$current->iperc_row_id])?->uv_exposure_level)) {
+                $this->invalidTransition('La rotación periódica es exigible con exposición alta a la radiación solar (D.S. 003-2026-SA): no se elimina.');
+            }
         }
     }
 
@@ -171,6 +180,11 @@ class IpercRules extends RecordRules
             if (! $this->value($values, $current, $f)) {
                 $this->fail($f, $msg);
             }
+        }
+
+        // El nivel de exposición es solo del peligro «Radiación solar UV» del catálogo base; al enviar la matriz es obligatorio.
+        if ($hazardId !== UvRadiation::hazardId() && $this->value($values, $current, 'uv_exposure_level')) {
+            $values['uv_exposure_level'] = null;
         }
 
         $detail = $this->value($values, $current, 'probability_detail');

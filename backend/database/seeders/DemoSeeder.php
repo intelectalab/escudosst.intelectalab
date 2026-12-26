@@ -158,7 +158,7 @@ class DemoSeeder extends Seeder
         $actor = $pdb->selectOne('select id from users where platform_role is not null and deleted_at is null order by created_at limit 1')?->id;
         $have = array_column($pdb->select("select a.code from subscription_addons sa join addons a on a.id = sa.addon_id
                                             where sa.subscription_id = ? and sa.deleted_at is null and sa.status = 'active'", [$sub]), 'code');
-        $want = array_values(array_diff(['AMB', 'HOM', 'IAA', 'ISO', 'MOC', 'PSE'], $have));
+        $want = array_values(array_diff(['AMB', 'API', 'CTR', 'HOM', 'IAA', 'ING', 'ISO', 'MOC', 'PSE'], $have));
         if ($sub && $actor && $want) {
             try {
                 app(SubscriptionService::class)->addAddons($sub, $want, $actor);
@@ -185,6 +185,7 @@ class DemoSeeder extends Seeder
         $id = $row['id'] ?? null;
         $sections = json_decode((string) (DB::connection('platform')->selectOne(
             "select value from legal_parameters where key = 'ris_risst_sections' and company_id is null and deleted_at is null order by valid_from desc limit 1")?->value ?? '[]'), true) ?: [];
+        $sections[] = \App\Modules\PSI\StandingRest::CLAUSE;   // Ley 32721 (P-76)
         if (! $id) {
             $id = $this->post($company, $email, 'RIS', 'risst_versions', ['version_number' => 1, 'title' => 'Reglamento Interno de SST '.now()->year,
                 'effective_on' => now()->startOfYear()->format('Y-m-d'), 'content_outline' => $sections,

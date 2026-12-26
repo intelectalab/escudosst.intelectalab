@@ -413,6 +413,25 @@
      "type": "text"
     },
     {
+     "name": "natural_region",
+     "label": "Región natural",
+     "type": "enum",
+     "options": [
+      {
+       "value": "coast",
+       "label": "Costa"
+      },
+      {
+       "value": "highlands",
+       "label": "Sierra"
+      },
+      {
+       "value": "jungle",
+       "label": "Selva"
+      }
+     ]
+    },
+    {
      "name": "latitude",
      "label": "Latitud",
      "type": "number"
@@ -5135,6 +5154,27 @@
      "ref": "areas"
     },
     {
+     "name": "is_outdoor",
+     "label": "Es al aire libre",
+     "type": "bool",
+     "default": false
+    },
+    {
+     "name": "starts_at_time",
+     "label": "Hora de inicio",
+     "type": "time"
+    },
+    {
+     "name": "ends_at_time",
+     "label": "Hora de fin",
+     "type": "time"
+    },
+    {
+     "name": "uv_justification",
+     "label": "Por qué se hace en la franja de mayor radiación solar",
+     "type": "longtext"
+    },
+    {
      "name": "auto_execution_rule",
      "label": "Ejecución automática",
      "type": "enum",
@@ -7564,6 +7604,25 @@
      "type": "text"
     },
     {
+     "name": "uv_exposure_level",
+     "label": "Exposición a radiación solar",
+     "type": "enum",
+     "options": [
+      {
+       "value": "low",
+       "label": "Baja"
+      },
+      {
+       "value": "medium",
+       "label": "Media"
+      },
+      {
+       "value": "high",
+       "label": "Alta"
+      }
+     ]
+    },
+    {
      "name": "exposed_workers",
      "label": "Trabajadores expuestos",
      "type": "int"
@@ -7799,6 +7858,18 @@
      "label": "Capacitación",
      "type": "ref",
      "ref": "trainings"
+    },
+    {
+     "name": "requirement_key",
+     "label": "Exigencia legal",
+     "readonly": true,
+     "type": "enum",
+     "options": [
+      {
+       "value": "ruv_rotation",
+       "label": "Rotación por radiación solar"
+      }
+     ]
     }
    ]
   },
@@ -8643,6 +8714,14 @@
        "label": "Lista de verificación RM 375"
       },
       {
+       "value": "standing_rest_32721",
+       "label": "Descanso sentado (Ley 32721)"
+      },
+      {
+       "value": "self_assessment_telework",
+       "label": "Autoevaluación de teletrabajo"
+      },
+      {
        "value": "other",
        "label": "Otro"
       }
@@ -8808,6 +8887,18 @@
      "label": "Fecha de fin",
      "type": "date",
      "list": true
+    },
+    {
+     "name": "reported_on",
+     "label": "Resultados informados el",
+     "readonly": true,
+     "type": "date"
+    },
+    {
+     "name": "committee_meeting_id",
+     "label": "Sesión del comité donde se presentó",
+     "type": "ref",
+     "ref": "committee_meetings"
     },
     {
      "name": "is_anonymous",
@@ -9692,6 +9783,10 @@
        "label": "Primeros auxilios"
       },
       {
+       "value": "standing_rest",
+       "label": "Descanso sentado (Ley 32721)"
+      },
+      {
        "value": "other",
        "label": "Otro"
       }
@@ -9977,6 +10072,10 @@
        "label": "Primeros auxilios"
       },
       {
+       "value": "standing_rest",
+       "label": "Descanso sentado (Ley 32721)"
+      },
+      {
        "value": "other",
        "label": "Otro"
       }
@@ -9996,6 +10095,12 @@
      "label": "Área",
      "type": "ref",
      "ref": "areas"
+    },
+    {
+     "name": "position_id",
+     "label": "Puesto que se verifica",
+     "type": "ref",
+     "ref": "positions"
     },
     {
      "name": "scheduled_on",

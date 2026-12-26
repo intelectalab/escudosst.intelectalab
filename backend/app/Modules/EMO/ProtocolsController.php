@@ -8,6 +8,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
+use App\Modules\IPC\Services\UvRadiation;
 use App\Modules\REC\WorkerExposures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,7 +72,11 @@ class ProtocolsController extends Controller
                 $mag[$e->current_position_id][$e->agent] = ($mag[$e->current_position_id][$e->agent] ?? 0) + 1;
             }
         }
+        // D.S. 003-2026-SA: los puestos con radiación solar UV en su IPERC vigente requieren evaluación dermatológica y oftalmológica.
+        $uv = UvRadiation::exposedPositions();
+        $uvExams = UvRadiation::exams();
         foreach ($positions as $p) {
+            $p->required_exams = isset($uv[$p->id]) ? $uvExams : [];
             $p->mag_exposures = array_map(fn ($a, $n) => ['agent' => $a, 'workers' => $n], array_keys($mag[$p->id] ?? []), array_values($mag[$p->id] ?? []));
         }
 

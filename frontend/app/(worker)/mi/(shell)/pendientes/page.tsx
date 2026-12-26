@@ -10,7 +10,7 @@ import { Alert, Empty, Loading, SignSheet, Title } from "@/components/worker/Wor
 import { useWorker } from "@/components/worker/WorkerContext";
 import { errorText, workerApi, type PendingItem, type SignKind } from "@/lib/workerApp";
 
-const ICON: Record<PendingItem["kind"], string> = { signature: "pen", document: "file", risst: "book", ppe: "hardhat", talk: "megaphone", ats: "checklist", iperc: "shield", drill: "alert", course: "play", survey: "chat", election: "people" };
+const ICON: Record<PendingItem["kind"], string> = { signature: "pen", document: "file", risst: "book", ppe: "hardhat", talk: "megaphone", ats: "checklist", iperc: "shield", drill: "alert", course: "play", survey: "chat", election: "people", telework: "home" };
 const SIGNABLE: PendingItem["kind"][] = ["signature", "document", "risst", "ppe", "talk", "ats", "iperc", "drill"];
 
 export default function PendingPage() {
@@ -38,7 +38,7 @@ export default function PendingPage() {
     );
     const cls = "flex min-h-[4.5rem] w-full items-center gap-4 rounded-2xl border border-line bg-surface p-4 hover:border-brand";
     if (SIGNABLE.includes(it.kind)) return <button key={`${it.kind}-${it.id}`} className={cls} onClick={() => setOpen({ kind: it.kind as SignKind, id: it.id })}>{inner}</button>;
-    if (it.kind === "survey" && it.url) return <a key={`${it.kind}-${it.id}`} href={it.url} className={cls}>{inner}</a>;
+    if ((it.kind === "survey" || it.kind === "telework") && it.url) return <a key={`${it.kind}-${it.id}`} href={it.url} className={cls}>{inner}</a>;
     return <Link key={`${it.kind}-${it.id}`} href={it.kind === "course" ? `/mi/cursos/${it.id}` : "/mi/comite"} className={cls}>{inner}</Link>;
   };
 

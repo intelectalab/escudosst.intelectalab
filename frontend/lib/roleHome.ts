@@ -44,7 +44,7 @@ export type RoleHomeData = { today: string } & (
   | { code: "health_staff"; schedule: Due | null; certificates: { total: number; items: { id: string; name: string; starts_on: string; ends_on: string; received: boolean }[] } | null; appointments: Appointment[] | null; clinic: { total: number; items: Exam[] } | null }
   | { code: "committee_member"; meeting: Meeting | null; agreements: { id: string; title: string; due: string | null; late: number | null; state: "done" | "late" | "open" }[] | null }
   | { code: "management"; status: { injured: number | null; year: { total: number; fatal: number; disabling: number } | null; fit: { fit: number; total: number } | null }; attention: { area_id: string; area: string; count: number; total: number } | null }
-  | { code: "sst_manager" | "account_admin"; due: Due | null; report: { id: string; text: string; name: string | null; area: string | null; on: string; photo: boolean; total: number } | null; areas: { id: string; name: string; open: number; late: number; person: string | null }[] | null; asked?: { text: string; name: string; on: string; total: number } | null }
+  | { code: "sst_manager" | "account_admin"; due: Due | null; report: { id: string; text: string; name: string | null; area: string | null; on: string; photo: boolean; total: number } | null; areas: { id: string; name: string; open: number; late: number; person: string | null }[] | null; asked?: { text: string; name: string; on: string; total: number } | null; norms?: { key: string; tone: "red" | "amber"; title: string; detail: string; reference: string; href: string }[] | null }
   | { code: "external_auditor"; access: { until: string | null; from: string | null; to: string | null }; progress: { module: string; table: string; name: string; seen: number; total: number }[]; requests: AuditRequest[]; contact: string | null; notes: number }
   | { code: "consultant"; clients: Client[] }
   | { code: "contractor_admin"; name: string; principal: string | null; tomorrow: string; people: { total: number; checked: number; ready: number; items: Crew[] } | null; papers: Paper[] | null; insurance: { items: { kind: string; state: "missing" | "expired" | "expiring"; until: string | null }[]; blocks_entry: boolean } | null; contact: { name: string; role: string; email: string } | null }
@@ -104,6 +104,8 @@ export function roleTasks(d: RoleHomeData | null | undefined): TodayTask[] {
       title: a.total === 1 ? `El auditor pidió: ${a.text}` : `El auditor espera ${a.total} documentos`, text: `Lo pidió ${a.name}.`, action: "Responder", href: "/m/aui#pedidos",
     });
   }
+  // Normas de 2026: el incumplimiento se ve en rojo con su referencia legal.
+  for (const n of d.norms ?? []) out.push({ key: `role-${n.key}`, tone: n.tone === "red" ? "bad" : "amber", when: n.reference, title: n.title, text: n.detail, action: "Ver qué falta", href: n.href });
   return out;
 }
 

@@ -55,6 +55,9 @@ class InsRules extends RecordRules
             || (isset($values['status']) && $values['status'] !== $current->status && ! in_array($values['status'], ['signed', 'closed'], true)))) {
             $this->invalidTransition('La inspección ya fue finalizada: no se edita. Sus hallazgos siguen en Acciones correctivas.');
         }
+        if ($this->value($values, $current, 'inspection_type') === 'standing_rest' && ! $this->value($values, $current, 'position_id')) {
+            $this->fail('position_id', 'La verificación del descanso sentado se hace por puesto: elige el puesto.');
+        }
         $to = $values['status'] ?? null;
         $template = $this->value($values, $current, 'template_id');
         if (in_array($to, ['completed', 'closed'], true) && $template

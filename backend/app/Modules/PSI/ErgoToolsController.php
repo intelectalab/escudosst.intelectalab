@@ -176,7 +176,7 @@ class ErgoToolsController extends Controller
                     (select count(*) from workers w where w.current_position_id = p.id and w.status = 'active' and w.deleted_at is null".Scope::andTable('workers', 'w').") as workers,
                     e.id, e.method, e.assessed_on, e.score, e.risk_level, e.recommendations, u.full_name as assessor, c.code as action_code, c.status as action_status
                from positions p
-               left join lateral (select * from ergonomic_assessments x where x.position_id = p.id and x.deleted_at is null and x.status <> 'draft'".Scope::andTable('ergonomic_assessments', 'x')." order by x.assessed_on desc, x.created_at desc limit 1) e on true
+               left join lateral (select * from ergonomic_assessments x where x.position_id = p.id and x.deleted_at is null and x.status <> 'draft' and x.method not in ".StandingRest::NOT_ERGONOMIC."".Scope::andTable('ergonomic_assessments', 'x')." order by x.assessed_on desc, x.created_at desc limit 1) e on true
                left join users u on u.id = e.assessor_user_id left join corrective_actions c on c.id = e.corrective_action_id
               where p.deleted_at is null and p.status = 'active'".Scope::andTable('positions', 'p')." order by (e.risk_level = 'very_high') desc nulls last, (e.risk_level = 'high') desc nulls last, p.name");
         $evaluated = array_filter($rows, fn ($r) => $r->id !== null);

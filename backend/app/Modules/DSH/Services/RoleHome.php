@@ -52,7 +52,7 @@ final class RoleHome
             'committee_member' => ['meeting' => $board->meeting(), 'agreements' => $board->agreements()],
             'management' => ['status' => $board->status(), 'attention' => $board->attention()],
             // El administrador de la cuenta tiene todo lo del Jefe de SST.
-            'sst_manager', 'account_admin' => ['due' => $this->due(), 'report' => $board->report(), 'areas' => $board->areas(), 'asked' => $board->asked()],
+            'sst_manager', 'account_admin' => ['due' => $this->due(), 'report' => $board->report(), 'areas' => $board->areas(), 'asked' => $board->asked(), 'norms' => $board->norms()],
             'external_auditor' => AuditorWorkspace::home($this->userId),
             default => null,
         };

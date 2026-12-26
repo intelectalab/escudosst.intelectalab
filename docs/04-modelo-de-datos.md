@@ -178,7 +178,7 @@ Idempotente. Crea, si no existen: sede principal `SEDE-01` y área `GEN`; una co
 
 ### 3.6 Planes y feature flags
 
-`modules` (60, agregada) es el catálogo de módulos; `plans` + `plan_modules` (E: 22, P: 39, C: 51 acumulativos, K: CON) y `addons` (7 complementos: MOC, OFF, IAA, PSE, ISO, AMB, HOM). `refresh_feature_flags(company_id)` calcula por módulo `enabled`, `read_only` o `locked`: lo contratado (plan o complemento activo) queda `enabled` (o `read_only` si la suscripción está en solo lectura); lo que deja de estar contratado pasa a `read_only` con `source = 'downgrade'` (nunca se borra); las excepciones manuales `override` vigentes se respetan. Los precios (`price_reference`) quedan en NULL: «Por definir».
+`modules` (60, agregada) es el catálogo de módulos; `plans` + `plan_modules` (E: 22, P: 40, C: 48 acumulativos, K: CON) y `addons` (10 complementos: MOC, OFF, IAA, PSE, ISO, AMB, HOM, CTR, ING, API). `refresh_feature_flags(company_id)` calcula por módulo `enabled`, `read_only` o `locked`: lo contratado (plan o complemento activo) queda `enabled` (o `read_only` si la suscripción está en solo lectura); lo que deja de estar contratado pasa a `read_only` con `source = 'downgrade'` (nunca se borra); las excepciones manuales `override` vigentes se respetan. Los precios (`price_reference`) quedan en NULL: «Por definir».
 
 **Activación por empresa.** `feature_flags.company_enabled` (por defecto verdadero) permite que la empresa desactive AUL o VTA aunque su plan los incluya (`CHECK company_enabled OR module_code IN ('AUL','VTA')`). Si el plan lo incluye y la empresa lo desactivó, el flag queda en `mode = 'disabled_by_company'` con `source = 'company_setting'` (`CHECK mode <> 'disabled_by_company' OR NOT company_enabled`); `app_module_enabled()` solo deja pasar `enabled` y `read_only`. VTA exige AUL activo. `refresh_feature_flags` fija `company_enabled` solo al crear el flag (VTA en falso) y luego respeta la decisión de la empresa. La aplicación solo la cambia mediante `set_company_module_enabled()` (audita el cambio); el trigger `trg_feature_flags_guard` impide que `escudo_app` modifique `mode`, `source` o la vigencia.
 
@@ -313,7 +313,7 @@ El borrado físico lo hace un job con un rol de mantenimiento (no `escudo_app`),
 |---|---|---|---|---|
 | `accounts` | principal | especial | Cuenta suscriptora (empresa directa, grupo o consultora); agrupa empresas y paga suscripciones | `name`, `account_type` (direct/consultancy/group), `tax_id_type` (RUC/DNI/CE/OTHER), `tax_id`, `legal_name`, `billing_email`, `billing_phone`, `billing_address`, `country_code`, `status` (active/suspended/cancelled/archived), `white_label_enabled`, `trial_used_at`, `cancelled_at`, `data_retention_until`, `notes` |
 | `companies` | principal | especial | Empresa empleadora con RUC; unidad de aislamiento (company_id = companies.id) | `account_id`, `managed_by_account_id`, `ruc`, `legal_name`, `trade_name`, `ciiu_code`, `economic_sector`, `risk_level` (low/medium/high/very_high), `headcount_declared`, `headcount_active`, `sst_model` (committee/supervisor), `fiscal_address`, `ubigeo`, `district`, `province`, `department`, … |
-| `sites` | principal | empresa | Sede, planta, obra, tienda o almacén de la empresa | `code`, `name`, `site_type` (plant/office/project/store/warehouse/mine/field/clinic/other), `address`, `ubigeo`, `district`, `province`, `department`, `latitude`, `longitude`, `is_main`, `is_temporary`, `starts_on`, `ends_on`, `headcount_estimated`, `status` (active/inactive/closed) |
+| `sites` | principal | empresa | Sede, planta, obra, tienda o almacén de la empresa | `code`, `name`, `site_type` (plant/office/project/store/warehouse/mine/field/clinic/other), `address`, `ubigeo`, `district`, `province`, `department`, `latitude`, `longitude`, `is_main`, `is_temporary`, `starts_on`, `ends_on`, `headcount_estimated`, `status` (active/inactive/closed), `natural_region` (coast/highlands/jungle) |
 | `areas` | principal | empresa | Área o línea dentro de una sede (árbol jerárquico) | `site_id`, `parent_area_id`, `code`, `name`, `manager_worker_id`, `depth`, `status` (active/inactive) |
 | `positions` | principal | empresa | Puesto de trabajo: unidad para IPERC, EPP, EMO y capacitaciones | `area_id`, `code`, `name`, `description`, `functions`, `occupational_group`, `is_critical`, `requires_emo`, `emo_protocol_code`, `emo_periodicity_param`, `status` (active/inactive) |
 | `work_shifts` | principal | empresa | Turnos de trabajo para horas-hombre y programación | `site_id`, `code`, `name`, `start_time`, `end_time`, `hours_per_day`, `days_pattern`, `is_night`, `status` (active/inactive) |
@@ -532,7 +532,7 @@ Reglas en base de datos: `valid_to IS NULL OR valid_to >= valid_from`; `NOT to_c
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
 | `annual_programs` | principal | empresa | Programa Anual SST (PASST) | `year`, `annual_plan_id`, `title`, `status` (draft/committee_review/approved/in_execution/closed), `committee_meeting_id`, `approved_by`, `approved_at`, `progress_pct`, `closed_at` |
-| `program_activities` | principal | empresa | Actividad del PASST con responsable, meses y avance | `program_id`, `annual_plan_item_id`, `objective_id`, `code`, `title`, `description`, `activity_type`, `linked_module`, `responsible_user_id`, `planned_months`, `starts_on`, `ends_on`, `frequency`, `goal_quantity`, `executed_quantity`, `budget_line_id`, … |
+| `program_activities` | principal | empresa | Actividad del PASST con responsable, meses y avance | `program_id`, `annual_plan_item_id`, `objective_id`, `code`, `title`, `description`, `activity_type`, `linked_module`, `responsible_user_id`, `planned_months`, `starts_on`, `ends_on`, `frequency`, `goal_quantity`, `executed_quantity`, `budget_line_id`, …, `is_outdoor`, `starts_at_time`, `ends_at_time`, `uv_justification` |
 | `activity_executions` | principal | empresa | Ejecución registrada de una actividad del PASST con evidencia | `activity_id`, `executed_on`, `quantity`, `description`, `evidence_file_id`, `source_module`, `source_id`, `recorded_by`, `verified_by`, `verified_at` |
 
 Reglas en base de datos: `status <> 'cancelled' OR cancel_reason IS NOT NULL`.
@@ -587,8 +587,8 @@ Reglas en base de datos: `planned_amount >= 0`; `amount <> 0`.
 | `risk_criteria` | principal | mixta (global + empresa) | Criterios de evaluación de riesgo configurables (probabilidad × severidad, bandas de nivel) | `code`, `name`, `version_number`, `method` (pxs/pxs_index), `probability_scale`, `severity_scale`, `probability_index_factors`, `level_bands`, `significant_from_level`, `is_default`, `status` (draft/active/retired) |
 | `iperc_matrices` | principal | empresa | Matriz IPERC por sede, área, puesto o proceso | `code`, `title`, `site_id`, `area_id`, `position_id`, `process`, `scope_description`, `risk_criteria_id`, `current_version_id`, `sector_pack_item_id`, `next_review_on`, `status` (active/archived) |
 | `iperc_versions` | principal | empresa | Versión de la matriz IPERC con aprobación (aprobador distinto del elaborador) | `iperc_matrix_id`, `version_number`, `status` (draft/in_review/approved/current/under_update/obsolete), `change_reason`, `participants`, `criteria_snapshot`, `prepared_by`, `prepared_at`, `reviewed_by`, `approved_by`, `approved_at`, `effective_on`, `obsoleted_at`, `file_id`, `signature_request_id` |
-| `iperc_rows` | principal | empresa · offline | Fila IPERC: proceso, actividad, tarea, peligro, riesgo, evaluación inicial y residual | `iperc_version_id`, `row_number`, `process`, `activity`, `task`, `is_routine`, `position_id`, `hazard_catalog_id`, `hazard`, `risk`, `consequence`, `exposed_workers`, `probability_value`, `probability_detail`, `severity_value`, `risk_score`, … |
-| `iperc_controls` | principal | empresa | Control existente o propuesto por jerarquía de controles | `iperc_row_id`, `hierarchy` (elimination/substitution/engineering/administrative/signage/ppe), `description`, `is_existing`, `responsible_user_id`, `due_on`, `status` (existing/proposed/implemented/verified/cancelled), `corrective_action_id`, `ppe_item_id`, `procedure_id`, `training_id` |
+| `iperc_rows` | principal | empresa · offline | Fila IPERC: proceso, actividad, tarea, peligro, riesgo, evaluación inicial y residual | `iperc_version_id`, `row_number`, `process`, `activity`, `task`, `is_routine`, `position_id`, `hazard_catalog_id`, `hazard`, `risk`, `consequence`, `exposed_workers`, `probability_value`, `probability_detail`, `severity_value`, `risk_score`, …, `uv_exposure_level` (low/medium/high) |
+| `iperc_controls` | principal | empresa | Control existente o propuesto por jerarquía de controles | `iperc_row_id`, `hierarchy` (elimination/substitution/engineering/administrative/signage/ppe), `description`, `is_existing`, `responsible_user_id`, `due_on`, `status` (existing/proposed/implemented/verified/cancelled), `corrective_action_id`, `ppe_item_id`, `procedure_id`, `training_id`, `requirement_key` (ruv_rotation) |
 
 Reglas en base de datos: `approved_by IS NULL OR prepared_by IS NULL OR approved_by <> prepared_by`; `NOT ai_assisted OR ai_suggestion_id IS NOT NULL`.
 
@@ -609,12 +609,12 @@ Reglas en base de datos: `approved_by IS NULL OR prepared_by IS NULL OR approved
 | `monitoring_campaigns` | principal | empresa | Campaña de monitoreo ocupacional (propia o de laboratorio externo) | `title`, `year`, `provider_name`, `provider_ruc`, `laboratory_accreditation`, `starts_on`, `ends_on`, `program_activity_id`, `responsible_user_id`, `report_file_id`, `status` (planned/in_progress/completed/report_received/closed) |
 | `measurements` | principal | empresa · offline | Medición frente al límite permisible | `campaign_id`, `monitoring_point_id`, `agent_type_id`, `exposure_limit_id`, `worker_id`, `measured_at`, `duration_minutes`, `value`, `unit`, `equipment`, `equipment_calibration_on`, `result` (within_limit/action_level/exceeds_limit/not_evaluable), `corrective_action_id`, `notes` |
 
-#### PSI · 3.4 Riesgos ergonómicos y psicosociales (plan Corporativo, fase 4)
+#### PSI · 3.4 Riesgos ergonómicos y psicosociales (plan Profesional, fase 2)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
-| `ergonomic_assessments` | principal | empresa | Evaluación ergonómica por puesto o trabajador (R.M. 375-2008-TR) | `position_id`, `worker_id`, `area_id`, `method` (REBA/RULA/OWAS/NIOSH/OCRA/checklist_rm375/other), `assessed_on`, `assessor_user_id`, `score`, `risk_level` (low/medium/high/very_high), `findings`, `recommendations`, `file_id`, `corrective_action_id`, `status` (draft/completed/reviewed) |
-| `psychosocial_surveys` | principal | empresa | Encuesta de riesgo psicosocial (anónima por defecto) | `title`, `instrument` (istas21/copsoq/custom), `instrument_version`, `starts_on`, `ends_on`, `is_anonymous`, `min_responses_param`, `target_scope`, `questions`, `results`, `report_file_id`, `status` (draft/open/closed/reported) |
+| `ergonomic_assessments` | principal | empresa | Evaluación ergonómica por puesto o trabajador (R.M. 375-2008-TR) | `position_id`, `worker_id`, `area_id`, `method` (REBA/RULA/OWAS/NIOSH/OCRA/checklist_rm375/self_assessment_telework/standing_rest_32721/other), `assessed_on`, `assessor_user_id`, `score`, `risk_level` (low/medium/high/very_high), `findings`, `recommendations`, `file_id`, `corrective_action_id`, `status` (draft/completed/reviewed) |
+| `psychosocial_surveys` | principal | empresa | Encuesta de riesgo psicosocial (anónima por defecto) | `title`, `instrument` (istas21/copsoq/custom), `instrument_version`, `starts_on`, `ends_on`, `is_anonymous`, `min_responses_param`, `target_scope`, `questions`, `results`, `report_file_id`, `status` (draft/open/closed/reported), `committee_meeting_id`, `reported_on` |
 | `psychosocial_responses` | principal | empresa | Respuesta a encuesta psicosocial (sin worker_id cuando es anónima) | `survey_id`, `respondent_token_hash`, `worker_id`, `site_id`, `area_id`, `answers`, `demographics`, `submitted_at` |
 
 #### PET · 3.5 PETS y procedimientos (plan Corporativo, fase 4)
@@ -641,7 +641,7 @@ Reglas en base de datos: `approved_by IS NULL OR prepared_by IS NULL OR approved
 |---|---|---|---|---|
 | `inspection_templates` | principal | mixta (global + empresa) | Plantilla de inspección (global, de paquete sectorial o propia) | `code`, `name`, `inspection_type`, `sector`, `sector_pack_id`, `version_number`, `description`, `scoring_method` (pass_fail/weighted/none), `requires_signature`, `status` (draft/active/retired) |
 | `inspection_template_items` | principal | mixta (global + empresa) | Pregunta o ítem de una plantilla de inspección | `template_id`, `section`, `item_code`, `question`, `answer_type` (yes_no_na/compliant_noncompliant/scale_1_5/numeric/text/photo), `weight`, `is_critical`, `requires_photo_on_fail`, `legal_reference`, `sort_order` |
-| `inspections` | principal | empresa · offline | Inspección interna (registro obligatorio) con checklist, fotos y ubicación | `template_id`, `code`, `title`, `inspection_type`, `site_id`, `area_id`, `scheduled_on`, `started_at`, `completed_at`, `inspector_user_id`, `inspector_worker_id`, `committee_participation`, `participants`, `score_pct`, `latitude`, `longitude`, … |
+| `inspections` | principal | empresa · offline | Inspección interna (registro obligatorio) con checklist, fotos y ubicación | `template_id`, `code`, `title`, `inspection_type`, `site_id`, `area_id`, `scheduled_on`, `started_at`, `completed_at`, `inspector_user_id`, `inspector_worker_id`, `committee_participation`, `participants`, `score_pct`, `latitude`, `longitude`, …, `position_id` |
 | `inspection_answers` | principal | empresa · offline | Respuesta a un ítem de inspección | `inspection_id`, `template_item_id`, `question_snapshot`, `answer`, `numeric_value`, `is_compliant`, `is_critical`, `comment`, `photo_file_id` |
 | `findings` | principal | empresa · offline | Hallazgo de inspección (o de otra fuente) que puede generar acción correctiva | `source_type` (inspection/observation/report/other), `inspection_id`, `inspection_answer_id`, `finding_type` (unsafe_act/unsafe_condition/non_compliance/observation/opportunity), `description`, `severity` (low/medium/high/critical), `site_id`, `area_id`, `photo_file_id`, `latitude`, `longitude`, `status` (open/action_assigned/resolved/dismissed), `dismissed_reason`, `corrective_action_id` |
 
@@ -813,7 +813,7 @@ Reglas en base de datos: `ends_on >= starts_on`; `ends_on >= starts_on`.
 
 Reglas en base de datos: `ends_on IS NULL OR ends_on >= starts_on`; `ends_on IS NULL OR ends_on >= starts_on`.
 
-#### VTA · 5.8 Venta de cursos y pagos (plan Profesional, fase 2)
+#### VTA · 5.8 Venta de cursos y pagos (plan Profesional, fase 3)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
@@ -895,7 +895,7 @@ Reglas en base de datos: `period_to >= period_from`.
 
 ### Grupo 7 · Contratistas y terceros
 
-#### CTR · 7.1 Acreditación de contratistas (plan Corporativo, fase 4)
+#### CTR · 7.1 Acreditación de contratistas (plan Complemento, fase 3)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
@@ -916,7 +916,7 @@ Reglas en base de datos: `approved_by IS NULL OR reviewed_by IS NULL OR approved
 
 Reglas en base de datos: `ends_on >= starts_on`; `(worker_id IS NOT NULL) <> (contractor_worker_id IS NOT NULL)`; `covered_until >= covered_from`.
 
-#### ING · 7.3 Ingreso de terceros por QR (plan Corporativo, fase 4)
+#### ING · 7.3 Ingreso de terceros por QR (plan Complemento, fase 3)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
@@ -925,7 +925,7 @@ Reglas en base de datos: `ends_on >= starts_on`; `(worker_id IS NOT NULL) <> (co
 
 Reglas en base de datos: `result <> 'overridden' OR override_reason IS NOT NULL`.
 
-#### HOM · 7.4 Homologación de proveedores (plan Complemento, fase 5)
+#### HOM · 7.4 Homologación de proveedores (plan Complemento, fase 3)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|
@@ -997,7 +997,7 @@ Reglas en base de datos: `primary_color IS NULL OR primary_color ~ '^#[0-9A-Fa-f
 | `environmental_aspects` | principal | empresa | Aspecto e impacto ambiental (matriz de aspectos) | `site_id`, `area_id`, `activity`, `aspect`, `impact`, `condition` (normal/abnormal/emergency), `legal_requirement_id`, `severity_value`, `probability_value`, `significance_score`, `is_significant`, `controls`, `status` (active/obsolete) |
 | `waste_records` | principal | empresa | Registro de generación y disposición de residuos | `site_id`, `waste_type` (municipal/non_hazardous/hazardous/recyclable/electronic/biocontaminated/other), `description`, `quantity`, `unit` (kg/t/m3/l/units), `generated_on`, `disposal_method`, `eo_rs_name`, `eo_rs_ruc`, `manifest_number`, `manifest_file_id`, `status` (stored/transferred/disposed) |
 
-#### API · 8.8 API e integraciones (plan Corporativo, fase 4)
+#### API · 8.8 API e integraciones (plan Complemento, fase 3)
 
 | Tabla | Base | Tipo | Propósito | Columnas clave |
 |---|---|---|---|---|

@@ -8,12 +8,12 @@
 | Número | 3.4 |
 | Nombre | Riesgos ergonómicos y psicosociales |
 | Grupo | 3. Gestión de riesgos |
-| Plan | C · Corporativo |
-| Fase | 4 · Plan Corporativo |
+| Plan | P · Profesional |
+| Fase | 2 · Plan Profesional |
 | Origen | Ley |
-| Resuelve | Evaluaciones y encuestas |
+| Resuelve | Evaluaciones, encuestas y monitoreo periódico de factores psicosociales con reporte al Comité SST |
 | Tablas del catálogo | `ergonomic_assessments`, `psychosocial_surveys`, `psychosocial_responses` |
-| Dependencias | [TRB](M-TRB.md) (Trabajadores y legajo), [IPC](M-IPC.md) (Matriz IPERC), [ACR](M-ACR.md) (Acciones correctivas) |
+| Dependencias | [TRB](M-TRB.md) (Trabajadores y legajo), [IPC](M-IPC.md) (Matriz IPERC), [ACR](M-ACR.md) (Acciones correctivas), [COM](M-COM.md) (Comité o Supervisor SST), [INS](M-INS.md) (Inspecciones), [RIS](M-RIS.md) (RISST) |
 | Prefijo de permisos | `psi.<tabla>.<acción>` |
 
 ## 2. Objetivo y problema que resuelve
@@ -27,6 +27,9 @@
 - R.M. 375-2008-TR: norma básica de ergonomía y procedimiento de evaluación de riesgo disergonómico (lista de verificación).
 - Ley 29783, art. 56 y D.S. 005-2012-TR, art. 103: factores de riesgo psicosocial.
 - Ley 29733: respuestas de encuestas como datos sensibles si permiten identificar; anonimato.
+- Ley 30947 y D.S. 007-2020-SA, art. 14.2: las instituciones privadas que no brindan atenciones de salud mental realizan actividades preventivas frente a los riesgos psicosociales, con monitoreo periódico cuantitativo y cualitativo y presentación de resultados al Comité SST. Existe precedente vinculante del Tribunal de Fiscalización Laboral de que la vigilancia de la salud incluye la salud mental; la omisión puede sancionarse como infracción muy grave. Por esto el módulo pasó al plan Profesional y a la fase 2 el 14/11/2026.
+- Ley 32721 («Ley Silla», vigente 09/07/2026): derecho al descanso sentado desde 3 horas continuas de pie; asientos con respaldo y condiciones ergonómicas mínimas; el sistema proporcional y rotativo solo cumple si la rotación es organizada, razonable y documentada. Parámetros P-74 a P-78.
+- Ley 31572, D.S. 002-2023-TR, D.S. 009-2026-TR y R.M. 051-2026-TR: evaluación de riesgos del espacio de teletrabajo (física o digital, con aviso previo de P-79) y formulario oficial de autoevaluación (P-80), con instrucción previa al trabajador.
 
 > Todo valor legal citado (plazos, periodicidades, umbrales, factores) se implementa como parámetro con vigencia y queda «a confirmar por especialista SST/legal»; nunca como constante en código.
 
@@ -43,13 +46,15 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `ergonomic_assessments` | principal | Evaluación por puesto | company_id, position_id, method (rm375 checklist, REBA, RULA, OWAS), assessed_on, score, risk_level, findings, recommendations, file_ids |
-| `psychosocial_surveys` | principal | Encuesta | company_id, instrument (cuestionario configurable), scope, opens_at, closes_at, min_group_size, status |
-| `psychosocial_responses` | principal | Respuesta anónima | survey_id, response_token_hash, segment (área/sede agregado), answers (jsonb), submitted_at; sin worker_id |
+| `ergonomic_assessments` | principal | Evaluación por puesto | `position_id` → `positions`, `worker_id` → `workers`, `area_id` → `areas`, `method` (REBA, RULA, OWAS, NIOSH, OCRA, checklist_rm375, …), `assessed_on`, `assessor_user_id` → `users`, `score`, `risk_level` (low, medium, high, very_high), `findings`, `recommendations`, `file_id` → `files`, `corrective_action_id` → `corrective_actions`, `status` (draft, completed, reviewed) |
+| `psychosocial_surveys` | principal | Encuesta | `title`, `instrument` (istas21, copsoq, custom), `instrument_version`, `starts_on`, `ends_on`, `is_anonymous`, `min_responses_param`, `target_scope`, `questions`, `results`, `report_file_id` → `files`, `status` (draft, open, closed, reported) |
+| `psychosocial_responses` | principal | Respuesta anónima | `survey_id` → `psychosocial_surveys`, `respondent_token_hash`, `worker_id` → `workers`, `site_id` → `sites`, `area_id` → `areas`, `answers`, `demographics`, `submitted_at` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 
@@ -73,6 +78,10 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-PSI-03.** Un nivel ergonómico alto exige acción correctiva y marca el IPERC del puesto para revisión.
 - **RN-PSI-04.** El instrumento y su baremo son configurables y versionados.
 - **RN-PSI-05.** Los resultados solo se calculan tras el cierre de la encuesta.
+- **RN-PSI-06.** El monitoreo de factores psicosociales se programa con la periodicidad del parámetro `psychosocial.monitoring_months` (`to_confirm`) y su cierre exige registrar la presentación de resultados al Comité SST; sin esa constancia la encuesta no pasa a `reported`.
+- **RN-PSI-07.** La autoevaluación de riesgos del puesto de teletrabajo se guarda como evaluación ergonómica de método `self_assessment_telework` y no se puede responder antes de registrar la instrucción previa al trabajador; la evaluación del espacio por el empleador exige el aviso mínimo de `telework.risk_assessment_notice_hours`.
+- **RN-PSI-08.** Un puesto marcado con bipedestación prolongada (umbral `chair.prolonged_standing_hours`) exige declarar su esquema de asientos: individual, o proporcional y rotativo con su cantidad y su regla de rotación. Un puesto exceptuado por postura inherente o riesgo objetivo exige registrar en su lugar las pausas activas, la rotación de tareas o los descansos equivalentes.
+- **RN-PSI-09.** La verificación del descanso sentado se ejecuta como inspección de tipo `standing_rest`: toda respuesta «no cumple» exige describir el hallazgo, y el hallazgo abierto mantiene el puesto en incumplimiento en el tablero.
 
 ## 9. Estados y transiciones
 

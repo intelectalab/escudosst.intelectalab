@@ -15,7 +15,8 @@ type Ver = { id: string; version_number: number; title: string; status: string; 
 type W = { id: string; name: string; document_number: string; hire_on: string | null; site: string | null; status: string | null; method: string | null; delivered_on: string | null;
   state: "delivered" | "in_grace" | "late" };
 type Data = { current: Ver | null; stats: { active: number; delivered: number; late: number; pct: number | null } | null; workers: W[];
-  contractors: { legal_name: string; workers: number; delivered: number }[]; grace_days: number; drafts: Ver[]; sections: string[]; can_deliver: boolean; required?: boolean };
+  contractors: { legal_name: string; workers: number; delivered: number }[]; grace_days: number; drafts: Ver[]; sections: string[]; can_deliver: boolean; required?: boolean;
+  chair?: { clause: string; present: boolean | null; deadline: string | null; overdue: boolean; reference: string } | null };
 const STATUS: Record<string, string> = { draft: "Borrador", submitted: "Enviada a aprobación", approved: "Aprobada", effective: "Vigente", obsolete: "Obsoleta" };
 const STATE: Record<W["state"], [string, string]> = { delivered: ["Entregado", "text-ok"], in_grace: ["Pendiente (en plazo)", "text-amber-ink"], late: ["Pendiente (fuera de plazo)", "text-bad"] };
 const fmt = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
@@ -53,6 +54,12 @@ export function RisOverview({ readOnly }: { readOnly: boolean }) {
           {d.required ? "Obligatorio para tu empresa: tiene Comité de SST (Ley 29783, art. 34)." : "Recomendado para tu empresa: con Supervisor de SST el reglamento no es obligatorio, pero ayuda a ordenar las reglas internas."}
         </p>
       )}
+      {d.chair?.present === false && (
+        <div role={d.chair.overdue ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${d.chair.overdue ? "bg-bad-soft text-bad" : "bg-amber-soft text-amber-ink"}`}>
+          <p className="font-semibold">Al reglamento vigente le falta la cláusula «{d.chair.clause}».</p>
+          <p>{d.chair.deadline ? `${d.chair.overdue ? "El plazo de adecuación venció" : "El plazo de adecuación vence"} el ${fmt(d.chair.deadline)}. ` : ""}Crea una versión nueva, marca esa sección y apruébala. Al publicarla, vuelve a entregarla a los trabajadores.</p>
+        </div>
+      )}
       <Card title="RISST vigente" action={<Button size="sm" icon="download" onClick={() => downloadFile("/ris/deliveries.xlsx", "cargos-risst.xlsx")}>Relación de cargos (Excel)</Button>}>
         {msg && <p role={msg.ok ? "status" : "alert"} className={`mb-2 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
         {!c ? <p className="text-sm text-muted">Aún no hay un RISST vigente.</p> : (
@@ -71,7 +78,7 @@ export function RisOverview({ readOnly }: { readOnly: boolean }) {
       </Card>
 
       {d.drafts.length > 0 && (
-        <Card title="Versiones en trámite: secciones mínimas del art. 74">
+        <Card title="Versiones en trámite: secciones que debe tener">
           <ul className="space-y-3">
             {d.drafts.map((v) => (
               <li key={v.id} className="rounded-lg border border-line p-3 text-sm">
@@ -79,7 +86,7 @@ export function RisOverview({ readOnly }: { readOnly: boolean }) {
                   <span className="ml-2 text-xs font-normal text-muted">{v.content_outline.filter((x) => d.sections.includes(x)).length} de {d.sections.length} secciones</span></p>
                 <div className="mt-2 grid gap-1 sm:grid-cols-2">
                   {d.sections.map((s) => (
-                    <label key={s} className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={v.content_outline.includes(s)} disabled={readOnly || v.status !== "draft"} onChange={() => toggle(v, s)} /> {s}</label>
+                    <label key={s} className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={v.content_outline.includes(s)} disabled={readOnly || v.status !== "draft"} onChange={() => toggle(v, s)} /> {s}{s === d.chair?.clause ? <span className="rounded bg-amber-soft px-1.5 text-xs font-semibold text-amber-ink">Obligatoria por la Ley 32721</span> : null}</label>
                   ))}
                 </div>
               </li>

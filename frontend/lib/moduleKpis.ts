@@ -39,7 +39,6 @@ export const MODULE_KPIS: Record<string, Kpi[]> = {
   RIS: [
     { label: "Cargos firmados", table: "risst_deliveries", filters: { status: "delivered" }, color: "ok" },
     { label: "Pendientes de firma", table: "risst_deliveries", filters: { status: "pending" }, color: "bad" },
-    { label: "Trabajadores activos", table: "workers", filters: { status: "active,on_leave" }, color: "brand" },
   ],
   MAG: [
     { label: "Puntos de monitoreo", table: "monitoring_points", color: "brand" },

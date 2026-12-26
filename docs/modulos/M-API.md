@@ -8,10 +8,10 @@
 | Número | 8.8 |
 | Nombre | API e integraciones |
 | Grupo | 8. Diferenciadores e integraciones |
-| Plan | C · Corporativo |
-| Fase | 4 · Plan Corporativo |
+| Plan | + · Complemento |
+| Fase | 3 · Diferenciadores (cierra la versión 1) |
 | Origen | Mercado |
-| Resuelve | Planillas, ERP y aulas virtuales |
+| Resuelve | Planillas, ERP y aulas virtuales: el trabajador, el puesto y el área entran por API y no se digitan dos veces |
 | Tablas del catálogo | `api_clients`, `webhooks`, `webhook_deliveries` |
 | Dependencias | [USR](M-USR.md) (Usuarios, roles y permisos), [TRB](M-TRB.md) (Trabajadores y legajo), [CAP](M-CAP.md) (Capacitaciones e inducciones), [NOT](M-NOT.md) (Alertas y notificaciones) |
 | Prefijo de permisos | `api.<tabla>.<acción>` |
@@ -39,13 +39,15 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `api_clients` | principal | Cliente de API | company_id, name, client_id, secret_hash, scopes (array), rate_limit, ip_allowlist, status, last_used_at |
-| `webhooks` | principal | Suscripción | company_id, url, events (array), secret_hash, is_active |
-| `webhook_deliveries` | principal | Entrega | webhook_id, event, payload_hash, attempt, status_code, delivered_at, next_retry_at |
+| `api_clients` | principal | Cliente de API | `name`, `client_key`, `secret_hash`, `scopes`, `allowed_ips`, `rate_limit_per_minute`, `expires_at`, `last_used_at`, `status` (active, revoked) |
+| `webhooks` | principal | Suscripción | `api_client_id` → `api_clients`, `name`, `target_url`, `event_codes`, `secret`, `is_active`, `failure_count`, `disabled_at` |
+| `webhook_deliveries` | principal | Entrega | `webhook_id` → `webhooks`, `event_code`, `event_id`, `payload_sha256`, `request_body`, `attempt`, `response_status`, `response_ms`, `status` (pending, delivered, failed, abandoned), `next_retry_at`, `delivered_at`, `error` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

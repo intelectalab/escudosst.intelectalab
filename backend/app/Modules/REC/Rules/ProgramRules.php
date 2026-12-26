@@ -5,6 +5,7 @@ namespace App\Modules\REC\Rules;
 use App\Core\Auth\Permissions;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\IPC\Services\UvRadiation;
 use App\Modules\FIR\SignatureService;
 use App\Modules\PAS\ProgramProgress;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,31 @@ class ProgramRules extends RecordRules
         $area = $this->value($values, $current, 'area_id');
         if ($site && $area && ! DB::selectOne('select 1 as ok from areas where id = ? and site_id = ? and deleted_at is null', [$area, $site])) {
             $this->fail('area_id', 'El área no pertenece a la sede de la actividad.');
+        }
+        $this->outdoor($values, $current, $site);
+    }
+
+    /** D.S. 003-2026-SA (P-68 y P-69): al aire libre dentro de la franja restringida de radiación solar se reprograma o se justifica. */
+    private function outdoor(array &$values, ?object $current, ?string $site): void
+    {
+        if (! $this->value($values, $current, 'is_outdoor')) {
+            return;
+        }
+        if ($current && ! array_intersect(array_keys($values), ['is_outdoor', 'starts_at_time', 'ends_at_time', 'site_id', 'uv_justification'])) {
+            return;
+        }
+        $from = substr((string) $this->value($values, $current, 'starts_at_time'), 0, 5);
+        $to = substr((string) $this->value($values, $current, 'ends_at_time'), 0, 5);
+        if ($from === '' || $to === '') {
+            $this->fail($from === '' ? 'starts_at_time' : 'ends_at_time', 'Una actividad al aire libre necesita su hora de inicio y de fin.');
+        }
+        if ($to <= $from) {
+            $this->fail('ends_at_time', 'La hora de fin debe ser posterior a la de inicio.');
+        }
+        $band = UvRadiation::band($site);
+        $inside = $band && $from < $band[1] && $to > $band[0];
+        if ($inside && trim((string) $this->value($values, $current, 'uv_justification')) === '') {
+            $this->fail('uv_justification', "El horario cae en la franja de radiación solar restringida de la sede ({$band[0]} a {$band[1]}, D.S. 003-2026-SA): cambia la hora o explica por qué se hace dentro de ella.");
         }
     }
 

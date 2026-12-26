@@ -401,6 +401,16 @@
   "api_clients.expires_at": "Desde esa fecha la llave deja de funcionar. Vacía: no vence.",
   "webhooks.target_url": "La dirección del otro sistema que recibe el aviso. Empieza con https:// y te la da tu área de sistemas.",
   "webhooks.event_codes": "De qué hechos se avisa.",
-  "webhooks.api_client_id": "La llave de API de ese mismo sistema, si ya tiene una. Es opcional."
+  "webhooks.api_client_id": "La llave de API de ese mismo sistema, si ya tiene una. Es opcional.",
+  "iperc_rows.uv_exposure_level": "Cuánta radiación solar recibe quien hace la tarea. Con exposición alta la rotación del personal es obligatoria.",
+  "iperc_controls.requirement_key": "Indica que el control lo exige una norma. Lo pone el sistema.",
+  "program_activities.is_outdoor": "Márcalo si la actividad se hace al sol. Así se revisa su horario.",
+  "program_activities.starts_at_time": "Hora en que empieza la actividad al aire libre.",
+  "program_activities.ends_at_time": "Hora en que termina la actividad al aire libre.",
+  "program_activities.uv_justification": "Solo si el horario cae en las horas de mayor radiación solar y no se puede cambiar.",
+  "sites.natural_region": "Costa, Sierra o Selva. En la Sierra las horas de mayor radiación solar empiezan antes.",
+  "inspections.position_id": "Solo para la verificación del descanso sentado: el puesto que se revisa.",
+  "psychosocial_surveys.reported_on": "Día en que se informaron los resultados. Lo pone el sistema.",
+  "psychosocial_surveys.committee_meeting_id": "Sesión del Comité SST donde se presentaron los resultados. Queda anotada en el acta."
  }
 }

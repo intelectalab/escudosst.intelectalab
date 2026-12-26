@@ -85,8 +85,8 @@ CREATE POLICY rls_iperc_rows_company ON iperc_rows
 | Plan | Incluye | Módulos propios |
 |---|---|---|
 | Esencial (E) | E | TEN, USR, TRB, DOC, NOT, DSH, AUD, LBA, POL, PLA, PAS, PCA, COM, IPC, INS, ACT, EPP, CAP, ACC, ACR, EST, REG (22) |
-| Profesional (P) | E + P | FIR, MRL, RIS, MAP, MAG, CH5, ATS, EQE, SIM, AUL, FOT, EMO, VTA, INV, AUI, SCT, SUN (+17 = 39) |
-| Corporativo (C) | E + P + C | PRE, PSI, PET, PTR, OBS, VMD, DES, VUL, RVD, CTR, ING, API (+12 = 51) |
+| Profesional (P) | E + P | FIR, MRL, RIS, MAP, MAG, PSI, CH5, ATS, EQE, SIM, AUL, FOT, EMO, VTA, INV, AUI, SCT, SUN (+18 = 40) |
+| Corporativo (C) | E + P + C | PRE, PET, PTR, OBS, VMD, DES, VUL, RVD (+8 = 48) |
 
 Límites por plan (valores por definir, configurables en `plans`): trabajadores, sedes, usuarios de gestión, almacenamiento, solicitudes IA (si tiene IAA), puntos de reporte QR.
 
@@ -102,7 +102,7 @@ Límites por plan (valores por definir, configurables en `plans`): trabajadores,
 | AMB | Medio ambiente (SSOMA) | 5 | No |
 | HOM | Homologación de proveedores | 5 | No |
 
-Son 7 complementos. Se contratan con cualquier plan (`subscription_addons`). PSE se contrata por sector (uno o varios paquetes). El aula virtual (AUL) dejó de ser complemento: es parte del plan Profesional (ver 7.1).
+Son 10 complementos. Se contratan con cualquier plan (`subscription_addons`). Desde el 14/11/2026, CTR (acreditación de contratistas), ING (ingreso de terceros por QR) y API (integraciones) pasaron del plan Corporativo a complemento, y HOM se adelantó a la fase 3: la gestión de contratistas y la integración con la planilla son necesidades que no dependen del tamaño de la empresa, y son las líneas que la competencia vende por separado. PSE se contrata por sector (uno o varios paquetes). El aula virtual (AUL) dejó de ser complemento: es parte del plan Profesional (ver 7.1).
 
 ## 7. Feature flags
 

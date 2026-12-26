@@ -50,7 +50,7 @@ INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin,
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('MAG', '3.3', 'Monitoreo de agentes', 3, 'P', 2, 'Ley', 'Mediciones frente a límites permisibles', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('PSI', '3.4', 'Riesgos ergonómicos y psicosociales', 3, 'C', 4, 'Ley', 'Evaluaciones y encuestas', false)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('PSI', '3.4', 'Riesgos ergonómicos y psicosociales', 3, 'P', 2, 'Ley', 'Evaluaciones, encuestas y monitoreo periódico de factores psicosociales con reporte al Comité SST', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('PET', '3.5', 'PETS y procedimientos', 3, 'C', 4, 'Mercado (campo)', 'Procedimientos escritos por tarea crítica', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
@@ -88,7 +88,7 @@ INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin,
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('VUL', '5.7', 'Grupos vulnerables', 5, 'C', 4, 'Ley', 'Gestantes, menores y personas con discapacidad', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('VTA', '5.8', 'Venta de cursos y pagos', 5, 'P', 2, 'Mercado', 'Catálogo de venta, pasarela de pagos, cupos para empresas y matrícula automática', false)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('VTA', '5.8', 'Venta de cursos y pagos', 5, 'P', 3, 'Mercado', 'Catálogo de venta, pasarela de pagos, cupos para empresas y matrícula automática', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('ACC', '6.1', 'Accidentes, incidentes y enfermedades', 6, 'E', 1, 'Ley', 'Registro y notificación en plazo', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
@@ -104,13 +104,13 @@ INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin,
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('REG', '6.7', 'Registros obligatorios', 6, 'E', 1, 'Ley', 'Los 9 registros en formato R.M. 050-2013-TR', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('CTR', '7.1', 'Acreditación de contratistas', 7, 'C', 4, 'Mercado', 'Documentos, vigencias y aprobación', false)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('CTR', '7.1', 'Acreditación de contratistas', 7, '+', 3, 'Mercado', 'Documentos, vigencias y aprobación, con lectura asistida de documentos', true)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('SCT', '7.2', 'Control de SCTR', 7, 'P', 2, 'Ley', 'Pólizas y vigencias por trabajador', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('ING', '7.3', 'Ingreso de terceros por QR', 7, 'C', 4, 'Mercado', 'Habilitado o no habilitado en portería', false)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('ING', '7.3', 'Ingreso de terceros por QR', 7, '+', 3, 'Mercado', 'Habilitado o no habilitado en portería', true)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('HOM', '7.4', 'Homologación de proveedores', 7, '+', 5, 'Mercado', 'Evaluación y calificación de proveedores', true)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('HOM', '7.4', 'Homologación de proveedores', 7, '+', 3, 'Mercado', 'Evaluación y calificación de proveedores', true)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('SUN', '8.1', 'Modo Inspección SUNAFIL', 8, 'P', 2, 'Diferenciador', 'Expediente por trabajador y periodo en minutos', false)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
@@ -126,7 +126,7 @@ INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin,
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('AMB', '8.7', 'Medio ambiente (SSOMA)', 8, '+', 5, 'Mercado', 'Aspectos ambientales y residuos', true)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
-INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('API', '8.8', 'API e integraciones', 8, 'C', 4, 'Mercado', 'Planillas, ERP y aulas virtuales', false)
+INSERT INTO modules (code, number, name, group_number, plan_code, phase, origin, solves, is_addon) VALUES ('API', '8.8', 'API e integraciones', 8, '+', 3, 'Mercado', 'Planillas, ERP y aulas virtuales: el trabajador, el puesto y el área entran por API y no se digitan dos veces', true)
   ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, number = EXCLUDED.number, group_number = EXCLUDED.group_number, plan_code = EXCLUDED.plan_code, phase = EXCLUDED.phase, origin = EXCLUDED.origin, solves = EXCLUDED.solves, is_addon = EXCLUDED.is_addon;
 
 -- Planes (precio_reference NULL = «Por definir»; límites NULL = por definir)
@@ -183,6 +183,7 @@ INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'MAP', 'na
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'MAG', 'native' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'INS', 'inherited' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'ACT', 'inherited' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
+INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'PSI', 'native' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'CH5', 'native' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'ATS', 'native' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'EPP', 'inherited' FROM plans WHERE code = 'P' ON CONFLICT DO NOTHING;
@@ -221,7 +222,7 @@ INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'PRE', 'na
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'IPC', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'MAP', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'MAG', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
-INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'PSI', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
+INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'PSI', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'PET', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'INS', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'ACT', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
@@ -247,11 +248,8 @@ INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'AUI', 'in
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'EST', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'RVD', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'REG', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
-INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'CTR', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'SCT', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
-INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'ING', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'SUN', 'inherited' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
-INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'API', 'native' FROM plans WHERE code = 'C' ON CONFLICT DO NOTHING;
 INSERT INTO plan_modules (plan_id, module_code, inclusion) SELECT id, 'CON', 'native' FROM plans WHERE code = 'K' ON CONFLICT DO NOTHING;
 
 -- Complementos (contratables con cualquier plan; PSE por paquete sectorial)
@@ -262,5 +260,8 @@ INSERT INTO addons (code, name, description, module_code, is_per_sector, availab
 INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('PSE', 'Paquetes sectoriales', 'Plantillas y formatos por sector', 'PSE', true, true, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
 INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('ISO', 'Sistema integrado ISO', 'ISO 45001, 9001 y 14001 en una sola gestión', 'ISO', false, false, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
 INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('AMB', 'Medio ambiente (SSOMA)', 'Aspectos ambientales y residuos', 'AMB', false, false, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
+INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('CTR', 'Acreditación de contratistas', 'Documentos, vigencias y aprobación, con lectura asistida de documentos', 'CTR', false, true, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
+INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('ING', 'Ingreso de terceros por QR', 'Habilitado o no habilitado en portería', 'ING', false, true, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
+INSERT INTO addons (code, name, description, module_code, is_per_sector, available_in_v1, price_reference) VALUES ('API', 'API e integraciones', 'Planillas, ERP y aulas virtuales: el trabajador, el puesto y el área entran por API y no se digitan dos veces', 'API', false, true, NULL) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, available_in_v1 = EXCLUDED.available_in_v1;
 COMMIT;
 RESET ROLE;

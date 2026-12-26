@@ -36,6 +36,8 @@ export type IpercControl = {
   procedure_name?: string | null;
   training_id?: string | null;
   training_name?: string | null;
+  /** Control que exige una norma (D.S. 003-2026-SA: rotación con exposición alta a la radiación solar). */
+  requirement_key?: string | null;
 };
 
 export type IpercRow = {
@@ -65,6 +67,7 @@ export type IpercRow = {
   residual_score: number | null;
   residual_level: string | null;
   notes: string | null;
+  uv_exposure_level?: "low" | "medium" | "high" | null;
   controls: IpercControl[];
 };
 
@@ -104,6 +107,10 @@ export type Workspace = {
   rows: IpercRow[];
   heatmap: { initial: Record<string, number>; residual: Record<string, number> };
   issues: { row: string | null; text: string }[];
+  /** Avisos que no impiden aprobar (factores psicosociales). */
+  notices?: string[];
+  /** Peligro «Radiación solar UV» del catálogo base. */
+  uv_hazard_id?: string | null;
   /** Trabajadores activos del puesto de la matriz (o el mayor «expuestos» de las filas). */
   exposed_workers?: number | null;
   can: { edit: boolean; controls: boolean; submit: boolean; approve: boolean; new_version: boolean; export: boolean };

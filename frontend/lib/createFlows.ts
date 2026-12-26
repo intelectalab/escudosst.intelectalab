@@ -46,6 +46,8 @@ export const CREATE_FLOWS: Record<string, Entry> = {
       { id: "rula", title: "Método RULA", detail: "Brazos, cuello y tronco. Calcula el puntaje.", icon: "calculator" },
       { id: "owas", title: "Método OWAS", detail: "Espalda, brazos, piernas y carga. Calcula el puntaje.", icon: "calculator" },
       { id: "rm375", title: "Lista R.M. 375-2008-TR", detail: "Lista de verificación de la norma peruana.", icon: "checklist" },
+      { id: "descanso", title: "Descanso sentado (Ley 32721)", detail: "Asientos y rotación de un puesto que trabaja de pie.", icon: "people" },
+      { id: "teletrabajo", title: "Teletrabajo", detail: "El trabajador recibe el formulario oficial y lo devuelve lleno.", icon: "home" },
     ],
     form: { title: "Registrar un resultado", detail: "Si la evaluación ya se hizo fuera del sistema." },
   },

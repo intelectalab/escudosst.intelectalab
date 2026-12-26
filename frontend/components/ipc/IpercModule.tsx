@@ -392,6 +392,8 @@ function MatrixEditor({ id, schema, readOnly, onBack }: { id: string; schema: Mo
             </div>
           )}
 
+          {draft && (ws.notices ?? []).map((t) => <p key={t} className="rounded-xl border border-line bg-brand-soft/60 px-4 py-3 text-sm text-brand-strong">{t}</p>)}
+
           {ws.rows.length === 0 ? (
             <EmptyState icon="clipboard" text={editable ? "La matriz no tiene filas. Usa «Agregar fila»: proceso → actividad → tarea → peligro." : "Esta versión no tiene filas."} />
           ) : (
@@ -863,6 +865,7 @@ type RowForm = {
   hazard: string;
   risk: string;
   consequence: string;
+  uv_exposure_level: string;
   exposed_workers: string;
   probability_value: string;
   detail: Record<string, string>;
@@ -901,6 +904,7 @@ function RowModal({
     hazard: s(row?.hazard),
     risk: s(row?.risk),
     consequence: s(row?.consequence),
+    uv_exposure_level: s(row?.uv_exposure_level),
     exposed_workers: s(row?.exposed_workers),
     probability_value: s(row?.probability_value),
     detail: Object.fromEntries(Object.entries(row?.probability_detail ?? {}).map(([k, v]) => [k, String(v)])),
@@ -914,6 +918,9 @@ function RowModal({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<IpercRow | null>(row);
   const [confirm, setConfirm] = useState(false);
+  // Cambia cuando el servidor agrega o retira solo un control, para volver a montar la lista.
+  const [ctlKey, setCtlKey] = useState(0);
+  const isUv = !!ws.uv_hazard_id && f.hazard_catalog_id === ws.uv_hazard_id;
   const set = (k: keyof RowForm, v: unknown) => setF((x) => ({ ...x, [k]: v }));
 
   // Cálculo al instante (el backend vuelve a calcular y valida al guardar).
@@ -934,6 +941,11 @@ function RowModal({
   }, [c, f]);
 
   const save = async () => {
+    if (isUv && !f.uv_exposure_level) {
+      setErrors({ uv_exposure_level: ["Elige el nivel de exposición a la radiación solar."] });
+      setDetail("Falta el nivel de exposición a la radiación solar.");
+      return;
+    }
     setBusy(true);
     setErrors({});
     setDetail(null);
@@ -948,6 +960,7 @@ function RowModal({
       hazard: f.hazard || null,
       risk: f.risk || null,
       consequence: f.consequence || null,
+      uv_exposure_level: isUv ? f.uv_exposure_level : null,
       exposed_workers: num(f.exposed_workers),
       severity_value: num(f.severity_value),
       residual_probability: num(f.residual_probability),
@@ -960,7 +973,13 @@ function RowModal({
       const r = saved
         ? await records.update("IPC", "iperc_rows", saved.id, body)
         : await records.create("IPC", "iperc_rows", { ...body, iperc_version_id: ws.version_id });
-      setSaved({ ...(r.data as unknown as IpercRow), controls: saved?.controls ?? [] });
+      const next = r.data as unknown as IpercRow;
+      let controls = saved?.controls ?? [];
+      if (isUv || saved?.uv_exposure_level) {
+        controls = await ipc.workspace(ws.matrix.id, ws.version_id).then((w) => w.data.rows.find((x) => x.id === next.id)?.controls ?? controls).catch(() => controls);
+        setCtlKey((k) => k + 1);
+      }
+      setSaved({ ...next, controls });
       onSaved(saved ? "Fila guardada." : "Fila creada. Ahora agrega sus controles.");
     } catch (e) {
       const err = e as ApiError;
@@ -1056,6 +1075,16 @@ function RowModal({
           <FormField label="Peligro *" error={err("hazard")} hint={f.hazard_catalog_id && !f.hazard ? "Se completa del catálogo al guardar." : undefined}><input className="input" disabled={dis} value={f.hazard} onChange={(e) => set("hazard", e.target.value)} /></FormField>
           <FormField label="Riesgo *" error={err("risk")}><input className="input" disabled={dis} value={f.risk} onChange={(e) => set("risk", e.target.value)} /></FormField>
           <div className="sm:col-span-2"><FormField label="Consecuencia"><input className="input" disabled={dis} value={f.consequence} onChange={(e) => set("consequence", e.target.value)} /></FormField></div>
+          {isUv && (
+            <div className="sm:col-span-2">
+              <FormField label="Nivel de exposición a la radiación solar *" error={err("uv_exposure_level")}
+                hint="Con exposición alta la norma exige la rotación periódica del personal: aparece sola entre los controles (D.S. 003-2026-SA). Cada control necesita un responsable.">
+                <select className="input" disabled={dis} value={f.uv_exposure_level} aria-invalid={err("uv_exposure_level") ? true : undefined} onChange={(e) => set("uv_exposure_level", e.target.value)}>
+                  <option value="">Elige…</option><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option>
+                </select>
+              </FormField>
+            </div>
+          )}
         </fieldset>
 
         <fieldset className="space-y-4">
@@ -1102,7 +1131,7 @@ function RowModal({
         <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-semibold text-brand">5. Controles (de mayor a menor jerarquía)</legend>
           {saved ? (
-            <Controls row={saved} draft={editable} canEdit={canControls} onChanged={(list) => setSaved((x) => (x ? { ...x, controls: list } : x))} />
+            <Controls key={ctlKey} row={saved} uv={isUv} draft={editable} canEdit={canControls} onChanged={(list) => setSaved((x) => (x ? { ...x, controls: list } : x))} />
           ) : (
             <p className="text-sm text-muted">Guarda la fila para agregar sus controles.</p>
           )}
@@ -1125,7 +1154,7 @@ const controlFrom = (d: RecordRow, prev?: IpercControl): IpercControl => ({
   training_name: (d.training_id__label as string | undefined) ?? null,
 });
 
-function Controls({ row, draft, canEdit, onChanged }: { row: IpercRow; draft: boolean; canEdit: boolean; onChanged: (list: IpercControl[]) => void }) {
+function Controls({ row, uv = false, draft, canEdit, onChanged }: { row: IpercRow; uv?: boolean; draft: boolean; canEdit: boolean; onChanged: (list: IpercControl[]) => void }) {
   const [list, setList] = useState<IpercControl[]>(row.controls);
   const [form, setForm] = useState<ControlForm>(EMPTY_CONTROL);
   const [editing, setEditing] = useState<IpercControl | null>(null);
@@ -1151,7 +1180,7 @@ function Controls({ row, draft, canEdit, onChanged }: { row: IpercRow; draft: bo
       hierarchy: form.hierarchy,
       description: form.description,
       is_existing: form.is_existing,
-      responsible_user_id: form.is_existing ? null : form.responsible_user_id || null,
+      responsible_user_id: form.is_existing && !uv ? null : form.responsible_user_id || null,
       due_on: form.is_existing ? null : form.due_on || null,
       ppe_item_id: form.hierarchy === "ppe" ? form.ppe_item_id || null : null,
       procedure_id: form.hierarchy === "administrative" ? form.procedure_id || null : null,
@@ -1231,6 +1260,7 @@ function Controls({ row, draft, canEdit, onChanged }: { row: IpercRow; draft: bo
               <p>
                 <b>{HIERARCHY.find((h) => h[0] === x.hierarchy)?.[1]}:</b> {x.description}
               </p>
+              {x.requirement_key === "ruv_rotation" && <p className="text-xs font-semibold text-amber-ink">Exigido por el D.S. 003-2026-SA</p>}
               <p className="text-xs text-muted">
                 {x.responsible_name ?? (x.responsible_user_id ? "Con responsable" : "Sin responsable")} · {x.due_on ? fmt(x.due_on) : "sin fecha"}
                 {x.corrective_action_id && " · acción correctiva creada"}
@@ -1288,15 +1318,15 @@ function Controls({ row, draft, canEdit, onChanged }: { row: IpercRow; draft: bo
           <FormField label="Capacitación" hint="Capacitación vinculada a este control (opcional).">
             <RefSelect code="IPC" table="iperc_controls" f={refField("training_id", "Capacitación", "trainings")} value={form.training_id} initialLabel={editing?.training_name ?? undefined} disabled={false} invalid={false} onChange={(v) => setForm((f) => ({ ...f, training_id: (v as string) ?? "" }))} />
           </FormField>
+          {(!form.is_existing || uv) && (
+            <FormField label="Responsable" hint="Con responsable y fecha, al aprobar se crea su acción correctiva.">
+              <RefSelect code="IPC" table="iperc_controls" f={refField("responsible_user_id", "Responsable", "users")} value={form.responsible_user_id} initialLabel={editing?.responsible_name ?? undefined} disabled={false} invalid={false} onChange={(v) => setForm((f) => ({ ...f, responsible_user_id: (v as string) ?? "" }))} />
+            </FormField>
+          )}
           {!form.is_existing && (
-            <>
-              <FormField label="Responsable" hint="Con responsable y fecha, al aprobar se crea su acción correctiva.">
-                <RefSelect code="IPC" table="iperc_controls" f={refField("responsible_user_id", "Responsable", "users")} value={form.responsible_user_id} initialLabel={editing?.responsible_name ?? undefined} disabled={false} invalid={false} onChange={(v) => setForm((f) => ({ ...f, responsible_user_id: (v as string) ?? "" }))} />
-              </FormField>
-              <FormField label="Fecha límite">
-                <input className="input" type="date" value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} />
-              </FormField>
-            </>
+            <FormField label="Fecha límite">
+              <input className="input" type="date" value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} />
+            </FormField>
           )}
           <div className="sm:col-span-2 flex justify-end gap-2">
             {editing && <Button variant="secondary" onClick={reset}>Cancelar</Button>}

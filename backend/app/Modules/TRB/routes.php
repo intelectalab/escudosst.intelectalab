@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\PSI\TeleworkController;
 use App\Modules\TRB\WorkerAppAuthController;
 use App\Modules\TRB\WorkerConsentController;
 use App\Modules\TRB\WorkerFileController;
@@ -65,6 +66,10 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('me/worker')->group(funct
     Route::get('maps', [WorkerSelfController::class, 'maps']);
     Route::get('surveys/{id}', [WorkerSelfController::class, 'survey'])->whereUuid('id');
     Route::post('surveys/{id}', [WorkerSelfController::class, 'answerSurvey'])->whereUuid('id')->middleware('throttle:20,1');
+    Route::get('telework/{id}', [TeleworkController::class, 'mine'])->whereUuid('id');
+    Route::get('telework/{id}/form', [TeleworkController::class, 'form'])->whereUuid('id')->middleware('throttle:30,1');
+    Route::post('telework/{id}/instructed', [TeleworkController::class, 'instructed'])->whereUuid('id')->middleware('throttle:20,1');
+    Route::post('telework/{id}/submit', [TeleworkController::class, 'submit'])->whereUuid('id')->middleware('throttle:20,1');
     Route::get('ppe', [WorkerSelfController::class, 'ppe']);
     Route::post('ppe/{id}/replacement', [WorkerSelfController::class, 'ppeReplacement'])->whereUuid('id')->middleware('throttle:20,1');
     Route::get('reports', [WorkerSelfController::class, 'reports']);

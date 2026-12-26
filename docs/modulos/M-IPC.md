@@ -29,6 +29,8 @@
 - D.S. 005-2012-TR, art. 95 y Ley 29783, art. 21: jerarquía de controles (eliminación, sustitución, controles de ingeniería, administrativos, EPP).
 - R.M. 050-2013-TR, Anexo 3: guía básica sobre IPERC con la matriz de probabilidad × severidad de referencia (índices de personas expuestas, procedimientos, capacitación, exposición; severidad).
 - D.S. 024-2016-EM, Anexo 7 (minería) y G.050 (construcción) como criterios sectoriales alternativos vía [PSE](M-PSE.md).
+- Ley 30102 y D.S. 003-2026-SA (13/04/2026): la gestión del riesgo por exposición a radiación ultravioleta solar se incorpora al SG-SST; el IPERC identifica el peligro y evalúa el nivel de exposición, con franja horaria restringida (P-68, P-69), rotación de los expuestos de riesgo alto (P-70), EPP y vigilancia dermatológica y oftalmológica (P-71, P-72).
+- Ley 29783, art. 56 y D.S. 007-2020-SA, art. 14.2: los factores de riesgo psicosocial deben figurar en el IPERC (P-81); ver [PSI](M-PSI.md).
 
 > Todo valor legal citado (plazos, periodicidades, umbrales, factores) se implementa como parámetro con vigencia y queda «a confirmar por especialista SST/legal»; nunca como constante en código.
 
@@ -49,16 +51,18 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 
 ## 5. Tablas
 
-| Tabla | Base | Propósito | Campos clave |
+| Tabla | Base | Propósito | Campos (del modelo de datos) |
 |---|---|---|---|
-| `hazard_catalog` | principal | Catálogo de peligros (global y propio de la empresa) | company_id (nulo en global), code, hazard_family (mecánico, eléctrico, físico, químico, biológico, ergonómico, psicosocial, locativo, fenómenos naturales), name, typical_risks (array), typical_consequences, sector_tags, pictogram_code |
-| `risk_criteria` | principal | Criterios de evaluación configurables | company_id, version, method (rm050, d024_2016_em, custom), probability_factors (jsonb: índices y escalas), severity_scale (jsonb), level_bands (jsonb: rangos → trivial/tolerable/moderado/importante/intolerable o equivalentes), significance_threshold, effective_from, status |
-| `iperc_matrices` | principal | Matriz por alcance | company_id, site_id, area_id, process_name, code, title, criteria_id, status, current_version_id, next_review_date |
-| `iperc_versions` | principal | Versión aprobada (congelada) | matrix_id, version_number, reason (inicial, revisión anual, accidente, cambio, MOC), snapshot (jsonb), document_version_id, participants (jsonb), submitted_at, approved_by, approved_at, status |
-| `iperc_rows` | principal | Fila de la matriz | matrix_id, version_id, process, activity, task, position_ids (array), is_routine, hazard_id, hazard_description, risk_description, consequence, exposed_count, prob_factors (jsonb), probability_index, severity_index, risk_score, risk_level, is_significant, residual_prob_index, residual_severity_index, residual_score, residual_level, legal_requirement_id, order |
-| `iperc_controls` | principal | Control por fila | row_id, hierarchy_level (eliminación, sustitución, ingeniería, administrativo, EPP), description, existing_or_proposed, responsible_worker_id, due_date, status, ppe_item_id, procedure_id, training_id, corrective_action_id, verified_at |
+| `hazard_catalog` | principal | Catálogo de peligros (global y propio de la empresa) | `code`, `hazard_family` (physical, chemical, biological, ergonomic, psychosocial, mechanical, …), `hazard`, `risk`, `possible_consequence`, `typical_controls`, `sector`, `source`, `is_active` |
+| `risk_criteria` | principal | Criterios de evaluación configurables | `code`, `name`, `version_number`, `method` (pxs, pxs_index), `probability_scale`, `severity_scale`, `probability_index_factors`, `level_bands`, `significant_from_level`, `is_default`, `status` (draft, active, retired) |
+| `iperc_matrices` | principal | Matriz por alcance | `code`, `title`, `site_id` → `sites`, `area_id` → `areas`, `position_id` → `positions`, `process`, `scope_description`, `risk_criteria_id` → `risk_criteria`, `current_version_id` → `iperc_versions`, `sector_pack_item_id` → `sector_pack_items`, `next_review_on`, `status` (active, archived) |
+| `iperc_versions` | principal | Versión aprobada (congelada) | `iperc_matrix_id` → `iperc_matrices`, `version_number`, `status` (draft, in_review, approved, current, under_update, obsolete), `change_reason`, `participants`, `criteria_snapshot`, `prepared_by` → `users`, `prepared_at`, `reviewed_by` → `users`, `approved_by` → `users`, `approved_at`, `effective_on`, `obsoleted_at`, `file_id` → `files`, `signature_request_id` → `signature_requests` |
+| `iperc_rows` | principal | Fila de la matriz | `iperc_version_id` → `iperc_versions`, `row_number`, `process`, `activity`, `task`, `is_routine`, `position_id` → `positions`, `hazard_catalog_id` → `hazard_catalog`, `hazard`, `risk`, `consequence`, `exposed_workers`, `probability_value`, `probability_detail`, `severity_value`, `risk_score`, `risk_level`, `is_significant`, `residual_probability`, `residual_severity`, `residual_score`, `residual_level`, `legal_requirement_id` → `legal_requirements`, `ai_assisted`, `ai_suggestion_id` → `ai_suggestions`, `notes` |
+| `iperc_controls` | principal | Control por fila | `iperc_row_id` → `iperc_rows`, `hierarchy` (elimination, substitution, engineering, administrative, signage, ppe), `description`, `is_existing`, `responsible_user_id` → `users`, `due_on`, `status` (existing, proposed, implemented, verified, cancelled), `corrective_action_id` → `corrective_actions`, `ppe_item_id` → `ppe_items`, `procedure_id` → `procedures`, `training_id` → `trainings` |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
+
+Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.txt` y `tools/db/modelo_medical.txt`: son los del esquema, no una redacción aparte. Tipos, valores por defecto, índices y restricciones completos en [`docs/04-modelo-de-datos.md`](../04-modelo-de-datos.md) y en `database/schema_main.sql`.
 
 ## 6. Pantallas
 

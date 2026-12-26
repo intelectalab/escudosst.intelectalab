@@ -14,6 +14,7 @@ use App\Modules\MAP\PictogramsController;
 use App\Modules\NOT\FichaEvents;
 use App\Modules\NOT\Notify;
 use App\Modules\PET\PetStepsController;
+use App\Modules\PSI\StandingRest;
 use App\Modules\REC\AtsTrainingController;
 use App\Modules\REC\Registry;
 use Illuminate\Support\Facades\DB;
@@ -462,16 +463,16 @@ class DocsFieldRules extends RecordRules
                 $this->fail('principles_checklist', 'Marca todos los principios del art. 23 que la política incluye. Falta: «'.implode('», «', $missing).'».');
             }
         }
-        if ($t === 'risst_versions' && in_array($to, ['in_review', 'approved'], true)) {
-            // RN-RIS-02: no se envía ni se aprueba sin todas las secciones mínimas del art. 74 marcadas.
-            $need = LegalParams::list('ris_risst_sections');
+        if ($t === 'risst_versions' && in_array($to, ['in_review', 'approved', 'current'], true)) {
+            // RN-RIS-02: no se envía, aprueba ni publica sin las secciones mínimas del art. 74 y la de descanso sentado (Ley 32721, P-76).
+            $need = StandingRest::risstSections();
             $raw = $this->value($values, $current, 'content_outline');
             for ($i = 0; $i < 2 && is_string($raw); $i++) {
                 $raw = json_decode($raw, true);
             }
             $missing = array_values(array_diff($need, is_array($raw) ? $raw : []));
             if ($need && $missing) {
-                $this->fail('content_outline', 'Marca todas las secciones mínimas del art. 74 que el reglamento incluye. Falta: «'.implode('», «', $missing).'».');
+                $this->fail('content_outline', 'Marca todas las secciones que el reglamento debe incluir (art. 74 y Ley 32721). Falta: «'.implode('», «', $missing).'».');
             }
         }
         if ($t === 'sst_policies' && $to === 'approved' && ! in_array('pol.sst_policies.approve', Permissions::effective(), true)) {

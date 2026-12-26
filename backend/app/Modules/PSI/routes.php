@@ -3,6 +3,8 @@
 use App\Modules\PSI\ErgoToolsController;
 use App\Modules\PSI\InstrumentsController;
 use App\Modules\PSI\PsiController;
+use App\Modules\PSI\StandingRestController;
+use App\Modules\PSI\TeleworkController;
 use Illuminate\Support\Facades\Route;
 
 // Encuesta psicosocial anónima (M-PSI): enlace con sesión y respuesta pública con enlace firmado.
@@ -20,6 +22,16 @@ Route::middleware(['auth:sanctum', 'company', 'module:PSI'])->prefix('psi')->gro
     Route::get('rm375', [ErgoToolsController::class, 'rm375Items']);
     Route::post('rm375', [ErgoToolsController::class, 'rm375']);
     Route::get('ergonomics/report', [ErgoToolsController::class, 'report']);
+    // Normas de 2026: descanso sentado (Ley 32721), teletrabajo (R.M. 051-2026-TR) y seguimiento del monitoreo psicosocial.
+    Route::get('standing-rest', [StandingRestController::class, 'index']);
+    Route::post('standing-rest', [StandingRestController::class, 'store']);
+    Route::post('standing-rest/{position}/inspection', [StandingRestController::class, 'inspect'])->whereUuid('position');
+    Route::get('telework', [TeleworkController::class, 'index']);
+    Route::post('telework', [TeleworkController::class, 'store']);
+    Route::post('telework/{id}/visit', [TeleworkController::class, 'visit'])->whereUuid('id');
+    Route::post('telework/{id}/close', [TeleworkController::class, 'close'])->whereUuid('id');
+    Route::get('surveys/{id}/follow-up', [PsiController::class, 'followUp'])->whereUuid('id');
+    Route::post('surveys/{id}/actions', [PsiController::class, 'action'])->whereUuid('id');
     Route::get('instruments', [InstrumentsController::class, 'index']);
     Route::post('instruments', [InstrumentsController::class, 'store']);
     Route::put('instruments/{id}', [InstrumentsController::class, 'update'])->whereUuid('id');
