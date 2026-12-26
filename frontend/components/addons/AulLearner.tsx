@@ -11,6 +11,10 @@ import { Button } from "@/components/ui/Button";
 import { RichTextView } from "@/components/ui/RichTextEditor";
 import { api, ApiError } from "@/lib/api";
 import type { RecordRow } from "@/lib/records";
+import { AULA_ACTIVITY } from "@/lib/scorm";
+import type { VideoWatch } from "@/lib/video";
+import { ScormLesson, type ScormOverview, ScormPreview } from "./ScormPlayer";
+import { FramePlayer, OwnVideo } from "./VideoPlayer";
 
 type MyCourse = { id: string; title: string; status: string; progress_pct: number; final_score: number | null; summary: string | null; hours: number | null };
 const ST: Record<string, string> = { enrolled: "Sin empezar", in_progress: "En curso", completed: "Completado", failed: "Desaprobado", expired: "Vencido" };
@@ -42,7 +46,7 @@ type Question = { id: string; type: string; statement: string; points: number; o
 type Answers = Record<string, string | string[]>;
 type Attempt = { id: string; attempt_number: number; started_at: string; expires_at: string | null; questions: Question[]; answers: Answers };
 type Lesson = {
-  id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; external_url: string | null;
+  id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; has_video?: boolean; preview_video?: string | null; preview_package?: string | null; scorm?: ScormOverview | null; external_url: string | null;
   is_required: boolean; done: boolean; locked?: boolean; locked_reason?: string | null; best_score: number | null; max_attempts: number | null; time_limit_minutes: number | null;
   forum?: { id: string; title: string; description: string | null; status: string; counts: boolean; missing: string | null } | null;
   num_questions?: number | null; attempts_used?: number; pending_review?: boolean; open_attempt?: Attempt | null;
@@ -58,53 +62,27 @@ type Result = { score_pct: number | null; passing: number; passed: boolean | nul
 const hm = (s: number) => { const m = Math.floor(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
 
-/** Latidos de permanencia (RN-AUL-07): cada `seconds` mientras la pestaña está visible; cuenta la interacción real. */
-type VideoWatch = { seconds: number; position: number; last: number };
-
 /**
- * RN-AUL-04: mide el video de Vimeo con su API de mensajes. Suma solo la reproducción continua (un salto adelante no
- * cuenta) y guarda la posición máxima alcanzada viéndolo; el latido envía ambos y el servidor decide si se vio.
+ * Latidos de permanencia (RN-AUL-07): cada `seconds` mientras la pestaña está visible; cuenta la interacción real. Al cambiar de lección
+ * abre su medición de inmediato, y devuelve la función que envía lo pendiente: se usa antes de marcar una lección o de salir de ella.
  */
-function VimeoPlayer({ videoId, title, watch }: { videoId: string; title: string; watch: MutableRefObject<VideoWatch> }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    const send = (msg: object) => frame.current?.contentWindow?.postMessage(JSON.stringify(msg), "https://player.vimeo.com");
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== "https://player.vimeo.com" || ev.source !== frame.current?.contentWindow) return;
-      let d: { event?: string; data?: { seconds?: number } };
-      try { d = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch { return; }
-      if (d.event === "ready") { send({ method: "addEventListener", value: "timeupdate" }); return; }
-      if (d.event !== "timeupdate" || typeof d.data?.seconds !== "number") return;
-      const w = watch.current;
-      const now = d.data.seconds;
-      const step = now - w.last;
-      if (w.last >= 0 && step > 0 && step <= 2) {
-        w.seconds += step;
-        if (now <= w.position + 2) w.position = Math.max(w.position, now);
-      }
-      w.last = now;
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [watch]);
-  return <iframe ref={frame} className="h-full w-full" src={`https://player.vimeo.com/video/${videoId}?dnt=1&api=1`} title={title} allow="fullscreen" />;
-}
-
 function useHeartbeat(enrollmentId: string | null, lessonId: string | null, seconds: number, onTotal: (t: number) => void, video: MutableRefObject<VideoWatch>) {
   const interactions = useRef(0);
   const seq = useRef(0);
   const session = useRef(`s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
   const lesson = useRef(lessonId);
   lesson.current = lessonId;
+  const queue = useRef<Promise<void>>(Promise.resolve());   // uno tras otro: el servidor no acepta latidos fuera de orden
+  const send = useRef<() => Promise<void>>(() => Promise.resolve());
   const total = useRef(onTotal);
   total.current = onTotal;
   useEffect(() => {
     if (!enrollmentId) return;
     const bump = () => { interactions.current += 1; };
-    const events = ["click", "keydown", "scroll", "touchstart", "pointermove"] as const;
+    const events = ["click", "keydown", "scroll", "touchstart", "pointermove", AULA_ACTIVITY] as const;
     events.forEach((ev) => window.addEventListener(ev, bump, { passive: true }));
     const beat = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") return queue.current;
       seq.current += 1;
       const n = interactions.current;
       interactions.current = 0;
@@ -112,15 +90,18 @@ function useHeartbeat(enrollmentId: string | null, lessonId: string | null, seco
       const watched = Math.min(3600, Math.round(v.seconds));
       v.seconds -= watched;
       const device = window.matchMedia("(max-width: 640px)").matches ? "mobile" : window.matchMedia("(max-width: 1024px)").matches ? "tablet" : "desktop";
-      api<{ data: { active_seconds_total: number } }>(`/aul/enrollments/${enrollmentId}/heartbeat`, {
-        method: "POST", withCompany: true, body: { client_session_id: session.current, seq: seq.current, lesson_id: lesson.current, interactions: n, visible: true, device_type: device,
-          ...(watched > 0 || v.position > 0 ? { video_seconds: watched, video_position: Math.floor(v.position) } : {}) },
-      }).then((r) => total.current(r.data.active_seconds_total)).catch(() => undefined);
+      const body = { client_session_id: session.current, seq: seq.current, lesson_id: lesson.current, interactions: n, visible: true, device_type: device,
+          ...(watched > 0 || v.position > 0 ? { video_seconds: watched, video_position: Math.floor(v.position) } : {}) };
+      queue.current = queue.current.then(() => api<{ data: { active_seconds_total: number } }>(`/aul/enrollments/${enrollmentId}/heartbeat`, { method: "POST", withCompany: true, body })
+        .then((r) => total.current(r.data.active_seconds_total)).catch(() => undefined));
+      return queue.current;
     };
-    beat();
-    const t = window.setInterval(beat, Math.max(10, seconds) * 1000);
-    return () => { window.clearInterval(t); events.forEach((ev) => window.removeEventListener(ev, bump)); };
+    send.current = beat;
+    const t = window.setInterval(() => void beat(), Math.max(10, seconds) * 1000);
+    return () => { window.clearInterval(t); send.current = () => Promise.resolve(); events.forEach((ev) => window.removeEventListener(ev, bump)); };
   }, [enrollmentId, seconds, video]);
+  useEffect(() => { if (enrollmentId) void send.current(); }, [enrollmentId, lessonId]);
+  return useCallback(() => send.current(), []);
 }
 
 /** RN-AUL-16: compromiso de culminación obligatorio; el contenido se abre al aceptarlo. */
@@ -169,13 +150,13 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
     }).catch((e) => setMsg({ text: errText(e), ok: false }));
   }, [id, preview]);
   useEffect(load, [load]);
-  useHeartbeat(!preview && data?.enrollment && !data.commitment?.required ? data.enrollment.id : null, active, data?.heartbeat_seconds ?? 30, setActiveSeconds, video);
+  const flush = useHeartbeat(!preview && data?.enrollment && !data.commitment?.required ? data.enrollment.id : null, active, data?.heartbeat_seconds ?? 30, setActiveSeconds, video);
   if (!data) return <p className="p-6 text-sm text-muted">{msg?.text ?? "Cargando el curso…"}</p>;
   if (data.commitment?.required) return <Commitment enrollmentId={id} title={data.course.title} text={data.commitment.text} onAccepted={load} />;
   const l = data.lessons.find((x) => x.id === active);
   const e = data.enrollment;
   const need = data.course.min_active_time_pct != null && data.course.hours != null ? Math.ceil(Number(data.course.hours) * 3600 * Number(data.course.min_active_time_pct) / 100) : 0;
-  const done = () => api(`/aul/enrollments/${id}/lessons/${l!.id}/done`, { method: "POST", withCompany: true }).then(() => { setMsg(null); load(); }).catch((err) => setMsg({ text: errText(err), ok: false }));
+  const done = () => flush().then(() => api(`/aul/enrollments/${id}/lessons/${l!.id}/done`, { method: "POST", withCompany: true })).then(() => { setMsg(null); load(); }).catch((err) => setMsg({ text: errText(err), ok: false }));
 
   return (
     <div className="space-y-3">
@@ -208,7 +189,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
           <ol className="space-y-1 text-sm">
             {data.lessons.map((x, i) => (
               <li key={x.id}>
-                <button type="button" onClick={() => { setActive(x.id); setMsg(null); }}
+                <button type="button" onClick={() => { if (x.id !== active) void flush(); setActive(x.id); setMsg(null); }}
                   className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left ${active === x.id ? "bg-brand-soft font-semibold" : "hover:bg-bg"}`}>
                   <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] ${x.done ? "bg-ok text-white" : "border border-line"}`}>{x.done ? "✓" : x.locked ? "🔒" : i + 1}</span>
                   <span className={x.locked ? "text-muted" : ""}>{x.title}{x.lesson_type === "exam" ? " (evaluación)" : ""}</span>
@@ -223,7 +204,10 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
             {l.locked && !preview && <p role="status" className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">🔒 Lección bloqueada. {l.locked_reason}</p>}
             {l.lesson_type === "text" && <RichTextView value={l.content_html} className="max-w-none text-sm" />}
             {l.lesson_type === "video" && l.video_external_id && (
-              <div className="aspect-video overflow-hidden rounded-xl bg-black"><VimeoPlayer key={l.id} videoId={l.video_external_id} title={l.title} watch={video} /></div>
+              <div className="aspect-video overflow-hidden rounded-xl bg-black"><FramePlayer key={l.id} kind="vimeo" url={`https://player.vimeo.com/video/${l.video_external_id}?dnt=1&api=1`} title={l.title} watch={video} /></div>
+            )}
+            {l.lesson_type === "video" && l.has_video && (preview || !l.locked) && (
+              <OwnVideo key={l.id} path={preview ? `/aul/admin/video/assets/${l.preview_video}/playback` : `/aul/enrollments/${id}/lessons/${l.id}/video`} title={l.title} watch={video} />
             )}
             {l.lesson_type === "link" && l.external_url && <a href={l.external_url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">Abrir el material ↗</a>}
             {l.lesson_type === "forum" && l.forum && (
@@ -233,7 +217,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
                 {!preview && !l.locked && <Link href={`${forums}/${l.forum.id}`} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-strong">Entrar al foro</Link>}
               </div>
             )}
-            {l.lesson_type === "scorm" && <p className="text-sm text-muted">Este contenido todavía no se puede abrir.</p>}
+            {l.lesson_type === "scorm" && (preview ? l.preview_package && <ScormPreview key={l.id} packageId={l.preview_package} /> : l.scorm && <ScormLesson key={l.id} enrollmentId={id} lessonId={l.id} info={l.scorm} done={l.done} locked={!!l.locked} onChanged={load} />)}
             {l.lesson_type === "document" && <p className="text-sm text-muted">Revisa el documento adjunto de esta lección.</p>}
             {l.lesson_type === "exam" ? (
               preview ? <PreviewExam key={l.id} courseId={id} lesson={l} /> : <Exam key={l.id} enrollmentId={id} lesson={l} onDone={load} />

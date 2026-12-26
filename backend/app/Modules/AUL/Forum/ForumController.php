@@ -106,7 +106,7 @@ class ForumController extends Controller
             }
             $mine = $p->author_user_id === $me;
             $left = strtotime($p->created_at) + $limit - time();
-            $posts[] = $row + ['removed' => false, 'parent_post_id' => $p->parent_post_id, 'author' => $p->author, 'author_kind' => $p->author_kind, 'mine' => $mine, 'body' => $p->body,
+            $posts[] = $row + ['removed' => false, 'parent_post_id' => $p->parent_post_id, 'author' => $p->anonymized_at ? 'Participante' : $p->author, 'author_kind' => $p->author_kind, 'mine' => $mine, 'body' => $p->body,
                 'file' => $p->file_name ? ['id' => $p->attachment_file_id, 'name' => $p->file_name, 'mime' => $p->file_mime] : null,
                 'staff_answer' => (bool) $p->is_trainer_answer, 'is_answer' => $p->marked_as_answer_at !== null, 'edited_at' => $p->edited_at,
                 'edit_seconds_left' => $mine && $left > 0 && (int) $p->reports_count === 0 && in_array($p->moderation_status, ['published', 'pending'], true) && Forums::closedReason($f, $i === 0 ? null : $t) === null ? $left : 0,

@@ -17,6 +17,7 @@ use App\Modules\SUS\Http\Controllers\PlatformHomeController;
 use App\Modules\SUS\Http\Controllers\PlatformNotificationsController;
 use App\Modules\SUS\Http\Controllers\PlatformReportsController;
 use App\Modules\SUS\Http\Controllers\PlatformSearchController;
+use App\Modules\SUS\Http\Controllers\AulaSettingsController;
 use App\Modules\SUS\Http\Controllers\ProvidersController;
 use App\Modules\SUS\Http\Controllers\RoleTemplatesController;
 use App\Modules\SUS\Http\Controllers\SpecialistCatalogsController;
@@ -42,6 +43,10 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     Route::post('providers/email/suppressions/{id}/clear', [EmailWebhookController::class, 'clear'])->whereUuid('id')->middleware('platform.owner');
     Route::put('providers/{code}', [ProvidersController::class, 'update'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'])->middleware('platform.owner');
     Route::post('providers/{code}/test', [ProvidersController::class, 'test'])->whereIn('code', ['ai', 'payments', 'einvoice', 'whatsapp', 'esign', 'backups', 'google', 'microsoft', 'email', 'captcha', 'antivirus'])->middleware(['platform.owner', 'throttle:10,1']);
+    // Aula virtual: dominio de los paquetes SCORM, proveedor de video y meses de los foros.
+    Route::get('aula', [AulaSettingsController::class, 'show']);
+    Route::put('aula', [AulaSettingsController::class, 'update'])->middleware('platform.owner');
+    Route::post('aula/check', [AulaSettingsController::class, 'check'])->middleware(['platform.owner', 'throttle:10,1']);
     // M-USR · Roles de las empresas: el Dueño define los permisos predeterminados de cada rol base (Soporte solo ve).
     Route::get('catalogs/company-roles', [RoleTemplatesController::class, 'index']);
     Route::put('catalogs/company-roles/{code}', [RoleTemplatesController::class, 'update'])->where('code', '[a-z_]{2,40}')->middleware('platform.owner');

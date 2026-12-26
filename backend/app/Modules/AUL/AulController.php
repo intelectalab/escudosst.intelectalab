@@ -8,6 +8,8 @@ use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\AUL\Forum\Forums;
+use App\Modules\AUL\Scorm\Runtime;
+use App\Modules\AUL\Video\VideoLibrary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,8 @@ use Illuminate\Support\Str;
  *  PUT  /aul/enrollments/{id}/attempts/{attempt}        autoguardado {answers}
  *  POST /aul/enrollments/{id}/lessons/{lesson}/exam     enviar el intento {attempt_id?, answers} → nota y aprobado (o «por calificar»)
  *  POST /aul/enrollments/{id}/heartbeat                 latido de permanencia {client_session_id, seq, lesson_id?, interactions, video_seconds}
+ *  GET  /aul/enrollments/{id}/lessons/{lesson}/video    permiso para ver un video propio de la empresa
+ *  POST /aul/enrollments/{id}/lessons/{lesson}/scorm/launch  abrir un paquete SCORM; …/scorm/commit guarda su avance
  *  PUT  /aul/questions/{id}/options                     alternativas de una pregunta [{text, correct}] o respuestas aceptadas
  * El curso se completa cuando están vistas todas las lecciones obligatorias y aprobados sus exámenes.
  */
@@ -165,7 +169,7 @@ class AulController extends Controller
         $course = DB::selectOne('select id, title, summary, description, hours, passing_score, sequential, min_active_time_pct, completion_commitment from courses where id = ?', [$courseId]);
         $progress = $e ? (json_decode($e->lesson_progress ?? '{}', true) ?: []) : [];
         $sections = DB::select('select id, section_number, title, description, unlock_rule, unlock_on from course_sections where course_id = ? and deleted_at is null and is_visible order by sort_order, section_number', [$courseId]);
-        $lessons = DB::select('select id, course_id, section_id, lesson_number, title, lesson_type, content_html, video_provider, video_external_id, external_url, file_id, duration_minutes, is_required,
+        $lessons = DB::select('select id, course_id, section_id, lesson_number, title, lesson_type, content_html, video_provider, video_external_id, media_asset_id, external_url, file_id, duration_minutes, is_required, scorm_package_id, scorm_completion_source,
                                       question_bank_id, exam_config, passing_score, max_attempts, time_limit_minutes from course_lessons where course_id = ? and deleted_at is null order by sort_order, lesson_number', [$courseId]);
         foreach ($lessons as $l) {
             $l->done = ! empty($progress[$l->id]['done']);
@@ -188,7 +192,15 @@ class AulController extends Controller
                 $l->forum = ['id' => $forum->id, 'title' => $forum->title, 'description' => $forum->description, 'status' => $forum->status, 'counts' => (bool) $forum->counts_for_completion,
                     'min_posts' => $forum->min_posts_for_completion, 'min_replies' => $forum->min_replies_for_completion, 'missing' => $part && ! $part['complete'] ? Forums::missingText($part) : null];
             }
-            unset($l->exam_config, $l->question_bank_id, $l->course_id);
+            if ($l->lesson_type === 'scorm' && $l->scorm_package_id) {
+                $l->scorm = $e ? Runtime::overview($e, $l) : null;
+            }
+            $l->has_video = $l->media_asset_id !== null;
+            if (! $e) {   // vista como participante: el personal abre el video y el paquete desde la biblioteca
+                $l->preview_video = $l->media_asset_id;
+                $l->preview_package = $l->scorm_package_id;
+            }
+            unset($l->exam_config, $l->question_bank_id, $l->course_id, $l->media_asset_id, $l->scorm_package_id, $l->scorm_completion_source);
         }
         foreach (self::locks($course, $sections, $lessons, $progress) as $lid => $why) {
             foreach ($lessons as $l) {
@@ -278,11 +290,12 @@ class AulController extends Controller
         if ($l->lesson_type === 'exam') {
             throw new ApiProblem(409, 'conflict', 'Es un examen', 'Esta lección es un examen: se completa al aprobarlo.');
         }
-        if ($l->lesson_type === 'scorm') {
-            throw new ApiProblem(409, 'conflict', 'Paquete SCORM', 'El paquete todavía no se puede abrir dentro del curso.');
-        }
         $this->requireCommitment($e);
         $this->assertOpen($e, $l);
+        // RN-AUL-48: lo que pide el paquete, la permanencia que mide el aula, o ambas.
+        if ($l->lesson_type === 'scorm' && ($why = Runtime::missing($e, $l)) !== null) {
+            throw new ApiProblem(409, 'not_seen', 'Aún no se completa', $why);
+        }
         // RN-AUL-59: la lección de foro se completa con los mensajes publicados que pide el foro.
         if ($l->lesson_type === 'forum' && ($forum = Forums::ofLesson($l->id)) && ! ($part = Forums::participation($forum, self::learnerUserOf($e)))['complete']) {
             throw new ApiProblem(409, 'not_seen', 'Aún no se completa', Forums::missingText($part));
@@ -297,9 +310,12 @@ class AulController extends Controller
             }
         }
         // El % reproducido exige a la vez tiempo de reproducción y avance continuo: repetir el inicio o saltar al final no basta.
-        if ($l->lesson_type === 'video' && (int) $l->duration_minutes > 0) {
+        // En los videos propios la duración exacta la da el proveedor.
+        $length = $l->media_asset_id ? (int) DB::selectOne('select duration_seconds as s from media_assets where id = ?', [$l->media_asset_id])?->s : 0;
+        $length = $length ?: (int) $l->duration_minutes * 60;
+        if ($l->lesson_type === 'video' && $length > 0) {
             $pct = (int) ($l->min_view_pct ?: LegalParams::number('aul_min_video_pct', 90));
-            $watched = min((int) $seen->pos, (int) $seen->video) * 100 / ((int) $l->duration_minutes * 60);
+            $watched = min((int) $seen->pos, (int) $seen->video) * 100 / $length;
             if ($watched + 0.01 < $pct) {
                 throw new ApiProblem(409, 'not_seen', 'Aún no se completa', 'Mira el video hasta el final: llevas '.((int) round($watched))." % y se pide {$pct} %.");
             }
@@ -308,6 +324,65 @@ class AulController extends Controller
         }
 
         return response()->json(['data' => Progress::mark($e, $l->id, ['done' => true, 'at' => now()->toIso8601String()])]);
+    }
+
+    /** GET …/lessons/{lesson}/video — permiso para ver un video propio de la empresa (P-109): se pide al abrir la lección. */
+    public function video(string $id, string $lesson): JsonResponse
+    {
+        $e = $this->enrollment($id);
+        $l = $this->lesson($e, $lesson);
+        if ($l->lesson_type !== 'video' || ! $l->media_asset_id) {
+            throw ApiProblem::notFound('Esta lección no tiene un video propio.');
+        }
+        $this->requireCommitment($e);
+        $this->assertOpen($e, $l);
+        $a = DB::selectOne('select * from media_assets where id = ? and deleted_at is null', [$l->media_asset_id]) ?? throw ApiProblem::notFound('El video ya no está disponible.');
+        $play = VideoLibrary::play($a);
+        DB::update('update media_assets set plays_count = plays_count + 1, last_played_at = now() where id = ?', [$a->id]);
+
+        return response()->json(['data' => $play]);
+    }
+
+    /** POST …/lessons/{lesson}/scorm/launch — abrir una parte del paquete (SCO) donde quedó. {origin, part?, restart?} */
+    public function scormLaunch(Request $request, string $id, string $lesson): JsonResponse
+    {
+        [$e, $l] = $this->scormLesson($id, $lesson);
+        $d = $request->validate(['origin' => ['required', 'string', 'max:200'], 'part' => ['nullable', 'string', 'max:200'], 'restart' => ['boolean']]);
+        $this->requireCommitment($e);
+        $this->assertOpen($e, $l);
+
+        return response()->json(['data' => Runtime::launch($e, $l, $d['origin'], $d['part'] ?? null, (bool) ($d['restart'] ?? false))]);
+    }
+
+    /** POST …/lessons/{lesson}/scorm/commit — guardar lo que declara el paquete (RN-AUL-49). {run_token, cmi, finish?} */
+    public function scormCommit(Request $request, string $id, string $lesson): JsonResponse
+    {
+        [$e, $l] = $this->scormLesson($id, $lesson);
+        $d = $request->validate(['run_token' => ['required', 'string', 'max:2000'], 'cmi' => ['present', 'array', 'max:6000'], 'finish' => ['boolean']]);
+        $blocked = null;
+        try {
+            $this->requireCommitment($e);
+            $this->assertOpen($e, $l);
+        } catch (ApiProblem $x) {
+            $blocked = $x->detail ?? $x->title;
+        }
+        // Tal como llegó: los datos de pausa del paquete no se pueden recortar.
+        $raw = json_decode($request->getContent(), true);
+        $cmi = array_filter(is_array($raw['cmi'] ?? null) ? $raw['cmi'] : [], fn ($v) => is_string($v));
+
+        return response()->json(['data' => Runtime::commit($e, $l, $d['run_token'], $cmi, (bool) ($d['finish'] ?? false), $blocked)]);
+    }
+
+    /** @return array{0: object, 1: object} */
+    private function scormLesson(string $id, string $lesson): array
+    {
+        $e = $this->enrollment($id);
+        $l = $this->lesson($e, $lesson);
+        if ($l->lesson_type !== 'scorm' || ! $l->scorm_package_id) {
+            throw ApiProblem::notFound('Esta lección no tiene un paquete.');
+        }
+
+        return [$e, $l];
     }
 
     /** Inicia (o retoma) un intento con las preguntas sorteadas. */

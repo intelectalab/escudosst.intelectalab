@@ -19,7 +19,7 @@ final class CourseLifecycle
                 and not exists (select 1 from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status in ('enrolled', 'in_progress'))",
             $courseId ? [$courseId] : []);
         // M-AUL §9 course_forums: el foro se archiva con su curso.
-        $db->update("update course_forums f set status = 'archived' from courses c where c.id = f.course_id and c.status = 'archived' and f.status <> 'archived' and f.deleted_at is null");
+        $db->update("update course_forums f set status = 'archived', archived_at = now() from courses c where c.id = f.course_id and c.status = 'archived' and f.status <> 'archived' and f.deleted_at is null");
 
         return $n;
     }

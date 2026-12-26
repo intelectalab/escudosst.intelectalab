@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contenido del curso</title>
+<style>html,body{margin:0;height:100%;background:#fff}iframe{border:0;width:100%;height:100%;display:block}</style>
+</head>
+<body>
+<script>
+// Marco de un paquete SCORM en el dominio aislado (RN-AUL-47). Da al paquete la API de SCORM 1.2 (window.API) y 2004
+// (window.API_1484_11) y habla con el aula solo por mensajes, comprobando siempre de qué dirección vienen. No conoce la sesión
+// ni la API de la empresa: el aula es quien guarda.
+(function () {
+  "use strict";
+  var APP = __APP_ORIGIN__;
+  var cmi = {}, v2004 = false, state = "new", error = "0", dirty = false, frame = null, timer = null;
+  var send = function (type, data) { window.parent.postMessage({ escudoScorm: 1, type: type, data: data || null }, APP); };
+
+  var RO = /^cmi\.(core\.(student_id|student_name|credit|entry|total_time|lesson_mode)|student_data\..+|learner_id|learner_name|credit|entry|total_time|mode|launch_data|completion_threshold|scaled_passing_score|max_time_allowed|time_limit_action|_version|comments_from_lms.*)$/;
+  var WO = /^cmi\.(core\.(exit|session_time)|exit|session_time)$/;
+  var VOCAB = {
+    "cmi.core.lesson_status": /^(passed|completed|failed|incomplete|browsed)$/, "cmi.core.exit": /^(time-out|suspend|logout|)$/,
+    "cmi.completion_status": /^(completed|incomplete|not attempted|unknown)$/, "cmi.success_status": /^(passed|failed|unknown)$/, "cmi.exit": /^(time-out|suspend|logout|normal|)$/
+  };
+  var NUM = /^cmi\.((core\.)?score\.(raw|min|max|scaled)|progress_measure)$/;
+  var CHILDREN = {
+    "cmi.core._children": "student_id,student_name,lesson_location,credit,lesson_status,entry,score,total_time,lesson_mode,exit,session_time", "cmi.core.score._children": "raw,min,max",
+    "cmi.objectives._children12": "id,score,status", "cmi.interactions._children12": "id,objectives,time,type,correct_responses,weighting,student_response,result,latency",
+    "cmi.student_data._children": "mastery_score,max_time_allowed,time_limit_action", "cmi.student_preference._children": "audio,language,speed,text",
+    "cmi.score._children": "scaled,raw,min,max", "cmi.objectives._children": "id,score,success_status,completion_status,progress_measure,description",
+    "cmi.interactions._children": "id,type,objectives,timestamp,correct_responses,weighting,learner_response,result,latency,description", "cmi.learner_preference._children": "audio_level,language,delivery_speed,audio_captioning"
+  };
+  var E = function (c) { return v2004 ? c.b : c.a; };
+  var codes = { notInit: { a: "301", b: "122" }, setNotInit: { a: "301", b: "132" }, commitNotInit: { a: "301", b: "142" }, endNotInit: { a: "301", b: "112" }, already: { a: "101", b: "103" }, ro: { a: "403", b: "404" }, wo: { a: "404", b: "405" }, type: { a: "405", b: "406" }, range: { a: "405", b: "407" }, unset: { a: "0", b: "403" }, unknown: { a: "201", b: "401" }, big: { a: "405", b: "351" } };
+  var TEXT = { "0": "Sin error", "101": "Error general", "103": "Ya se inició", "112": "No se inició", "122": "No se inició", "132": "No se inició", "142": "No se inició", "201": "Argumento no válido", "301": "No se inició", "351": "No se pudo guardar", "401": "Dato desconocido", "403": "Dato sin valor o de solo lectura", "404": "Dato de solo lectura o de solo escritura", "405": "Tipo de dato incorrecto o de solo escritura", "406": "Tipo de dato incorrecto", "407": "Valor fuera de rango" };
+  var fail = function (k, r) { error = E(codes[k]); return r; };
+
+  function count(prefix) {
+    var max = -1, re = new RegExp("^" + prefix.replace(/\./g, "\\.") + "\\.(\\d+)\\.");
+    for (var k in cmi) { var m = re.exec(k); if (m) max = Math.max(max, +m[1]); }
+    return String(max + 1);
+  }
+  function get(key) {
+    key = String(key);
+    if (state !== "on") return fail("notInit", "");
+    error = "0";
+    if (/\._count$/.test(key)) return count(key.slice(0, -7));
+    if (/\._children$/.test(key)) { var c = (!v2004 && CHILDREN[key + "12"]) || CHILDREN[key]; return c || fail("unknown", ""); }
+    if (key === "cmi._version") return v2004 ? "1.0" : "3.4";
+    if (WO.test(key)) return fail("wo", "");
+    if (cmi[key] !== undefined) return cmi[key];
+    if (key.indexOf("cmi.") !== 0 && key.indexOf("adl.") !== 0) return fail("unknown", "");
+    return fail("unset", "");
+  }
+  function set(key, value) {
+    key = String(key); value = value === null || value === undefined ? "" : String(value);
+    if (state !== "on") return fail("setNotInit", "false");
+    if (key.indexOf("adl.nav.") === 0) { error = "0"; return "true"; }          // la navegación entre partes la lleva el aula
+    if (key.indexOf("cmi.") !== 0) return fail("unknown", "false");
+    if (RO.test(key) || /\._(count|children)$/.test(key)) return fail("ro", "false");
+    if (VOCAB[key] && !VOCAB[key].test(value)) return fail("type", "false");
+    if (NUM.test(key) && value !== "") {
+      if (!/^-?\d+(\.\d+)?$/.test(value.trim())) return fail("type", "false");
+      if (/scaled$/.test(key) && Math.abs(+value) > 1 || /progress_measure$/.test(key) && (+value < 0 || +value > 1)) return fail("range", "false");
+    }
+    if (value.length > 64000) return fail("big", "false");
+    error = "0";
+    if (cmi[key] !== value) { cmi[key] = value; dirty = true; }
+    return "true";
+  }
+  function commit(finish) {
+    if (!dirty && !finish) return;
+    dirty = false;
+    var out = {};
+    for (var k in cmi) if (!RO.test(k)) out[k] = cmi[k];
+    send(finish ? "finish" : "commit", out);
+  }
+  function start() {
+    if (state === "on") return fail("already", "false");
+    if (state === "end") return fail("already", "false");
+    state = "on"; error = "0";
+    timer = setInterval(function () { commit(false); }, 60000);
+    return "true";
+  }
+  function end() {
+    if (state !== "on") return fail("endNotInit", "false");
+    clearInterval(timer);
+    commit(true);
+    state = "end"; error = "0";
+    return "true";
+  }
+  function save() {
+    if (state !== "on") return fail("commitNotInit", "false");
+    commit(false); error = "0";
+    return "true";
+  }
+  var last = function () { return error; }, text = function (c) { return TEXT[String(c)] || ""; };
+  window.API = { LMSInitialize: start, LMSFinish: end, LMSGetValue: get, LMSSetValue: set, LMSCommit: save, LMSGetLastError: last, LMSGetErrorString: text, LMSGetDiagnostic: text };
+  window.API_1484_11 = { Initialize: start, Terminate: end, GetValue: get, SetValue: set, Commit: save, GetLastError: last, GetErrorString: text, GetDiagnostic: text };
+
+  // Actividad real dentro del paquete: el aula la cuenta para la permanencia, igual que en el resto de lecciones.
+  var lastMove = 0;
+  var active = function () { var n = Date.now(); if (n - lastMove > 1000) { lastMove = n; send("activity"); } };
+  function listen(win) {
+    try {
+      ["click", "keydown", "scroll", "touchstart", "pointermove", "wheel"].forEach(function (e) { win.addEventListener(e, active, { passive: true, capture: true }); });
+      // Muchos paquetes ponen su contenido en marcos propios.
+      for (var i = 0; i < win.frames.length; i++) listen(win.frames[i]);
+    } catch (x) { /* marco de otra dirección */ }
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (ev.origin !== APP || ev.source !== window.parent || !ev.data || ev.data.escudoScorm !== 1) return;
+    if (ev.data.type === "init" && !frame) {
+      cmi = ev.data.cmi || {};
+      v2004 = ev.data.standard === "scorm_2004";
+      frame = document.createElement("iframe");
+      frame.title = ev.data.title || "Contenido del curso";
+      frame.allow = "autoplay; fullscreen";
+      frame.addEventListener("load", function () { listen(frame.contentWindow); setTimeout(function () { listen(frame.contentWindow); }, 3000); });
+      frame.src = ev.data.href;
+      document.body.appendChild(frame);
+    } else if (ev.data.type === "save" && state === "on") {
+      commit(false);
+    }
+  });
+  window.addEventListener("pagehide", function () { if (state === "on") commit(false); });
+  send("ready");
+})();
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { type VideoAsset, type VideoLibraryData, videoTime } from "@/lib/video";
 import { api } from "@/lib/api";
 import { records, uploadFile } from "@/lib/records";
 import { Button } from "@/components/ui/Button";
@@ -379,12 +380,15 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  const [x, setX] = useState({ forum_id: "", min_posts: "1", min_replies: "", package_id: "", source: "" });
+  const [x, setX] = useState({ forum_id: "", min_posts: "1", min_replies: "", package_id: "", source: "", video_id: "" });
+  const [own, setOwn] = useState(false);
+  const [videos, setVideos] = useState<VideoAsset[] | null>(null);
   const [forums, setForums] = useState<Forum[]>([]);
-  const [packages, setPackages] = useState<{ rows: ScormPackage[]; source: string } | null>(null);
+  const [packages, setPackages] = useState<{ rows: ScormPackage[]; source: string; canOpen: boolean } | null>(null);
   useEffect(() => {
     if (type === "forum") api<{ data: Forum[] }>(`/aul/admin/forums?course_id=${course.course.id}`, { withCompany: true }).then((r) => setForums(r.data.filter((v) => !v.lesson_title && (v.status === "open" || v.status === "draft")))).catch(() => setForums([]));
-    if (type === "scorm") api<{ data: ScormPackage[]; meta: { completion_source_default: string } }>("/aul/admin/scorm", { withCompany: true }).then((r) => setPackages({ rows: r.data.filter((v) => v.status === "ready"), source: r.meta.completion_source_default })).catch(() => setPackages({ rows: [], source: "both" }));
+    if (type === "scorm") api<{ data: ScormPackage[]; meta: { completion_source_default: string; can_open: boolean } }>("/aul/admin/scorm", { withCompany: true }).then((r) => setPackages({ rows: r.data.filter((v) => v.status === "ready"), source: r.meta.completion_source_default, canOpen: r.meta.can_open })).catch(() => setPackages({ rows: [], source: "both", canOpen: true }));
+    if (type === "video") api<{ data: VideoLibraryData }>("/aul/admin/video", { withCompany: true }).then((r) => { const ready = r.data.assets.filter((v) => v.processing_status === "ready"); setVideos(ready); setOwn(ready.length > 0); }).catch(() => setVideos([]));
   }, [type, course.course.id]);
   const sec = course.sections.find((s) => s.id === sectionId);
   const upload = async (file: File | undefined) => {
@@ -409,7 +413,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
         body: {
           section_id: sectionId, lesson_type: type, title: f.title, is_required: f.is_required, duration_minutes: nn(f.duration_minutes),
           content_html: type === "text" ? f.content_html : null,
-          video_url: type === "video" ? f.video_url : null, external_url: type === "link" ? f.external_url : null, file_id: type === "document" ? f.file_id || null : null,
+          video_url: type === "video" && !own ? f.video_url : null, media_asset_id: type === "video" && own ? x.video_id || null : null, external_url: type === "link" ? f.external_url : null, file_id: type === "document" ? f.file_id || null : null,
           question_bank_id: type === "exam" ? f.question_bank_id || null : null, num_questions: type === "exam" ? nn(f.num_questions) : null,
           passing_score: type === "exam" ? nn(f.passing_score) : null, max_attempts: type === "exam" ? nn(f.max_attempts) : null, time_limit_minutes: type === "exam" ? nn(f.time_limit_minutes) : null,
           ...(type === "forum" ? { forum_id: x.forum_id || null, min_posts: nn(x.min_posts), min_replies: nn(x.min_replies) } : {}),
@@ -437,7 +441,18 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
         </div>
         <FormField label="Título *" error={err("title")}><input className="input" value={f.title} onChange={(e) => set({ title: e.target.value })} /></FormField>
         {type === "text" && <FormField label="Contenido *" hint="Usa la barra para títulos, listas, negrita, enlaces e imágenes." error={err("content_html")}><RichTextEditor value={f.content_html} onChange={(v) => set({ content_html: v })} ariaLabel="Contenido de la lección" /></FormField>}
-        {type === "video" && <FormField label="Enlace del video en Vimeo *" hint="El video queda en la cuenta de Vimeo de la empresa; aquí se guarda solo su número." error={err("video_url")}><input className="input" value={f.video_url} onChange={(e) => set({ video_url: e.target.value })} placeholder="https://vimeo.com/123456789" /></FormField>}
+        {type === "video" && (
+          <div role="radiogroup" aria-label="De dónde sale el video" className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2"><input type="radio" checked={own} onChange={() => setOwn(true)} /> Un video de tu biblioteca</label>
+            <label className="flex items-center gap-2"><input type="radio" checked={!own} onChange={() => setOwn(false)} /> Un enlace de Vimeo</label>
+          </div>
+        )}
+        {type === "video" && own && (
+          <FormField label="Video *" hint={videos?.length === 0 ? "No hay videos listos: súbelos en Aula virtual › Videos." : "La duración la pone el video."} error={err("media_asset_id") ?? err("video_url")}>
+            <select className="input" value={x.video_id} onChange={(e) => { const v = videos?.find((q) => q.id === e.target.value); setX({ ...x, video_id: e.target.value }); if (v && !f.title.trim()) set({ title: v.title }); }}><option value="">Elige un video</option>{(videos ?? []).map((v) => <option key={v.id} value={v.id}>{v.title} ({videoTime(v.duration_seconds)})</option>)}</select>
+          </FormField>
+        )}
+        {type === "video" && !own && <FormField label="Enlace del video en Vimeo *" hint="El video queda en la cuenta de Vimeo de la empresa; aquí se guarda solo su número." error={err("video_url")}><input className="input" value={f.video_url} onChange={(e) => set({ video_url: e.target.value })} placeholder="https://vimeo.com/123456789" /></FormField>}
         {type === "link" && <FormField label="Dirección (URL) *" error={err("external_url")}><input className="input" value={f.external_url} onChange={(e) => set({ external_url: e.target.value })} /></FormField>}
         {type === "document" && (
           <FormField label="Documento *" hint="PDF, Word o PowerPoint." error={err("file_id")}>
@@ -471,14 +486,14 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
         )}
         {type === "scorm" && (
           <div className="space-y-3">
-            <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink">Los paquetes todavía no se abren dentro del curso: con esta lección, el curso se queda en borrador.</p>
+            {packages && !packages.canOpen && <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink">EscudoSST aún no tiene configurado el dominio donde se abren los paquetes: con esta lección, el curso se queda en borrador.</p>}
             <FormField label="Paquete *" hint={packages?.rows.length === 0 ? "No hay paquetes listos: súbelos en Aula virtual › Paquetes SCORM." : undefined} error={err("scorm_package_id")}>
-              <select className="input" value={x.package_id} onChange={(e) => setX({ ...x, package_id: e.target.value })}><option value="">Elige un paquete</option>{(packages?.rows ?? []).map((p) => <option key={p.id} value={p.id}>{p.title} (versión {p.package_version})</option>)}</select>
+              <select className="input" value={x.package_id} onChange={(e) => { const p = packages?.rows.find((q) => q.id === e.target.value); setX({ ...x, package_id: e.target.value }); if (p && !f.title.trim()) set({ title: p.title }); }}><option value="">Elige un paquete</option>{(packages?.rows ?? []).map((p) => <option key={p.id} value={p.id}>{p.title} (versión {p.package_version})</option>)}</select>
             </FormField>
             <FormField label="Qué da por hecha la lección"><select className="input" value={x.source || packages?.source || "both"} onChange={(e) => setX({ ...x, source: e.target.value })}>{Object.entries(COMPLETION_SOURCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></FormField>
           </div>
         )}
-        {type !== "exam" && <FormField label="Duración estimada (min)"><input className="input" inputMode="numeric" value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} /></FormField>}
+        {type !== "exam" && !(type === "video" && own) && <FormField label="Duración estimada (min)"><input className="input" inputMode="numeric" value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} /></FormField>}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.is_required} onChange={(e) => set({ is_required: e.target.checked })} /> Obligatorio para avanzar</label>
       </div>
     </Modal>

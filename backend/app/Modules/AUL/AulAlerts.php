@@ -7,6 +7,8 @@ use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\AUL\Forum\ForumAlerts;
 use App\Modules\AUL\Scorm\PackageLibrary;
+use App\Modules\AUL\Video\VideoLibrary;
+use App\Modules\AUL\Video\VideoUsage;
 use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
@@ -76,6 +78,8 @@ final class AulAlerts
             $n += $this->commitmentPending($db, $company);
             $n += $this->commitmentReminder($db, $company);
             $n += ForumAlerts::forCompany($db, $company, $digest);
+            VideoLibrary::syncPending($db, $company);
+            $n += VideoUsage::alert($db, $company);
             PackageLibrary::archiveReplaced($db);   // RN-AUL-45: la versión reemplazada se archiva cuando ningún curso la usa
             if ($digest ?? ((int) now('America/Lima')->format('G') >= self::days('digest_hour', 7))) {
                 $n += $this->pendingRecommendations($db, $company);

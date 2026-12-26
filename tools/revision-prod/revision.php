@@ -711,7 +711,22 @@ try {
         check("P67 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P68...).
+    // ------------------------------------------------ P68: fase 5 (segunda parte): video propio, apertura de paquetes y ajustes del aula en el panel.
+    foreach (['media_connections', 'media_assets', 'scorm_tracking'] as $t) {
+        check("P68 {$t} separa los datos de cada empresa", (bool) DB::selectOne('select 1 as ok from pg_class where relname = ? and relrowsecurity and relforcerowsecurity', [$t]));
+    }
+    check('P68 Los seis valores generales del aula existen', (int) DB::connection('platform')->selectOne("select count(*) n from legal_parameters where company_id is null and deleted_at is null and key in ('aul.video_provider_default', 'aul.video_signed_token_ttl_seconds', 'aul.video_upload_max_mb', 'aul.scorm_commit_token_ttl_minutes', 'aul.scorm_content_domain', 'aul.forum_retention_months')")->n === 6);
+    foreach (['aul_scorm_rejected_commits_pct', 'aul_video_delivered_minutes', 'aul_video_processing_errors_count'] as $k) {
+        check("P68 El indicador {$k} ya se calcula", App\Modules\DSH\Services\KpiCatalog::pending($k) === null);
+    }
+    foreach (['aul/admin/video', 'internal/aula'] as $u) {
+        check("P68 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
+    }
+    check('P68 El dominio del sistema no abre paquetes', req('GET', '/api/v1/public/scorm/ping')[0] === 404);
+    $cd = App\Modules\AUL\Scorm\ContentDomain::lastCheck();
+    check('P68 Dominio de los paquetes: '.(App\Modules\AUL\Scorm\ContentDomain::host() ?? 'sin configurar (los paquetes se guardan, pero no se abren)'), ! App\Modules\AUL\Scorm\ContentDomain::configured() || $cd === null || $cd['ok']);
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P69...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

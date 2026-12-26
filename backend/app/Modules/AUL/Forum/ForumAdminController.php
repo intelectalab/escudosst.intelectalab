@@ -87,7 +87,7 @@ class ForumAdminController extends Controller
         if (! in_array($d['status'], $ok, true)) {
             throw new ApiProblem(409, 'conflict', 'No se puede', $f->status === 'archived' ? 'El foro está archivado: ya no cambia.' : 'Primero cierra el foro y luego archívalo.');
         }
-        DB::update('update course_forums set status = ?, updated_by = ? where id = ?', [$d['status'], ForumAccess::me(), $f->id]);
+        DB::update('update course_forums set status = ?, archived_at = case when ? then now() end, updated_by = ? where id = ?', [$d['status'], $d['status'] === 'archived' ? 'true' : 'false', ForumAccess::me(), $f->id]);
         Forums::audit('aul.forum_status', 'course_forums', $f->id, ['from' => $f->status, 'to' => $d['status']]);
 
         return response()->json(['data' => ['id' => $f->id, 'status' => $d['status']]]);

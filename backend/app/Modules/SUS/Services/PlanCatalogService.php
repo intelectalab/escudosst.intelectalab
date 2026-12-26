@@ -19,7 +19,7 @@ class PlanCatalogService
 {
     public const LIMIT_FIELDS = [
         'max_companies', 'max_workers', 'max_sites', 'max_management_users',
-        'storage_gb', 'ai_requests_month', 'qr_report_points',
+        'storage_gb', 'ai_requests_month', 'qr_report_points', 'video_minutes_month',
     ];
 
     private function db(): ConnectionInterface

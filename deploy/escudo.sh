@@ -19,6 +19,7 @@
 #   ./deploy/escudo.sh pitr-info        copias del respaldo continuo y hasta qué minuto se puede volver
 #   ./deploy/escudo.sh pitr-test        prueba de restauración del respaldo continuo en un contenedor aparte (no toca la base)
 #   ./deploy/escudo.sh domain <dominio> publica el dominio propio (ya verificado) de una consultora, con su certificado
+#   ./deploy/escudo.sh content-domain <dominio> publica el dominio de los paquetes SCORM (solo responde esas rutas), con su certificado
 #   ./deploy/escudo.sh domains-sync     publica solos los dominios verificados en la página (va en el cron, cada 10 min)
 # Nunca usar «down -v»: borra las bases de datos.
 set -euo pipefail
@@ -40,8 +41,13 @@ DOMINIOS_MAP=/etc/nginx/stream.d/escudo-dominios.map
 # se saca por webroot desde el bloque :80, el sitio https escucha en 127.0.0.1:8444 como escudosst.com y el dominio se
 # suma a la lista de la puerta (un archivo aparte que la puerta incluye). Si algo falla, se retira todo lo agregado.
 publish_domain_shared() {
-  local D="$1"
-  local CONF="/etc/nginx/sites-available/escudo-cliente-$D" LINK="/etc/nginx/sites-enabled/escudo-cliente-$D"
+  local D="$1" KIND="${2:-cliente}" WHAT="Dominio propio de una consultora (M-CON RN-CON-05), publicado por ./deploy/escudo.sh domain." ROUTE="/" REST=""
+  if [ "$KIND" = "contenido" ]; then
+    WHAT="Dominio de los paquetes SCORM (M-AUL RN-AUL-47), publicado por ./deploy/escudo.sh content-domain."
+    ROUTE="/api/v1/public/scorm/"
+    REST="location / { return 404; }"
+  fi
+  local CONF="/etc/nginx/sites-available/escudo-$KIND-$D" LINK="/etc/nginx/sites-enabled/escudo-$KIND-$D"
   # Una sola vez: la puerta incluye la lista de dominios de las consultoras.
   if ! sudo grep -q "include $DOMINIOS_MAP;" "$PUERTA"; then
     sudo touch "$DOMINIOS_MAP"
@@ -60,7 +66,7 @@ publish_domain_shared() {
     sudo nginx -t && sudo systemctl reload nginx
   }
   sudo tee "$CONF" >/dev/null <<NGINX
-# Dominio propio de una consultora (M-CON RN-CON-05), publicado por ./deploy/escudo.sh domain.
+# $WHAT
 server {
     listen 80;
     listen [::]:80;
@@ -88,7 +94,8 @@ server {
     server_tokens off;
     add_header Strict-Transport-Security "max-age=31536000" always;
     client_max_body_size 64M;
-    location / {
+    $REST
+    location $ROUTE {
         proxy_pass http://127.0.0.1:8096;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -128,6 +135,22 @@ publish_domain() {
     return 1
   fi
   echo "Publicado: https://$D"
+}
+
+# M-AUL RN-AUL-47: publica el dominio aparte donde se abren los paquetes SCORM. Solo deja pasar esas rutas; lo demás responde 404.
+# El dominio ya debe apuntar a este servidor (registro A). Después el Dueño lo escribe en Panel › Proveedores y claves › Aula virtual.
+publish_content_domain() {
+  local D="$1"
+  [[ "$D" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || { echo "Dominio no válido: $D" >&2; return 1; }
+  if [ ! -f "$PUERTA" ]; then
+    echo "Este servidor no tiene la puerta 443: publica $D a mano (deploy/DESPLIEGUE.md, dominio de los paquetes SCORM)." >&2
+    return 1
+  fi
+  if sudo grep -rqsE "server_name[^;]* $D( |;)" /etc/nginx/sites-enabled/ && [ ! -e "/etc/nginx/sites-enabled/escudo-contenido-$D" ]; then
+    echo "$D ya lo usa otro sitio de este servidor: elige otro dominio." >&2
+    return 1
+  fi
+  publish_domain_shared "$D" contenido
 }
 
 # docs/15 §2.3: rol escudo_readonly (reportes internos, sujeto a RLS: sin BYPASSRLS y sin inicio de sesión hasta que se
@@ -468,6 +491,9 @@ case "${1:-}" in
     ;;
   domain)
     publish_domain "${2:?Indica el dominio, por ejemplo: ./deploy/escudo.sh domain sst.miconsultora.pe}"
+    ;;
+  content-domain)
+    publish_content_domain "${2:?Indica el dominio, por ejemplo: ./deploy/escudo.sh content-domain sst.miconsultora.pe}"
     ;;
   domains-sync)
     # Publica solos los dominios que las consultoras verificaron en la página (se programa una vez en el cron del servidor).

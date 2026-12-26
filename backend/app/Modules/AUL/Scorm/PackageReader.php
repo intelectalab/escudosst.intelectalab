@@ -23,7 +23,7 @@ final class PackageReader
     /**
      * Lo que ni siquiera es un paquete reconocible se rechaza con su motivo; lo demás devuelve el informe (errors vacío = listo).
      *
-     * @return array{standard: string, edition: ?string, identifier: ?string, title: ?string, entry_href: ?string, sco_count: int, mastery_score: ?float, max_seconds: ?int, errors: list<string>, warnings: list<string>, files: int}
+     * @return array{standard: string, edition: ?string, identifier: ?string, title: ?string, entry_href: ?string, sco_count: int, mastery_score: ?float, max_seconds: ?int, errors: list<string>, warnings: list<string>, files: int, scos: list<array{id: string, title: string, href: string}>}
      */
     public static function read(string $path): array
     {
@@ -120,6 +120,24 @@ final class PackageReader
         } elseif (! isset($names[rawurldecode((string) strtok($launch, '?#'))])) {
             $errors[] = 'El recurso de lanzamiento «'.mb_substr($launch, 0, 120).'» no está en el paquete.';
         }
+        // Partes que se abren: los ítems de la organización que apuntan a un contenido del paquete, en su orden.
+        $parts = [];
+        foreach ($org ? ($x->query(".//*[local-name()='item'][@identifierref]", $org) ?: []) : [] as $n => $it) {
+            /** @var DOMElement $it */
+            $href = $resources[$it->getAttribute('identifierref')]['href'] ?? null;
+            if ($href === null || preg_match('#^[a-z][a-z0-9+.\-]*:|^//|(^|/)\.\.(/|$)#i', $href) || ! isset($names[rawurldecode((string) strtok($href, '?#'))])) {
+                continue;
+            }
+            $params = trim($it->getAttribute('parameters'));
+            if ($params !== '' && preg_match('/^[?&#]?[\w\-.~%=&+,;:@!$()*\/]{1,1000}$/', $params)) {
+                $href .= $params[0] === '#' ? $params : (str_contains($href, '?') ? '&' : '?').ltrim($params, '?&');
+            }
+            $id = mb_substr($it->getAttribute('identifier') ?: 'parte-'.($n + 1), 0, 200);
+            $parts[$id] ??= ['id' => $id, 'title' => mb_substr((string) $text("./*[local-name()='title']", $it), 0, 200) ?: 'Parte '.(count($parts) + 1), 'href' => $href];
+        }
+        if (! $parts && $launch !== null) {
+            $parts['default'] = ['id' => 'default', 'title' => 'Contenido', 'href' => $launch];
+        }
         if (count($scos) > 1) {
             $warnings[] = 'El paquete trae '.count($scos).' contenidos (SCO).';
         }
@@ -131,7 +149,7 @@ final class PackageReader
             'title' => $org ? (mb_substr((string) $text("./*[local-name()='title']", $org), 0, 200) ?: null) : null, 'entry_href' => $launch, 'sco_count' => max(1, count($scos)),
             'mastery_score' => is_numeric($mastery) && abs((float) $mastery) <= 9999 ? round((float) $mastery, 2) : null,
             'max_seconds' => $item instanceof DOMElement ? self::seconds((string) ($text("./*[local-name()='maxtimeallowed']", $item) ?? $text(".//*[local-name()='limitConditions']/@attemptAbsoluteDurationLimit", $item))) : null,
-            'errors' => $errors, 'warnings' => $warnings, 'files' => count($names)];
+            'errors' => $errors, 'warnings' => $warnings, 'files' => count($names), 'scos' => array_values($parts)];
     }
 
     /** @return array{0: string, 1: ?string} */

@@ -14,11 +14,13 @@ use App\Models\User;
 use App\Modules\API\Webhooks;
 use App\Modules\AUD\AuditArchive;
 use App\Modules\AUL\AulAlerts;
+use App\Modules\AUL\Forum\ForumRetention;
 use App\Modules\AUL\Invoicing\Invoicing;
 use App\Modules\AUL\MoodleSync;
 use App\Modules\AUL\Payments\Gateways;
 use App\Modules\AUL\RecommendationDelivery;
 use App\Modules\AUL\RecommendationEngine;
+use App\Modules\AUL\Scorm\ContentController;
 use App\Modules\AUL\VtaSales;
 use App\Modules\CTR\ExpiryAlerts;
 use App\Modules\DSH\Services\KpiSnapshots;
@@ -531,6 +533,27 @@ Artisan::command('escudo:aul-alerts', function (AulAlerts $alerts) {
 })->purpose('Genera los avisos del aula virtual y de la venta de cursos');
 
 Schedule::command('escudo:aul-alerts')->hourlyAt(15)->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-alerts');
+
+/*
+| P-126: quita el texto de los foros archivados al vencer los meses que fijó la empresa o el Dueño; sin valor no quita nada.
+| Uso: php artisan escudo:aul-forum-retention
+*/
+Artisan::command('escudo:aul-forum-retention', function (ForumRetention $retention) {
+    $r = $retention->run();
+    $this->info("Mensajes sin texto: {$r['posts']} en {$r['companies']} empresa(s).");
+})->purpose('Quita el texto de los foros archivados al vencer su plazo de conservación');
+
+Schedule::command('escudo:aul-forum-retention')->dailyAt('03:45')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-forum-retention');
+
+/*
+| Copias de trabajo de los paquetes SCORM en el disco del servidor: se quitan las que nadie abrió en una semana (el .zip original se queda).
+| Uso: php artisan escudo:aul-scorm-cache
+*/
+Artisan::command('escudo:aul-scorm-cache', function () {
+    $this->info('Copias quitadas: '.ContentController::prune());
+})->purpose('Quita del disco las copias de paquetes SCORM sin uso');
+
+Schedule::command('escudo:aul-scorm-cache')->dailyAt('04:10')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-scorm-cache');
 
 /*
 | Sincronización automática con Moodle (historia AUL-15, M-AUL SCR-AUL-19): cada hora, en cada empresa con la conexión

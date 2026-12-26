@@ -25,6 +25,7 @@ export const LIMIT_LABELS: Record<keyof PlanLimits, { label: string; unit?: stri
   storage_gb: { label: "Almacenamiento", unit: "GB" },
   ai_requests_month: { label: "Consultas de IA al mes" },
   qr_report_points: { label: "Puntos de reporte QR" },
+  video_minutes_month: { label: "Minutos de video al mes (vacío: no se avisa)" },
 };
 
 /** Colores de acento por plan (paleta del prototipo). */

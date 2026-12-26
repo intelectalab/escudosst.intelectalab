@@ -67,6 +67,9 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 | `recommendation_rules` | principal | Regla automática de recomendación | company_id, name, rule_type (brecha de la matriz por cargo, certificado por vencer, siguiente curso de la ruta, complementario del curso aprobado, hallazgo de inspección o accidente del área, perfil similar de compra), audience (trabajadores, participantes externos, empresas compradoras), course_ids, parameters (jsonb: cargos, áreas, sedes, temas, tipos de hallazgo; nunca datos médicos), lead_days_param (anticipación para recapacitación), channels (portal, correo, WhatsApp, catálogo público), message_template, max_sends_per_person (límite de envíos por persona y periodo), priority, requires_approval, last_run_at, is_active |
 | `course_recommendations` | principal | Recomendación concreta a una persona, cargo, área o empresa compradora | company_id, course_id, course_offer_id ([VTA](M-VTA.md), si se recomienda comprar), target_scope (trabajador, participante externo, empresa compradora, cargo, área), worker_id, external_learner_id, buyer_company_ruc, target_position_id, target_area_id, source (regla, manual, IA), rule_id, ai_suggestion_id ([IAA](M-IAA.md)), reason_code, reason_text (motivo visible: «Tu certificado de trabajo en altura vence pronto»), message, recommended_by, approved_by, approved_at, channels_sent, sent_at, viewed_at, clicked_at, converted_at, conversion_type (matrícula, compra), converted_enrollment_id, converted_order_id, dismissed_at, dismiss_reason, expires_at, dedupe_key, status |
 | `lms_connections` | principal | Conexión opcional con Moodle | company_id, provider (moodle), name, base_url (https), credentials_secret_ref (referencia al secreto, nunca la credencial), sso_enabled, settings, status, last_sync_at, last_sync_status, last_error |
+| `media_connections` | principal | Cuenta de video de la empresa | company_id, provider (vimeo, bunny_stream, cloudflare_stream, mux, s3_compatible), name, datos de la cuenta, credenciales cifradas, signed_playback_enabled, token_ttl_seconds, upload_max_mb, is_default, status (pending, active, error, disabled), last_tested_at, last_error |
+| `media_assets` | principal | Video de la empresa en su proveedor | media_connection_id, provider, title, external_id, duration_seconds, size_mb, processing_status (pending, uploading, processing, ready, error), plays_count, delivered_minutes |
+| `scorm_tracking` | principal | Avance de una parte del paquete por matrícula e intento | enrollment_id, lesson_id, scorm_package_id, sco_identifier, attempt_number, estados y nota declarados, location, suspend_data, tiempo declarado, commits y rechazados |
 
 Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `company_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) salvo las inalterables, y quedan bajo RLS por `app.company_id`.
 
@@ -97,11 +100,14 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-AUL-21 | Recomendados para ti (app del trabajador y portal del participante externo) | Recomendaciones personales | Tarjetas de curso con el motivo visible, botón «Matricularme» (trabajador, si el curso permite automatrícula) o «Ver curso y comprar» (participante externo), «No me interesa» con motivo opcional |
 | SCR-AUL-22 | Reproductor del curso | Recorrido | Índice de secciones con bloqueo secuencial, contenido a pantalla completa, indicador de permanencia acumulada, botón de evaluación; funciona en celular |
 | SCR-AUL-23 | Rendir evaluación | Intento | Preguntas sorteadas, temporizador si aplica, guardado automático de respuestas, envío y resultado según configuración |
-| SCR-AUL-24 | Paquetes SCORM | Biblioteca de paquetes | Paquetes con estándar y edición, partes, tamaño, resultado de la revisión, versión y cursos donde se usan; subir el .zip, subir una versión nueva, archivar. Todavía no se abren dentro del curso (RN-AUL-46) |
+| SCR-AUL-24 | Paquetes SCORM | Biblioteca de paquetes | Paquetes con estándar y edición, partes, tamaño, resultado de la revisión, versión y cursos donde se usan; subir el .zip, subir una versión nueva, probar, archivar. Se abren cuando el Dueño configura el dominio aparte (RN-AUL-46) |
 | SCR-AUL-27 | Foros del curso | Gestión | Foros del curso con tipo, quién puede publicar, moderación, plazo de respuesta, si cuenta para completar y su mínimo de participación; temas, mensajes y último movimiento; abrir, cerrar o archivar |
 | SCR-AUL-28 | Foro | Conversación | Temas con autor, respuestas y última actividad; fijar, cerrar o mover un tema; responder, marcar una respuesta como la respuesta del capacitador; aviso de los temas sin responder dentro del plazo |
 | SCR-AUL-29 | Moderación del foro | Bandeja | Mensajes pendientes de aprobación, mensajes reportados con el motivo y el número de reportes, y mensajes ocultos; aprobar, ocultar con motivo o rechazar; ver el historial de edición de un mensaje |
 | SCR-AUL-30 | Mis foros (participante) | Consultas | Foros de los cursos en que está matriculado, con sus temas, respuestas y suscripción; abrir un tema o responder; reportar un mensaje |
+| SCR-AUL-31 | Videos | Cuenta de video y biblioteca | Conectar y probar la cuenta de la empresa (Vimeo, Bunny Stream, Cloudflare Stream, Mux o almacenamiento propio); videos con estado, duración, cursos y minutos vistos; minutos del mes frente a los que incluye el plan |
+| SCR-AUL-32 | Subir video | Subida | Del navegador al proveedor, con progreso y reanudación; EscudoSST no recibe el archivo |
+| SCR-AUL-33 | Seguimiento del paquete | Seguimiento | Por participante y parte: estado, nota, tiempo medido por el aula y tiempo que declara el paquete, envíos y rechazados; reiniciar el intento con motivo |
 
 ## 7. Flujos principales
 
@@ -126,7 +132,7 @@ flowchart TD
 **Crear y publicar un curso**
 1. Solo el administrador del aula (Jefe SST con permiso) crea el curso con datos y configuración; al guardar se abre la página del curso.
 2. Dentro del curso se trabaja todo: contenido (secciones y actividades), participantes, calificaciones, evaluaciones y configuración.
-3. Los videos se suben a la cuenta de Vimeo configurada y el curso guarda solo el identificador del video; los documentos van a B2.
+3. Los videos se suben a la cuenta de video de la empresa (o se pega un enlace de Vimeo) y el curso guarda solo el identificador del video; los documentos van a B2.
 4. Al publicar se valida que haya al menos una actividad obligatoria, que las evaluaciones tengan preguntas suficientes en sus bancos y que exista el tema de CAP que acredita.
 
 **Medición de permanencia**
@@ -156,7 +162,7 @@ flowchart TD
 - **RN-AUL-03.** Un capacitador solo ve los cursos que tiene asignados y los participantes de esos cursos.
 - **RN-AUL-04.** Los tipos de contenido son texto, video, documento, enlace y evaluación; cada uno define cuándo queda completado: texto con `min_active_seconds` de permanencia, video con `min_video_pct` reproducido, documento al abrirlo y cumplir `min_active_seconds`, enlace al abrirlo, evaluación al aprobarla (o al rendirla si no es calificada).
 - **RN-AUL-05.** Con recorrido secuencial (`sequential`), una actividad obligatoria se desbloquea solo al completar la anterior; las secciones respetan su `unlock_rule`.
-- **RN-AUL-06.** Los videos se alojan en Vimeo con privacidad restringida al dominio de EscudoSST (o al dominio de marca blanca); la base guarda solo `video_external_id`, nunca el archivo.
+- **RN-AUL-06.** Los videos se alojan en la cuenta de video de la empresa o en Vimeo con privacidad restringida al dominio de EscudoSST (o al dominio de marca blanca); la base guarda solo su identificador, nunca el archivo.
 - **RN-AUL-07.** El tiempo de permanencia es tiempo activo real: se suma solo entre latidos válidos con interacción y pestaña visible; cada latido aporta como máximo `aul_heartbeat_seconds`; tras `aul_idle_minutes` sin interacción deja de contar.
 - **RN-AUL-08.** Un participante solo acumula permanencia en una sesión de actividad a la vez: abrir otra pestaña o dispositivo cierra la anterior con `end_reason = sesión reemplazada`.
 - **RN-AUL-09.** Los latidos se validan en el servidor (matrícula activa, actividad desbloqueada, secuencia y marca de tiempo coherentes); los latidos rechazados no suman y se cuentan para detectar automatización.
@@ -187,9 +193,16 @@ flowchart TD
 - **RN-AUL-34.** Recomendar a un cargo, un área o una empresa compradora genera una recomendación por persona alcanzada al momento del envío (o una para el representante, en empresas compradoras), cada una con su propio seguimiento.
 - **RN-AUL-35.** El capacitador solo recomienda cursos que tiene asignados; la recomendación manual queda con `recommended_by` en la bitácora.
 - **RN-AUL-36.** A Moodle y a Vimeo solo se envían los datos necesarios (nombre, documento, correo y cargo a Moodle; nada personal a Vimeo); nunca datos médicos.
+- **RN-AUL-41.** Un video conserva el proveedor con que se subió. Cambiar la cuenta por defecto afecta solo a los videos nuevos.
+- **RN-AUL-42.** La reproducción se autoriza con un permiso firmado cuando el proveedor lo permite; dura lo que dura el video más `aul.video_signed_token_ttl_seconds`. Vimeo no firma: restringe por dominio.
 - **RN-AUL-43.** La conexión con Moodle (`lms_connections`) solo la configuran el Administrador de cuenta, el Jefe SST y la consultora que actúa por la empresa; el auditor externo solo la lee y nadie más accede.
+- **RN-AUL-43 (video).** La cuenta de video la configuran el Administrador de cuenta, el Jefe SST y la consultora; el capacitador y el auditor solo ven su nombre y estado, y nadie más accede. Las claves se guardan cifradas y no se vuelven a mostrar.
 - **RN-AUL-45.** Un paquete se acepta solo si el manifiesto declara un estándar soportado (SCORM 1.2, SCORM 2004, AICC, cmi5 o xAPI) y un recurso de lanzamiento, y si no supera `aul.scorm_package_max_mb`; lo que falle queda en el informe de validación y el paquete no pasa a `ready`.
 - **RN-AUL-46.** Subir y validar un paquete no depende del dominio aislado; **ejecutarlo sí**. Sin `aul.scorm_content_domain` configurado, la biblioteca de paquetes funciona y el curso con una lección de paquete no se publica, indicando qué falta.
+- **RN-AUL-47.** El paquete se abre desde el dominio aparte, sin cookies ni sesión de la aplicación, y se comunica con el aula por mensajes entre marcos con un permiso de vida corta (`aul.scorm_commit_token_ttl_minutes`). Ese dominio solo responde las rutas de los paquetes. No recibe el nombre del participante.
+- **RN-AUL-48.** El tiempo que declara un paquete es de referencia: las horas salen siempre del tiempo medido por el aula.
+- **RN-AUL-49.** Un envío del paquete se guarda si la matrícula está activa, la lección abierta y el permiso vigente; los rechazados no cambian el estado y se cuentan.
+- **RN-AUL-50.** El avance se guarda por parte e intento y se retoma donde quedó. Una versión nueva del paquete no altera los intentos en curso.
 - **RN-AUL-54.** Un foro pertenece a un curso y solo participan sus matriculados (y el capacitador asignado y el administrador del aula); un participante externo ve solo los foros de los cursos que compró o le asignaron por cupo.
 - **RN-AUL-55.** El foro es asíncrono. Con moderación previa (`before`) ningún mensaje se publica sin aprobación; con moderación posterior (`after`) se publica y puede ocultarse con motivo; sin moderación (`none`) se publica y solo se oculta por reporte.
 - **RN-AUL-56.** Un mensaje se edita dentro de `aul.forum_edit_window_minutes`; después queda fijo. Toda edición guarda el texto original y aumenta el contador: lo que se dijo en una capacitación no se reescribe sin rastro.
@@ -247,7 +260,7 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 - [SUS](M-SUS.md): activación del módulo por empresa.
 - [VTA](M-VTA.md): matrículas por compra y por cupo, participantes externos.
 - [INS](M-INS.md) y [ACC](M-ACC.md): hallazgos y accidentes por área (sin datos de salud) para reglas de recomendación; [IAA](M-IAA.md): sugerencias de IA pendientes de aprobación.
-- [DOC](M-DOC.md): documentos del curso; Vimeo (videos) y Moodle (opcional) detrás de interfaces.
+- [DOC](M-DOC.md): documentos del curso; el proveedor de video de la empresa y Moodle (opcional) detrás de interfaces.
 
 **Produce:**
 
@@ -280,15 +293,15 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 **Fuera de alcance:**
 
 - Clases en vivo por videoconferencia dentro del aula (las sesiones en vivo se registran en [CAP](M-CAP.md) con su enlace).
-- Abrir los paquetes SCORM dentro del curso y su seguimiento: espera la aprobación del dominio aislado (DA-71). La biblioteca y la revisión del paquete sí están hechas.
-- Declaraciones xAPI y conexión con un LRS.
+- Que la nota de un paquete entre como intento del examen del curso: se muestra en el seguimiento, pero la nota del curso sale de la evaluación del aula.
+- Abrir paquetes AICC, cmi5 y xAPI, sus declaraciones y la conexión con un LRS. Se abren SCORM 1.2 y 2004.
+- Subtítulos, DRM y descarga del video. El consumo se ve por video y por mes, no por curso.
 - Chat en tiempo real entre participantes (los foros son asíncronos).
-- Plazo de conservación de los foros: falta definirlo.
 - Catálogo de cursos producidos por EscudoSST para todas las empresas (no forma parte de esta decisión).
 
 **Preguntas abiertas:**
 
-- ¿La cuenta de Vimeo es una cuenta propia de EscudoSST compartida por empresas o cada empresa usa su propia cuenta? (decisión abierta).
+- ¿Cuántos meses se guardan los mensajes de los foros archivados (`aul.forum_retention_months`)? Vacío no borra nada; se escribe en Panel › Proveedores y claves › Aula virtual y cada empresa puede poner el suyo en Aula virtual › Ajustes. Conviene confirmarlo con un abogado.
 - ¿Valor por defecto de `aul_heartbeat_seconds`? Hoy 30 segundos. `aul_idle_minutes` ya se cambia en pantalla: valor general (5) en Panel › Catálogos globales › Parámetros legales; el administrador de cada empresa pone el suyo en Aula virtual › Ajustes.
 - ¿Los valores por defecto del límite de envíos y del periodo de atribución de conversión los define cada empresa o el dueño del producto?
 - ¿Se requiere tutoría con reserva de horario del capacitador además de su disponibilidad informativa?

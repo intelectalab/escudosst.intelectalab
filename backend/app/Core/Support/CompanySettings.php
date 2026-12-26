@@ -84,6 +84,9 @@ final class CompanySettings
         'aul.forum_daily_digest_hour' => ['module' => 'AUL', 'type' => 'integer', 'min' => 0, 'max' => 23, 'unit' => 'hora', 'general' => 8, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Hora del resumen diario de los foros',
             'help' => 'Hora de Lima, de 0 a 23, desde la que sale el resumen a quien eligió recibir un solo aviso al día.'],
+        'aul.forum_retention_months' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 240, 'unit' => 'meses', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Meses que se guarda el texto de los foros archivados',
+            'help' => 'Pasados estos meses desde que el foro se archivó con su curso, se quitan el texto y los adjuntos de sus mensajes; quedan las fechas y la cantidad. No se puede deshacer. Sin valor propio ni general, no se quita nada.'],
         'aul.scorm_completion_source_default' => ['module' => 'AUL', 'type' => 'choice', 'general' => 'both', 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'options' => ['both' => 'El paquete y el tiempo medido por el aula', 'package' => 'Solo lo que declara el paquete', 'activity_time' => 'Solo el tiempo medido por el aula'],
             'label' => 'Qué da por hecha una lección de paquete SCORM',
@@ -118,7 +121,7 @@ final class CompanySettings
                 $item['direction'] = $k->direction ?? 'higher_better';
             } else {
                 $item['value'] = self::value($key);
-                $item['general'] = isset($d['general']) ? self::general($key, $d) : null;
+                $item['general'] = array_key_exists('general', $d) ? self::general($key, $d) : null;
                 if ($d['type'] === 'choice') {
                     $item['options'] = array_map(fn ($code, $name) => ['code' => $code, 'name' => $name], array_keys($d['options']), array_values($d['options']));
                 }
@@ -134,7 +137,7 @@ final class CompanySettings
     }
 
     /** Valor general de la plataforma, sin mirar el propio de la empresa. */
-    private static function general(string $key, array $d): int|bool|string
+    private static function general(string $key, array $d): int|bool|string|null
     {
         $v = DB::selectOne('select value from legal_parameters where key = ? and company_id is null and valid_from <= current_date
                 and (valid_to is null or valid_to >= current_date) and deleted_at is null order by valid_from desc limit 1', [$key])?->value;

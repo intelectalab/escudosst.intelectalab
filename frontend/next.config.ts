@@ -4,7 +4,10 @@ import type { NextConfig } from "next";
 //  - scripts propios y Google Tag Manager / Analytics (solo se cargan con consentimiento analítico); Next.js inserta scripts en
 //    línea para hidratar la página, por eso 'unsafe-inline' (sin nonce: el sitio se sirve en caché, ver docs/10 §7);
 //  - la API (misma dirección en producción; en desarrollo, localhost:8000) y Google Analytics para las conexiones;
-//  - mapas de OpenStreetMap y videos de Vimeo y YouTube (sin cookies) como marcos; PDF e imágenes propios como blob:;
+//  - marcos https: mapas, videos de Vimeo, Bunny y YouTube, y los paquetes SCORM, cuyo dominio fija el Dueño en el panel (cada marco
+//    corre en su propio dominio, sin acceso a la aplicación); PDF e imágenes propios como blob:;
+//  - los videos por partes (HLS) de Cloudflare Stream y Mux. La pantalla de subir un video habla con el servidor de subida de cada
+//    proveedor o con el almacenamiento de la empresa: solo ella puede conectarse a cualquier https;
 //  - nada de objetos ni plugins, base y formularios solo propios, y la aplicación no se puede incrustar en otro sitio.
 // Obligatoria (bloquea lo que no esté en la lista): se verificó en el navegador que ninguna pantalla de la empresa, del panel
 // de la plataforma ni del sitio la rompe. CSP_REPORT_ONLY=1 (al compilar) la deja solo avisando, por si hiciera falta
@@ -19,15 +22,17 @@ const api = (() => {
 })();
 const ga = "https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com";
 
-const csp = [
+const hls = "https://*.cloudflarestream.com https://stream.mux.com https://*.mux.com";
+
+const csp = (connect: string) => [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} https://www.googletagmanager.com https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https:${api ? ` ${api}` : ""}`,
   "font-src 'self' data:",
-  `connect-src 'self'${api ? ` ${api}` : ""} ${ga}${dev ? " ws: wss:" : ""}`,
+  `connect-src 'self'${api ? ` ${api}` : ""} ${ga} ${connect}${dev ? " ws: wss:" : ""}`,
   `media-src 'self' blob:${api ? ` ${api}` : ""} https:`,
-  "frame-src 'self' blob: https://challenges.cloudflare.com https://www.openstreetmap.org https://player.vimeo.com https://www.youtube-nocookie.com https://www.youtube.com",
+  `frame-src 'self' blob: https:${dev ? " http://*.localhost:*" : ""}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "object-src 'none'",
@@ -49,11 +54,11 @@ const nextConfig: NextConfig = {
   // Sin la cabecera «X-Powered-By: Next.js» (no dar pistas de la tecnología).
   poweredByHeader: false,
   async headers() {
+    const key = process.env.CSP_REPORT_ONLY === "1" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy";
     return [
-      {
-        source: "/:path*",
-        headers: [{ key: process.env.CSP_REPORT_ONLY === "1" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy", value: csp }],
-      },
+      { source: "/:path*", headers: [{ key, value: csp(hls) }] },
+      // La última regla que coincide manda. Se abre con una carga completa de la página, para que rija esta política.
+      { source: "/m/aul/videos/subir", headers: [{ key, value: csp("https:") }] },
     ];
   },
 };

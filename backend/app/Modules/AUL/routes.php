@@ -12,7 +12,10 @@ use App\Modules\AUL\MoodleController;
 use App\Modules\AUL\ParticipantImport;
 use App\Modules\AUL\QuestionImport;
 use App\Modules\AUL\RecommendationOptOut;
+use App\Modules\AUL\Scorm\ContentController;
 use App\Modules\AUL\Scorm\PackageLibrary;
+use App\Modules\AUL\Scorm\TrackingController;
+use App\Modules\AUL\Video\VideoLibrary;
 use App\Modules\AUL\VtaBillingController;
 use App\Modules\AUL\VtaCampaignController;
 use App\Modules\AUL\VtaCatalogController;
@@ -24,6 +27,12 @@ use App\Modules\AUL\VtaPortalController;
 use App\Modules\AUL\VtaReportsController;
 use App\Modules\AUL\VtaSalesController;
 use Illuminate\Support\Facades\Route;
+
+// Contenido de los paquetes SCORM: solo responde en el dominio aislado (IsolateContentDomain) y sin sesión. Un paquete pide cientos de archivos.
+Route::prefix('public/scorm')->controller(ContentController::class)->middleware('throttle:3000,1')->group(function () {
+    Route::get('ping', 'ping');
+    Route::get('{token}/{path}', 'show')->where(['token' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+', 'path' => '.+']);
+});
 
 // Venta de cursos (VTA): pedido y cobro (simulado en modo de prueba hasta configurar la pasarela).
 Route::middleware(['auth:sanctum', 'company', 'module:VTA'])->prefix('vta')->group(function () {
@@ -112,6 +121,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul')->gro
     Route::post('enrollments/{id}/commitment', [AulController::class, 'commitment'])->whereUuid('id')->middleware('throttle:20,1');
     Route::get('enrollments/{id}', [AulController::class, 'show'])->whereUuid('id');
     Route::post('enrollments/{id}/lessons/{lesson}/done', [AulController::class, 'done'])->whereUuid(['id', 'lesson']);
+    Route::get('enrollments/{id}/lessons/{lesson}/video', [AulController::class, 'video'])->whereUuid(['id', 'lesson'])->middleware('throttle:60,1');
+    Route::post('enrollments/{id}/lessons/{lesson}/scorm/launch', [AulController::class, 'scormLaunch'])->whereUuid(['id', 'lesson'])->middleware('throttle:30,1');
+    Route::post('enrollments/{id}/lessons/{lesson}/scorm/commit', [AulController::class, 'scormCommit'])->whereUuid(['id', 'lesson'])->middleware('throttle:120,1');
     Route::post('enrollments/{id}/lessons/{lesson}/attempts', [AulController::class, 'startAttempt'])->whereUuid(['id', 'lesson'])->middleware('throttle:20,1');
     Route::put('enrollments/{id}/attempts/{attempt}', [AulController::class, 'saveAnswers'])->whereUuid(['id', 'attempt'])->middleware('throttle:120,1');
     Route::post('enrollments/{id}/lessons/{lesson}/exam', [AulController::class, 'exam'])->whereUuid(['id', 'lesson'])->middleware('throttle:20,1');
@@ -154,6 +166,28 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
         Route::put('{id}', 'update')->whereUuid('id')->middleware('permission:aul.scorm_packages.update');
         Route::post('{id}/archive', 'archive')->whereUuid('id')->middleware('permission:aul.scorm_packages.update');
         Route::delete('{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.scorm_packages.delete');
+    });
+    // SCR-AUL-24: probar un paquete y seguir su ejecución.
+    Route::controller(TrackingController::class)->prefix('scorm')->group(function () {
+        Route::post('{id}/preview', 'preview')->whereUuid('id')->middleware(['permission:aul.scorm_packages.read', 'throttle:30,1']);
+        Route::get('{id}/tracking', 'index')->whereUuid('id')->middleware('permission:aul.scorm_tracking.read');
+        Route::post('tracking/{enrollment}/{lesson}/reset', 'reset')->whereUuid(['enrollment', 'lesson'])->middleware(['permission:aul.scorm_tracking.update', 'throttle:30,1']);
+    });
+    // SCR-AUL-20 a 22: cuenta de video de la empresa, biblioteca y minutos vistos.
+    Route::controller(VideoLibrary::class)->prefix('video')->group(function () {
+        Route::get('/', 'index')->middleware('permission:aul.media_assets.read');
+        Route::post('connections', 'connect')->middleware(['permission:aul.media_connections.create', 'throttle:20,1']);
+        Route::put('connections/{id}', 'updateConnection')->whereUuid('id')->middleware(['permission:aul.media_connections.update', 'throttle:20,1']);
+        Route::post('connections/{id}/test', 'test')->whereUuid('id')->middleware(['permission:aul.media_connections.verify', 'throttle:10,1']);
+        Route::post('connections/{id}/default', 'makeDefault')->whereUuid('id')->middleware('permission:aul.media_connections.update');
+        Route::post('connections/{id}/toggle', 'toggle')->whereUuid('id')->middleware('permission:aul.media_connections.update');
+        Route::delete('connections/{id}', 'disconnect')->whereUuid('id')->middleware('permission:aul.media_connections.delete');
+        Route::post('assets', 'createAsset')->middleware(['permission:aul.media_assets.create', 'throttle:20,1']);
+        Route::post('assets/{id}/uploaded', 'uploaded')->whereUuid('id')->middleware(['permission:aul.media_assets.create', 'throttle:30,1']);
+        Route::post('assets/{id}/refresh', 'refresh')->whereUuid('id')->middleware(['permission:aul.media_assets.read', 'throttle:60,1']);
+        Route::get('assets/{id}/playback', 'watch')->whereUuid('id')->middleware(['permission:aul.media_assets.read', 'throttle:60,1']);
+        Route::put('assets/{id}', 'rename')->whereUuid('id')->middleware('permission:aul.media_assets.update');
+        Route::delete('assets/{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.media_assets.delete');
     });
 });
 

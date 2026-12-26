@@ -110,6 +110,15 @@ trait PeopleFormulas
             'aul_forum_moderation_pending_count' => $this->count(
                 "select count(*) as num, null as den from forum_posts p join course_forums f on f.id = p.forum_id and f.deleted_at is null where p.deleted_at is null and p.moderation_status = 'pending'", [],
                 'mensajes del foro esperando a un moderador'),
+            'aul_scorm_rejected_commits_pct' => $this->ratio(
+                "select coalesce(sum(t.rejected_commits_count), 0) as num, coalesce(sum(t.commits_count), 0) as den from scorm_tracking t join course_enrollments e on e.id = t.enrollment_id and e.deleted_at is null join workers w on w.id = e.worker_id
+                  where t.deleted_at is null and {$this->day('coalesce(t.last_commit_at, t.created_at)')} between ? and ?".$this->workerScope(), $period, 'envíos de paquetes SCORM rechazados'),
+            // Lo mide el aula: minutos realmente reproducidos. La cifra que factura el proveedor está en su panel.
+            'aul_video_delivered_minutes' => $this->count(
+                "select coalesce(sum(s.video_seconds), 0) / 60 as num, null as den from learning_activity_sessions s join course_lessons l on l.id = s.lesson_id and l.lesson_type = 'video'
+                   join course_enrollments e on e.id = s.enrollment_id join workers w on w.id = e.worker_id where s.deleted_at is null and {$this->day('s.started_at')} between ? and ?".$this->workerScope(), $period,
+                'minutos de video vistos en los cursos'),
+            'aul_video_processing_errors_count' => $this->count("select count(*) as num, null as den from media_assets where deleted_at is null and processing_status = 'error'", [], 'videos que no terminaron de procesarse'),
             default => null,
         };
     }

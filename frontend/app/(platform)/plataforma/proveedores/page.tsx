@@ -9,6 +9,7 @@
 import { confirmDialog } from "@/components/ui/Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
+import { AulaSettings } from "@/components/platform/AulaSettings";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -58,6 +59,7 @@ export default function ProveedoresPage() {
           {items.map((p) => <ProviderCard key={p.code} p={p} canEdit={owner} onSaved={(t) => { setToast(t); load(); }} />)}
         </div>
       )}
+      {items !== null && <AulaSettings canEdit={owner} onSaved={setToast} />}
       {toast && <Toast message={toast.text} tone={toast.tone} onClose={() => setToast(null)} />}
     </div>
   );

@@ -5,6 +5,7 @@ namespace App\Modules\SUS\Services;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\CompanySettings;
 use App\Core\Support\RichText;
+use App\Modules\AUL\AulaPlatform;
 use App\Modules\MRL\NormChanges;
 use App\Modules\PSE\PackPublished;
 use App\Modules\VUL\VulController;
@@ -79,16 +80,24 @@ class CatalogsService
         'aul.scorm_completion_source_default' => ['Aula virtual: al agregar una lección de paquete SCORM. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
         'aul.forum_attachment_max_mb' => ['Aula virtual: tamaño máximo del adjunto de un mensaje del foro. Sin valor rige el máximo general de archivos.'],
         'aul.scorm_package_max_mb' => ['Aula virtual: tamaño máximo al subir un paquete SCORM. Sin valor rige el tope del servidor (60 MB).'],
+        'aul.forum_retention_months' => ['Aula virtual: quita el texto y los adjuntos de los foros archivados al pasar estos meses. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
+        'aul.scorm_content_domain' => ['Aula virtual: dirección donde se abren los paquetes SCORM. También se cambia en Proveedores y claves › Aula virtual.'],
+        'aul.video_provider_default' => ['Aula virtual: proveedor que se propone a la empresa que aún no conectó su cuenta de video. También se cambia en Proveedores y claves › Aula virtual.'],
+        'aul.video_upload_max_mb' => ['Aula virtual: tamaño máximo de un video subido desde el aula. También se cambia en Proveedores y claves › Aula virtual.'],
+        'aul.video_signed_token_ttl_seconds' => ['Aula virtual: duración del permiso para ver un video, si la conexión de la empresa no indica otra.'],
+        'aul.scorm_commit_token_ttl_minutes' => ['Aula virtual: duración del permiso con que un paquete SCORM guarda su avance; se renueva mientras se usa.'],
         'training_expiry_notice_days' => ['Capacitaciones: avisa y marca «por vencer». Cada empresa puede poner su propio valor en Capacitaciones › Ajustes.'],
         'sus.idle_company_days' => ['Inicio del panel: aviso de empresas que no entran al sistema.'],
         'adjustment_notice_days' => ['Grupos vulnerables: aviso de adecuación de puesto por vencer.'],
     ];
 
     /** Parámetros que solo usa el panel: no llevan valor por empresa. */
-    public const PLATFORM_ONLY = ['sus.idle_company_days', 'aul.forum_attachment_max_mb', 'aul.scorm_package_max_mb'];
+    public const PLATFORM_ONLY = ['sus.idle_company_days', 'aul.forum_attachment_max_mb', 'aul.scorm_package_max_mb',
+        'aul.scorm_content_domain', 'aul.video_provider_default', 'aul.video_upload_max_mb', 'aul.video_signed_token_ttl_seconds', 'aul.scorm_commit_token_ttl_minutes'];
 
     /** Mínimo y máximo de los parámetros del panel; los de empresa usan los de su ajuste (CompanySettings). */
-    private const RANGES = ['sus.idle_company_days' => [1, 365], 'aul.forum_attachment_max_mb' => [1, 60], 'aul.scorm_package_max_mb' => [1, 60]];
+    private const RANGES = ['sus.idle_company_days' => [1, 365], 'aul.forum_attachment_max_mb' => [1, 60], 'aul.scorm_package_max_mb' => [1, 60],
+        'aul.video_upload_max_mb' => [1, 20480], 'aul.video_signed_token_ttl_seconds' => [60, 86400], 'aul.scorm_commit_token_ttl_minutes' => [10, 1440]];
 
     /** Valores JSON con forma conocida: lista de familias de peligro del catálogo base. */
     private const FAMILY_LIST_KEYS = ['minor_forbidden_hazard_families'];
@@ -444,6 +453,9 @@ class CatalogsService
             $value = json_encode($list);
         }
 
+        if (in_array($p->key, AulaPlatform::TEXT_KEYS, true)) {
+            $value = AulaPlatform::normalize($p->key, $value);
+        }
         $own = CompanySettings::DEFS[$p->key] ?? [];
         if (($own['type'] ?? null) === 'choice' && ! isset($own['options'][$value])) {
             throw $this->validation('value', 'Escribe uno de estos valores: '.implode(', ', array_keys($own['options'])).'.');

@@ -85,6 +85,7 @@ export type PlanLimits = {
   storage_gb: number | null;
   ai_requests_month: number | null;
   qr_report_points: number | null;
+  video_minutes_month: number | null;
 };
 
 export type PlanSummary = {

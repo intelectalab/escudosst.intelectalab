@@ -82,7 +82,7 @@ it('el tablero principal sigue con los de siempre y «todos» agrega los demás,
     $main = array_column($this->getJson('/api/v1/dsh/overview', $this->h)->assertOk()->json('data.kpis'), 'code');
     $all = array_column($this->getJson('/api/v1/dsh/overview?set=all', $this->h)->assertOk()->json('data.kpis'), 'code');
     expect($main)->toContain('frequency_index')->not->toContain('iperc_coverage')
-        ->and($all)->toContain('frequency_index', 'iperc_coverage', 'budget_execution')->not->toContain('aul_video_delivered_minutes', 'surveillance_coverage');
+        ->and($all)->toContain('frequency_index', 'iperc_coverage', 'budget_execution')->not->toContain('psychosocial_high_risk_plan', 'surveillance_coverage');
 });
 
 it('cada fórmula del catálogo corre en todos sus ámbitos y su enlace existe', function () {
@@ -143,7 +143,7 @@ it('la empresa cambia sus umbrales o desactiva un indicador sin tocar el catálo
     $global = fn () => DB::connection('platform')->selectOne("select green_threshold, is_active from kpi_definitions where company_id is null and code = 'iperc_coverage'");
     $items = collect($this->getJson('/api/v1/dsh/catalog', $this->h)->assertOk()->json('data.items'))->keyBy('code');
     expect($items['iperc_coverage']['state'])->toBe('active')->and($items['iperc_coverage']['formula'])->not->toBeNull()
-        ->and($items['aul_video_delivered_minutes']['state'])->toBe('pending')->and($items['aul_video_delivered_minutes']['reason'])->toContain('proveedor de video')
+        ->and($items['psychosocial_high_risk_plan']['state'])->toBe('pending')->and($items['psychosocial_high_risk_plan']['reason'])->toContain('plan de intervención')
         ->and($items['frequency_index']['by_population'])->toBeTrue();
 
     $this->putJson('/api/v1/dsh/catalog/iperc_coverage', ['green' => 80, 'amber' => 90, 'is_active' => true], $this->h)->assertStatus(422);
@@ -168,7 +168,7 @@ it('la empresa cambia sus umbrales o desactiva un indicador sin tocar el catálo
     expect(kpcAs(fn () => DB::selectOne("select 1 as ok from kpi_definitions where company_id is not null and code = 'iperc_coverage' and deleted_at is null")))->toBeNull();
 
     $this->postJson('/api/v1/dsh/catalog', ['name' => 'IPERC de mis puestos', 'base_code' => 'iperc_coverage', 'green' => 100, 'amber' => 50], $this->h)->assertCreated();
-    $this->postJson('/api/v1/dsh/catalog', ['name' => 'Foro', 'base_code' => 'aul_video_delivered_minutes'], $this->h)->assertStatus(422);
+    $this->postJson('/api/v1/dsh/catalog', ['name' => 'Foro', 'base_code' => 'psychosocial_high_risk_plan'], $this->h)->assertStatus(422);
 });
 
 it('con un parámetro por definir dice cuál falta y no calcula', function () {

@@ -86,7 +86,7 @@ it('avisa el paquete repetido, versiona y archiva el anterior; el curso con paqu
 
     $c = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Con paquete', 'hours' => 1, 'category' => 'Alto riesgo'], $this->h)->assertCreated()->json('data.id');
     $this->postJson("/api/v1/aul/admin/courses/{$c}/lessons", ['lesson_type' => 'scorm', 'title' => 'El arnés', 'scorm_package_id' => $v1], $this->h)->assertCreated();
-    expect($this->postJson("/api/v1/aul/admin/courses/{$c}/publish", ['publish' => true], $this->h)->assertStatus(422)->json('detail'))->toContain('dominio aislado');
+    expect($this->postJson("/api/v1/aul/admin/courses/{$c}/publish", ['publish' => true], $this->h)->assertStatus(422)->json('detail'))->toContain('configurado el dominio');
     $this->deleteJson("/api/v1/aul/admin/scorm/{$v1}", [], $this->h)->assertStatus(409);
 
     $v2 = scormUpload($this, scormZip(['index.html' => 'nuevo'] + $body), ['replaces_package_id' => $v1])->assertCreated()->json('data.id');

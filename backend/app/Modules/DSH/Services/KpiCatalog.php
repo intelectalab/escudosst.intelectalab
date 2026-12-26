@@ -103,7 +103,7 @@ final class KpiCatalog
         'aul_forum_participation_pct' => ['Participantes que cumplieron el foro ÷ participantes con foro obligatorio', false, true, 'AUL', null],
         'aul_forum_moderation_pending_count' => ['Mensajes del foro por moderar', false, false, 'AUL', null],
         'aul_scorm_rejected_commits_pct' => ['Envíos rechazados ÷ envíos de paquetes SCORM', false, false, 'AUL', null],
-        'aul_video_delivered_minutes' => ['Minutos de video entregados por el proveedor', false, false, 'AUL', null],
+        'aul_video_delivered_minutes' => ['Minutos de video vistos en los cursos (los mide el aula)', false, false, 'AUL', null],
         'aul_video_processing_errors_count' => ['Videos que no terminaron de procesarse', false, false, 'AUL', null],
         // Otros módulos
         'iperc_risk_reduction_pct' => ['Riesgos que bajaron de nivel ÷ riesgos con un control implementado', false, true, 'IPC', 'iperc_matrices'],
@@ -117,9 +117,6 @@ final class KpiCatalog
 
     /** RN-DSH-13: fórmulas del catálogo que todavía no se pueden calcular, con el motivo que se muestra. */
     private const PENDING = [
-        'aul_scorm_rejected_commits_pct' => 'Se calculará cuando los paquetes SCORM se puedan abrir dentro del curso.',
-        'aul_video_delivered_minutes' => 'Se calculará cuando la empresa conecte su proveedor de video.',
-        'aul_video_processing_errors_count' => 'Se calculará cuando la empresa conecte su proveedor de video.',
         'surveillance_coverage_pct' => 'Los casos de vigilancia médica solo se leen con la identificación del médico: falta definir un conteo que no abra esos datos.',
         'psychosocial_high_risk_plan_pct' => 'Falta unir cada puesto en riesgo alto con su plan de intervención.',
     ];

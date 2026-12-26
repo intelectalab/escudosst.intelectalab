@@ -5,6 +5,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\AuditExports;
 use App\Core\Http\Middleware\FeatureGate;
 use App\Core\Http\Middleware\Idempotency;
+use App\Core\Http\Middleware\IsolateContentDomain;
 use App\Core\Http\Middleware\NoStore;
 use App\Core\Http\Middleware\PublicFormShield;
 use App\Core\Http\Middleware\RequireCaptcha;
@@ -56,6 +57,8 @@ return Application::configure(basePath: dirname(__DIR__))
             at: ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO,
         );
+        // DA-71: el dominio de los paquetes SCORM solo responde paquetes, y los paquetes solo se abren ahí.
+        $middleware->append(IsolateContentDomain::class);
         // docs/08 §8: Idempotency-Key en los POST (si la trae, repetir la misma petición devuelve la respuesta original).
         // docs/10 §5: la sesión de la web llega en una cookie protegida con su token CSRF (antes de autenticar).
         $middleware->prependToGroup('api', SessionCookie::class);

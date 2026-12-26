@@ -22,8 +22,8 @@ use Illuminate\Support\Str;
  *  PUT    /aul/admin/scorm/{id}       cambiar el nombre
  *  POST   /aul/admin/scorm/{id}/archive
  *  DELETE /aul/admin/scorm/{id}       solo si ningún curso lo usa
- * RN-AUL-46: la biblioteca funciona sin el dominio aislado; abrir el paquete dentro del curso no. Mientras ese dominio no esté aprobado
- * (decisión DA-71), un curso con una lección SCORM no se publica.
+ * RN-AUL-46: la biblioteca funciona sin el dominio aislado; abrir el paquete dentro del curso no. Mientras el Dueño no escriba ese dominio
+ * en Panel › Proveedores y claves (DA-71), un curso con una lección SCORM no se publica.
  */
 class PackageLibrary extends Controller
 {
@@ -32,7 +32,7 @@ class PackageLibrary extends Controller
 
     public const SOURCES = ['package', 'activity_time', 'both'];
 
-    public const NOT_RUNNABLE = 'los paquetes SCORM todavía no se pueden abrir dentro del curso, porque falta aprobar el dominio aislado donde se ejecutan. Quita la lección o deja el curso en borrador.';
+    public const NOT_RUNNABLE = 'los paquetes SCORM todavía no se pueden abrir dentro del curso, porque EscudoSST aún no tiene configurado el dominio donde se abren. Quita la lección o deja el curso en borrador.';
 
     public static function maxMb(): int
     {
@@ -63,7 +63,7 @@ class PackageLibrary extends Controller
             $p->courses = array_values($uses[$p->id] ?? []);
         }
 
-        return response()->json(['data' => $rows, 'meta' => ['max_mb' => self::maxMb(), 'completion_source_default' => self::sourceDefault(),
+        return response()->json(['data' => $rows, 'meta' => ['max_mb' => self::maxMb(), 'completion_source_default' => self::sourceDefault(), 'can_open' => ContentDomain::configured(),
             'can' => ['create' => ForumAccess::has('scorm_packages.create'), 'update' => ForumAccess::has('scorm_packages.update'), 'delete' => ForumAccess::has('scorm_packages.delete')]]]);
     }
 
@@ -104,7 +104,7 @@ class PackageLibrary extends Controller
                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?::jsonb, ?, ?, ?) returning id",
                 [app(CompanyContext::class)->companyId, mb_substr($title, 0, 200), $r['standard'], $r['edition'], $fid, $hash, $r['identifier'], $r['entry_href'], $r['sco_count'], $r['mastery_score'], $r['max_seconds'],
                     max(0.01, round($file->getSize() / 1048576, 2)), $old ? (int) $old->package_version + 1 : 1, $old?->id, $me,
-                    json_encode(['errors' => $r['errors'], 'warnings' => $r['warnings'], 'files' => $r['files']], JSON_UNESCAPED_UNICODE), $ok ? 'ready' : 'error', $me, $me])->id;
+                    json_encode(['errors' => $r['errors'], 'warnings' => $r['warnings'], 'files' => $r['files'], 'scos' => $r['scos']], JSON_UNESCAPED_UNICODE), $ok ? 'ready' : 'error', $me, $me])->id;
             DB::update('update files set entity_id = ? where id = ?', [$pid, $fid]);
             Forums::audit('aul.scorm_uploaded', 'scorm_packages', $pid, ['title' => $title, 'status' => $ok ? 'ready' : 'error', 'version' => $old ? (int) $old->package_version + 1 : 1]);
 

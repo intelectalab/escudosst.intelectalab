@@ -11,7 +11,9 @@ use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
 use App\Modules\AUL\Forum\ForumAccess;
 use App\Modules\AUL\Forum\Forums;
+use App\Modules\AUL\Scorm\ContentDomain;
 use App\Modules\AUL\Scorm\PackageLibrary;
+use App\Modules\AUL\Video\VideoLibrary;
 use App\Modules\AUL\Video\Videos;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
@@ -212,6 +214,9 @@ class AulAdminController extends Controller
         foreach (DB::select("select l.title, l.lesson_type, f.id as forum, f.status from course_lessons l left join course_forums f on f.lesson_id = l.id and f.deleted_at is null
                               where l.course_id = ? and l.deleted_at is null and l.lesson_type in ('scorm', 'forum')", [$id]) as $l) {
             if ($l->lesson_type === 'scorm') {   // RN-AUL-46
+                if (ContentDomain::configured()) {
+                    continue;
+                }
                 $errors[] = "«{$l->title}»: ".PackageLibrary::NOT_RUNNABLE;
             } elseif (! $l->forum || $l->status !== 'open') {
                 $errors[] = "El foro de la lección «{$l->title}» no está abierto: ábrelo en la pestaña Foros.";
@@ -270,11 +275,11 @@ class AulAdminController extends Controller
             }
             foreach (DB::select('select * from course_lessons where course_id = ? and deleted_at is null order by sort_order', [$c->id]) as $l) {
                 $lessons[$l->id] = DB::selectOne('insert into course_lessons (company_id, course_id, section_id, lesson_number, title, lesson_type, content_html, file_id, video_provider, video_external_id, external_url,
-                                duration_minutes, is_required, min_view_pct, question_bank_id, exam_config, passing_score, max_attempts, time_limit_minutes, sort_order, created_by, updated_by, scorm_package_id, scorm_completion_source)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?) returning id',
+                                duration_minutes, is_required, min_view_pct, question_bank_id, exam_config, passing_score, max_attempts, time_limit_minutes, sort_order, created_by, updated_by, scorm_package_id, scorm_completion_source, media_asset_id)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id',
                     [$l->company_id, $new, $l->section_id ? ($map[$l->section_id] ?? null) : null, $l->lesson_number, $l->title, $l->lesson_type, $l->content_html, $l->file_id, $l->video_provider,
                         $l->video_external_id, $l->external_url, $l->duration_minutes, $l->is_required ? 'true' : 'false', $l->min_view_pct, $l->question_bank_id, $l->exam_config,
-                        $l->passing_score, $l->max_attempts, $l->time_limit_minutes, $l->sort_order, $uid, $uid, $l->scorm_package_id, $l->scorm_completion_source])->id;
+                        $l->passing_score, $l->max_attempts, $l->time_limit_minutes, $l->sort_order, $uid, $uid, $l->scorm_package_id, $l->scorm_completion_source, $l->media_asset_id])->id;
             }
             // Los foros pasan con su configuración y sin conversaciones: los temas se quedan en la versión en que se escribieron.
             foreach (DB::select("select * from course_forums where course_id = ? and deleted_at is null and status in ('draft', 'open') order by created_at", [$c->id]) as $f) {
@@ -315,7 +320,8 @@ class AulAdminController extends Controller
             'is_required' => ['boolean'],
             'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
             'content_html' => ['required_if:lesson_type,text', 'nullable', 'string', 'max:100000'],
-            'video_url' => ['required_if:lesson_type,video', 'nullable', 'string', 'max:300'],
+            'video_url' => [$request->input('media_asset_id') ? 'nullable' : 'required_if:lesson_type,video', 'nullable', 'string', 'max:300'],
+            'media_asset_id' => ['nullable', 'uuid'],
             'min_view_pct' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'file_id' => ['required_if:lesson_type,document', 'nullable', 'uuid'],
             'external_url' => ['required_if:lesson_type,link', 'nullable', 'string', 'max:500', 'starts_with:https://'],
@@ -343,8 +349,8 @@ class AulAdminController extends Controller
         }
         $values = ['course_id' => $id, 'section_id' => $d['section_id'] ?? null, 'lesson_type' => $d['lesson_type'], 'title' => $d['title'],
             'is_required' => $d['is_required'] ?? true, 'duration_minutes' => $d['duration_minutes'] ?? null];
-        if (in_array($d['lesson_type'], ['forum', 'scorm'], true)) {
-            return $this->addForumOrPackage($c, $d, $values);
+        if (in_array($d['lesson_type'], ['forum', 'scorm'], true) || ($d['lesson_type'] === 'video' && ! empty($d['media_asset_id']))) {
+            return $this->addLinkedLesson($c, $d, $values);
         }
         switch ($d['lesson_type']) {
             case 'text':
@@ -391,16 +397,21 @@ class AulAdminController extends Controller
         return response()->json(['data' => $row], 201);
     }
 
-    /** Lección de foro (uno del curso o uno nuevo, con su participación mínima) o de paquete SCORM listo de la biblioteca. */
-    private function addForumOrPackage(object $c, array $d, array $values): JsonResponse
+    /** Lección de foro (uno del curso o uno nuevo, con su participación mínima), de paquete SCORM o de video de la biblioteca. */
+    private function addLinkedLesson(object $c, array $d, array $values): JsonResponse
     {
         $forum = null;
         if ($d['lesson_type'] === 'scorm') {
             $p = PackageLibrary::ready($d['scorm_package_id']);
-            if ($c->status !== 'draft') {
+            if ($c->status !== 'draft' && ! ContentDomain::configured()) {
                 $this->fail('scorm_package_id', 'El curso está publicado: '.PackageLibrary::NOT_RUNNABLE);
             }
             $values += ['scorm_package_id' => $p->id, 'scorm_completion_source' => $d['scorm_completion_source'] ?? PackageLibrary::sourceDefault()];
+        } elseif ($d['lesson_type'] === 'video') {
+            $a = VideoLibrary::ready((string) $d['media_asset_id']);
+            $values['media_asset_id'] = $a->id;
+            $values['min_view_pct'] = $d['min_view_pct'] ?? 90;
+            $values['duration_minutes'] ??= $a->duration_seconds ? max(1, (int) ceil((int) $a->duration_seconds / 60)) : null;
         } else {
             if (! ForumAccess::has('course_forums.create')) {
                 throw ApiProblem::forbidden('Tu rol no crea foros.');

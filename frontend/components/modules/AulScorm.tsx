@@ -1,7 +1,7 @@
 "use client";
 
 // Biblioteca de paquetes SCORM (M-AUL SCR-AUL-23): subir un .zip, ver qué leyó el sistema de su manifiesto, versiones y cursos que lo
-// usan. Abrirlos dentro del curso espera el dominio aislado (RN-AUL-46). Endpoints: /aul/admin/scorm…
+// usan, probarlos y seguir su ejecución (SCR-AUL-33). Se abren en el dominio que fija el Dueño (RN-AUL-46). Endpoints: /aul/admin/scorm…
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import { Chip, EmptyState, type ChipTone } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/addons/Forum";
+import { ScormPreview } from "@/components/addons/ScormPlayer";
 import { AulCrumbs } from "./AulAdmin";
 import { fmtNum } from "./Summary";
 import { errorText } from "./Wizard";
@@ -22,7 +23,7 @@ export type ScormPackage = {
   size_mb: string | number; package_version: number; replaces_package_id: string | null; validation_report: { errors?: string[]; warnings?: string[]; files?: number }; status: string; created_at: string;
   uploaded_by: string | null; file_name: string | null; courses: { id: string; title: string; status: string }[];
 };
-type Library = { data: ScormPackage[]; meta: { max_mb: number; completion_source_default: string; can: { create: boolean; update: boolean; delete: boolean } } };
+type Library = { data: ScormPackage[]; meta: { max_mb: number; completion_source_default: string; can_open: boolean; can: { create: boolean; update: boolean; delete: boolean } } };
 type Msg = { ok: boolean; text: string } | null;
 const ST: Record<string, [string, ChipTone]> = { ready: ["Listo", "ok"], error: ["Con errores", "bad"], archived: ["Archivado", "na"], uploaded: ["Subido", "na"], validating: ["Revisando", "amber"] };
 export const COMPLETION_SOURCE: Record<string, string> = { both: "El paquete y el tiempo medido por el aula", package: "Solo lo que declara el paquete", activity_time: "Solo el tiempo medido por el aula" };
@@ -32,6 +33,8 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
   const [msg, setMsg] = useState<Msg>(null);
   const [upload, setUpload] = useState<ScormPackage | "new" | null>(null);
   const [rename, setRename] = useState<ScormPackage | null>(null);
+  const [test, setTest] = useState<ScormPackage | null>(null);
+  const [track, setTrack] = useState<ScormPackage | null>(null);
   const [removing, setRemoving] = useState<ScormPackage | null>(null);
   const load = useCallback(() => api<Library>("/aul/admin/scorm", { withCompany: true }).then(setD).catch((e) => setMsg({ ok: false, text: errorText(e) })), []);
   useEffect(() => { void load(); }, [load]);
@@ -50,7 +53,7 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
         </div>
         {can.create && <Button variant="primary" icon="plus" onClick={() => setUpload("new")}>Subir paquete</Button>}
       </div>
-      <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink"><b>Por ahora se guardan y se revisan, pero no se abren dentro del curso.</b> Falta aprobar el dominio aislado donde se ejecutan. Un curso que tenga un paquete se queda en borrador.</p>
+      {d && !d.meta.can_open && <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink"><b>Por ahora se guardan y se revisan, pero no se abren dentro del curso.</b> EscudoSST aún no tiene configurado el dominio donde se abren. Un curso que tenga un paquete se queda en borrador.</p>}
       <Notice msg={msg} />
       {!d ? !msg && <div className="h-32 animate-pulse rounded-xl bg-surface" /> : d.data.length === 0 ? <div className="rounded-xl border border-line bg-surface"><EmptyState icon="box" text="Aún no hay paquetes." /></div> : d.data.map((p) => {
         const [st, tone] = ST[p.status] ?? [p.status, "na" as ChipTone];
@@ -65,6 +68,8 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
             {!!r.warnings?.length && <ul className="list-inside list-disc rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">{r.warnings.map((x) => <li key={x}>{x}</li>)}</ul>}
             <p className="text-muted">{p.courses.length ? <>Lo usan: {p.courses.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Link href={`/m/aul/${c.id}`} className="font-semibold text-brand hover:underline">{c.title}</Link></span>)}</> : "Ningún curso lo usa."}</p>
             <div className="flex flex-wrap gap-2">
+              {d.meta.can_open && p.status !== "error" && <Button size="sm" icon="play" onClick={() => setTest(p)}>Probar</Button>}
+              {p.status !== "error" && <Button size="sm" icon="activity" onClick={() => setTrack(p)}>Seguimiento</Button>}
               {can.create && p.status !== "archived" && !replaced.has(p.id) && <Button size="sm" icon="refresh" onClick={() => setUpload(p)}>Subir versión nueva</Button>}
               {can.update && p.status !== "archived" && <Button size="sm" icon="pen" onClick={() => setRename(p)}>Cambiar nombre</Button>}
               {can.update && p.status !== "archived" && !p.courses.length && <Button size="sm" icon="box" onClick={() => void run(p, "POST", "Paquete archivado.")}>Archivar</Button>}
@@ -75,6 +80,8 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
       })}
       {upload && d && <Upload replaces={upload === "new" ? null : upload} maxMb={d.meta.max_mb} onClose={() => setUpload(null)} onDone={done} />}
       {rename && <Rename p={rename} onClose={() => setRename(null)} onSaved={() => done({ ok: true, text: "Nombre cambiado." })} />}
+      {test && <Modal title={`Probar «${test.title}»`} icon="play" size="lg" onClose={() => setTest(null)}><ScormPreview packageId={test.id} /></Modal>}
+      {track && <Tracking p={track} readOnly={readOnly} onClose={() => setTrack(null)} />}
       {removing && (
         <Modal title="Eliminar paquete" icon="trash" size="sm" onClose={() => setRemoving(null)} footer={<div className="flex w-full justify-end gap-2"><Button onClick={() => setRemoving(null)}>Cancelar</Button><Button variant="danger" onClick={() => void run(removing, "DELETE", "Paquete eliminado.")}>Eliminar</Button></div>}>
           <p className="text-sm">¿Eliminar <b>{removing.title}</b> (versión {removing.package_version}) y su archivo?</p>
@@ -128,6 +135,63 @@ function Rename({ p, onClose, onSaved }: { p: ScormPackage; onClose: () => void;
   return (
     <Modal title="Cambiar nombre" icon="pen" size="sm" onClose={onClose} footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()}>Guardar</Button></div>}>
       <FormField label="Nombre" error={error ?? undefined}><input className="input" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></FormField>
+    </Modal>
+  );
+}
+
+type Track = {
+  id: string; enrollment_id: string; lesson_id: string; person: string; course: string; lesson: string; part: string; attempt: number; is_current: boolean; status: string; score: number | null; score_max: number | null;
+  progress: number | null; declared_seconds: number; measured_seconds: number; commits: number; rejected: number; last_commit_at: string | null;
+};
+const TRACK: Record<string, [string, ChipTone]> = { pending: ["Sin empezar", "na"], started: ["En curso", "amber"], done: ["Completado", "ok"], failed: ["Desaprobado", "bad"] };
+const mins = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+
+/** SCR-AUL-33: qué declaró el paquete por participante, junto al tiempo que midió el aula. */
+function Tracking({ p, readOnly, onClose }: { p: ScormPackage; readOnly: boolean; onClose: () => void }) {
+  const [d, setD] = useState<{ data: Track[]; meta: { can_reset: boolean } } | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [reset, setReset] = useState<Track | null>(null);
+  const [reason, setReason] = useState("");
+  const load = useCallback(() => api<{ data: Track[]; meta: { can_reset: boolean } }>(`/aul/admin/scorm/${p.id}/tracking`, { withCompany: true }).then(setD).catch((e) => setMsg({ ok: false, text: errorText(e) })), [p.id]);
+  useEffect(() => { void load(); }, [load]);
+  const save = (t: Track) => api(`/aul/admin/scorm/tracking/${t.enrollment_id}/${t.lesson_id}/reset`, { method: "POST", withCompany: true, body: { reason } })
+    .then(() => { setReset(null); setReason(""); void load(); setMsg({ ok: true, text: `${t.person} empezará un intento nuevo.` }); }).catch((e) => setMsg({ ok: false, text: errorText(e) }));
+  return (
+    <Modal title={`Seguimiento de «${p.title}»`} subtitle={`Versión ${p.package_version}`} icon="activity" size="lg" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-muted">El tiempo del paquete es el que él declara y no da horas. Las horas salen del tiempo medido por el aula.</p>
+        <Notice msg={msg} />
+        {!d ? !msg && <div className="h-24 animate-pulse rounded-xl bg-bg" /> : !d.data.length ? <EmptyState icon="activity" text="Todavía nadie abrió este paquete en un curso." /> : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[46rem]">
+              <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2 pr-2">Participante</th><th className="px-2">Parte</th><th className="px-2">Estado</th><th className="px-2">Nota</th><th className="px-2">Tiempo</th><th className="px-2">Envíos</th><th /></tr></thead>
+              <tbody className="divide-y divide-line">
+                {d.data.map((t) => {
+                  const [st, tone] = TRACK[t.status] ?? [t.status, "na" as ChipTone];
+                  return (
+                    <tr key={t.id} className={`align-top ${t.is_current ? "" : "opacity-60"}`}>
+                      <td className="py-2 pr-2"><b>{t.person}</b><span className="block text-xs text-muted">{t.course} · intento {t.attempt}</span></td>
+                      <td className="px-2 py-2">{t.part}</td>
+                      <td className="px-2 py-2"><Chip tone={tone}>{st}</Chip>{t.progress !== null && <span className="block text-xs text-muted">{t.progress} %</span>}</td>
+                      <td className="px-2 py-2">{t.score !== null ? `${fmtNum(t.score, 2)}${t.score_max !== null ? ` de ${fmtNum(t.score_max)}` : ""}` : "—"}</td>
+                      <td className="px-2 py-2">{mins(t.measured_seconds)} medidos<span className="block text-xs text-muted">{mins(t.declared_seconds)} según el paquete</span></td>
+                      <td className="px-2 py-2">{t.commits}{t.rejected > 0 && <span className="block text-xs text-bad">{t.rejected} rechazados</span>}</td>
+                      <td className="py-2 text-right">{!readOnly && d.meta.can_reset && t.is_current && <Button size="sm" icon="refresh" onClick={() => setReset(t)}>Reiniciar</Button>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {reset && (
+          <div className="space-y-2 rounded-xl border border-line p-3">
+            <p><b>{reset.person}</b> empezará de cero en «{reset.lesson}». Lo anterior queda en el historial.</p>
+            <FormField label="Motivo *"><input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></FormField>
+            <div className="flex gap-2"><Button variant="primary" onClick={() => void save(reset)}>Reiniciar intento</Button><Button onClick={() => setReset(null)}>Cancelar</Button></div>
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }
