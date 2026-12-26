@@ -33,8 +33,8 @@ final class Progress
             }
         }
         $final = $w > 0 ? round($sum / $w, 2) : null;
-        $c = DB::selectOne('select hours, min_active_time_pct, passing_score from courses where id = ?', [$e->course_id]);
-        $needSeconds = ($c && $c->min_active_time_pct !== null && $c->hours !== null) ? (int) ceil((float) $c->hours * 3600 * (float) $c->min_active_time_pct / 100) : 0;
+        $c = DB::selectOne('select hours, min_active_time_pct, passing_score, certificate_enabled from courses where id = ?', [$e->course_id]);
+        $needSeconds = AulaParams::requiredSeconds($c);
         $timeOk = (int) $e->active_seconds_total >= $needSeconds;
         $scale = Grading::scaleOf($e->course_id);
         // RN-AUL-10: con evaluaciones, la nota final debe alcanzar la mínima del curso.
@@ -73,6 +73,7 @@ final class Progress
         if (! $c || ! $c->certificate_enabled) {
             return null;
         }
+        $c->certificate_validity_months ??= AulaParams::int('aul.certificate_validity_months_default');
         $existing = DB::selectOne("select certificate_code from training_certificates where course_enrollment_id = ? and deleted_at is null and status <> 'voided'", [$e->id]);
         if ($existing) {
             return ['code' => $existing->certificate_code];

@@ -60,6 +60,7 @@ class AulToolsController extends Controller
             'show_feedback' => ['nullable', 'in:on_finish,per_question,never'], 'weight' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'difficulty_mix' => ['nullable', 'array'], 'difficulty_mix.easy' => ['nullable', 'integer', 'min:0', 'max:200'], 'difficulty_mix.medium' => ['nullable', 'integer', 'min:0', 'max:200'],
             'difficulty_mix.hard' => ['nullable', 'integer', 'min:0', 'max:200'], 'manual_grading' => ['boolean'],
+            'cooldown_hours' => ['nullable', 'integer', 'min:0', 'max:720'], 'answers_disclosure' => ['nullable', 'in:after_pass,after_attempts_exhausted,never'],
             'passing_score' => ['nullable', 'numeric', 'min:0', 'max:100'], 'max_attempts' => ['nullable', 'integer', 'min:1', 'max:20'], 'time_limit_minutes' => ['nullable', 'integer', 'min:1', 'max:600'],
         ], ['question_bank_id.required' => 'Elige el banco de preguntas.', 'num_questions.required' => 'Indica cuántas preguntas se sortean.']);
         $banks = array_values(array_unique(array_merge([$d['question_bank_id']], $d['bank_ids'] ?? [])));
@@ -73,7 +74,8 @@ class AulToolsController extends Controller
         }
         $cfg = ['num_questions' => (int) $d['num_questions'], 'shuffle_questions' => (bool) ($d['shuffle_questions'] ?? true), 'shuffle_options' => (bool) ($d['shuffle_options'] ?? true),
             'show_feedback' => $d['show_feedback'] ?? 'on_finish', 'weight' => (float) ($d['weight'] ?? 1), 'bank_ids' => array_values(array_diff($banks, [$d['question_bank_id']])),
-            'difficulty_mix' => (object) $mix, 'manual_grading' => (bool) ($d['manual_grading'] ?? false)];
+            'difficulty_mix' => (object) $mix, 'manual_grading' => (bool) ($d['manual_grading'] ?? false)]
+            + array_filter(['cooldown_hours' => isset($d['cooldown_hours']) ? (int) $d['cooldown_hours'] : null, 'answers_disclosure' => $d['answers_disclosure'] ?? null], fn ($v) => $v !== null);
         DB::update('update course_lessons set question_bank_id = ?, exam_config = ?::jsonb, passing_score = ?, max_attempts = ?, time_limit_minutes = ?, updated_by = ?, updated_at = now() where id = ?',
             [$d['question_bank_id'], json_encode($cfg), $d['passing_score'] ?? null, $d['max_attempts'] ?? null, $d['time_limit_minutes'] ?? null, (string) auth()->id(), $id]);
         $available = (int) DB::selectOne("select count(*) as n from questions where deleted_at is null and status = 'active' and question_bank_id in (".implode(',', array_fill(0, count($banks), '?')).')', $banks)->n;
@@ -143,7 +145,7 @@ class AulToolsController extends Controller
     {
         $c = $this->course($id);
         TrainerAccess::require($id, 'can_view_reports', 'No tienes permiso para ver los reportes de este curso.');
-        $need = ($c->min_active_time_pct !== null && $c->hours !== null) ? (int) ceil((float) $c->hours * 3600 * (float) $c->min_active_time_pct / 100) : null;
+        $need = AulaParams::requiredSeconds($c) ?: null;
         $rows = DB::select(
             "select e.id, e.status, e.progress_pct, e.active_seconds_total, e.last_activity_at,
                     coalesce(w.full_name, cw.first_name || ' ' || cw.paternal_last_name, xl.first_name || ' ' || xl.last_name, u.full_name, 'Participante') as name,

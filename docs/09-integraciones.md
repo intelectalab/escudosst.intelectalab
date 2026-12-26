@@ -129,7 +129,7 @@ Interfaz `CaptchaVerifier` (proveedor por definir, DA-13), usada por todos los P
 | Autenticación | Client credentials (OAuth2) por `api_clients`, con alcances (`workers:read`, `trainings:write`…) y empresa fija |
 | Versionado | `/api/public/v1`. Cambios incompatibles = nueva versión |
 | Límites | Por cliente y por minuto (parámetro por plan) |
-| Recursos v1 | Trabajadores (alta/baja/cambio de puesto), capacitaciones y asistencias, credenciales (estado), eventos SST (lectura), acciones correctivas (lectura) |
+| Recursos v1 | Trabajadores (alta/baja/cambio de puesto, uno a uno o en lotes con resultado por fila), áreas y puestos (lectura y escritura), sedes (lectura), capacitaciones y asistencias, credenciales (estado), eventos SST (lectura), acciones correctivas (lectura) |
 | Prohibido | Datos médicos por API pública. Solo `fitness_status` |
 | Webhooks | Eventos: `worker.created`, `credential.status_changed`, `sst_event.registered`, `corrective_action.overdue`, `training.completed`. Firma HMAC en cabecera, reintentos con espera creciente, registro en `webhook_deliveries` |
 | Contrato | En `api/openapi.yaml` (sección pública) |
@@ -179,6 +179,15 @@ Interfaz: `VideoProvider`. Implementación: **Vimeo**. Cuenta: **por definir** s
 - **Sincronización** programada (y por evento si la instalación lo permite); idempotente por `external_enrollment_id` y `external_attempt_id`. Toda aprobación se convierte en asistencia y certificado en CAP, lo que actualiza la matriz por cargo, el fotocheck y el registro de capacitación.
 - **Datos enviados:** nombre, documento, correo y cargo del trabajador. Nunca datos médicos.
 - Tras `lms_sync_failure_threshold` fallas seguidas la conexión pasa a `error` y se avisa.
+
+### 11.1 LRS del cliente por xAPI (opcional, módulo AUL)
+
+- **Qué es.** Un LRS junta la actividad de capacitación de varios sistemas. El aula recibe las declaraciones de los paquetes cmi5 y xAPI y, si la empresa lo pide, se las reenvía.
+- **Conexión por empresa** en `lms_connections` (`provider = lrs_xapi`): dirección `https`, ruta de declaraciones, versión de xAPI y usuario y contraseña (Basic). La credencial se guarda como secreto.
+- **Envío** cada 10 minutos (`escudo:xapi-forward`), en grupos de 50 y con el identificador original: repetir un envío no duplica. Una declaración que el LRS rechaza queda marcada con el motivo y no se reintenta.
+- **Datos.** El participante viaja como un código por persona y empresa; nunca su nombre, documento ni correo.
+- **Fallas.** Al llegar a `lms_sync_failure_threshold` seguidas, la conexión queda con error y se avisa al personal. Los cursos siguen funcionando.
+- **Conservación.** `escudo:xapi-retention` corre cada noche y borra lo vencido según `aul.xapi_statement_retention_months`.
 
 ## 12. Pasarelas de pago (módulo VTA)
 

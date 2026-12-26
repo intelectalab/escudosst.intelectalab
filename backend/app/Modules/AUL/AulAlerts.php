@@ -241,10 +241,11 @@ final class AulAlerts
             return 0;
         }
         $rows = $db->select(
+            // P-99: quien aún no empezó tiene su propio plazo, si la empresa lo fijó.
             "select e.id, coalesce(e.last_activity_at, e.enrolled_at, e.created_at) as since from course_enrollments e
               where e.deleted_at is null and e.status in ('enrolled', 'in_progress') and (e.access_until is null or e.access_until > now())
-                and coalesce(e.last_activity_at, e.enrolled_at, e.created_at) < now() - make_interval(days => ?::int)",
-            [$days]);
+                and coalesce(e.last_activity_at, e.enrolled_at, e.created_at) < now() - make_interval(days => case when e.started_at is null then ?::int else ?::int end)",
+            [AulaParams::int('aul.enrollment_start_deadline_days') ?? $days, $days]);
         $since = [];
         foreach ($rows as $r) {
             $since[$r->id] = $r->since;

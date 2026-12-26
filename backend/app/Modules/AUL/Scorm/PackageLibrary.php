@@ -55,7 +55,7 @@ class PackageLibrary extends Controller
                from scorm_packages p left join users u on u.id = p.uploaded_by left join files fl on fl.id = p.package_file_id
               where p.deleted_at is null order by p.status = 'archived', p.title, p.package_version desc");
         $uses = [];
-        foreach (DB::select("select l.scorm_package_id as pid, c.id, c.title, c.status from course_lessons l join courses c on c.id = l.course_id and c.deleted_at is null where l.deleted_at is null and l.scorm_package_id is not null order by c.title") as $r) {
+        foreach (DB::select('select l.scorm_package_id as pid, c.id, c.title, c.status from course_lessons l join courses c on c.id = l.course_id and c.deleted_at is null where l.deleted_at is null and l.scorm_package_id is not null order by c.title') as $r) {
             $uses[$r->pid][$r->id] = ['id' => $r->id, 'title' => $r->title, 'status' => $r->status];
         }
         foreach ($rows as $p) {
@@ -99,9 +99,9 @@ class PackageLibrary extends Controller
             $fid = FilesController::put($file, 'application/zip', 'zip', 'AUL', 'scorm_packages');
             $me = ForumAccess::me();
             $pid = DB::selectOne(
-                "insert into scorm_packages (company_id, title, standard, scorm_edition, package_file_id, package_hash, manifest_identifier, entry_href, sco_count, mastery_score, max_time_allowed_seconds, size_mb,
+                'insert into scorm_packages (company_id, title, standard, scorm_edition, package_file_id, package_hash, manifest_identifier, entry_href, sco_count, mastery_score, max_time_allowed_seconds, size_mb,
                         package_version, replaces_package_id, uploaded_by, validated_at, validation_report, status, created_by, updated_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?::jsonb, ?, ?, ?) returning id",
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?::jsonb, ?, ?, ?) returning id',
                 [app(CompanyContext::class)->companyId, mb_substr($title, 0, 200), $r['standard'], $r['edition'], $fid, $hash, $r['identifier'], $r['entry_href'], $r['sco_count'], $r['mastery_score'], $r['max_seconds'],
                     max(0.01, round($file->getSize() / 1048576, 2)), $old ? (int) $old->package_version + 1 : 1, $old?->id, $me,
                     json_encode(['errors' => $r['errors'], 'warnings' => $r['warnings'], 'files' => $r['files'], 'scos' => $r['scos']], JSON_UNESCAPED_UNICODE), $ok ? 'ready' : 'error', $me, $me])->id;

@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 
-type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target" | "choice" | "user"; label: string; help: string; unit: string | null;
+type Setting = { key: string; type: "boolean" | "integer" | "list" | "kpi_list" | "kpi_target" | "choice" | "user"; label: string; help: string; unit: string | null; group?: string | null;
   general?: number | boolean | string | null; min: number | null; max: number | null; can_edit: boolean; value: unknown; options?: { code: string; name: string }[]; direction?: string };
 
 const SETTINGS_MODULES = ["PAS", "ISO", "AMB", "RVD", "OBS", "RIS", "FIR", "USR", "VTA", "PCA", "AUL", "CAP", "NOT"];
@@ -194,8 +194,15 @@ export function ModuleSettings({ code, rows, reload }: { code: string; rows: Set
     <div className="space-y-4">
       {code === "VUL" && <VulMinorJobs />}
       {rows.length > 0 && (
-        <div className="grid items-start gap-4 text-sm md:grid-cols-2">
-          {rows.map((s) => <SettingRow key={`${s.key}:${JSON.stringify(s.value)}`} s={s} onSaved={reload} />)}
+        <div className="space-y-6">
+          {[...new Set(rows.map((s) => s.group ?? ""))].map((g) => (
+            <section key={g} className="space-y-3">
+              {(g || rows.some((s) => s.group)) && <h3 className="font-semibold">{g || "Otros ajustes"}</h3>}
+              <div className="grid items-start gap-4 text-sm md:grid-cols-2">
+                {rows.filter((s) => (s.group ?? "") === g).map((s) => <SettingRow key={`${s.key}:${JSON.stringify(s.value)}`} s={s} onSaved={reload} />)}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>

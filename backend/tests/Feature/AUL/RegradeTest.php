@@ -94,6 +94,8 @@ it('avisa al capacitador del curso cuando un participante envía una evaluación
     // Con capacitador del curso que puede calificar: el aviso es para él (uno por intento y destinatario).
     $this->postJson("/api/v1/aul/admin/attempts/{$a1}/grade", ['score_pct' => 30], $h)->assertOk();
     $trainer = aulrgTrainer($x['course'], true);
+    // ESC-AUL-22: tras desaprobar se espera un día; aquí ya pasó.
+    DB::update("update quiz_attempts set submitted_at = submitted_at - interval '25 hours' where id = ?", [$a1]);
     $a2 = aulrgSubmit($this, aulrgH(), $x);
     $to = array_column(DB::select("select recipient_user_id from notifications where event_code = 'aul.attempt_pending_grading' and subject_id = ?", [$a2]), 'recipient_user_id');
     expect($to)->toBe([$trainer]);

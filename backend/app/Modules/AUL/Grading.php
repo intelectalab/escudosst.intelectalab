@@ -72,7 +72,7 @@ final class Grading
             }
         }
 
-        return $coursePassing ?? 70.0;
+        return $coursePassing ?? (float) (AulaParams::int('aul.passing_score_default') ?? 70);
     }
 
     /**

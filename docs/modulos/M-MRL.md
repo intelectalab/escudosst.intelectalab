@@ -81,6 +81,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-MRL-06.** El % de cumplimiento legal = requisitos aplicables con última evaluación «cumple» / requisitos aplicables evaluados.
 - **RN-MRL-07.** Las evaluaciones son históricas e inmutables una vez guardadas; una corrección crea otra evaluación.
 - **RN-MRL-08.** La evidencia puede ser un registro interno (p. ej. capacitación, EMO); el enlace se valida contra la misma empresa.
+- **RN-MRL-09.** Cuando cambia un parámetro legal, la empresa ve en Novedades el valor anterior, el nuevo y desde cuándo rige, y lo marca como revisado; queda en la bitácora.
 
 ## 9. Estados y transiciones
 
@@ -93,6 +94,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | Evento | Destinatario | Canal | Anticipación / momento (parámetro) |
 |---|---|---|---|
 | Norma nueva o modificada que afecta a la empresa | Jefe SST | App, correo | Al publicar en el catálogo |
+| Cambio de un parámetro legal | Jefe SST | App, correo | Al publicarse el valor nuevo |
 | Evaluación de requisito por vencer | Responsable | App | `legal_eval_notice_days` antes |
 
 Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configurable por empresa y respeta las preferencias del usuario.

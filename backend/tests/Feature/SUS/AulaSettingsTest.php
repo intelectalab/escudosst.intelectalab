@@ -26,7 +26,7 @@ afterEach(function () {
     ContentDomain::forget();
 });
 
-const AULA_EMPTY = ['content_domain' => null, 'video_provider' => null, 'video_max_mb' => null, 'forum_months' => null];
+const AULA_EMPTY = ['content_domain' => null, 'video_provider' => null, 'video_max_mb' => null, 'forum_months' => null, 'xapi_months' => null];
 
 it('empieza apagado; el Dueño escribe y borra los valores y Soporte solo los ve', function () {
     $h = authHeaders(tokenFor(ADMIN_EMAIL));

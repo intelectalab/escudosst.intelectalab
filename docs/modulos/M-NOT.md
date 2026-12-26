@@ -62,6 +62,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-NOT-03 | Mis preferencias | Elegir canales | Interruptores por categoría y canal; modo resumen diario; número de WhatsApp verificado |
 | SCR-NOT-04 | Estado de entregas | Diagnóstico de envíos | Tabla de entregas con estado del proveedor, rebotes y reintentos |
 | SCR-NOT-05 | Notificaciones (app del trabajador) | Pendientes del trabajador | Tarjetas grandes con acción directa: firmar, ver capacitación, renovar |
+| SCR-NOT-06 | Casillas electrónicas | Constancia de la revisión diaria | Casillas que revisa la empresa, responsable y hora del recordatorio; registrar la revisión, con lo que llegó y su fecha de respuesta; historial |
 
 ## 7. Flujos principales
 
@@ -91,6 +92,7 @@ flowchart LR
 - **RN-NOT-06.** `notification_deliveries` es inalterable; los cambios de estado del proveedor se registran como filas nuevas.
 - **RN-NOT-07.** Si un correo rebota `max_bounces` veces, el canal correo del usuario se marca como inválido y se avisa al administrador.
 - **RN-NOT-08.** Toda notificación incluye un enlace profundo al registro, que exige sesión y permiso; el enlace no expone datos por sí mismo.
+- **RN-NOT-09.** Cada día hábil se recuerda al responsable revisar las casillas electrónicas configuradas. Si el día cierra sin registrar la revisión, se avisa a la gerencia. Una comunicación con fecha de respuesta crea una acción en M-ACC.
 
 ## 9. Estados y transiciones
 
@@ -106,6 +108,8 @@ flowchart LR
 | Fallo persistente de un proveedor | Dueño de la plataforma | Correo interno | Tras `provider_failure_threshold` fallos consecutivos |
 | Resumen diario de pendientes | Jefe SST, Jefe de área | Correo | Hora configurada (`digest_hour`) |
 | Correo inválido de un usuario | Administrador de cuenta | App | Al marcarse inválido |
+| Revisión de casillas electrónicas pendiente | Responsable de las casillas | App, correo | A la hora elegida, en día hábil |
+| Día cerrado sin revisar las casillas | Gerencia | App, correo | El día hábil siguiente |
 
 Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configurable por empresa y respeta las preferencias del usuario.
 

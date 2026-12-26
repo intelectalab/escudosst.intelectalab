@@ -97,6 +97,9 @@ it('sortea las preguntas de cada intento, guarda el sorteo y califica solo esas'
     // Un intento enviado no cambia.
     $this->putJson("/api/v1/aul/enrollments/{$x['enrollment']}/attempts/{$a1['id']}", ['answers' => []], $h)->assertStatus(409);
 
+    $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->assertStatus(409)->assertJsonPath('title', 'Todavía no');
+    // ESC-AUL-22: tras desaprobar se espera un día; aquí ya pasó.
+    DB::update("update quiz_attempts set submitted_at = submitted_at - interval '25 hours' where id = ?", [$a1['id']]);
     // Segundo intento: otro sorteo (con 10 de 40 es prácticamente imposible que coincida en el mismo orden).
     $a2 = $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->assertCreated()->json('data');
     expect($a2['attempt_number'])->toBe(2)->and(array_column($a2['questions'], 'id'))->not->toEqual(array_column($a1['questions'], 'id'));
@@ -171,6 +174,8 @@ it('muestra la estadística por pregunta con la alternativa incorrecta más eleg
     $a = $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->json('data');
     $ids = array_column($a['questions'], 'id');
     $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/exam", ['attempt_id' => $a['id'], 'answers' => [$ids[0] => '0', $ids[1] => '1', $ids[2] => '2']], $h)->assertOk();
+    // ESC-AUL-22: tras desaprobar se espera un día; aquí ya pasó.
+    DB::update("update quiz_attempts set submitted_at = submitted_at - interval '25 hours' where id = ?", [$a['id']]);
     $b = $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/attempts", [], $h)->json('data');
     $this->postJson("/api/v1/aul/enrollments/{$x['enrollment']}/lessons/{$x['exam']}/exam", ['attempt_id' => $b['id'], 'answers' => [$ids[0] => '0', $ids[1] => '1']], $h)->assertOk();
     $s = $this->getJson("/api/v1/aul/admin/courses/{$x['course']}/exam-stats", $h)->assertOk()->json('data.0');

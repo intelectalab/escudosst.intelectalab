@@ -383,7 +383,7 @@ final class Forums
         }
     }
 
-    public static function audit(string $action, string $table, string $id, array $changes): void
+    public static function audit(string $action, string $table, ?string $id, array $changes): void
     {
         $ctx = app(CompanyContext::class);
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes) values (?, ?, ?, 'user', ?, 'AUL', ?, ?, ?::jsonb)",

@@ -163,6 +163,9 @@ it('aula virtual: lección vista, examen con nota y curso completado', function 
     seenLessonForTests(HUAYLAS_ID, $e, $l1);
     $this->postJson("/api/v1/aul/enrollments/{$e}/lessons/{$l1}/done", [], $h)->assertOk()->assertJsonPath('data.progress_pct', 50);
     $this->postJson("/api/v1/aul/enrollments/{$e}/lessons/{$l2}/exam", ['answers' => [$q => '0']], $h)->assertOk()->assertJsonPath('data.passed', false);
+    // Tras desaprobar hay que esperar (24 h por defecto) para el siguiente intento.
+    $this->postJson("/api/v1/aul/enrollments/{$e}/lessons/{$l2}/exam", ['answers' => [$q => '1']], $h)->assertStatus(409);
+    DB::update("update quiz_attempts set submitted_at = submitted_at - interval '25 hours' where enrollment_id = ?", [$e]);
     $this->postJson("/api/v1/aul/enrollments/{$e}/lessons/{$l2}/exam", ['answers' => [$q => '1']], $h)->assertOk()
         ->assertJsonPath('data.passed', true)->assertJsonPath('data.enrollment.status', 'completed')
         ->assertJsonPath('data.enrollment.certificate.code', fn ($c) => str_starts_with($c, 'CERT-'));

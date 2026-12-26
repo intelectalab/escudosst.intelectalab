@@ -44,6 +44,7 @@ tags:
   - name: Autenticación
   - name: Consultas
   - name: Trabajadores
+  - name: Áreas y puestos
   - name: Capacitaciones
 security:
   - bearerToken: []
@@ -113,7 +114,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [workers, events, actions, inspections, trainings, training_sessions, attendances, credentials, access_events, fitness_status]
+            enum: [workers, sites, areas, positions, events, actions, inspections, trainings, training_sessions, attendances, credentials, access_events, fitness_status]
         - name: updated_since
           in: query
           description: Instante ISO 8601; solo registros cambiados desde entonces (en access_events, ocurridos desde entonces).
@@ -144,6 +145,9 @@ paths:
                     items:
                       oneOf:
                         - $ref: '#/components/schemas/Worker'
+                        - $ref: '#/components/schemas/Site'
+                        - $ref: '#/components/schemas/Area'
+                        - $ref: '#/components/schemas/Position'
                         - $ref: '#/components/schemas/Event'
                         - $ref: '#/components/schemas/Action'
                         - $ref: '#/components/schemas/Inspection'
@@ -225,6 +229,212 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WorkerWriteResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /workers/batch:
+    post:
+      operationId: extWorkerBatch
+      tags: [Trabajadores]
+      summary: Lote de altas, cambios y ceses
+      description: |
+        Alcance `write`, `*` o `workers.write`. De 1 a 100 filas. Cada una se busca por `document_type` (DNI por defecto) y
+        `document_number`: si existe se actualiza y si no, se da de alta. Con `termination_on` el trabajador queda cesado y conserva su
+        legajo. Una fila con error no detiene a las demás: corrige y reenvía solo esas en otro lote, con otra `Idempotency-Key`.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/WorkerWrite'
+                      - type: object
+                        required: [document_number]
+                        properties:
+                          reference: { type: string, maxLength: 100, description: Identificador de la fila en tu sistema; vuelve en el resultado }
+      responses:
+        '200':
+          description: Lote procesado, con el resultado de cada fila
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerBatchResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /workers/batch/{id}:
+    get:
+      operationId: extWorkerBatchResult
+      tags: [Trabajadores]
+      summary: Resultado por fila de un lote
+      description: Alcance `write`, `*` o `workers.write`. Solo los lotes que envió el mismo cliente.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Resultado del lote
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerBatchResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /areas:
+    post:
+      operationId: createArea
+      tags: [Áreas y puestos]
+      summary: Alta de un área
+      description: Alcance `write`, `*` o `areas.write`. Mismas validaciones que la pantalla de Empresa y sedes.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AreaWrite'
+                - type: object
+                  required: [site_id, name]
+      responses:
+        '201':
+          description: Registro creado
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AreaResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /areas/{id}:
+    patch:
+      operationId: updateArea
+      tags: [Áreas y puestos]
+      summary: Cambio parcial de un área
+      description: Alcance `write`, `*` o `areas.write`. Con `If-Match`, responde 409 si el registro cambió desde que se leyó su versión.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          description: Versión del registro (`row_version` o `ETag` de la respuesta anterior), con o sin comillas.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AreaWrite' }
+      responses:
+        '200':
+          description: Registro actualizado
+          headers:
+            ETag:
+              description: Nueva versión del registro (para el siguiente If-Match)
+              schema: { type: string }
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AreaResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /positions:
+    post:
+      operationId: createPosition
+      tags: [Áreas y puestos]
+      summary: Alta de un puesto
+      description: Alcance `write`, `*` o `positions.write`. Mismas validaciones que la pantalla de Empresa y sedes.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PositionWrite'
+                - type: object
+                  required: [name]
+      responses:
+        '201':
+          description: Registro creado
+          headers:
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PositionResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /positions/{id}:
+    patch:
+      operationId: updatePosition
+      tags: [Áreas y puestos]
+      summary: Cambio parcial de un puesto
+      description: Alcance `write`, `*` o `positions.write`. Con `If-Match`, responde 409 si el registro cambió desde que se leyó su versión.
+      parameters:
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          description: Versión del registro (`row_version` o `ETag` de la respuesta anterior), con o sin comillas.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PositionWrite' }
+      responses:
+        '200':
+          description: Registro actualizado
+          headers:
+            ETag:
+              description: Nueva versión del registro (para el siguiente If-Match)
+              schema: { type: string }
+            Idempotent-Replay: { $ref: '#/components/headers/IdempotentReplay' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PositionResult' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -463,7 +673,11 @@ components:
             credentials.read: Fotochecks
             access_events.read: Ingresos y salidas en garita
             fitness.read: Aptitud (estado, restricciones laborales y vigencia), con aprobación de la empresa
-            write: Escritura de trabajadores, capacitaciones, sesiones y asistencias
+            areas.read: Sedes y áreas
+            areas.write: Escritura de áreas
+            positions.read: Puestos
+            positions.write: Escritura de puestos
+            write: Escritura de trabajadores, áreas, puestos, capacitaciones, sesiones y asistencias
             workers.write: Escritura de trabajadores
             trainings.write: Escritura de capacitaciones, sesiones y asistencias
     apiKey:
@@ -807,6 +1021,102 @@ components:
             full_name: { type: string, nullable: true }
             status: { type: string, nullable: true }
             row_version: { type: string, description: Solo en PATCH }
+    Site:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [active, inactive, closed] }
+        updated_at: { type: string, format: date-time }
+    Area:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        updated_at: { type: string, format: date-time }
+        site_id: { type: string, format: uuid }
+        parent_area_id: { type: string, format: uuid, nullable: true }
+    Position:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        updated_at: { type: string, format: date-time }
+        area_id: { type: string, format: uuid, nullable: true }
+        description: { type: string, nullable: true }
+        functions: { type: string, nullable: true }
+        occupational_group: { type: string, nullable: true }
+        is_critical: { type: boolean }
+        requires_emo: { type: boolean }
+        requires_sctr: { type: boolean }
+    AreaWrite:
+      type: object
+      description: Campos que se pueden enviar (los demás se ignoran).
+      properties:
+        code: { type: string, description: Se genera si no se envía }
+        name: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        site_id: { type: string, format: uuid }
+        parent_area_id: { type: string, format: uuid, nullable: true }
+    AreaResult:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Area'
+            - type: object
+              properties:
+                row_version: { type: string }
+    PositionWrite:
+      type: object
+      description: Campos que se pueden enviar (los demás se ignoran).
+      properties:
+        code: { type: string, description: Se genera si no se envía }
+        name: { type: string }
+        status: { type: string, enum: [active, inactive] }
+        area_id: { type: string, format: uuid, nullable: true }
+        description: { type: string, nullable: true }
+        functions: { type: string, nullable: true }
+        occupational_group: { type: string, nullable: true }
+        is_critical: { type: boolean }
+        requires_emo: { type: boolean }
+        requires_sctr: { type: boolean }
+    PositionResult:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Position'
+            - type: object
+              properties:
+                row_version: { type: string }
+    WorkerBatchResult:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [completed, completed_with_errors, failed] }
+            total_rows: { type: integer }
+            ok_rows: { type: integer }
+            error_rows: { type: integer }
+            finished_at: { type: string, format: date-time }
+            rows:
+              type: array
+              items:
+                type: object
+                properties:
+                  row: { type: integer, description: 'Posición en la lista enviada, desde 1' }
+                  reference: { type: string, nullable: true }
+                  result: { type: string, enum: [created, updated, terminated, error] }
+                  worker_id: { type: string, format: uuid, nullable: true }
+                  errors: { type: object, nullable: true, description: Mensajes por campo }
     WebhookEvent:
       type: object
       required: [event, id, table, occurred_at]

@@ -146,6 +146,17 @@ class AulAdminController extends Controller
         return response()->json(['data' => ['id' => $row['id'], 'code' => $code]], 201);
     }
 
+    /** GET /aul/params?course_id=…: reglas del aula con su valor efectivo y de dónde viene (ESC-AUL-22). */
+    public function params(Request $request): JsonResponse
+    {
+        $this->staff();
+        $id = $request->query('course_id');
+        $course = is_string($id) && $id !== '' ? $this->find($id)->id : null;
+
+        return response()->json(['data' => ['rows' => AulaParams::rows($course),
+            'new_course' => ['sequential' => AulaParams::flag('aul.sequential_progress_default'), 'commitment' => AulaParams::flag('aul.completion_commitment_default')]]]);
+    }
+
     public function course(string $id): JsonResponse
     {
         $c = $this->find($id);
@@ -221,6 +232,9 @@ class AulAdminController extends Controller
             } elseif (! $l->forum || $l->status !== 'open') {
                 $errors[] = "El foro de la lección «{$l->title}» no está abierto: ábrelo en la pestaña Foros.";
             }
+        }
+        if (! AulaParams::hasPassing($c) && DB::selectOne("select 1 as ok from course_lessons where course_id = ? and deleted_at is null and lesson_type = 'exam' and passing_score is null", [$id])) {
+            $errors[] = 'Falta la nota mínima para aprobar: ponla en el curso, o para todos los cursos en Aula virtual › Ajustes.';
         }
         if ($c->hours === null) {
             $errors[] = 'Indica las horas que acredita el curso.';
@@ -382,7 +396,7 @@ class AulAdminController extends Controller
                 }
                 $values += ['question_bank_id' => $bank, 'passing_score' => $d['passing_score'] ?? null, 'max_attempts' => $d['max_attempts'] ?? $c->max_attempts,
                     'time_limit_minutes' => $d['time_limit_minutes'] ?? null,
-                    'exam_config' => ['num_questions' => $d['num_questions'] ?? 10, 'shuffle_questions' => true, 'shuffle_options' => (bool) $c->randomize_options, 'show_feedback' => 'on_finish', 'weight' => 1]];
+                    'exam_config' => ['num_questions' => $d['num_questions'] ?? AulaParams::int('aul.quiz_random_questions_default') ?? 10, 'shuffle_questions' => true, 'shuffle_options' => (bool) $c->randomize_options, 'show_feedback' => 'on_finish', 'weight' => 1]];
                 break;
         }
         $n = DB::selectOne('select coalesce(max(lesson_number), 0) + 1 as n, coalesce(max(sort_order), 0) + 1 as o from course_lessons where course_id = ?', [$id]);
@@ -821,7 +835,7 @@ class AulAdminController extends Controller
             $this->fail('commitment_text', 'Escribe el texto del compromiso de culminación.');
         }
 
-        return array_filter($d, fn ($v) => $v !== null) + ['passing_score' => 70, 'completion_commitment' => 'none'];
+        return array_filter($d, fn ($v) => $v !== null) + ['completion_commitment' => 'none'] + ($creating ? ['sequential' => AulaParams::flag('aul.sequential_progress_default')] : []);
     }
 
     private function bankRows(?string $course, bool $all = false): array

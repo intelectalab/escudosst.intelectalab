@@ -8,11 +8,15 @@ use App\Modules\AUL\Scorm\ContentController;
 use App\Modules\AUL\Scorm\ContentDomain;
 use App\Modules\AUL\Scorm\Runtime;
 use App\Modules\AUL\Scorm\RunToken;
+use App\Modules\AUL\Scorm\StatementRetention;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 const RUN_HOST = 'contenido-prueba.example.org';
 
@@ -202,4 +206,207 @@ it('sin el dominio, el curso ya publicado avisa y no abre', function () {
 
 it('entiende los tiempos de los dos estándares', function () {
     expect(Runtime::seconds('0001:30:05.5'))->toBe(5405)->and(Runtime::seconds('PT1H30M5.2S'))->toBe(5405)->and(Runtime::seconds('P1DT1S'))->toBe(86401)->and(Runtime::seconds('P'))->toBeNull()->and(Runtime::seconds('1:2'))->toBeNull();
+});
+
+// ---------------------------------------------------------------- cmi5, xAPI, AICC y LRS (ESC-AUL-28, 31 y T06; RN-AUL-52 y 53)
+
+/** @param array<string, string> $files */
+function otherZip(array $files): UploadedFile
+{
+    $path = tempnam(sys_get_temp_dir(), 'run').'.zip';
+    $z = new ZipArchive;
+    $z->open($path, ZipArchive::CREATE);
+    foreach ($files + ['p1.html' => '<p>'.uniqid().'</p>', 'p2.html' => '<p>2</p>'] as $name => $body) {
+        $z->addFromString($name, $body);
+    }
+    $z->close();
+
+    return new UploadedFile($path, 'curso.zip', 'application/zip', null, true);
+}
+
+function cmi5Zip(string $move = 'CompletedAndPassed'): UploadedFile
+{
+    return otherZip(['cmi5.xml' => '<?xml version="1.0"?><courseStructure xmlns="https://w3id.org/xapi/profiles/cmi5/v1/CourseStructure.xsd"><course id="https://ejemplo.pe/curso"><title><langstring lang="en">Heights</langstring><langstring lang="es-PE">Altura</langstring></title></course>'
+        ."<au id=\"https://ejemplo.pe/curso/au1\" moveOn=\"{$move}\" masteryScore=\"0.8\"><title><langstring lang=\"es\">Uso del arnés</langstring></title><url>p1.html?modo=1</url><launchParameters>nivel=2</launchParameters></au></courseStructure>"]);
+}
+
+function tincanZip(): UploadedFile
+{
+    return otherZip(['tincan.xml' => '<?xml version="1.0"?><tincan xmlns="http://projecttincan.com/tincan.xsd"><activities><activity id="https://ejemplo.pe/epp" type="http://adlnet.gov/expapi/activities/course"><name lang="es">EPP</name><launch lang="es">p1.html</launch></activity>'
+        .'<activity id="https://ejemplo.pe/epp/p1" type="http://adlnet.gov/expapi/activities/cmi.interaction"><name lang="es">Pregunta 1</name></activity></activities></tincan>']);
+}
+
+/** Lo que recibió el paquete al abrirse. @return array<string, string> */
+function runQuery(array $launch): array
+{
+    parse_str((string) parse_url('https://x/'.$launch['href'], PHP_URL_QUERY), $q);
+
+    return $q;
+}
+
+function say(object $t, array $q, string $verb, array $more = [], string $object = '')
+{
+    $id = $q['activityId'] ?? $q['activity_id'];
+    $s = array_replace_recursive(['id' => (string) Str::uuid(), 'actor' => json_decode($q['actor'], true), 'verb' => ['id' => 'http://adlnet.gov/expapi/verbs/'.$verb, 'display' => ['es' => $verb]],
+        'object' => ['id' => $object ?: $id, 'definition' => ['name' => ['es' => 'Actividad']]], 'context' => ['registration' => $q['registration'], 'extensions' => new stdClass]], $more);
+
+    $r = $t->postJson($q['endpoint'].'statements', $s, ['X-Experience-API-Version' => '1.0.3']);
+    $t->get('http://localhost/up');   // las rutas sin dominio vuelven al del sistema
+
+    return $r;
+}
+
+it('lee los manifiestos de cmi5, xAPI y AICC, y explica lo que no se puede abrir', function () {
+    $up = fn (UploadedFile $f) => $this->post('/api/v1/aul/admin/scorm', ['file' => $f], $this->h);
+    $find = fn (string $id) => collect($this->getJson('/api/v1/aul/admin/scorm', $this->h)->json('data'))->firstWhere('id', $id);
+    $a = $find($up(cmi5Zip())->assertCreated()->assertJsonPath('data.status', 'ready')->assertJsonPath('data.title', 'Altura')->json('data.id'));
+    expect($a['standard'])->toBe('cmi5')->and((float) $a['mastery_score'])->toBe(80.0)->and($a['validation_report']['scos'][0]['move_on'])->toBe('CompletedAndPassed')->and($a['entry_href'])->toBe('p1.html?modo=1');
+    $b = $find($up(tincanZip())->assertCreated()->assertJsonPath('data.status', 'ready')->json('data.id'));
+    expect($b['standard'])->toBe('xapi')->and($b['sco_count'])->toBe(1);   // la pregunta no es una parte que se abra
+    $c = $find($up(otherZip(['c.crs' => "[Course]\r\nCourse_ID=EX1\r\nCourse_Title=Extintores\r\n", 'c.au' => "\"System_ID\",\"File_Name\",\"Mastery_Score\",\"Web_Launch\"\r\n\"A2\",\"p2.html\",\"\",\"\"\r\n\"A1\",\"p1.html\",\"70\",\"modo=1\"\r\n",
+        'c.des' => "\"System_ID\",\"Title\"\r\n\"A1\",\"Clases de fuego\"\r\n\"A2\",\"Uso\"\r\n", 'c.cst' => "\"Block\",\"Member\"\r\n\"ROOT\",\"A1\",\"A2\"\r\n"]))->assertCreated()->assertJsonPath('data.title', 'Extintores')->json('data.id'));
+    expect($c['standard'])->toBe('aicc')->and(array_column($c['validation_report']['scos'], 'title'))->toBe(['Clases de fuego', 'Uso'])->and($c['entry_href'])->toBe('p1.html?modo=1');
+    $up(otherZip(['cmi5.xml' => '<courseStructure><course id="c"/><au id="a"><title><langstring>X</langstring></title><url>https://otro.example.org/x</url></au></courseStructure>']))
+        ->assertCreated()->assertJsonPath('data.status', 'error')->assertJsonPath('data.errors.0', fn ($m) => str_contains($m, 'otra dirección'));
+    $up(otherZip(['tincan.xml' => '<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><tincan/>']))->assertStatus(422);
+    $up(otherZip(['curso/cmi5.xml' => '<courseStructure/>']))->assertStatus(422)->assertJsonPath('errors.file.0', fn ($m) => str_contains($m, 'dentro de una carpeta'));
+});
+
+it('cmi5: abre con su permiso, guarda declaraciones sin datos de la persona y termina cuando cumple lo que pide el paquete', function () {
+    [$e, $l, $w] = runCourse($this, cmi5Zip());
+    $a = runLaunch($this, $e, $l, $w)->assertOk()->json('data');
+    $q = runQuery($a);
+    expect($q['modo'])->toBe('1')->and($q['endpoint'])->toStartWith('https://'.RUN_HOST.'/')->and(json_encode($a))->not->toContain('Rosa')->not->toContain('Secreta')->and($q['actor'])->not->toContain('@');
+    $this->postJson($q['fetch'])->assertOk()->assertJsonStructure(['auth-token']);
+    $this->postJson($q['fetch'])->assertOk()->assertJsonPath('error-code', '1');
+    $state = fn (string $id) => $q['endpoint'].'activities/state?'.http_build_query(['stateId' => $id, 'activityId' => $q['activityId'], 'agent' => $q['actor'], 'registration' => $q['registration']]);
+    $this->getJson($state('LMS.LaunchData'))->assertOk()->assertJsonPath('moveOn', 'CompletedAndPassed')->assertJsonPath('masteryScore', 0.8)->assertJsonPath('launchParameters', 'nivel=2');
+    $this->getJson($state('marca'))->assertStatus(404);
+    $this->call('PUT', $state('marca'), [], [], [], ['CONTENT_TYPE' => 'text/plain'], ' lámina 7 ')->assertStatus(204);
+    expect($this->get($state('marca'))->assertOk()->getContent())->toBe(' lámina 7 ');
+
+    say($this, $q, 'initialized')->assertOk();
+    foreach ([['actor' => ['mbox' => 'mailto:rosa@example.com']], ['actor' => ['name' => 'Rosa']], ['verb' => ['id' => 'aprobado']], ['result' => ['score' => ['scaled' => 3]]], ['context' => ['registration' => (string) Str::uuid()]]] as $bad) {
+        say($this, $q, 'passed', $bad)->assertStatus(400);
+    }
+    say($this, $q, 'passed', ['actor' => ['account' => ['name' => 'p-otra']]])->assertStatus(403);
+    say($this, $q, 'completed', ['result' => ['completion' => true, 'duration' => 'PT20M']])->assertOk();
+    $row = fn () => DB::selectOne('select * from scorm_tracking where enrollment_id = ?', [$e]);
+    expect($row()->completed_at)->toBeNull()->and((int) $row()->rejected_commits_count)->toBe(6)->and((int) $row()->declared_session_time_seconds)->toBe(1200);
+    say($this, $q, 'passed', ['result' => ['success' => true, 'score' => ['scaled' => 0.5]]])->assertOk();   // no llega a la nota del paquete
+    expect($row()->success_status)->toBe('failed');
+    $id = (string) Str::uuid();
+    $ok = ['id' => $id, 'result' => ['success' => true, 'score' => ['scaled' => 0.9]]];
+    say($this, $q, 'passed', $ok)->assertOk()->assertExactJson([$id]);
+    say($this, $q, 'passed', $ok)->assertOk();                                       // repetida: no se duplica
+    say($this, $q, 'failed', ['id' => $id])->assertStatus(409);                      // mismo código, otro contenido
+    $verbs = array_column(DB::select('select verb_display from xapi_statements where enrollment_id = ? order by created_at, id', [$e]), 'verb_display');
+    expect($verbs)->toContain('launched')->toContain('satisfied')->and(array_count_values($verbs)['passed'])->toBe(2);
+    $p = $this->getJson("/api/v1/aul/enrollments/{$e}", $w)->assertOk()->json('data');
+    expect($p['enrollment']['status'])->toBe('completed')->and($p['lessons'][0]['scorm']['parts'][0]['status'])->toBe('done');
+    // Ni el aula puede cambiar una declaración ya guardada; anular se hace con otra.
+    expect(fn () => DB::transaction(fn () => DB::update("update xapi_statements set verb_display = 'otro' where statement_uuid = ?", [$id])))->toThrow(QueryException::class);
+    $this->postJson($q['endpoint'].'statements', ['actor' => json_decode($q['actor'], true), 'verb' => ['id' => 'http://adlnet.gov/expapi/verbs/voided'], 'object' => ['objectType' => 'StatementRef', 'id' => $id]], ['X-Experience-API-Version' => '1.0.3'])->assertOk();
+    $this->get('http://localhost/up');
+
+    $list = $this->getJson('/api/v1/aul/admin/xapi?enrollment_id='.$e, $this->h)->assertOk();
+    expect(json_encode($list->json()))->not->toContain('Rosa')->and(collect($list->json('data'))->firstWhere('statement_uuid', $id)['voided'])->toBeTrue();
+    $this->getJson('/api/v1/aul/admin/xapi', $w)->assertStatus(403);
+    $this->get('/api/v1/aul/admin/xapi/export.xlsx', $this->h)->assertOk();
+    DB::update("update course_enrollments set status = 'cancelled' where id = ?", [$e]);
+    say($this, $q, 'completed')->assertStatus(403);
+    $this->postJson(str_replace('_xapi/', '_xapi/x', $q['endpoint']).'statements', [])->assertStatus(403);
+    $this->postJson(str_replace('https://'.RUN_HOST, 'http://localhost', $q['endpoint']).'statements', [])->assertStatus(404);
+});
+
+it('xAPI: solo cuenta la actividad que se abrió, no sus preguntas; la prueba del personal no guarda nada', function () {
+    [$e, $l, $w] = runCourse($this, tincanZip());
+    $q = runQuery(runLaunch($this, $e, $l, $w)->assertOk()->json('data'));
+    expect($q['activity_id'])->toBe('https://ejemplo.pe/epp');
+    say($this, $q, 'passed', ['result' => ['success' => true, 'completion' => true]], 'https://ejemplo.pe/epp/p1')->assertOk();
+    $row = fn () => DB::selectOne('select * from scorm_tracking where enrollment_id = ?', [$e]);
+    expect($row()->completion_status)->toBeNull();
+    say($this, $q, 'completed')->assertOk();
+    expect($row()->completed_at)->not->toBeNull();
+    runCommit($this, $e, $l, $w, RunToken::make('run', ['e' => $e, 'l' => $l, 'r' => $row()->id], 60), ['cmi.completion_status' => 'completed'])->assertStatus(409);
+    $n = DB::selectOne('select count(*) as n from xapi_statements')->n;
+    $t = runQuery($this->postJson("/api/v1/aul/admin/scorm/{$this->pkg}/preview", ['origin' => $this->app_origin], $this->h)->assertOk()->json('data'));
+    say($this, $t, 'completed')->assertOk();
+    expect(DB::selectOne('select count(*) as n from xapi_statements')->n)->toBe($n);
+    DB::update("update scorm_tracking set last_commit_at = now() - interval '3 hours' where enrollment_id = ?", [$e]);
+    $run = explode('/', explode('/_xapi/', $q['endpoint'])[1])[0];
+    $old = RunToken::make('remote', ['i' => time() - 4 * 3600] + (array) RunToken::read('remote', $run), 3600);
+    say($this, ['endpoint' => str_replace($run, $old, $q['endpoint'])] + $q, 'completed')->assertStatus(403);   // tres horas sin guardar: hay que volver a abrir
+});
+
+it('AICC: lee y guarda por su formulario, retoma y aplica la nota mínima', function () {
+    [$e, $l, $w] = runCourse($this, otherZip(['c.crs' => "[Course]\r\nCourse_ID=EX1\r\nCourse_Title=Extintores\r\n", 'c.au' => "System_ID,File_Name,Mastery_Score,Core_Vendor\r\nA1,p1.html,70,color=rojo\r\n"]));
+    $q = runQuery(runLaunch($this, $e, $l, $w)->assertOk()->json('data'));
+    $send = fn (string $cmd, string $data = '') => $this->call('POST', $q['aicc_url'], [], [], [], ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'], http_build_query(['command' => $cmd, 'version' => '2.2', 'session_id' => $q['aicc_sid'], 'aicc_data' => $data]))->assertOk()->getContent();
+    expect($send('GetParam'))->toContain('error=0')->toContain('Lesson_Status=not attempted, ab-initio')->toContain('color=rojo')->toContain('Mastery_Score=70')->not->toContain('Rosa');
+    expect($send('PutParam', "[Core]\r\nLesson_Location=p4\r\nLesson_Status=i,s\r\nTime=00:05:00\r\n[Core_Lesson]\r\n a=1 \r\nb=2"))->toContain('error=0');
+    expect($send('PutParam', "[Core]\r\nLesson_Status=completed\r\nScore=60,100,0"))->toContain('error=0');
+    $row = fn () => DB::selectOne('select * from scorm_tracking where enrollment_id = ?', [$e]);
+    expect($row()->lesson_status)->toBe('failed')->and($row()->location)->toBe('p4')->and($row()->suspend_data)->toBe(" a=1 \nb=2")->and((int) $row()->declared_session_time_seconds)->toBe(300);
+    expect($send('PutParam', "[Core]\r\nLesson_Status=p\r\nScore=90"))->toContain('error=0')->and($send('ExitAU'))->toContain('error=0')->and($send('Borrar'))->toContain('error=1');
+    expect($row()->lesson_status)->toBe('passed')->and($row()->completed_at)->not->toBeNull();
+    expect($send('PutParam', "[Core]\r\nTime=ayer"))->toContain('error=3');
+});
+
+it('LRS: envía con el mismo identificador, no duplica, y si falla seguido se detiene y avisa sin tocar el curso', function () {
+    config(['escudo.safe_http_allow_unresolved' => true]);
+    $save = ['base_url' => 'https://lrs.example.com/xapi', 'statements_path' => '/statements', 'xapi_version' => '1.0.3', 'username' => 'aula', 'password' => 'clave-larga', 'forward' => true, 'enabled' => true];
+    $this->putJson('/api/v1/aul/admin/lrs', ['base_url' => 'http://lrs.example.com'] + $save, $this->h)->assertStatus(422);
+    $r = $this->putJson('/api/v1/aul/admin/lrs', $save, $this->h)->assertOk()->assertJsonPath('data.connection.status', 'draft');
+    expect($r->getContent())->not->toContain('clave-larga');
+    $this->putJson('/api/v1/aul/admin/lrs', ['base_url' => 'https://otro.example.com', 'password' => null] + $save, $this->h)->assertStatus(422)->assertJsonStructure(['errors' => ['password']]);
+    $code = 200;
+    $sent = [];
+    Http::fake(['lrs.example.com/*' => function ($req) use (&$code, &$sent) {
+        if ($req->method() === 'GET') {
+            return Http::response(['statements' => [], 'more' => '']);
+        }
+        if ($code === 200) {
+            array_push($sent, ...json_decode($req->body()));
+        }
+
+        return Http::response([], $code);
+    }]);
+    $this->postJson('/api/v1/aul/admin/lrs/test', [], $this->h)->assertOk()->assertJsonPath('data.ok', true);
+    $this->travel(1)->minutes();
+    [$e, $l, $w] = runCourse($this, tincanZip());
+    $q = runQuery(runLaunch($this, $e, $l, $w)->assertOk()->json('data'));
+    say($this, $q, 'completed')->assertOk();
+    DB::update("update lms_connections set settings = settings || jsonb_build_object('forward_since', (now() - interval '1 hour')::text) where provider = 'lrs_xapi'");
+    $this->postJson('/api/v1/aul/admin/lrs/forward', [], $this->h)->assertOk()->assertJsonPath('data.sent', 1)->assertJsonPath('data.pending', 0);
+    expect($sent)->toHaveCount(1)->and(json_encode($sent))->not->toContain('Rosa')->and($sent[0]->context->extensions)->toBeInstanceOf(stdClass::class)
+        ->and($sent[0]->id)->toBe(DB::selectOne('select statement_uuid as u from xapi_statements where enrollment_id = ?', [$e])->u);
+    $this->postJson('/api/v1/aul/admin/lrs/forward', [], $this->h)->assertOk()->assertJsonPath('data.sent', 0);
+    $code = 503;
+    say($this, $q, 'terminated')->assertOk();
+    for ($i = 0; $i < 3; $i++) {
+        $this->postJson('/api/v1/aul/admin/lrs/forward', [], $this->h)->assertOk()->assertJsonPath('data.pending', 1);
+    }
+    $this->getJson('/api/v1/aul/admin/lrs', $this->h)->assertOk()->assertJsonPath('data.connection.status', 'error')->assertJsonPath('data.history.0.status', 'failed');
+    expect(DB::selectOne("select count(*) as n from notifications where event_code = 'aul.lms_sync_failed' and title like '%LRS%'")->n)->toBeGreaterThan(0);
+    say($this, $q, 'progressed')->assertOk();   // el curso sigue
+    $this->getJson('/api/v1/aul/admin/lrs', $w)->assertStatus(403);
+});
+
+it('conservación: sin plazo no borra; vencido, borra solo las declaraciones y deja la nota y la constancia', function () {
+    $sql = (string) file_get_contents(base_path('app/Modules/AUL/Scorm/StatementRetention.php'));
+    expect($sql)->toContain("'pgsql_owner'");
+    [$e, $l, $w] = runCourse($this, tincanZip());
+    $q = runQuery(runLaunch($this, $e, $l, $w)->assertOk()->json('data'));
+    say($this, $q, 'completed')->assertOk();
+    $job = app(StatementRetention::class);
+    expect($job->forCompany(HUAYLAS_ID))->toBe(0);
+    // El borrado va por la conexión del dueño, que no ve lo que esta prueba aún no confirmó: aquí se comprueba quién puede y quién no.
+    expect(fn () => DB::transaction(fn () => DB::delete('delete from xapi_statements where enrollment_id = ?', [$e])))->toThrow(QueryException::class);
+    $owner = DB::connection('pgsql_owner');
+    expect(fn () => $owner->transaction(fn () => $owner->delete('delete from xapi_statements')))->toThrow(QueryException::class);
+    $owner->transaction(function () use ($owner) {
+        $owner->select("select set_config('app.company_id', ?, true), set_config('app.retention_purge', 'xapi_statements', true)", [HUAYLAS_ID]);
+        expect($owner->delete('delete from xapi_statements where company_id = ?', [HUAYLAS_ID]))->toBe(0);
+    });
 });

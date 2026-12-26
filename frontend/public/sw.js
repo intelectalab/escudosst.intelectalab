@@ -9,7 +9,7 @@ const VERSION = "escudo-v1";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const API_PREFIX = "escudo-api-";
-const PRECACHE = ["/inicio", "/login", "/select-company", "/mi", "/mi/ingresar", "/mi/fotocheck", "/mi/reportar", "/m/acc", "/m/ptr", "/manifest.webmanifest", "/icons/escudo.svg"];
+const PRECACHE = ["/inicio", "/login", "/select-company", "/mi", "/mi/ingresar", "/mi/fotocheck", "/mi/reportar", "/m/acc", "/m/ptr", "/manifest.webmanifest", "/icons/marca-192.png"];
 
 // Consultas de la API que se pueden copiar (solo GET). Ninguna de datos médicos.
 const API_ALLOW = [

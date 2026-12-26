@@ -9,8 +9,8 @@ use App\Modules\SUS\Services\AccountsService;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Ajustes del aula virtual que fija el Dueño en Panel › Proveedores y claves (M-AUL P-108, P-110, P-117 y P-126): dominio de los
- * paquetes, proveedor de video que se propone, tamaño máximo de un video y meses que se guardan los foros archivados.
+ * Ajustes del aula virtual que fija el Dueño en Panel › Proveedores y claves (M-AUL P-108, P-110, P-117, P-118 y P-126): dominio de los
+ * paquetes, proveedor de video que se propone, tamaño máximo de un video y meses que se guardan los foros archivados y las declaraciones xAPI.
  * Se guardan en legal_parameters (fila global). Vacío = «por_definir»: la función queda apagada, sin un valor inventado.
  */
 final class AulaPlatform
@@ -18,7 +18,7 @@ final class AulaPlatform
     public const UNSET = 'por_definir';
 
     public const KEYS = ['content_domain' => 'aul.scorm_content_domain', 'video_provider' => 'aul.video_provider_default',
-        'video_max_mb' => 'aul.video_upload_max_mb', 'forum_months' => 'aul.forum_retention_months'];
+        'video_max_mb' => 'aul.video_upload_max_mb', 'forum_months' => 'aul.forum_retention_months', 'xapi_months' => 'aul.xapi_statement_retention_months'];
 
     /** Los que son un texto con forma propia (también se revisan al cambiarlos en Catálogos globales). */
     public const TEXT_KEYS = ['aul.scorm_content_domain', 'aul.video_provider_default'];

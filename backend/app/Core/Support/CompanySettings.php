@@ -71,10 +71,63 @@ final class CompanySettings
             'label' => 'Hora del recordatorio de las casillas',
             'help' => 'Hora de Lima, de 0 a 23. Sin valor, sale a la hora del resumen diario de avisos.'],
         // Con «general»: sin valor propio rige el que el Dueño fijó en Panel › Catálogos globales › Parámetros legales.
-        'aul_idle_minutes' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 120, 'unit' => 'minutos', 'general' => 5,
+        'aul_idle_minutes' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Permanencia real', 'min' => 1, 'max' => 120, 'unit' => 'minutos', 'general' => 5,
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Minutos sin actividad para dejar de contar el tiempo de una lección',
             'help' => 'Si el participante deja la lección abierta sin usarla durante estos minutos, ese tiempo no se suma a su permanencia. Al volver a usarla, el tiempo sigue contando.'],
+        // ESC-AUL-22: reglas del aula. La evaluación o el curso pueden tener su propio valor (App\Modules\AUL\AulaParams).
+        'aul.passing_score_default' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Evaluación', 'min' => 1, 'max' => 100, 'unit' => '%', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Nota mínima para aprobar',
+            'help' => 'Rige en los cursos que no tienen su propia nota mínima. Sin valor propio ni general, un curso con evaluación no se puede publicar hasta que se le ponga una.'],
+        'aul.quiz_max_attempts' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Evaluación', 'min' => 1, 'max' => 20, 'unit' => 'intentos', 'general' => 3, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Intentos por evaluación',
+            'help' => 'Rige en los cursos y evaluaciones que no tienen su propio número. Agotados los intentos, el capacitador puede autorizar otro.'],
+        'aul.quiz_attempt_cooldown_hours' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Evaluación', 'min' => 0, 'max' => 720, 'unit' => 'horas', 'general' => 24, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Horas de espera entre un intento y otro',
+            'help' => 'Después de desaprobar, la persona espera estas horas antes de volver a intentarlo. Con 0 no espera. Cada evaluación puede tener su propio valor.'],
+        'aul.quiz_time_limit_minutes' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Evaluación', 'min' => 1, 'max' => 600, 'unit' => 'minutos', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Tiempo límite de una evaluación',
+            'help' => 'Rige en las evaluaciones que no tienen su propio tiempo. Al agotarse se envía lo respondido. Sin valor, no hay límite.'],
+        'aul.quiz_random_questions_default' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Evaluación', 'min' => 1, 'max' => 200, 'unit' => 'preguntas', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Preguntas al azar por intento',
+            'help' => 'Cantidad con la que nace una evaluación nueva; se puede cambiar en cada una.'],
+        'aul.quiz_answers_disclosure' => ['module' => 'AUL', 'type' => 'choice', 'group' => 'Evaluación', 'general' => 'after_pass', 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'options' => ['after_pass' => 'Solo después de aprobar', 'after_attempts_exhausted' => 'Al aprobar o al agotar los intentos', 'never' => 'Nunca'],
+            'label' => 'Cuándo se muestra qué respuestas estuvieron bien',
+            'help' => 'Rige en las evaluaciones que no tienen su propia elección.'],
+        'aul_heartbeat_seconds' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Permanencia real', 'min' => 10, 'max' => 300, 'unit' => 'segundos', 'general' => 30, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Cada cuánto se mide la actividad',
+            'help' => 'El aula comprueba con esta frecuencia que la persona sigue usando la lección.'],
+        'aul_min_video_pct' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Permanencia real', 'min' => 1, 'max' => 100, 'unit' => '%', 'general' => 90, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Parte del video que hay que ver',
+            'help' => 'Porcentaje mínimo para dar por hecha una lección de video que no tiene el suyo.'],
+        'aul_inactive_learner_days' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Permanencia real', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => 7, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Días sin avanzar para avisar',
+            'help' => 'Se avisa al capacitador del curso y al Jefe SST.'],
+        'aul.enrollment_start_deadline_days' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Permanencia real', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Días para empezar un curso',
+            'help' => 'Si la persona no lo empezó en estos días desde que se la matriculó, se avisa. Sin valor, rigen los días sin avanzar.'],
+        'aul.certificate_min_hours' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Certificado', 'min' => 1, 'max' => 500, 'unit' => 'horas', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Horas reales mínimas para el certificado',
+            'help' => 'El certificado sale solo si la persona acumuló estas horas de uso real, sin pasar de las horas del curso. Sin valor, manda la permanencia que pide cada curso.'],
+        'aul.certificate_validity_months_default' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Certificado', 'min' => 1, 'max' => 120, 'unit' => 'meses', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Vigencia del certificado',
+            'help' => 'Rige en los cursos que no tienen su propia vigencia. Si una norma del sector fija otra, pon la de la norma en el curso y confírmala con tu especialista en SST. Sin valor, el certificado no vence.'],
+        'aul.sequential_progress_default' => ['module' => 'AUL', 'type' => 'boolean', 'group' => 'Cursos nuevos', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Recorrido en orden',
+            'help' => 'Con sí, un curso nuevo nace con las lecciones en orden: cada una se abre al terminar la anterior.'],
+        'aul.completion_commitment_default' => ['module' => 'AUL', 'type' => 'boolean', 'group' => 'Cursos nuevos', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Compromiso de terminar el curso',
+            'help' => 'Con sí, un curso nuevo pide aceptar el compromiso antes de empezar.'],
+        'aul.trainer_can_enroll_default' => ['module' => 'AUL', 'type' => 'boolean', 'group' => 'Cursos nuevos', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'El capacitador puede matricular',
+            'help' => 'Rige para los capacitadores que no tienen un permiso propio en el curso.'],
+        'recommendation_dismiss_cooldown_days' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Recomendaciones', 'min' => 1, 'max' => 730, 'unit' => 'días', 'general' => 90, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Días para volver a recomendar un curso descartado',
+            'help' => 'A quien descartó un curso no se le vuelve a recomendar hasta que pasen estos días.'],
+        'recommendation_max_messages_per_period' => ['module' => 'AUL', 'type' => 'integer', 'group' => 'Recomendaciones', 'min' => 0, 'max' => 100000, 'unit' => 'mensajes', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Mensajes de recomendación por periodo',
+            'help' => 'Tope de correos y mensajes de la empresa en el periodo de cada regla; pasado el tope, la recomendación sale solo dentro del aula. Sin valor, manda el límite de cada regla.'],
         'aul.forum_default_on_new_course' => ['module' => 'AUL', 'type' => 'boolean', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Crear un foro de consultas en cada curso nuevo',
             'help' => 'Con el ajuste activo, todo curso nuevo nace con el foro «Consultas del curso» abierto. Los cursos que ya existen no cambian.'],
@@ -97,11 +150,17 @@ final class CompanySettings
         'aul.forum_retention_months' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 240, 'unit' => 'meses', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Meses que se guarda el texto de los foros archivados',
             'help' => 'Pasados estos meses desde que el foro se archivó con su curso, se quitan el texto y los adjuntos de sus mensajes; quedan las fechas y la cantidad. No se puede deshacer. Sin valor propio ni general, no se quita nada.'],
+        'aul.xapi_statement_retention_months' => ['module' => 'AUL', 'type' => 'integer', 'min' => 1, 'max' => 240, 'unit' => 'meses', 'general' => null, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Meses que se guardan las declaraciones xAPI',
+            'help' => 'Pasados estos meses desde que se cerró la matrícula, se borra el detalle que enviaron los paquetes cmi5 y xAPI. La nota y el certificado se quedan. No se puede deshacer. Sin valor propio ni general, no se borra nada.'],
+        'aul.xapi_forward_to_lrs' => ['module' => 'AUL', 'type' => 'boolean', 'general' => false, 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
+            'label' => 'Una conexión nueva con un LRS nace enviando',
+            'help' => 'Solo es el valor inicial. El envío se enciende o se apaga en Aula virtual › Paquetes SCORM › Declaraciones xAPI › Conexión con LRS.'],
         'aul.scorm_completion_source_default' => ['module' => 'AUL', 'type' => 'choice', 'general' => 'both', 'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'options' => ['both' => 'El paquete y el tiempo medido por el aula', 'package' => 'Solo lo que declara el paquete', 'activity_time' => 'Solo el tiempo medido por el aula'],
             'label' => 'Qué da por hecha una lección de paquete SCORM',
             'help' => 'Valor con el que nace cada lección SCORM; se puede cambiar al agregarla.'],
-        'training_expiry_notice_days' => ['module' => 'CAP', 'type' => 'integer', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => 30,
+        'training_expiry_notice_days' => ['module' => 'CAP', 'group' => 'Certificado', 'type' => 'integer', 'min' => 1, 'max' => 365, 'unit' => 'días', 'general' => 30,
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Días de anticipación para avisar que vence una capacitación',
             'help' => 'Desde estos días antes del vencimiento, la capacitación sale «por vencer» y se avisa al trabajador, a su jefe de área y al Jefe SST.'],
@@ -122,7 +181,7 @@ final class CompanySettings
             if ($d['module'] !== $module || ! in_array($d['read'], $perms, true)) {
                 continue;
             }
-            $item = ['key' => $key, 'type' => $d['type'], 'label' => $d['label'], 'help' => $d['help'], 'unit' => $d['unit'] ?? null,
+            $item = ['key' => $key, 'type' => $d['type'], 'label' => $d['label'], 'help' => $d['help'], 'unit' => $d['unit'] ?? null, 'group' => $d['group'] ?? null,
                 'min' => $d['min'] ?? null, 'max' => $d['max'] ?? null, 'can_edit' => in_array($d['edit'], $perms, true)];
             if ($d['type'] === 'kpi_target') {
                 $k = self::kpi($d['kpi']);
@@ -155,6 +214,19 @@ final class CompanySettings
         return DB::select("select distinct u.id, u.full_name from memberships m join users u on u.id = m.user_id join roles r on r.id = m.role_id
                             where m.company_id = ? and m.status = 'active' and m.deleted_at is null and not m.is_support_session
                               and coalesce(r.base_role_code, r.code) not in ('worker', 'external_learner', 'contractor_admin', 'external_auditor') order by u.full_name", [app(CompanyContext::class)->companyId]);
+    }
+
+    /** Valor que rige en la empresa activa y de dónde viene. @return array{value: mixed, origin: 'company'|'platform'|'none'} */
+    public static function effective(string $key): array
+    {
+        $d = self::DEFS[$key];
+        $company = app()->bound(CompanyContext::class) ? app(CompanyContext::class)->companyId : DB::selectOne("select nullif(current_setting('app.company_id', true), '') as c")->c;
+        if (($own = self::value($key, $company)) !== null) {
+            return ['value' => $own, 'origin' => 'company'];
+        }
+        $general = array_key_exists('general', $d) ? self::general($key, $d) : null;
+
+        return ['value' => $general, 'origin' => $general === null ? 'none' : 'platform'];
     }
 
     /** Valor general de la plataforma, sin mirar el propio de la empresa. */

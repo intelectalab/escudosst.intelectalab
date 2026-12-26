@@ -435,6 +435,20 @@ final class FichaEvents
         return true;
     }
 
+    /** ESC-API-05: al cambiar de puesto, avisa qué le falta al trabajador para el puesto nuevo (desde la ficha, el Excel o la API). */
+    public static function positionChanged(string $id): void
+    {
+        $req = app(WorkerRequirements::class)->evaluate([$id])[0] ?? null;
+        $w = DB::selectOne("select full_name, current_position_id from workers where id = ? and status <> 'terminated'", [$id]);
+        $missing = array_values(array_filter($req['checks'] ?? [], fn ($c) => $c['status'] === 'bad'));
+        if (! $w || ! $missing) {
+            return;
+        }
+        Notify::users(Notify::roles(['sst_manager', 'account_admin'], 'workers', $id), 'trb.position_change_pending', 'TRB', $id, 'Cambio de puesto con requisitos pendientes',
+            "A {$w->full_name} le falta para su nuevo puesto ({$req['position']}): ".implode(', ', array_slice(array_column($missing, 'label'), 0, 6)).'.', '/m/trb?t=workers&open='.$id, 'normal',
+            'trb.position_change_pending:'.$id.':'.$w->current_position_id.':'.now('America/Lima')->toDateString(), null, true);
+    }
+
     /** Tabla del registro del aviso según su enlace («?t=»), para filtrar los destinatarios por alcance. */
     private static function linkTable(string $link): ?string
     {

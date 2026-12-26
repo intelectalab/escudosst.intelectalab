@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Modules\REC\RecordsService;
 use App\Modules\REC\Registry;
 use App\Modules\REC\Rules\WorkerRules;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +23,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * Se sirve en /api/public/v1 (vigente) y en /api/v1/ext/v1 (compatibilidad); las rutas están en public_routes.php.
  *  GET /ext/v1/{resource}?updated_since=AAAA-MM-DDTHH:MM:SS&limit=100&cursor=…   (paginación por cursor, docs/08 §5; «page» se
  *      mantiene por compatibilidad). meta: {limit, has_more, next_cursor} y page (sin cursor).
- *  recursos: workers, events, actions, inspections, trainings, training_sessions, attendances, credentials (fotochecks),
+ *  recursos: workers, sites, areas, positions, events, actions, inspections, trainings, training_sessions, attendances, credentials (fotochecks),
  *  access_events (ingresos en garita) y
  *  fitness_status (solo la aptitud: estado, restricciones laborales y vigencia; RN-API-01: alcance «fitness.read» explícito y
  *  aprobado por la empresa; «read» o «*» no la abren).
@@ -37,6 +38,11 @@ class ExternalApiController extends Controller
     private const RESOURCES = [
         'workers' => ['select id, full_name, document_last4, status, current_site_id as site_id, current_area_id as area_id, current_position_id as position_id, updated_at
                          from workers where deleted_at is null', 'updated_at'],
+        // ESC-API-05: la estructura de la empresa, para enlazar a cada trabajador con su sede, área y puesto.
+        'sites' => ['select id, code, name, status, updated_at from sites where deleted_at is null', 'updated_at'],
+        'areas' => ['select id, site_id, parent_area_id, code, name, status, updated_at from areas where deleted_at is null', 'updated_at'],
+        'positions' => ['select id, area_id, code, name, description, functions, occupational_group, is_critical, requires_emo, requires_sctr, status, updated_at
+                           from positions where deleted_at is null', 'updated_at'],
         // RN-API-01: solo la aptitud vigente (apto / apto con restricciones / no apto / pendiente / vencida), la restricción en términos
         // laborales y su vigencia. Nunca diagnósticos, resultados ni datos del examen.
         'fitness_status' => ['select id, worker_id, status, work_restrictions, valid_from, valid_until, updated_at
@@ -67,13 +73,15 @@ class ExternalApiController extends Controller
     private const EXPLICIT = ['fitness_status' => 'fitness.read'];
 
     /** Recursos que se leen y escriben con el alcance de otro: sesiones y asistencias van con el de capacitaciones. */
-    private const SCOPE_OF = ['training_sessions' => 'trainings', 'attendances' => 'trainings'];
+    private const SCOPE_OF = ['training_sessions' => 'trainings', 'attendances' => 'trainings', 'sites' => 'areas'];
 
     /**
      * docs/09 §7: escrituras de capacitaciones, sesiones y asistencias (alcance trainings.write), con las mismas reglas que las
      * pantallas de CAP (RecordsService). Campos que acepta cada una; los de solo lectura (origen, minutos en el aula…) no.
      */
     private const WRITES = [
+        'areas' => ['areas', ['site_id', 'parent_area_id', 'code', 'name', 'status'], 'TEN'],
+        'positions' => ['positions', ['area_id', 'code', 'name', 'description', 'functions', 'occupational_group', 'is_critical', 'requires_emo', 'requires_sctr', 'status'], 'TEN'],
         'trainings' => ['trainings', ['code', 'title', 'training_type', 'topic', 'description', 'is_legal_mandatory', 'modality', 'duration_minutes',
             'provider_type', 'provider_name', 'provider_ruc', 'instructor_name', 'passing_score', 'certificate_validity_months', 'status']],
         'training_sessions' => ['training_sessions', ['training_id', 'session_number', 'starts_at', 'ends_at', 'site_id', 'location', 'virtual_url',
@@ -322,6 +330,125 @@ class ExternalApiController extends Controller
         return $v ? $res->header('ETag', '"'.$v.'"') : $res;
     }
 
+    private const BATCH_MAX = 100;
+
+    /**
+     * POST /public/v1/workers/batch — hasta 100 trabajadores en una llamada (ESC-API-05). Cada fila se busca por su documento: si
+     * existe se actualiza (con termination_on queda cesado, sin borrar nada) y si no, se da de alta. Una fila con error no detiene
+     * a las demás: la respuesta y GET /workers/batch/{id} traen el detalle, para corregir y reenviar solo las que fallaron.
+     */
+    public function storeWorkerBatch(Request $request): JsonResponse
+    {
+        return $this->authenticated($request, 'workers', fn (object $c) => $this->idempotent($request, $c, function () use ($request, $c) {
+            $rows = $request->input('rows');
+            if (! is_array($rows) || ! array_is_list($rows) || $rows === [] || count($rows) > self::BATCH_MAX) {
+                $msg = 'Envía en «rows» una lista de 1 a '.self::BATCH_MAX.' trabajadores.';
+                throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['rows' => [$msg]]]);
+            }
+            $id = $this->asClient($c, fn () => [$this->runBatch($c, $rows)])[0];
+
+            return [200, ['data' => $this->batchOut($c, $id)]];
+        }), 'write');
+    }
+
+    /** GET /public/v1/workers/batch/{id} — resultado por fila de un lote de este mismo cliente. */
+    public function workerBatch(Request $request, string $id): JsonResponse
+    {
+        return $this->authenticated($request, 'workers', fn (object $c) => response()->json(['data' => $this->batchOut($c, $id)]), 'write');
+    }
+
+    /** @param list<mixed> $rows */
+    private function runBatch(object $c, array $rows): string
+    {
+        $uid = (string) auth()->id();
+        $batch = DB::selectOne("insert into bulk_imports (company_id, import_type, template_version, mode, status, total_rows, options, started_by, started_at, created_by, updated_by)
+                                values (?, 'workers', 'API', 'upsert', 'importing', ?, ?::jsonb, ?, now(), ?, ?) returning id",
+            [$c->company_id, count($rows), json_encode(['api_client_id' => $c->id, 'api_client' => $c->name], JSON_UNESCAPED_UNICODE), $uid, $uid, $uid])->id;
+        $n = ['created' => 0, 'updated' => 0, 'terminated' => 0, 'error' => 0];
+        foreach ($rows as $i => $row) {
+            $row = is_array($row) ? $row : [];
+            $doc = is_scalar($row['document_number'] ?? null) ? trim((string) $row['document_number']) : '';
+            $type = is_string($row['document_type'] ?? null) ? strtoupper($row['document_type']) : 'DNI';
+            $worker = null;
+            $errors = [];
+            try {
+                // Cada fila en su propio punto de guardado: la que falla se deshace sola.
+                [$result, $worker] = DB::transaction(fn () => $this->batchRow($row, $type, $doc));
+            } catch (ApiProblem $e) {
+                $result = 'error';
+                $errors = $e->extra['errors'] ?? ['row' => [$e->detail ?? $e->title]];
+            } catch (QueryException $e) {
+                report($e);
+                $result = 'error';
+                $errors = ['row' => ['No se pudo guardar esta fila: revisa sus datos.']];
+            }
+            $n[$result]++;
+            $name = trim(implode(' ', array_filter(array_map(fn ($k) => $row[$k] ?? null, ['first_name', 'paternal_last_name', 'maternal_last_name']), 'is_string')));
+            $payload = ['document' => $doc !== '' ? mb_substr($type, 0, 20).' ****'.substr($doc, -4) : '', 'name' => mb_substr($name, 0, 200), 'action' => $result, 'result' => $result,
+                'reference' => is_scalar($row['reference'] ?? null) ? mb_substr((string) $row['reference'], 0, 100) : null];
+            DB::insert('insert into bulk_import_rows (company_id, bulk_import_id, row_number, payload, status, errors, worker_id, created_by, updated_by) values (?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)',
+                [$c->company_id, $batch, $i + 1, json_encode($payload, JSON_UNESCAPED_UNICODE), $result === 'error' ? 'error' : 'ok', $errors ? json_encode($errors, JSON_UNESCAPED_UNICODE) : null, $worker, $uid, $uid]);
+        }
+        $ok = count($rows) - $n['error'];
+        DB::update('update bulk_imports set status = ?, ok_rows = ?, error_rows = ?, options = options || ?::jsonb, finished_at = now() where id = ?',
+            [$ok === 0 ? 'failed' : ($n['error'] ? 'completed_with_errors' : 'completed'), $ok, $n['error'], json_encode(array_diff_key($n, ['error' => 0])), $batch]);
+
+        return $batch;
+    }
+
+    /** @return array{0: string, 1: string} resultado y trabajador */
+    private function batchRow(array $row, string $type, string $doc): array
+    {
+        if ($doc === '') {
+            $msg = 'Falta el número de documento.';
+            throw new ApiProblem(422, 'validation_failed', 'Revisa los datos', $msg, ['errors' => ['document_number' => [$msg]]]);
+        }
+        $res = Registry::resource('TRB', 'workers');
+        $values = array_intersect_key($row, array_flip(self::WORKER_FIELDS));
+        $w = DB::selectOne("select id, status from workers where document_number_hash = decode(?, 'hex') and deleted_at is null", [WorkerRules::documentHash($type, $doc)]);
+        if (! $w) {
+            return ['created', app(RecordsService::class)->create($res, ['document_type' => $type, 'document_number' => $doc] + $values)['id']];
+        }
+        $after = app(RecordsService::class)->update($res, $w->id, array_diff_key($values, ['document_type' => 1, 'document_number' => 1]));
+
+        return [($after['status'] ?? null) === 'terminated' && $w->status !== 'terminated' ? 'terminated' : 'updated', $w->id];
+    }
+
+    private function batchOut(object $c, string $id): array
+    {
+        $b = Str::isUuid($id) ? DB::selectOne("select id, status, total_rows, ok_rows, error_rows, finished_at from bulk_imports where id = ? and options ->> 'api_client_id' = ? and deleted_at is null", [$id, $c->id]) : null;
+        if (! $b) {
+            throw ApiProblem::notFound('El lote no existe o lo envió otro cliente.');
+        }
+        $rows = DB::select('select row_number, payload, errors, worker_id from bulk_import_rows where bulk_import_id = ? order by row_number', [$b->id]);
+
+        return (array) $b + ['rows' => array_map(function ($r) {
+            $p = json_decode($r->payload, true);
+
+            return ['row' => $r->row_number, 'reference' => $p['reference'] ?? null, 'result' => $p['result'], 'worker_id' => $r->worker_id, 'errors' => $r->errors ? json_decode($r->errors, true) : null];
+        }, $rows)];
+    }
+
+    public function storeArea(Request $request): JsonResponse
+    {
+        return $this->storeRecord($request, 'areas');
+    }
+
+    public function updateArea(Request $request, string $id): JsonResponse
+    {
+        return $this->updateRecord($request, 'areas', $id);
+    }
+
+    public function storePosition(Request $request): JsonResponse
+    {
+        return $this->storeRecord($request, 'positions');
+    }
+
+    public function updatePosition(Request $request, string $id): JsonResponse
+    {
+        return $this->updateRecord($request, 'positions', $id);
+    }
+
     public function storeTraining(Request $request): JsonResponse
     {
         return $this->storeRecord($request, 'trainings');
@@ -358,7 +485,7 @@ class ExternalApiController extends Controller
         [$table, $fields] = self::WRITES[$kind];
 
         return $this->authenticated($request, $kind, fn (object $c) => $this->idempotent($request, $c, function () use ($request, $c, $kind, $table, $fields) {
-            $resource = Registry::resource('CAP', $table);
+            $resource = Registry::resource(self::WRITES[$kind][2] ?? 'CAP', $table);
             $row = $this->asClient($c, fn () => app(RecordsService::class)->create($resource, $this->recordValues($request, $kind, $fields)));
 
             return [201, ['data' => $this->recordOut($kind, $resource, $row['id'])]];
@@ -373,7 +500,7 @@ class ExternalApiController extends Controller
             if (! Str::isUuid($id)) {
                 throw ApiProblem::notFound('El registro no existe.');
             }
-            $resource = Registry::resource('CAP', $table);
+            $resource = Registry::resource(self::WRITES[$kind][2] ?? 'CAP', $table);
             $this->asClient($c, fn () => app(RecordsService::class)->update($resource, $id,
                 $this->recordValues($request, $kind, array_diff($fields, ['session_id', 'training_id', 'worker_id', 'contractor_worker_id'])),
                 RecordsService::ifMatch($request->header('If-Match'))));

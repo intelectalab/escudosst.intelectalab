@@ -26,6 +26,7 @@ export type ScormPackage = {
 type Library = { data: ScormPackage[]; meta: { max_mb: number; completion_source_default: string; can_open: boolean; can: { create: boolean; update: boolean; delete: boolean } } };
 type Msg = { ok: boolean; text: string } | null;
 const ST: Record<string, [string, ChipTone]> = { ready: ["Listo", "ok"], error: ["Con errores", "bad"], archived: ["Archivado", "na"], uploaded: ["Subido", "na"], validating: ["Revisando", "amber"] };
+const STANDARD: Record<string, string> = { scorm_12: "SCORM 1.2", scorm_2004: "SCORM 2004", cmi5: "cmi5", xapi: "xAPI", aicc: "AICC" };
 export const COMPLETION_SOURCE: Record<string, string> = { both: "El paquete y el tiempo medido por el aula", package: "Solo lo que declara el paquete", activity_time: "Solo el tiempo medido por el aula" };
 
 export function AulScorm({ readOnly }: { readOnly: boolean }) {
@@ -49,9 +50,12 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex-1 basis-80">
           <h1 className="font-display text-2xl font-bold">Paquetes SCORM</h1>
-          <p className="text-sm text-muted">Cursos hechos con otra herramienta (Articulate, iSpring, Captivate) que se exportan en un archivo .zip. Acepta SCORM 1.2 y 2004{d ? `, de hasta ${d.meta.max_mb} MB` : ""}.</p>
+          <p className="text-sm text-muted">Cursos hechos con otra herramienta (Articulate, iSpring, Captivate) que se exportan en un archivo .zip. Acepta SCORM 1.2 y 2004, cmi5, xAPI y AICC{d ? `, de hasta ${d.meta.max_mb} MB` : ""}.</p>
         </div>
-        {can.create && <Button variant="primary" icon="plus" onClick={() => setUpload("new")}>Subir paquete</Button>}
+        <div className="flex flex-wrap gap-2">
+          <Link href="/m/aul/declaraciones" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold hover:border-brand hover:text-brand-strong">Declaraciones xAPI</Link>
+          {can.create && <Button variant="primary" icon="plus" onClick={() => setUpload("new")}>Subir paquete</Button>}
+        </div>
       </div>
       {d && !d.meta.can_open && <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink"><b>Por ahora se guardan y se revisan, pero no se abren dentro del curso.</b> EscudoSST aún no tiene configurado el dominio donde se abren. Un curso que tenga un paquete se queda en borrador.</p>}
       <Notice msg={msg} />
@@ -61,7 +65,7 @@ export function AulScorm({ readOnly }: { readOnly: boolean }) {
         return (
           <section key={p.id} className="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm">
             <div className="flex flex-wrap items-center gap-2"><h2 className="font-display text-base font-semibold">{p.title}</h2><Chip tone={tone}>{st}</Chip>
-              <Chip tone="na">{p.standard === "scorm_12" ? "SCORM 1.2" : `SCORM 2004${p.scorm_edition ? ` (${p.scorm_edition.replace(/\D+/g, "")}.ª edición)` : ""}`}</Chip><Chip tone="na">Versión {p.package_version}</Chip></div>
+              <Chip tone="na">{STANDARD[p.standard] ?? p.standard}{p.scorm_edition ? ` (${p.scorm_edition.replace(/\D+/g, "")}.ª edición)` : ""}</Chip><Chip tone="na">Versión {p.package_version}</Chip></div>
             <p className="text-muted">{p.file_name} · {fmtNum(Number(p.size_mb), 2)} MB · {r.files ?? 0} archivo(s){p.sco_count ? ` · ${p.sco_count} parte(s)` : ""} · subido por {p.uploaded_by ?? "—"} el {fmtWhen(p.created_at)}</p>
             {(p.mastery_score != null || p.max_time_allowed_seconds) && <p className="text-muted">{p.mastery_score != null ? `Nota mínima del paquete: ${fmtNum(Number(p.mastery_score))}. ` : ""}{p.max_time_allowed_seconds ? `Tiempo máximo: ${Math.round(p.max_time_allowed_seconds / 60)} min.` : ""}</p>}
             {!!r.errors?.length && <ul className="list-inside list-disc rounded-lg bg-bad-soft px-3 py-2 text-bad">{r.errors.map((x) => <li key={x}>{x}</li>)}</ul>}
@@ -116,7 +120,7 @@ function Upload({ replaces, maxMb, onClose, onDone }: { replaces: ScormPackage |
     }
   };
   return (
-    <Modal title={replaces ? "Subir versión nueva" : "Subir paquete SCORM"} subtitle={replaces ? `Reemplaza la versión ${replaces.package_version} de «${replaces.title}»` : undefined} icon="box" onClose={onClose}
+    <Modal title={replaces ? "Subir versión nueva" : "Subir paquete"} subtitle={replaces ? `Reemplaza la versión ${replaces.package_version} de «${replaces.title}»` : undefined} icon="box" onClose={onClose}
       footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} onClick={() => void save()}>Subir y revisar</Button></div>}>
       <div className="space-y-3">
         <FormField label="Archivo .zip *" hint={`Tal como lo exporta la herramienta, sin descomprimir. Hasta ${maxMb} MB.`}><input className="input" type="file" accept=".zip,application/zip" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></FormField>
@@ -176,7 +180,7 @@ function Tracking({ p, readOnly, onClose }: { p: ScormPackage; readOnly: boolean
                       <td className="px-2 py-2">{t.score !== null ? `${fmtNum(t.score, 2)}${t.score_max !== null ? ` de ${fmtNum(t.score_max)}` : ""}` : "—"}</td>
                       <td className="px-2 py-2">{mins(t.measured_seconds)} medidos<span className="block text-xs text-muted">{mins(t.declared_seconds)} según el paquete</span></td>
                       <td className="px-2 py-2">{t.commits}{t.rejected > 0 && <span className="block text-xs text-bad">{t.rejected} rechazados</span>}</td>
-                      <td className="py-2 text-right">{!readOnly && d.meta.can_reset && t.is_current && <Button size="sm" icon="refresh" onClick={() => setReset(t)}>Reiniciar</Button>}</td>
+                      <td className="space-y-1 py-2 text-right">{["cmi5", "xapi"].includes(p.standard) && <Link href={`/m/aul/declaraciones?matricula=${t.enrollment_id}`} className="block text-xs font-semibold text-brand hover:underline">Declaraciones</Link>}{!readOnly && d.meta.can_reset && t.is_current && <Button size="sm" icon="refresh" onClick={() => setReset(t)}>Reiniciar</Button>}</td>
                     </tr>
                   );
                 })}

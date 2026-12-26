@@ -28,7 +28,9 @@ class TrackingController extends Controller
         $scos = Runtime::scos($p);
         $part = array_values(array_filter($scos, fn ($s) => $s['id'] === ($d['part'] ?? $scos[0]['id'])))[0] ?? throw ApiProblem::notFound('Esa parte no existe en el paquete.');
 
-        return response()->json(['data' => ['url' => Runtime::contentUrl($p, $d['origin']), 'href' => $part['href'], 'title' => $part['title'], 'standard' => $p->standard, 'part' => $part['id'], 'attempt' => 1,
+        $url = Runtime::contentUrl($p, $d['origin']);
+
+        return response()->json(['data' => ['url' => $url, 'href' => RunLink::href($p, $part, $url), 'title' => $part['title'], 'standard' => $p->standard, 'part' => $part['id'], 'attempt' => 1,
             'cmi' => Runtime::cmi($p, Runtime::blank()), 'parts' => array_map(fn ($s) => ['id' => $s['id'], 'title' => $s['title']], $scos)]]);
     }
 

@@ -7,6 +7,7 @@
 // «Capacitadores» (permisos y disponibilidad), «Escalas» (SCR-AUL-10) y «Por calificar». Todo lo demás se trabaja
 // dentro del curso (/m/aul/<id>).
 
+import { inherits, useAulaParams } from "./AulaParams";
 import { useCreateFlow } from "@/lib/createFlows";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -98,7 +99,7 @@ function CourseTile({ c }: { c: CourseCard }) {
       <span className="flex flex-1 flex-col gap-1.5 p-4">
         <b className="font-display leading-snug">{c.title}</b>
         <span className="text-sm text-muted">{c.trainers || "Sin capacitador asignado"}</span>
-        <span className="text-xs text-muted">{c.scale_name ?? "Porcentaje (0 a 100)"} · mínimo {c.passing_score ?? 70}{c.scale_name ? "" : " %"}</span>
+        <span className="text-xs text-muted">{c.scale_name ?? "Porcentaje (0 a 100)"} · {c.passing_score == null ? "nota mínima de la empresa" : `mínimo ${c.passing_score}${c.scale_name ? "" : " %"}`}</span>
         <span className="mt-auto flex items-center justify-between pt-2 text-sm">
           <span>{c.enrolled} matriculado{c.enrolled === 1 ? "" : "s"}</span>
           <b className="tabular-nums">{pct}% aprobados</b>
@@ -340,12 +341,17 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", "."))
 function NewCourse({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [f, setF] = useState<CourseForm>({
-    title: "", category: "General", hours: "2", summary: "", grading_scale_id: "", passing_score: "70", max_attempts: "3", sequential: true, completion_commitment: "none",
-    commitment_text: "Me comprometo a completar este curso dentro del plazo indicado.", min_active_time_pct: "", certificate_enabled: true, certificate_validity_months: "12", public_verification_enabled: true, certificate_template_id: "",
+    title: "", category: "General", hours: "2", summary: "", grading_scale_id: "", passing_score: "", max_attempts: "", sequential: false, completion_commitment: "none",
+    commitment_text: "Me comprometo a completar este curso dentro del plazo indicado.", min_active_time_pct: "", certificate_enabled: true, certificate_validity_months: "", public_verification_enabled: true, certificate_template_id: "",
   });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<CourseForm>) => setF((x) => ({ ...x, ...p }));
+  // Lo que se deja vacío usa la regla de la empresa: se muestra cuál es.
+  const params = useAulaParams();
+  useEffect(() => {
+    if (params) setF((x) => ({ ...x, sequential: params.new_course.sequential, completion_commitment: params.new_course.commitment ? "mandatory" : "none" }));
+  }, [params]);
   const save = async () => {
     setBusy(true);
     setErrors({});
@@ -378,8 +384,8 @@ function NewCourse({ onClose }: { onClose: () => void }) {
           <FormField label="Escala de calificación" hint="Sin escala, la nota se muestra en porcentaje.">
             <RefSelect module="AUL" table="courses" field="grading_scale_id" label="Escala de calificación" value={f.grading_scale_id} onChange={(v) => set({ grading_scale_id: v })} placeholder="Porcentaje (0 a 100)" />
           </FormField>
-          <FormField label="Nota mínima para aprobar (%)" error={err("passing_score")}><input className="input" inputMode="decimal" value={f.passing_score} onChange={(e) => set({ passing_score: e.target.value })} /></FormField>
-          <FormField label="Intentos por evaluación" error={err("max_attempts")}><input className="input" inputMode="numeric" value={f.max_attempts} onChange={(e) => set({ max_attempts: e.target.value })} /></FormField>
+          <FormField label="Nota mínima para aprobar (%)" hint={inherits(params, "aul.passing_score_default", "ponla antes de publicar un curso con evaluación")} error={err("passing_score")}><input className="input" inputMode="decimal" value={f.passing_score} onChange={(e) => set({ passing_score: e.target.value })} /></FormField>
+          <FormField label="Intentos por evaluación" hint={inherits(params, "aul.quiz_max_attempts", "sin límite")} error={err("max_attempts")}><input className="input" inputMode="numeric" value={f.max_attempts} onChange={(e) => set({ max_attempts: e.target.value })} /></FormField>
           <FormField label="Permanencia mínima (% de las horas)" hint="Opcional. Tiempo activo real que debe acumular." error={err("min_active_time_pct")}>
             <input className="input" inputMode="decimal" value={f.min_active_time_pct} onChange={(e) => set({ min_active_time_pct: e.target.value })} placeholder="Ej.: 80" />
           </FormField>
@@ -400,7 +406,7 @@ function NewCourse({ onClose }: { onClose: () => void }) {
             <FormField label="Plantilla de certificado" hint="Sin plantilla, se usa la del tema de Capacitaciones que acredita o la de la plataforma." error={err("certificate_template_id")}>
               <RefSelect module="AUL" table="courses" field="certificate_template_id" label="Plantilla de certificado" value={f.certificate_template_id} onChange={(v) => set({ certificate_template_id: v })} placeholder="Plantilla por defecto" />
             </FormField>
-            <FormField label="Vigencia del certificado (meses)"><input className="input" inputMode="numeric" value={f.certificate_validity_months} onChange={(e) => set({ certificate_validity_months: e.target.value })} /></FormField>
+            <FormField label="Vigencia del certificado (meses)" hint={inherits(params, "aul.certificate_validity_months_default", "el certificado no vence")}><input className="input" inputMode="numeric" value={f.certificate_validity_months} onChange={(e) => set({ certificate_validity_months: e.target.value })} /></FormField>
             <SwitchRow label="Verificación pública" hint="El certificado se valida con su código QR." checked={f.public_verification_enabled} onChange={(v) => set({ public_verification_enabled: v })} />
           </div>
         )}

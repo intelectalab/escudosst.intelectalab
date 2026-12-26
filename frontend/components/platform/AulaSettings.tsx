@@ -10,10 +10,10 @@ import { Chip } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
 
 type Data = {
-  content_domain: string | null; video_provider: string | null; video_max_mb: number | null; forum_months: number | null;
+  content_domain: string | null; video_provider: string | null; video_max_mb: number | null; forum_months: number | null; xapi_months: number | null;
   providers: Record<string, string>; check: { ok: boolean; message: string; at: string } | null; app_host: string | null;
 };
-const blank = { content_domain: "", video_provider: "", video_max_mb: "", forum_months: "" };
+const blank = { content_domain: "", video_provider: "", video_max_mb: "", forum_months: "", xapi_months: "" };
 
 export function AulaSettings({ canEdit, onSaved }: { canEdit: boolean; onSaved: (t: { text: string; tone: "ok" | "bad" }) => void }) {
   const [d, setD] = useState<Data | null>(null);
@@ -22,7 +22,7 @@ export function AulaSettings({ canEdit, onSaved }: { canEdit: boolean; onSaved: 
   const [busy, setBusy] = useState(false);
   const put = (x: Data) => {
     setD(x);
-    setF({ content_domain: x.content_domain ?? "", video_provider: x.video_provider ?? "", video_max_mb: x.video_max_mb?.toString() ?? "", forum_months: x.forum_months?.toString() ?? "" });
+    setF({ content_domain: x.content_domain ?? "", video_provider: x.video_provider ?? "", video_max_mb: x.video_max_mb?.toString() ?? "", forum_months: x.forum_months?.toString() ?? "", xapi_months: x.xapi_months?.toString() ?? "" });
   };
   useEffect(() => { api<{ data: Data }>("/internal/aula").then((r) => put(r.data)).catch((e) => setErrors({ _: [(e as ApiError).detail ?? "No se pudo cargar."] })); }, []);
   const save = async () => {
@@ -30,7 +30,7 @@ export function AulaSettings({ canEdit, onSaved }: { canEdit: boolean; onSaved: 
     setErrors({});
     const n = (v: string) => (v.trim() === "" ? null : Number(v));
     try {
-      const r = await api<{ data: Data }>("/internal/aula", { method: "PUT", body: { content_domain: f.content_domain.trim() || null, video_provider: f.video_provider || null, video_max_mb: n(f.video_max_mb), forum_months: n(f.forum_months) } });
+      const r = await api<{ data: Data }>("/internal/aula", { method: "PUT", body: { content_domain: f.content_domain.trim() || null, video_provider: f.video_provider || null, video_max_mb: n(f.video_max_mb), forum_months: n(f.forum_months), xapi_months: n(f.xapi_months) } });
       put(r.data);
       onSaved({ text: "Aula virtual: guardado.", tone: "ok" });
     } catch (e) {
@@ -85,6 +85,9 @@ export function AulaSettings({ canEdit, onSaved }: { canEdit: boolean; onSaved: 
           </FormField>
           <FormField label="Meses que se guardan los mensajes de los foros" error={err("forum_months")} hint="Se cuentan desde que el foro se archiva; después se quitan los textos y los nombres. Vacío: no se borra nada. Consulta el plazo con un abogado: trata de datos personales.">
             <input className="input" inputMode="numeric" disabled={!canEdit || !d} value={f.forum_months} onChange={set("forum_months")} />
+          </FormField>
+          <FormField label="Meses que se guardan las declaraciones xAPI" error={err("xapi_months")} hint="Se cuentan desde que se cierra la matrícula. La nota y el certificado no se borran. Vacío: no se borra nada. Consulta el plazo con tu abogado.">
+            <input className="input" inputMode="numeric" disabled={!canEdit || !d} value={f.xapi_months} onChange={set("xapi_months")} />
           </FormField>
           <p className="text-xs text-muted">Los minutos de video que incluye cada plan se escriben en Planes y módulos.</p>
         </div>

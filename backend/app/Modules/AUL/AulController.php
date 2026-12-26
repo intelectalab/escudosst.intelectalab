@@ -178,6 +178,8 @@ class AulController extends Controller
                 $cfg = ExamEngine::config($l);
                 $l->num_questions = (int) ($cfg['num_questions'] ?? 0) ?: null;
                 $l->max_attempts = ExamEngine::maxAttempts($l);
+                $l->time_limit_minutes = ExamEngine::timeLimit($l);
+                $l->next_attempt_at = $e ? ExamEngine::nextAttemptAt($e->id, $l) : null;
                 $l->attempts_used = $e ? ExamEngine::attemptsUsed($e->id, $l->id) : 0;
                 $l->pending_review = $e ? (bool) DB::selectOne("select 1 as ok from quiz_attempts where enrollment_id = ? and lesson_id = ? and deleted_at is null and status = 'submitted'", [$e->id, $l->id]) : false;
                 $open = $e ? ExamEngine::openAttempt($e->id, $l->id) : null;

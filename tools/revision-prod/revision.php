@@ -739,7 +739,20 @@ try {
         check("P69 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P70...).
+    // ------------------------------------------------ P70 · Cierre de la actualización v3: clínica, casillas, reglas del aula, API y paquetes cmi5, xAPI y AICC
+    $pdb = DB::connection('platform');
+    check('P70 Los tres peligros nuevos están en el catálogo', (int) $pdb->selectOne("select count(*) n from hazard_catalog where company_id is null and code in ('PEL-ERG-05', 'PEL-ERG-06', 'PEL-PSY-05')")->n === 3);
+    check('P70 Las reglas del aula tienen valor general', (int) $pdb->selectOne("select count(distinct key) n from legal_parameters where company_id is null and deleted_at is null and key in ('aul.quiz_attempt_cooldown_hours', 'aul.xapi_statement_retention_months', 'aul.xapi_forward_to_lrs')")->n === 3);
+    check('P70 Las declaraciones xAPI están aisladas por empresa', (bool) $pdb->selectOne("select relrowsecurity and relforcerowsecurity as ok from pg_class where relname = 'xapi_statements'")?->ok);
+    check('P70 La aplicación no puede borrar declaraciones xAPI', ! $pdb->selectOne("select has_table_privilege('escudo_app', 'xapi_statements', 'DELETE') as si")->si);
+    foreach (['aul/admin/params', 'aul/admin/video/usage', 'aul/admin/xapi', 'aul/admin/lrs', 'not/mailbox'] as $u) {
+        check("P70 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
+    }
+    foreach (['workers/batch', 'areas', 'positions'] as $u) {
+        check("P70 La API pública {$u} pide clave", req('POST', "/api/public/v1/{$u}", ['x' => 1])[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P71...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

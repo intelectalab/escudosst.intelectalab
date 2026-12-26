@@ -21,6 +21,8 @@ use App\Modules\AUL\Payments\Gateways;
 use App\Modules\AUL\RecommendationDelivery;
 use App\Modules\AUL\RecommendationEngine;
 use App\Modules\AUL\Scorm\ContentController;
+use App\Modules\AUL\Scorm\Lrs;
+use App\Modules\AUL\Scorm\StatementRetention;
 use App\Modules\AUL\VtaSales;
 use App\Modules\CTR\ExpiryAlerts;
 use App\Modules\DSH\Services\KpiSnapshots;
@@ -554,6 +556,28 @@ Artisan::command('escudo:aul-scorm-cache', function () {
 })->purpose('Quita del disco las copias de paquetes SCORM sin uso');
 
 Schedule::command('escudo:aul-scorm-cache')->dailyAt('04:10')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:aul-scorm-cache');
+
+/*
+| RN-AUL-53: borra las declaraciones xAPI vencidas y las de quien pidió cancelar sus datos; sin plazo fijado no borra por fecha.
+| Uso: php artisan escudo:xapi-retention
+*/
+Artisan::command('escudo:xapi-retention', function (StatementRetention $retention) {
+    $r = $retention->run();
+    $this->info("Declaraciones borradas: {$r['statements']} en {$r['companies']} empresa(s).");
+})->purpose('Borra las declaraciones xAPI al vencer su plazo de conservación');
+
+Schedule::command('escudo:xapi-retention')->dailyAt('03:55')->timezone('America/Lima')->withoutOverlapping()->runInBackground()->name('escudo:xapi-retention');
+
+/*
+| ESC-AUL-31: envía al LRS de cada empresa las declaraciones pendientes. Una falla no detiene los cursos.
+| Uso: php artisan escudo:xapi-forward
+*/
+Artisan::command('escudo:xapi-forward', function (Lrs $lrs) {
+    $r = $lrs->run();
+    $this->info("LRS: {$r['sent']} declaración(es) de {$r['companies']} empresa(s); {$r['errors']} con error.");
+})->purpose('Envía las declaraciones xAPI al LRS de cada empresa');
+
+Schedule::command('escudo:xapi-forward')->everyTenMinutes()->withoutOverlapping()->runInBackground()->name('escudo:xapi-forward');
 
 /*
 | Sincronización automática con Moodle (historia AUL-15, M-AUL SCR-AUL-19): cada hora, en cada empresa con la conexión

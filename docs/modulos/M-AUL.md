@@ -100,7 +100,9 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-AUL-21 | Recomendados para ti (app del trabajador y portal del participante externo) | Recomendaciones personales | Tarjetas de curso con el motivo visible, botón «Matricularme» (trabajador, si el curso permite automatrícula) o «Ver curso y comprar» (participante externo), «No me interesa» con motivo opcional |
 | SCR-AUL-22 | Reproductor del curso | Recorrido | Índice de secciones con bloqueo secuencial, contenido a pantalla completa, indicador de permanencia acumulada, botón de evaluación; funciona en celular |
 | SCR-AUL-23 | Rendir evaluación | Intento | Preguntas sorteadas, temporizador si aplica, guardado automático de respuestas, envío y resultado según configuración |
-| SCR-AUL-24 | Paquetes SCORM | Biblioteca de paquetes | Paquetes con estándar y edición, partes, tamaño, resultado de la revisión, versión y cursos donde se usan; subir el .zip, subir una versión nueva, probar, archivar. Se abren cuando el Dueño configura el dominio aparte (RN-AUL-46) |
+| SCR-AUL-24 | Paquetes SCORM | Biblioteca de paquetes | Paquetes SCORM, cmi5, xAPI y AICC con estándar y edición, partes, tamaño, resultado de la revisión, versión y cursos donde se usan; subir el .zip, subir una versión nueva, probar, archivar. Se abren cuando el Dueño configura el dominio aparte (RN-AUL-46) |
+| SCR-AUL-25 | Declaraciones xAPI | Registro de actividad | Declaraciones por curso, matrícula y verbo, con el actor en código, resultado y si se enviaron al LRS; exportar a Excel. En Aula virtual › Paquetes SCORM › Declaraciones xAPI |
+| SCR-AUL-26 | Conexión con el LRS (opcional) | Integración | Dirección, ruta, versión de xAPI y credencial; probar, encender o apagar el envío, enviar ahora e historial |
 | SCR-AUL-27 | Foros del curso | Gestión | Foros del curso con tipo, quién puede publicar, moderación, plazo de respuesta, si cuenta para completar y su mínimo de participación; temas, mensajes y último movimiento; abrir, cerrar o archivar |
 | SCR-AUL-28 | Foro | Conversación | Temas con autor, respuestas y última actividad; fijar, cerrar o mover un tema; responder, marcar una respuesta como la respuesta del capacitador; aviso de los temas sin responder dentro del plazo |
 | SCR-AUL-29 | Moderación del foro | Bandeja | Mensajes pendientes de aprobación, mensajes reportados con el motivo y el número de reportes, y mensajes ocultos; aprobar, ocultar con motivo o rechazar; ver el historial de edición de un mensaje |
@@ -203,6 +205,10 @@ flowchart TD
 - **RN-AUL-48.** El tiempo que declara un paquete es de referencia: las horas salen siempre del tiempo medido por el aula.
 - **RN-AUL-49.** Un envío del paquete se guarda si la matrícula está activa, la lección abierta y el permiso vigente; los rechazados no cambian el estado y se cuentan.
 - **RN-AUL-50.** El avance se guarda por parte e intento y se retoma donde quedó. Una versión nueva del paquete no altera los intentos en curso.
+- **RN-AUL-51 (paquetes cmi5, xAPI y AICC).** Se abren igual que los SCORM: desde el dominio aparte y sin sesión. En cmi5 la parte termina según lo que pide el paquete (`moveOn`) y su nota mínima; en xAPI, cuando la actividad abierta se declara completada, aprobada o desaprobada (las de sus preguntas no cuentan); en AICC, con el estado y la nota que guarda. Un paquete que manda a abrir otra dirección de internet se rechaza al subirlo.
+- **RN-AUL-52.** Las declaraciones xAPI son inalterables: corregir o anular se hace con otra declaración (verbo `voided`). El actor es un código por persona y empresa; una declaración con nombre o correo se rechaza. Se aceptan solo mientras la matrícula está activa y el permiso vigente.
+- **RN-AUL-53.** Las declaraciones se borran al pasar `aul.xapi_statement_retention_months` desde que se cierra la matrícula, y cuando se atiende un pedido de cancelación de datos del titular. Vacío: no se borra nada por fecha. La nota, el avance y la constancia no dependen de ellas.
+- **RN-AUL-66 (LRS).** El envío al LRS de la empresa es opcional y manda solo lo recibido desde que se enciende, con el mismo identificador para no duplicar. Tras `lms_sync_failure_threshold` fallas seguidas se detiene y avisa; el curso no se afecta. La credencial se guarda cifrada y no se vuelve a mostrar.
 - **RN-AUL-54.** Un foro pertenece a un curso y solo participan sus matriculados (y el capacitador asignado y el administrador del aula); un participante externo ve solo los foros de los cursos que compró o le asignaron por cupo.
 - **RN-AUL-55.** El foro es asíncrono. Con moderación previa (`before`) ningún mensaje se publica sin aprobación; con moderación posterior (`after`) se publica y puede ocultarse con motivo; sin moderación (`none`) se publica y solo se oculta por reporte.
 - **RN-AUL-56.** Un mensaje se edita dentro de `aul.forum_edit_window_minutes`; después queda fijo. Toda edición guarda el texto original y aumenta el contador: lo que se dijo en una capacitación no se reescribe sin rastro.
@@ -212,6 +218,9 @@ flowchart TD
 - **RN-AUL-60.** El foro no reemplaza la evidencia de la capacitación: lo que acredita horas es la permanencia y lo que acredita el tema es el certificado de [CAP](M-CAP.md). El foro aporta el indicador de respuesta y, si el curso lo configura, el requisito de participación.
 - **RN-AUL-61.** El foro no admite datos de salud ni datos personales de terceros; el aviso está en el formulario y el retiro se hace por moderación. El capacitador no pide por el foro información médica de un participante: para eso están [EMO](M-EMO.md) y [VMD](M-VMD.md), con sus propios accesos.
 - **RN-AUL-62.** Los avisos del foro respetan la suscripción y la frecuencia elegida (inmediata, resumen diario a la hora de `aul.forum_daily_digest_hour` o ninguna) y las preferencias de notificación del usuario; un foro con `subscribed_by_default` suscribe al matricularse y el participante puede silenciarlo.
+- **RN-AUL-63 (reglas con origen).** Cada regla del aula toma primero el valor de la evaluación o del curso; si no lo tiene, el de la empresa (Aula virtual › Ajustes); si no, el general (Panel › Catálogos globales › Parámetros legales). La pestaña Configuración del curso muestra el valor que rige y de dónde viene. Un intento ya rendido conserva su resultado.
+- **RN-AUL-64 (evaluaciones).** Tras desaprobar se espera `aul.quiz_attempt_cooldown_hours` antes de otro intento. Qué respuestas estuvieron bien se muestra según `aul.quiz_answers_disclosure`. Un curso con evaluación no se publica sin nota mínima propia ni de la empresa.
+- **RN-AUL-65 (consumo de video).** El consumo se mide con los minutos reproducidos en el aula, por mes, curso y video. Un video que nadie vio en el mes elegido se señala; solo se puede borrar si ningún curso lo usa. No es la cifra que factura el proveedor.
 
 ## 9. Estados y transiciones
 
@@ -294,7 +303,7 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 
 - Clases en vivo por videoconferencia dentro del aula (las sesiones en vivo se registran en [CAP](M-CAP.md) con su enlace).
 - Que la nota de un paquete entre como intento del examen del curso: se muestra en el seguimiento, pero la nota del curso sale de la evaluación del aula.
-- Abrir paquetes AICC, cmi5 y xAPI, sus declaraciones y la conexión con un LRS. Se abren SCORM 1.2 y 2004.
+- Declaraciones xAPI de instructores o de grupos y archivos adjuntos en las declaraciones.
 - Subtítulos, DRM y descarga del video. El consumo se ve por video y por mes, no por curso.
 - Chat en tiempo real entre participantes (los foros son asíncronos).
 - Catálogo de cursos producidos por EscudoSST para todas las empresas (no forma parte de esta decisión).
@@ -302,6 +311,7 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 **Preguntas abiertas:**
 
 - ¿Cuántos meses se guardan los mensajes de los foros archivados (`aul.forum_retention_months`)? Vacío no borra nada; se escribe en Panel › Proveedores y claves › Aula virtual y cada empresa puede poner el suyo en Aula virtual › Ajustes. Conviene confirmarlo con un abogado.
+- ¿Cuántos meses se guardan las declaraciones xAPI (`aul.xapi_statement_retention_months`)? Vacío no borra nada; se escribe en los mismos lugares que el plazo de los foros. Conviene confirmarlo con un abogado.
 - ¿Valor por defecto de `aul_heartbeat_seconds`? Hoy 30 segundos. `aul_idle_minutes` ya se cambia en pantalla: valor general (5) en Panel › Catálogos globales › Parámetros legales; el administrador de cada empresa pone el suyo en Aula virtual › Ajustes.
 - ¿Los valores por defecto del límite de envíos y del periodo de atribución de conversión los define cada empresa o el dueño del producto?
 - ¿Se requiere tutoría con reserva de horario del capacitador además de su disponibilidad informativa?

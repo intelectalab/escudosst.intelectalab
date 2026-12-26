@@ -71,7 +71,7 @@ it('un paquete sin recurso de lanzamiento queda en error y no se usa en una lecc
 
 it('rechaza lo que no es un paquete SCORM', function () {
     scormUpload($this, UploadedFile::fake()->createWithContent('x.zip', 'no soy un zip'))->assertStatus(422);
-    scormUpload($this, scormZip(['index.html' => 'a']))->assertStatus(422)->assertJsonPath('detail', 'Falta el manifiesto imsmanifest.xml: el .zip no es un paquete SCORM.');
+    scormUpload($this, scormZip(['index.html' => 'a']))->assertStatus(422)->assertJsonPath('detail', 'Falta el manifiesto (imsmanifest.xml, cmi5.xml, tincan.xml o los archivos de AICC): el .zip no es un paquete que el aula pueda abrir.');
     scormUpload($this, scormZip(['curso/imsmanifest.xml' => scormManifest()]))->assertStatus(422);
     scormUpload($this, scormZip(['imsmanifest.xml' => scormManifest(), '../fuera.html' => 'a']))->assertStatus(422);
     scormUpload($this, scormZip(['imsmanifest.xml' => '<!DOCTYPE m [<!ENTITY x SYSTEM "file:///etc/passwd">]><manifest>&x;</manifest>']))->assertStatus(422);

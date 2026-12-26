@@ -14,6 +14,8 @@ use App\Modules\AUL\QuestionImport;
 use App\Modules\AUL\RecommendationOptOut;
 use App\Modules\AUL\Scorm\ContentController;
 use App\Modules\AUL\Scorm\PackageLibrary;
+use App\Modules\AUL\Scorm\RemoteController;
+use App\Modules\AUL\Scorm\StatementsController;
 use App\Modules\AUL\Scorm\TrackingController;
 use App\Modules\AUL\Video\VideoLibrary;
 use App\Modules\AUL\VtaBillingController;
@@ -31,6 +33,9 @@ use Illuminate\Support\Facades\Route;
 // Contenido de los paquetes SCORM: solo responde en el dominio aislado (IsolateContentDomain) y sin sesión. Un paquete pide cientos de archivos.
 Route::prefix('public/scorm')->controller(ContentController::class)->middleware('throttle:3000,1')->group(function () {
     Route::get('ping', 'ping');
+    // Paquetes cmi5, xAPI y AICC: guardan su avance aquí, con el permiso que llevan en la dirección (ESC-AUL-T06).
+    Route::match(['get', 'post', 'put', 'delete'], '{token}/_xapi/{run}/{resource}', [RemoteController::class, 'xapi'])->where(['token' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+', 'run' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+', 'resource' => '[a-z/]+']);
+    Route::post('{token}/_aicc/{run}', [RemoteController::class, 'aicc'])->where(['token' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+', 'run' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+']);
     Route::get('{token}/{path}', 'show')->where(['token' => '[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+', 'path' => '.+']);
 });
 
@@ -168,6 +173,15 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
         Route::delete('{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.scorm_packages.delete');
     });
     // SCR-AUL-24: probar un paquete y seguir su ejecución.
+    // Declaraciones xAPI (SCR-AUL-25) y conexión con el LRS de la empresa (SCR-AUL-26).
+    Route::controller(StatementsController::class)->group(function () {
+        Route::get('xapi', 'index')->middleware('permission:aul.xapi_statements.read');
+        Route::get('xapi/export.xlsx', 'export')->middleware(['permission:aul.xapi_statements.export', 'throttle:20,1']);
+        Route::get('lrs', 'lrs')->middleware('permission:aul.lms_connections.read');
+        Route::put('lrs', 'saveLrs')->middleware('permission:aul.lms_connections.update');
+        Route::post('lrs/test', 'testLrs')->middleware(['permission:aul.lms_connections.verify', 'throttle:10,1']);
+        Route::post('lrs/forward', 'forward')->middleware(['permission:aul.lms_connections.sync', 'throttle:10,1']);
+    });
     Route::controller(TrackingController::class)->prefix('scorm')->group(function () {
         Route::post('{id}/preview', 'preview')->whereUuid('id')->middleware(['permission:aul.scorm_packages.read', 'throttle:30,1']);
         Route::get('{id}/tracking', 'index')->whereUuid('id')->middleware('permission:aul.scorm_tracking.read');
@@ -176,6 +190,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
     // SCR-AUL-20 a 22: cuenta de video de la empresa, biblioteca y minutos vistos.
     Route::controller(VideoLibrary::class)->prefix('video')->group(function () {
         Route::get('/', 'index')->middleware('permission:aul.media_assets.read');
+        Route::get('usage', 'usage')->middleware('permission:aul.media_assets.read');
         Route::post('connections', 'connect')->middleware(['permission:aul.media_connections.create', 'throttle:20,1']);
         Route::put('connections/{id}', 'updateConnection')->whereUuid('id')->middleware(['permission:aul.media_connections.update', 'throttle:20,1']);
         Route::post('connections/{id}/test', 'test')->whereUuid('id')->middleware(['permission:aul.media_connections.verify', 'throttle:10,1']);
@@ -194,6 +209,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
 // Administración del aula (M-AUL SCR-AUL-01..19): panel, curso por dentro, banco de preguntas, capacitadores y recomendaciones.
 Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin')->controller(AulAdminController::class)->group(function () {
     Route::get('overview', 'overview')->middleware('permission:aul.courses.read');
+    Route::get('params', 'params')->middleware('permission:aul.courses.read');
     Route::post('courses', 'createCourse')->middleware('permission:aul.courses.create');
     Route::get('courses/{id}', 'course')->whereUuid('id')->middleware('permission:aul.courses.read');
     Route::post('courses/{id}/publish', 'publish')->whereUuid('id')->middleware('permission:aul.courses.publish');

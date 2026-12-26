@@ -22,7 +22,7 @@ type Preview = { total: number; with_errors: number; can_update: boolean; rows: 
 type Applied = Counts & { import_id: string; status: string; total: number; rows: Row[] };
 type PastImport = {
   id: string; mode: Mode; status: string; total_rows: number; ok_rows: number; error_rows: number; started_at: string | null; file_name: string | null;
-  started_by_name: string | null; options: { created?: number; updated?: number; terminated?: number };
+  template_version?: string; started_by_name: string | null; options: { created?: number; updated?: number; terminated?: number };
 };
 const MODE: Record<Mode, string> = { create: "Solo altas", upsert: "Altas y actualización", terminate: "Cesar trabajadores" };
 
@@ -71,7 +71,7 @@ function PastImports() {
         {rows.slice(0, 6).map((b) => (
           <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span className="min-w-0">
-              <b className="block truncate">{b.file_name ?? "Archivo"}</b>
+              <b className="block truncate">{b.file_name ?? (b.template_version === "API" ? "Enviado por otro sistema (API)" : "Archivo")}</b>
               <span className="text-xs text-muted">
                 {[b.started_at ? new Date(b.started_at).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null, MODE[b.mode], b.started_by_name].filter(Boolean).join(" · ")}
               </span>

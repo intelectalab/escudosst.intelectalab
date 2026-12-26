@@ -6,6 +6,7 @@
 // y Configuración (escala, nota mínima, secuencial, compromiso, certificado, capacitadores del curso). Desde la cabecera:
 // «Ver como participante» (/m/aul/<id>/vista) y «Tiempo de permanencia» (/m/aul/<id>/permanencia).
 
+import { AulaParamsList } from "./AulaParams";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { type VideoAsset, type VideoLibraryData, videoTime } from "@/lib/video";
@@ -39,7 +40,7 @@ type Lesson = {
   duration_minutes: number | null; is_required: boolean; question_bank_id: string | null; bank_name: string | null; bank_questions: number; passing_score: string | number | null;
   max_attempts: number | null; time_limit_minutes: number | null; package_title?: string | null; package_version?: number | null; scorm_completion_source?: string | null;
   forum_id?: string | null; forum_title?: string | null; forum_status?: string | null; min_posts_for_completion?: number | null;
-  exam_config: { num_questions?: number; shuffle_questions?: boolean; shuffle_options?: boolean; show_feedback?: string; weight?: number; bank_ids?: string[];
+  exam_config: { num_questions?: number; shuffle_questions?: boolean; shuffle_options?: boolean; show_feedback?: string; answers_disclosure?: string; cooldown_hours?: number; weight?: number; bank_ids?: string[];
     difficulty_mix?: { easy?: number; medium?: number; hard?: number }; manual_grading?: boolean } | null;
 };
 type Bank = { id: string; code: string; name: string; course_id: string | null; questions: number };
@@ -122,7 +123,7 @@ export function AulCourse({ id, readOnly }: { id: string; readOnly: boolean }) {
             <span className="rounded-full px-2.5 py-0.5 font-mono text-xs font-bold text-white" style={{ background: bandOf(c.code) }}>{c.code}</span>
             {c.category && <Chip tone="na">{c.category}</Chip>}
             <Chip tone="na">{c.hours != null ? `${fmtNum(n(c.hours), 1).replace(",0", "")} h` : "Sin horas"}</Chip>
-            <Chip tone="na">{c.scale_name ?? "Porcentaje"} · mínimo {n(c.passing_score) ?? 70}{c.scale_name ? "" : " %"}</Chip>
+            <Chip tone="na">{c.scale_name ?? "Porcentaje"} · {n(c.passing_score) == null ? "nota mínima de la empresa" : `mínimo ${n(c.passing_score)}${c.scale_name ? "" : " %"}`}</Chip>
             {d.trainers.length > 0 && <Chip tone="na">{d.trainers.map((t) => t.name).join(", ")}</Chip>}
             <Chip tone={tone}>{st}</Chip>
           </div>
@@ -283,7 +284,7 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                 step++;
                 const [ic, tl] = TYPE[l.lesson_type] ?? ["file", l.lesson_type];
                 const meta = l.lesson_type === "video" ? `Vimeo ${l.video_external_id ?? ""}` : l.lesson_type === "link" ? (l.external_url ?? "") : l.lesson_type === "exam"
-                  ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "sin límite de"} intentos · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto"
+                  ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "los"} intentos${l.max_attempts ?? c.max_attempts ? "" : " de la empresa"} · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto"
                   : l.lesson_type === "forum" ? `${l.forum_title ?? "sin foro"}${l.min_posts_for_completion ? ` · pide ${l.min_posts_for_completion} mensaje(s)` : ""}${l.forum_status && l.forum_status !== "open" ? " · foro sin abrir" : ""}`
                   : l.lesson_type === "scorm" ? `${l.package_title ?? "sin paquete"} (versión ${l.package_version ?? 1})` : "Lectura";
                 return (
@@ -748,7 +749,7 @@ function ExamCard({ lesson, banks, canEdit, onSaved }: { lesson: Lesson; banks: 
   const cfg = lesson.exam_config ?? {};
   const [f, setF] = useState({
     question_bank_id: lesson.question_bank_id ?? "", num_questions: String(cfg.num_questions ?? 10), shuffle_questions: cfg.shuffle_questions ?? true, shuffle_options: cfg.shuffle_options ?? true,
-    show_feedback: cfg.show_feedback ?? "on_finish", weight: String(cfg.weight ?? 1), passing_score: lesson.passing_score != null ? String(lesson.passing_score) : "",
+    disclosure: cfg.show_feedback === "never" ? "never" : cfg.answers_disclosure ?? "", cooldown: cfg.cooldown_hours != null ? String(cfg.cooldown_hours) : "", weight: String(cfg.weight ?? 1), passing_score: lesson.passing_score != null ? String(lesson.passing_score) : "",
     max_attempts: lesson.max_attempts != null ? String(lesson.max_attempts) : "", time_limit_minutes: lesson.time_limit_minutes != null ? String(lesson.time_limit_minutes) : "",
     mix_easy: String(cfg.difficulty_mix?.easy ?? ""), mix_medium: String(cfg.difficulty_mix?.medium ?? ""), mix_hard: String(cfg.difficulty_mix?.hard ?? ""),
     manual_grading: cfg.manual_grading ?? false, bank_ids: cfg.bank_ids ?? [],
@@ -769,7 +770,7 @@ function ExamCard({ lesson, banks, canEdit, onSaved }: { lesson: Lesson; banks: 
         body: {
           question_bank_id: f.question_bank_id || null, bank_ids: f.bank_ids.filter((b) => b !== f.question_bank_id), passing_score: nn(f.passing_score), max_attempts: nn(f.max_attempts),
           time_limit_minutes: nn(f.time_limit_minutes), num_questions: nn(f.num_questions) ?? 10, shuffle_questions: f.shuffle_questions, shuffle_options: f.shuffle_options,
-          show_feedback: f.show_feedback, weight: nn(f.weight) ?? 1, manual_grading: f.manual_grading,
+          show_feedback: "on_finish", answers_disclosure: f.disclosure || null, cooldown_hours: nn(f.cooldown), weight: nn(f.weight) ?? 1, manual_grading: f.manual_grading,
           difficulty_mix: { easy: nn(f.mix_easy) ?? 0, medium: nn(f.mix_medium) ?? 0, hard: nn(f.mix_hard) ?? 0 },
         },
       });
@@ -797,12 +798,13 @@ function ExamCard({ lesson, banks, canEdit, onSaved }: { lesson: Lesson; banks: 
         </FormField>
         <FormField label="Preguntas al azar"><input className="input" disabled={!canEdit} inputMode="numeric" value={f.num_questions} onChange={(e) => set({ num_questions: e.target.value })} /></FormField>
         <FormField label="Intentos" hint="Vacío: los del curso."><input className="input" disabled={!canEdit} inputMode="numeric" value={f.max_attempts} onChange={(e) => set({ max_attempts: e.target.value })} /></FormField>
-        <FormField label="Tiempo límite (min)" hint="Vacío: sin límite."><input className="input" disabled={!canEdit} inputMode="numeric" value={f.time_limit_minutes} onChange={(e) => set({ time_limit_minutes: e.target.value })} /></FormField>
+        <FormField label="Tiempo límite (min)" hint="Vacío: el de la empresa."><input className="input" disabled={!canEdit} inputMode="numeric" value={f.time_limit_minutes} onChange={(e) => set({ time_limit_minutes: e.target.value })} /></FormField>
         <FormField label="Nota mínima (%)" hint="Vacío: la del curso."><input className="input" disabled={!canEdit} inputMode="decimal" value={f.passing_score} onChange={(e) => set({ passing_score: e.target.value })} /></FormField>
         <FormField label="Peso en la nota final"><input className="input" disabled={!canEdit} inputMode="decimal" value={f.weight} onChange={(e) => set({ weight: e.target.value })} /></FormField>
-        <FormField label="Retroalimentación">
-          <select className="input" disabled={!canEdit} value={f.show_feedback} onChange={(e) => set({ show_feedback: e.target.value })}>
-            <option value="on_finish">Al terminar</option><option value="per_question">En cada pregunta</option><option value="never">No mostrar</option>
+        <FormField label="Horas entre intentos" hint="Vacío: las de la empresa."><input className="input" disabled={!canEdit} inputMode="numeric" value={f.cooldown} onChange={(e) => set({ cooldown: e.target.value })} /></FormField>
+        <FormField label="Mostrar qué estuvo bien">
+          <select className="input" disabled={!canEdit} value={f.disclosure} onChange={(e) => set({ disclosure: e.target.value })}>
+            <option value="">Lo que diga la empresa</option><option value="after_pass">Solo después de aprobar</option><option value="after_attempts_exhausted">Al aprobar o agotar los intentos</option><option value="never">Nunca</option>
           </select>
         </FormField>
         <div className="space-y-1.5 pt-6 text-sm">
@@ -886,6 +888,7 @@ function ConfigTab({ d, can, onChanged }: { d: Detail; can: AulCan; onChanged: (
   const removeTrainer = (p: TrainerPerm) => records.remove("AUL", "trainer_permissions", p.id).then(onChanged).catch((e) => setMsg({ ok: false, text: errorText(e) }));
   return (
     <div className="space-y-4">
+      <AulaParamsList courseId={c.id} />
       <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
         <h3 className="font-display font-semibold">Datos y reglas del curso</h3>
         {locked && <Note tone="warn">El curso está publicado y tiene matriculados: la escala y la nota mínima no cambian. Para cambiarlas, crea una nueva versión del curso.</Note>}

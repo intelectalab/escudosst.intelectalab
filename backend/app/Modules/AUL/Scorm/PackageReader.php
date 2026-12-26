@@ -9,8 +9,8 @@ use DOMXPath;
 use ZipArchive;
 
 /**
- * Lee y revisa un paquete SCORM sin descomprimirlo en el disco (ESC-AUL-28, RN-AUL-45): imsmanifest.xml, estándar y edición, SCO y
- * recurso de lanzamiento. El contenido del paquete es de un tercero: nada se ejecuta ni se escribe fuera del .zip.
+ * Lee y revisa un paquete sin descomprimirlo en el disco (ESC-AUL-28, RN-AUL-45): su manifiesto, estándar y edición, partes y
+ * recurso de lanzamiento. Aquí SCORM; cmi5, xAPI y AICC en OtherManifests. El contenido del paquete es de un tercero: nada se ejecuta ni se escribe fuera del .zip.
  */
 final class PackageReader
 {
@@ -19,6 +19,9 @@ final class PackageReader
     private const MAX_UNPACKED = 1024 * 1024 * 1024;   // 1 GB: descarta los .zip «bomba»
 
     private const MAX_MANIFEST = 5 * 1024 * 1024;
+
+    /** Dirección que sale del paquete. */
+    public const OUTSIDE = '#^[a-z][a-z0-9+.\-]*:|^//|(^|/)\.\.(/|$)#i';
 
     /**
      * Lo que ni siquiera es un paquete reconocible se rechaza con su motivo; lo demás devuelve el informe (errors vacío = listo).
@@ -33,19 +36,48 @@ final class PackageReader
         }
         try {
             $names = self::entries($zip);
-            if (! isset($names['imsmanifest.xml'])) {
-                $deep = array_filter(array_keys($names), fn ($n) => str_ends_with($n, '/imsmanifest.xml'));
-                throw self::reject($deep ? 'El manifiesto imsmanifest.xml está dentro de una carpeta: vuelve a comprimir el contenido, no la carpeta que lo contiene.'
-                    : 'Falta el manifiesto imsmanifest.xml: el .zip no es un paquete SCORM.');
-            }
-            if ($names['imsmanifest.xml'] > self::MAX_MANIFEST) {
-                throw self::reject('El manifiesto del paquete es demasiado grande.');
-            }
+            foreach (['imsmanifest.xml', 'cmi5.xml', 'tincan.xml'] as $file) {
+                if (! isset($names[$file])) {
+                    continue;
+                }
+                if ($names[$file] > self::MAX_MANIFEST) {
+                    throw self::reject('El manifiesto del paquete es demasiado grande.');
+                }
+                $xml = (string) $zip->getFromName($file);
 
-            return self::manifest((string) $zip->getFromName('imsmanifest.xml'), $names);
+                return match ($file) {
+                    'cmi5.xml' => OtherManifests::cmi5($xml, $names),
+                    'tincan.xml' => OtherManifests::tincan($xml, $names),
+                    default => self::manifest($xml, $names),
+                };
+            }
+            if ($aicc = OtherManifests::aiccFiles($names)) {
+                return OtherManifests::aicc($zip, $aicc, $names);
+            }
+            foreach (array_keys($names) as $n) {
+                if (preg_match('#/(imsmanifest|cmi5|tincan)\.xml$#', $n, $m)) {
+                    throw self::reject("El manifiesto {$m[1]}.xml está dentro de una carpeta: vuelve a comprimir el contenido, no la carpeta que lo contiene.");
+                }
+            }
+            throw self::reject('Falta el manifiesto (imsmanifest.xml, cmi5.xml, tincan.xml o los archivos de AICC): el .zip no es un paquete que el aula pueda abrir.');
         } finally {
             $zip->close();
         }
+    }
+
+    /** Abre un manifiesto sin salir a internet ni aceptar definiciones externas. */
+    public static function xml(string $xml, string $root, string $file): DOMXPath
+    {
+        $doc = new DOMDocument;
+        $before = libxml_use_internal_errors(true);
+        $ok = $xml !== '' && $doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT);
+        libxml_clear_errors();
+        libxml_use_internal_errors($before);
+        if (! $ok || $doc->doctype !== null || strcasecmp((string) $doc->documentElement?->localName, $root) !== 0) {
+            throw self::reject("El manifiesto {$file} no se puede leer.");
+        }
+
+        return new DOMXPath($doc);
     }
 
     /** @return array<string, int> nombre => tamaño descomprimido */
@@ -76,15 +108,8 @@ final class PackageReader
 
     private static function manifest(string $xml, array $names): array
     {
-        $doc = new DOMDocument;
-        $before = libxml_use_internal_errors(true);
-        $ok = $xml !== '' && $doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT);
-        libxml_clear_errors();
-        libxml_use_internal_errors($before);
-        if (! $ok || $doc->doctype !== null || ! $doc->documentElement || strtolower($doc->documentElement->localName) !== 'manifest') {
-            throw self::reject('El manifiesto imsmanifest.xml no se puede leer.');
-        }
-        $x = new DOMXPath($doc);
+        $x = self::xml($xml, 'manifest', 'imsmanifest.xml');
+        $doc = $x->document;
         $text = fn (string $q, ?DOMElement $from = null) => ($n = $x->query($q, $from)?->item(0)) ? trim($n->textContent) : null;
         [$standard, $edition] = self::standard($x, (string) $text("/*/*[local-name()='metadata']/*[local-name()='schemaversion']"), $xml);
 
@@ -114,7 +139,7 @@ final class PackageReader
         $launch ??= reset($scos)['href'] ?? null;
         if ($launch === null) {
             $errors[] = 'El manifiesto no indica el recurso de lanzamiento (el archivo con que se abre el curso).';
-        } elseif (preg_match('#^[a-z][a-z0-9+.\-]*:|^//|(^|/)\.\.(/|$)#i', $launch)) {
+        } elseif (preg_match(self::OUTSIDE, $launch)) {
             $errors[] = 'El recurso de lanzamiento apunta fuera del paquete.';
             $launch = null;
         } elseif (! isset($names[rawurldecode((string) strtok($launch, '?#'))])) {
@@ -125,7 +150,7 @@ final class PackageReader
         foreach ($org ? ($x->query(".//*[local-name()='item'][@identifierref]", $org) ?: []) : [] as $n => $it) {
             /** @var DOMElement $it */
             $href = $resources[$it->getAttribute('identifierref')]['href'] ?? null;
-            if ($href === null || preg_match('#^[a-z][a-z0-9+.\-]*:|^//|(^|/)\.\.(/|$)#i', $href) || ! isset($names[rawurldecode((string) strtok($href, '?#'))])) {
+            if ($href === null || preg_match(self::OUTSIDE, $href) || ! isset($names[rawurldecode((string) strtok($href, '?#'))])) {
                 continue;
             }
             $params = trim($it->getAttribute('parameters'));

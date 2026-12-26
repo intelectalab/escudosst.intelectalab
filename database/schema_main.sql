@@ -720,10 +720,10 @@ CREATE TABLE IF NOT EXISTS bulk_imports (
   deleted_at timestamptz,
   PRIMARY KEY (id),
   CONSTRAINT uq_bulk_imports_company_id_id UNIQUE (company_id, id),
-  CONSTRAINT ck_bulk_imports_file CHECK ((import_type = 'medical_exams') = (file_id IS NULL))
+  CONSTRAINT ck_bulk_imports_file CHECK ((import_type = 'medical_exams' OR jsonb_exists(options, 'api_client_id')) = (file_id IS NULL))
 );
 COMMENT ON TABLE bulk_imports IS '[TRB] Carga masiva desde Excel (trabajadores y otros)';
-COMMENT ON COLUMN bulk_imports.file_id IS 'archivo subido; vacío en medical_exams: el Excel de la clínica trae datos clínicos y no se guarda (options lleva su nombre y su huella)';
+COMMENT ON COLUMN bulk_imports.file_id IS 'archivo subido; vacío en medical_exams (el Excel de la clínica trae datos clínicos y no se guarda: options lleva su nombre y su huella) y en los lotes de la API (options.api_client_id)';
 
 -- TRB · bulk_import_rows (company, hard_delete)
 CREATE TABLE IF NOT EXISTS bulk_import_rows (
@@ -19220,3 +19220,94 @@ ALTER TABLE psychosocial_surveys ADD CONSTRAINT fk_psychosocial_surveys_committe
 CREATE INDEX IF NOT EXISTS idx_psychosocial_surveys_fk_committee_meeting_id ON psychosocial_surveys (company_id, committee_meeting_id);
 COMMENT ON COLUMN psychosocial_surveys.committee_meeting_id IS 'sesión del Comité SST donde se presentaron los resultados (D.S. 007-2020-SA, art. 14.2)';
 COMMENT ON COLUMN psychosocial_surveys.reported_on IS 'cuándo se informaron los resultados: desde aquí corre la periodicidad del monitoreo';
+
+-- Declaraciones xAPI y LRS de la empresa (kit 1.10: ESC-AUL-28, 31 y T06).
+CREATE TABLE IF NOT EXISTS xapi_statements (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  company_id uuid NOT NULL,
+  statement_uuid uuid NOT NULL,
+  enrollment_id uuid,
+  lesson_id uuid,
+  scorm_package_id uuid,
+  lrs_connection_id uuid,
+  actor_account_name text NOT NULL,
+  verb_id text NOT NULL,
+  verb_display text,
+  object_id text NOT NULL,
+  object_name text,
+  result_score_scaled numeric(5,4),
+  result_score_raw numeric(9,2),
+  result_success boolean,
+  result_completion boolean,
+  result_duration_seconds integer,
+  context_registration uuid,
+  statement_timestamp timestamptz NOT NULL,
+  voided_statement_uuid uuid,
+  forwarded_at timestamptz,
+  forward_error text,
+  raw_statement jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid,
+  PRIMARY KEY (id),
+  CONSTRAINT uq_xapi_statements_company_id_id UNIQUE (company_id, id),
+  CONSTRAINT ck_xapi_statements_1 CHECK (verb_id ~ '^https?://'),
+  CONSTRAINT ck_xapi_statements_2 CHECK (result_score_scaled IS NULL OR result_score_scaled BETWEEN -1 AND 1),
+  CONSTRAINT ck_xapi_statements_3 CHECK (result_duration_seconds IS NULL OR result_duration_seconds >= 0),
+  CONSTRAINT ck_xapi_statements_4 CHECK (actor_account_name !~ '@')
+);
+ALTER TABLE xapi_statements OWNER TO escudo_owner;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_xapi_statements_1 ON xapi_statements (company_id, statement_uuid);
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_1 ON xapi_statements (company_id, enrollment_id, statement_timestamp);
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_2 ON xapi_statements (company_id, voided_statement_uuid) WHERE voided_statement_uuid IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_3 ON xapi_statements (company_id, created_at) WHERE forwarded_at IS NULL AND forward_error IS NULL;
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_fk_lesson_id ON xapi_statements (lesson_id);
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_fk_scorm_package_id ON xapi_statements (company_id, scorm_package_id);
+CREATE INDEX IF NOT EXISTS idx_xapi_statements_fk_lrs_connection_id ON xapi_statements (company_id, lrs_connection_id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_company_id FOREIGN KEY (company_id) REFERENCES companies (id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_enrollment_id FOREIGN KEY (company_id, enrollment_id) REFERENCES course_enrollments (company_id, id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_lesson_id FOREIGN KEY (lesson_id) REFERENCES course_lessons (id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_scorm_package_id FOREIGN KEY (company_id, scorm_package_id) REFERENCES scorm_packages (company_id, id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_lrs_connection_id FOREIGN KEY (company_id, lrs_connection_id) REFERENCES lms_connections (company_id, id);
+ALTER TABLE xapi_statements ADD CONSTRAINT fk_xapi_statements_created_by FOREIGN KEY (created_by) REFERENCES users (id);
+-- Inalterable: lo único que se anota después es su envío al LRS; solo la tarea de conservación (rol dueño) borra lo vencido.
+CREATE OR REPLACE FUNCTION trg_xapi_statements_only_forward() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $f$
+BEGIN
+  IF OLD.forwarded_at IS NOT NULL
+     OR (to_jsonb(NEW) - ARRAY['lrs_connection_id', 'forwarded_at', 'forward_error']) IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['lrs_connection_id', 'forwarded_at', 'forward_error']) THEN
+    RAISE EXCEPTION 'La tabla xapi_statements es inalterable: solo admite INSERT' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $f$;
+ALTER FUNCTION trg_xapi_statements_only_forward() OWNER TO escudo_owner;
+CREATE TRIGGER trg_xapi_statements_immutable BEFORE UPDATE ON xapi_statements FOR EACH ROW EXECUTE FUNCTION trg_xapi_statements_only_forward();
+CREATE TRIGGER trg_xapi_statements_no_delete BEFORE DELETE ON xapi_statements FOR EACH STATEMENT
+  WHEN (current_setting('app.retention_purge', true) IS DISTINCT FROM 'xapi_statements') EXECUTE FUNCTION trg_forbid_mutation();
+CREATE TRIGGER trg_xapi_statements_no_truncate BEFORE TRUNCATE ON xapi_statements FOR EACH STATEMENT EXECUTE FUNCTION trg_forbid_mutation();
+ALTER TABLE xapi_statements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE xapi_statements FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_xapi_statements_company ON xapi_statements FOR SELECT TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_xapi_statements_company_insert ON xapi_statements FOR INSERT TO escudo_app WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_xapi_statements_company_forward ON xapi_statements FOR UPDATE TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_xapi_statements_owner_purge_read ON xapi_statements FOR SELECT TO escudo_owner USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+CREATE POLICY rls_xapi_statements_owner_purge ON xapi_statements FOR DELETE TO escudo_owner USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid AND current_setting('app.retention_purge', true) = 'xapi_statements');
+GRANT SELECT, INSERT ON xapi_statements TO escudo_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON xapi_statements FROM escudo_app, escudo_platform;
+GRANT UPDATE (lrs_connection_id, forwarded_at, forward_error) ON xapi_statements TO escudo_app;
+COMMENT ON TABLE xapi_statements IS '[AUL] Declaración xAPI del contenido o reenviada al LRS; inalterable como exige el estándar (anular se hace con otra declaración)';
+COMMENT ON COLUMN xapi_statements.statement_uuid IS 'id de la declaración, generado por el contenido';
+COMMENT ON COLUMN xapi_statements.lrs_connection_id IS 'LRS externo al que se reenvió, si la empresa lo configuró';
+COMMENT ON COLUMN xapi_statements.actor_account_name IS 'identificador seudónimo del actor: nunca el correo, el documento ni el nombre';
+COMMENT ON COLUMN xapi_statements.voided_statement_uuid IS 'declaración que esta anula (verbo voided)';
+COMMENT ON COLUMN xapi_statements.forward_error IS 'por qué el LRS la rechazó; no se vuelve a enviar';
+ALTER TABLE lms_connections DROP CONSTRAINT IF EXISTS lms_connections_provider_check;
+ALTER TABLE lms_connections ADD CONSTRAINT lms_connections_provider_check CHECK (provider IN ('moodle', 'lrs_xapi'));
+ALTER TABLE lms_connections ADD COLUMN IF NOT EXISTS lrs_statements_endpoint text;
+ALTER TABLE lms_connections ADD COLUMN IF NOT EXISTS xapi_version text;
+ALTER TABLE lms_connections ADD COLUMN IF NOT EXISTS forward_statements boolean NOT NULL DEFAULT false;
+ALTER TABLE lms_connections ADD CONSTRAINT ck_lms_connections_3 CHECK (provider <> 'lrs_xapi' OR lrs_statements_endpoint IS NOT NULL);
+ALTER TABLE lms_connections ADD CONSTRAINT ck_lms_connections_4 CHECK (provider <> 'moodle' OR forward_statements = false);
+COMMENT ON TABLE lms_connections IS '[AUL] Conexión opcional con el Moodle del cliente (LmsProvider) o con su LRS xAPI; credenciales solo como referencia al gestor de secretos';
+COMMENT ON COLUMN lms_connections.lrs_statements_endpoint IS 'ruta de declaraciones del LRS (xAPI 1.0.3: /statements)';
+COMMENT ON COLUMN lms_connections.xapi_version IS 'versión declarada en el encabezado X-Experience-API-Version';
+COMMENT ON COLUMN lms_connections.forward_statements IS 'reenviar al LRS las declaraciones que recibe el aula';
+CREATE TRIGGER trg_xapi_statements_lesson_id_hybrid BEFORE INSERT OR UPDATE OF lesson_id ON xapi_statements FOR EACH ROW EXECUTE FUNCTION trg_check_hybrid_ref('lesson_id', 'course_lessons');

@@ -6,6 +6,7 @@ use App\Core\Support\FieldCipher;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\API\Webhooks;
 use App\Modules\EMO\ExitExam;
+use App\Modules\NOT\FichaEvents;
 use App\Modules\VUL\MinorGuard;
 use App\Modules\VUL\VulController;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,7 @@ class WorkerRules extends RecordRules
             if ($current && ($values['current_position_id'] ?? null) && $values['current_position_id'] !== $current->current_position_id) {
                 self::recheckAdjustments($id, $values['current_position_id']);
                 Webhooks::emit('worker.position_changed', 'workers', $id, ['position_id' => $values['current_position_id']]);
+                FichaEvents::positionChanged($id);
             }
             // Cese (M-TRB §7 paso 3, RN-EMO-08): orden de EMO de retiro, desde la ficha o desde la carga masiva «Cesar».
             if ($current && $current->status !== 'terminated' && ($values['status'] ?? null) === 'terminated') {
@@ -78,6 +80,7 @@ class WorkerRules extends RecordRules
         if ($a->position_id && $a->position_id !== $before) {
             self::recheckAdjustments($a->worker_id, $a->position_id);
             Webhooks::emit('worker.position_changed', 'workers', $a->worker_id, ['position_id' => $a->position_id]);
+            FichaEvents::positionChanged($a->worker_id);
         }
     }
 

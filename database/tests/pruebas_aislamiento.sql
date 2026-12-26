@@ -198,6 +198,8 @@ BEGIN
     PERFORM pg_temp.expect_error(format('DELETE FROM %I', t), '42501', t || ' rechaza DELETE (trigger)');
     PERFORM pg_temp.expect_error(format('TRUNCATE %I', t), NULL, t || ' rechaza TRUNCATE');
   END LOOP;
+  PERFORM pg_temp.expect_error('DELETE FROM xapi_statements', '42501', 'xapi_statements rechaza DELETE (trigger)');
+  PERFORM pg_temp.expect_error('TRUNCATE xapi_statements', NULL, 'xapi_statements rechaza TRUNCATE');
 END $$;
 SELECT pg_temp.expect((SELECT count(*) FROM credential_verifications) = 2, 'cada verificación de fotocheck válida queda registrada (2)');
 

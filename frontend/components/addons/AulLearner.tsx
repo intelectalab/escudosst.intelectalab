@@ -49,7 +49,7 @@ type Lesson = {
   id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; has_video?: boolean; preview_video?: string | null; preview_package?: string | null; scorm?: ScormOverview | null; external_url: string | null;
   is_required: boolean; done: boolean; locked?: boolean; locked_reason?: string | null; best_score: number | null; max_attempts: number | null; time_limit_minutes: number | null;
   forum?: { id: string; title: string; description: string | null; status: string; counts: boolean; missing: string | null } | null;
-  num_questions?: number | null; attempts_used?: number; pending_review?: boolean; open_attempt?: Attempt | null;
+  num_questions?: number | null; attempts_used?: number; pending_review?: boolean; open_attempt?: Attempt | null; next_attempt_at?: string | null;
   last_result?: { score_pct: number | null; label: string | null; passed: boolean; feedback: string | null } | null;
 };
 type Player = {
@@ -57,7 +57,7 @@ type Player = {
   course: { id: string; title: string; summary: string | null; min_active_time_pct: number | null; hours: number | null }; lessons: Lesson[]; heartbeat_seconds: number; preview?: boolean;
   commitment?: { required: boolean; text: string | null };
 };
-type Result = { score_pct: number | null; passing: number; passed: boolean | null; pending: boolean; label: string | null; detail: { id: string; ok: boolean | null; feedback: string | null }[] };
+type Result = { score_pct: number | null; passing: number; passed: boolean | null; pending: boolean; label: string | null; detail: { id: string; ok: boolean | null; feedback: string | null }[]; detail_hidden?: string | null };
 
 const hm = (s: number) => { const m = Math.floor(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, "0")}`;
@@ -335,6 +335,7 @@ function Exam({ enrollmentId, lesson, onDone }: { enrollmentId: string; lesson: 
             <p className="text-sm">Nota: <b>{result.label ?? `${result.score_pct} %`}</b> ({result.score_pct} %, mínimo {result.passing} %)</p>
           </div>
         )}
+        {result.detail_hidden && !result.pending && result.detail_hidden !== "never" && <p className="text-sm text-muted">{result.detail_hidden === "after_pass" ? "Verás qué respuestas estuvieron bien cuando apruebes." : "Verás qué respuestas estuvieron bien cuando apruebes o uses todos tus intentos."}</p>}
         {attempt && result.detail.length > 0 && <QuestionList questions={attempt.questions} answers={answers} onChange={() => undefined} readOnly results={result.detail} />}
       </div>
     );
@@ -352,7 +353,9 @@ function Exam({ enrollmentId, lesson, onDone }: { enrollmentId: string; lesson: 
         {lesson.last_result && !lesson.last_result.passed && (
           <p className="rounded-xl bg-amber-soft px-4 py-3 text-sm text-amber-ink">Último intento: {lesson.last_result.label ?? `${lesson.last_result.score_pct} %`}. No alcanzó la nota mínima.{lesson.last_result.feedback ? ` Comentario: ${lesson.last_result.feedback}` : ""}</p>
         )}
-        {left > 0 ? <Button variant="primary" loading={busy} onClick={start}>Empezar evaluación</Button>
+        {left > 0 && lesson.next_attempt_at && new Date(lesson.next_attempt_at) > new Date() ? (
+          <p className="rounded-xl border border-line px-4 py-3 text-sm">Puedes volver a intentarlo desde el <b>{new Date(lesson.next_attempt_at).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" })}</b>. Aprovecha para repasar el curso.</p>
+        ) : left > 0 ? <Button variant="primary" loading={busy} onClick={start}>Empezar evaluación</Button>
           : <p className="rounded-xl bg-bad-soft px-4 py-3 text-sm text-bad">Ya no te quedan intentos. Comunícate con tu capacitador.</p>}
         {error && <p className="text-sm text-bad">{error}</p>}
       </div>

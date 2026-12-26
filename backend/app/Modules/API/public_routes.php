@@ -11,6 +11,14 @@ Route::get('{resource}', [ExternalApiController::class, 'index'])->where('resour
 // Trabajadores (alcance workers.write).
 Route::post('workers', [ExternalApiController::class, 'storeWorker']);
 Route::patch('workers/{id}', [ExternalApiController::class, 'updateWorker']);
+// Lote de trabajadores con resultado por fila (mismo alcance).
+Route::post('workers/batch', [ExternalApiController::class, 'storeWorkerBatch']);
+Route::get('workers/batch/{id}', [ExternalApiController::class, 'workerBatch']);
+// Áreas y puestos (alcances areas.write y positions.write).
+Route::post('areas', [ExternalApiController::class, 'storeArea']);
+Route::patch('areas/{id}', [ExternalApiController::class, 'updateArea']);
+Route::post('positions', [ExternalApiController::class, 'storePosition']);
+Route::patch('positions/{id}', [ExternalApiController::class, 'updatePosition']);
 // Capacitaciones, sesiones y asistencias (alcance trainings.write), con las mismas reglas que las pantallas de CAP.
 Route::post('trainings', [ExternalApiController::class, 'storeTraining']);
 Route::patch('trainings/{id}', [ExternalApiController::class, 'updateTraining']);

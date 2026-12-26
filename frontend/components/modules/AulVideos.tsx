@@ -2,6 +2,7 @@
 
 // Videos de la empresa (M-AUL SCR-AUL-31): su cuenta en un proveedor de video, la biblioteca y los minutos vistos en el mes.
 
+import { AulVideoUsage } from "./AulVideoUsage";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -102,6 +103,7 @@ export function AulVideos({ readOnly }: { readOnly: boolean }) {
             {pct !== null && <div className="h-2 overflow-hidden rounded-full bg-bg"><div className={`h-full ${pct >= 90 ? "bg-amber" : "bg-brand"}`} style={{ width: `${Math.min(100, pct)}%` }} /></div>}
             <p className="text-xs text-muted">Los mide el aula: es el tiempo que los participantes reprodujeron. Lo que cobra tu proveedor está en su propio panel.</p>
           </section>
+          <AulVideoUsage />
           <section className="overflow-hidden rounded-xl border border-line bg-surface">
             <h2 className="px-4 pt-4 font-display text-base font-semibold">Biblioteca</h2>
             {!d.assets.length ? <EmptyState icon="video" text="Aún no hay videos." /> : (

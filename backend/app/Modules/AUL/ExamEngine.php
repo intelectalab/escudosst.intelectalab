@@ -38,9 +38,26 @@ final class ExamEngine
 
     public static function maxAttempts(object $lesson): ?int
     {
-        $max = $lesson->max_attempts ?? DB::selectOne('select max_attempts from courses where id = ?', [$lesson->course_id])?->max_attempts;
+        $max = $lesson->max_attempts ?? DB::selectOne('select max_attempts from courses where id = ?', [$lesson->course_id])?->max_attempts ?? AulaParams::int('aul.quiz_max_attempts');
 
         return $max ? (int) $max : null;
+    }
+
+    /** Tiempo límite en minutos: el de la evaluación o el de la empresa (P-89); null = sin límite. */
+    public static function timeLimit(object $lesson): ?int
+    {
+        return ($lesson->time_limit_minutes ? (int) $lesson->time_limit_minutes : null) ?? AulaParams::int('aul.quiz_time_limit_minutes');
+    }
+
+    /** Hora desde la que se puede volver a intentar tras desaprobar (P-88), o null si ya se puede. */
+    public static function nextAttemptAt(string $enrollmentId, object $lesson): ?string
+    {
+        $hours = self::config($lesson)['cooldown_hours'] ?? AulaParams::int('aul.quiz_attempt_cooldown_hours') ?? 0;
+        $last = (int) $hours > 0 ? DB::selectOne("select max(submitted_at) as at from quiz_attempts where enrollment_id = ? and lesson_id = ? and deleted_at is null and status = 'graded' and not coalesce(passed, false)",
+            [$enrollmentId, $lesson->id])?->at : null;
+        $at = $last ? strtotime($last) + (int) $hours * 3600 : 0;
+
+        return $at > time() ? date(DATE_ATOM, $at) : null;
     }
 
     /** Sorteo de preguntas: [{id, order: [índices originales de las alternativas]}]. */
@@ -51,8 +68,8 @@ final class ExamEngine
         if (! $banks) {
             return [];
         }
-        $pool = DB::select("select id, question_type, options, difficulty, shuffle_options from questions
-                             where question_bank_id in (".implode(',', array_fill(0, count($banks), '?')).") and deleted_at is null and status = 'active'
+        $pool = DB::select('select id, question_type, options, difficulty, shuffle_options from questions
+                             where question_bank_id in ('.implode(',', array_fill(0, count($banks), '?')).") and deleted_at is null and status = 'active'
                              order by code nulls last, created_at", $banks);
         $n = min(count($pool), max(1, (int) ($cfg['num_questions'] ?? count($pool))));
         $random = (bool) ($cfg['shuffle_questions'] ?? true);
@@ -154,11 +171,14 @@ final class ExamEngine
         if (! empty($progress[$lesson->id]['done'])) {
             throw new ApiProblem(409, 'conflict', 'Ya aprobada', 'Ya aprobaste esta evaluación.');
         }
+        if ($next = self::nextAttemptAt($e->id, $lesson)) {
+            throw new ApiProblem(409, 'conflict', 'Todavía no', 'Puedes volver a intentarlo desde el '.now()->parse($next)->timezone('America/Lima')->format('d/m/Y H:i').'. Aprovecha para repasar el curso.');
+        }
         $set = self::draw($lesson);
         if (! $set) {
             throw new ApiProblem(409, 'conflict', 'Evaluación sin preguntas', 'La evaluación todavía no tiene preguntas activas.');
         }
-        $limit = $lesson->time_limit_minutes ? (int) $lesson->time_limit_minutes : null;
+        $limit = self::timeLimit($lesson);
         $me = (string) auth()->id();
 
         return DB::selectOne(
@@ -224,7 +244,24 @@ final class ExamEngine
             [json_encode(['given' => $given, 'detail' => $detail]), $spent, round($score, 2), round($max, 2), $passed ? 'true' : 'false', $label, $attempt->id]);
 
         return ['score_pct' => $pct, 'passing' => $passing, 'passed' => $passed, 'pending' => false, 'attempt' => (int) $attempt->attempt_number, 'label' => $label,
-            'enrollment' => self::afterGrade($e, $lesson, $pct, $passed), 'detail' => self::feedback($cfg, $set, $detail)];
+            'enrollment' => self::afterGrade($e, $lesson, $pct, $passed), 'detail' => $show = self::discloses($e, $lesson, $cfg, $passed) ? self::feedback($cfg, $set, $detail) : [], 'detail_hidden' => $show === [] ? self::disclosure($cfg) : null];
+    }
+
+    /** Cuándo se muestra qué respuestas estuvieron bien (P-91): lo que diga la evaluación o el ajuste de la empresa. */
+    private static function disclosure(array $cfg): string
+    {
+        return ($cfg['show_feedback'] ?? null) === 'never' ? 'never' : (string) ($cfg['answers_disclosure'] ?? AulaParams::text('aul.quiz_answers_disclosure') ?? 'after_pass');
+    }
+
+    private static function discloses(object $e, object $lesson, array $cfg, bool $passed): bool
+    {
+        $max = self::maxAttempts($lesson);
+
+        return match (self::disclosure($cfg)) {
+            'never' => false,
+            'after_attempts_exhausted' => $passed || ($max && self::attemptsUsed($e->id, $lesson->id) >= $max),
+            default => $passed,
+        };
     }
 
     /** Tras calificar: aprueba la lección o, sin intentos restantes, deja la matrícula desaprobada. */

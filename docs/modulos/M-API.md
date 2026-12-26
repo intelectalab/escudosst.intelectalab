@@ -62,6 +62,7 @@ Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.t
 1. El administrador crea un cliente con alcances (p. ej. `workers.write`, `trainings.read`).
 2. El sistema externo obtiene token OAuth2 client credentials y llama a la API.
 3. Los eventos suscritos se envían firmados (HMAC) con reintentos.
+4. La planilla lee sedes, áreas y puestos, crea los que falten y envía los trabajadores en lotes; el lote se ve en Trabajadores › Importar › Cargas anteriores.
 
 ## 8. Reglas de negocio
 
@@ -71,6 +72,8 @@ Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.t
 - **RN-API-04.** Los webhooks se firman con HMAC-SHA256 y se reintentan con retroceso hasta `webhook_max_retries`.
 - **RN-API-05.** Límite de uso por cliente (`rate_limit`); excederlo devuelve 429.
 - **RN-API-06.** Las escrituras por API aceptan `Idempotency-Key`.
+- **RN-API-07.** Un lote de trabajadores admite hasta 100 filas. Cada fila se busca por su documento: actualiza al que existe o da de alta al nuevo. Una fila con error no detiene a las demás y el sistema externo consulta el detalle para reenviar solo las fallidas.
+- **RN-API-08.** El cese por la API deja al trabajador cesado con su legajo completo y fuera de las brechas. El cambio de puesto recalcula sus requisitos y avisa lo que le falta.
 
 ## 9. Estados y transiciones
 
@@ -84,6 +87,7 @@ Los nombres de columna de esta sección se generan desde `tools/db/modelo_main.t
 | Evento | Destinatario | Canal | Anticipación / momento (parámetro) |
 |---|---|---|---|
 | Webhook con fallos persistentes | Administrador de cuenta | Correo | Tras `webhook_max_retries` |
+| Cambio de puesto con requisitos pendientes | Jefe SST y administrador de cuenta | App | Al cambiar el puesto (pantalla, Excel o API) |
 
 Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configurable por empresa y respeta las preferencias del usuario.
 

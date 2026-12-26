@@ -67,6 +67,15 @@ class VideoLibrary extends Controller
                 'upload' => ForumAccess::has('media_assets.create'), 'rename' => ForumAccess::has('media_assets.update'), 'delete' => ForumAccess::has('media_assets.delete')]]]);
     }
 
+    /** GET /aul/video/usage?month=AAAA-MM: minutos vistos y espacio por mes, curso y video (ESC-AUL-27). */
+    public function usage(Request $request): JsonResponse
+    {
+        $this->staff();
+        $d = $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
+
+        return response()->json(['data' => VideoUsage::report(DB::connection(), $this->company(), $d['month'] ?? now('America/Lima')->format('Y-m'))]);
+    }
+
     // ------------------------------------------------------------------ Conexiones
 
     public function connect(Request $request): JsonResponse

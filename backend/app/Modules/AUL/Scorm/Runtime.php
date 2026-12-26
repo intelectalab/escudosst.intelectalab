@@ -9,15 +9,16 @@ use App\Core\Support\LegalParams;
 use App\Modules\AUL\Forum\ForumAccess;
 use App\Modules\AUL\Progress;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
- * Ejecución de un paquete SCORM dentro del curso (RN-AUL-45 a 50): abrir por parte (SCO) e intento, retomar donde quedó, guardar lo que
+ * Ejecución de un paquete dentro del curso (RN-AUL-45 a 50): abrir por parte (SCO) e intento, retomar donde quedó, guardar lo que
  * el paquete declara y dar por hecha la lección según su «qué la completa». Lo que declara el paquete es de un tercero: su tiempo no
  * acredita horas y su nota es de referencia.
  */
 final class Runtime
 {
-    private const SUSPEND_MAX = 64000;
+    public const SUSPEND_MAX = 64000;
 
     /** Partes del paquete en su orden. @return list<array{id: string, title: string, href: string}> */
     public static function scos(object $p): array
@@ -81,11 +82,18 @@ final class Runtime
                 $r = DB::selectOne('update scorm_tracking set entry_mode = ?, declared_total_time_seconds = declared_total_time_seconds + declared_session_time_seconds, declared_session_time_seconds = 0, exit_mode = null, updated_by = ? where id = ? returning *',
                     [$resume ? 'resume' : 'ab_initio', ForumAccess::me(), $r->id]);
             } else {
-                $r = DB::selectOne("insert into scorm_tracking (company_id, enrollment_id, lesson_id, scorm_package_id, sco_identifier, attempt_number, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?) returning *",
+                $r = DB::selectOne('insert into scorm_tracking (company_id, enrollment_id, lesson_id, scorm_package_id, sco_identifier, attempt_number, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?) returning *',
                     [$e->company_id, $e->id, $l->id, $p->id, $part['id'], $attempt, ForumAccess::me(), ForumAccess::me()]);
             }
 
-            return ['url' => $url, 'href' => $part['href'], 'title' => $part['title'], 'standard' => $p->standard, 'part' => $part['id'], 'attempt' => $attempt,
+            $session = (string) Str::uuid();
+            $href = RunLink::href($p, $part, $url, $e, $l, $r, ForumAccess::me(), $session);
+            if ($p->standard === 'cmi5') {
+                Xapi::own(['p' => $p, 'part' => $part, 'e' => $e, 'l' => $l, 'r' => $r, 'actor' => RunLink::actor($e), 'registration' => RunLink::registration($e->id, $l->id, $attempt), 'session' => $session, 'user' => ForumAccess::me()],
+                    'http://adlnet.gov/expapi/verbs/launched', 'launched');
+            }
+
+            return ['url' => $url, 'href' => $href, 'title' => $part['title'], 'standard' => $p->standard, 'part' => $part['id'], 'attempt' => $attempt,
                 'cmi' => self::cmi($p, $r), 'run_token' => self::token($e, $l, $r)];
         });
     }
@@ -98,23 +106,37 @@ final class Runtime
         if (! $row) {
             throw new ApiProblem(409, 'scorm_rejected', 'No se guardó', 'El permiso para guardar no es de esta lección. Cierra el contenido y vuelve a abrirlo.');
         }
+        $p = DB::selectOne('select * from scorm_packages where id = ?', [$row->scorm_package_id]);
         $why = match (true) {
             (int) ($t['x'] ?? 0) <= time() => 'Pasó mucho tiempo desde el último guardado. Vuelve a abrir el contenido para continuar.',
             $blocked !== null => $blocked,
+            in_array($p->standard, ['cmi5', 'xapi'], true) => 'Este contenido guarda su avance por su cuenta.',
             (int) $row->attempt_number < (int) DB::selectOne('select max(attempt_number) as n from scorm_tracking where enrollment_id = ? and lesson_id = ? and deleted_at is null', [$e->id, $l->id])->n => 'Este intento ya se reemplazó por uno nuevo. Vuelve a abrir el contenido.',
             default => null,
         };
-        $p = DB::selectOne('select * from scorm_packages where id = ?', [$row->scorm_package_id]);
         $set = $why === null ? self::parse($p, $row, $cmi, $finish) : null;
         if ($set === null) {
             // La petición termina en error y se deshace: la cuenta de rechazos se guarda aparte.
             SetTenantContext::afterRequest(fn () => DB::update('update scorm_tracking set commits_count = commits_count + 1, rejected_commits_count = rejected_commits_count + 1 where id = ?', [$row->id]));
             throw new ApiProblem(409, 'scorm_rejected', 'No se guardó', $why ?? 'El contenido envió datos que no corresponden a su estándar.');
         }
-        DB::table('scorm_tracking')->where('id', $row->id)->update($set + ['commits_count' => (int) $row->commits_count + 1, 'last_commit_at' => now(), 'updated_by' => ForumAccess::me()]);
+        ['row' => $row, 'done' => $done, 'missing' => $missing] = self::settle($e, $l, $p, $row, $set, ForumAccess::me());
+
+        return ['part' => $row->sco_identifier, 'status' => self::state($p, $row), 'lesson_done' => $done, 'missing' => $done ? null : $missing, 'run_token' => self::token($e, $l, $row)];
+    }
+
+    /**
+     * Guarda lo que declaró el paquete y, si con eso cumple, da por hecha la lección. Lo usan los dos caminos: la página del aula y el dominio aislado.
+     *
+     * @param  array<string, mixed>  $set
+     * @return array{row: object, done: bool, missing: ?string}
+     */
+    public static function settle(object $e, object $l, object $p, object $row, array $set, string $me): array
+    {
+        DB::table('scorm_tracking')->where('id', $row->id)->update($set + ['commits_count' => (int) $row->commits_count + 1, 'last_commit_at' => now(), 'updated_by' => $me]);
         $row = DB::selectOne('select * from scorm_tracking where id = ?', [$row->id]);
         if ($row->completed_at === null && self::state($p, $row) === 'done') {
-            DB::update('update scorm_tracking set completed_at = now() where id = ?', [$row->id]);
+            $row->completed_at = DB::selectOne('update scorm_tracking set completed_at = now() where id = ? returning completed_at', [$row->id])->completed_at;
         }
         $rows = self::current($e->id, $l->id);
         $missing = self::missing($e, $l, $rows);
@@ -125,7 +147,7 @@ final class Runtime
             $done = true;
         }
 
-        return ['part' => $row->sco_identifier, 'status' => self::state($p, $row), 'lesson_done' => $done, 'missing' => $done ? null : $missing, 'run_token' => self::token($e, $l, $row)];
+        return ['row' => $row, 'done' => $done, 'missing' => $missing];
     }
 
     /** Fila sin avance, para probar un paquete. */
@@ -184,7 +206,19 @@ final class Runtime
         if (! $r) {
             return 'pending';
         }
-        if ($p->standard === 'scorm_12') {
+        if ($p->standard === 'cmi5') {
+            // Qué la da por cumplida lo dice cada parte en su manifiesto (moveOn).
+            $done = $r->completion_status === 'completed';
+            $passed = $r->success_status === 'passed';
+            $move = RunLink::part($p, $r->sco_identifier)['move_on'] ?? 'NotApplicable';
+
+            return match (true) {
+                $move === 'NotApplicable', $move === 'Completed' && $done, $move === 'Passed' && $passed, $move === 'CompletedAndPassed' && $done && $passed, $move === 'CompletedOrPassed' && ($done || $passed) => 'done',
+                $r->success_status === 'failed' && $move !== 'Completed' => 'failed',
+                default => 'started',
+            };
+        }
+        if (self::old($p)) {
             return match ($r->lesson_status) {
                 'passed', 'completed' => 'done', 'failed' => 'failed', default => 'started',
             };
@@ -195,6 +229,12 @@ final class Runtime
             $r->completion_status === 'completed' || ($r->success_status === 'passed' && $r->completion_status !== 'incomplete') => 'done',
             default => 'started',
         };
+    }
+
+    /** AICC usa los mismos datos que SCORM 1.2. */
+    private static function old(object $p): bool
+    {
+        return in_array($p->standard, ['scorm_12', 'aicc'], true);
     }
 
     /** Filas del intento vigente, por parte. @return array<string, object> */
@@ -232,7 +272,10 @@ final class Runtime
         $total = (int) $r->declared_total_time_seconds;
         $hms = sprintf('%04d:%02d:%02d', intdiv($total, 3600), intdiv($total, 60) % 60, $total % 60);
         $entry = $r->entry_mode === 'resume' ? 'resume' : 'ab-initio';
-        if ($p->standard === 'scorm_12') {
+        if (in_array($p->standard, ['cmi5', 'xapi'], true)) {
+            return [];   // no usan la API de SCORM
+        }
+        if (self::old($p)) {
             $out = ['cmi.core.student_id' => $who, 'cmi.core.student_name' => 'Participante', 'cmi.core.credit' => 'credit', 'cmi.core.lesson_mode' => 'normal', 'cmi.core.entry' => $entry,
                 'cmi.core.lesson_status' => str_replace('_', ' ', $r->lesson_status ?? 'not_attempted'), 'cmi.core.lesson_location' => $r->location ?? '', 'cmi.core.total_time' => $hms, 'cmi.suspend_data' => $r->suspend_data ?? '', 'cmi.launch_data' => '', 'cmi.comments' => '', 'cmi.comments_from_lms' => '',
                 'cmi.core.score.raw' => $num($r->score_raw) ?? '', 'cmi.core.score.min' => $num($r->score_min) ?? '', 'cmi.core.score.max' => $num($r->score_max) ?? '',
@@ -255,9 +298,9 @@ final class Runtime
     }
 
     /** Pasa lo que envió el paquete a columnas; null si es incoherente. @param array<string, mixed> $c @return ?array<string, mixed> */
-    private static function parse(object $p, object $row, array $c, bool $finish): ?array
+    public static function parse(object $p, object $row, array $c, bool $finish): ?array
     {
-        $old = $p->standard === 'scorm_12';
+        $old = self::old($p);
         $pre = $old ? 'cmi.core.' : 'cmi.';
         $enum = fn (string $k, array $ok) => ($v = str_replace(['time-out', ' '], ['time_out', '_'], trim((string) ($c[$k] ?? '')))) === '' ? null : (in_array($v, $ok, true) ? $v : false);
         $num = function (string $k, float $min, float $max) use ($c) {
@@ -270,9 +313,9 @@ final class Runtime
             'exit_mode' => $enum($pre.'exit', ['time_out', 'suspend', 'logout', 'normal'])];
         if ($old) {
             $set['lesson_status'] = $enum('cmi.core.lesson_status', ['passed', 'completed', 'failed', 'incomplete', 'browsed', 'not_attempted']);
-            if ($finish && $set['lesson_status'] !== false) {
+            if (($finish || $p->standard === 'aicc') && $set['lesson_status'] !== false) {
                 // Reglas de cierre del estándar 1.2: sin estado, queda completado; con nota de dominio y puntaje, manda la nota.
-                $status = in_array($set['lesson_status'], [null, 'not_attempted'], true) ? 'completed' : $set['lesson_status'];
+                $status = $finish && in_array($set['lesson_status'], [null, 'not_attempted'], true) ? 'completed' : $set['lesson_status'];
                 $set['lesson_status'] = $p->mastery_score !== null && is_float($set['score_raw']) && in_array($status, ['passed', 'completed', 'failed'], true)
                     ? ($set['score_raw'] >= (float) $p->mastery_score ? 'passed' : 'failed') : $status;
             }

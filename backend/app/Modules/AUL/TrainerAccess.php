@@ -42,7 +42,7 @@ final class TrainerAccess
             }
         }
 
-        return self::DEFAULTS[$flag] ?? false;
+        return $flag === 'can_enroll' ? AulaParams::flag('aul.trainer_can_enroll_default') : (self::DEFAULTS[$flag] ?? false);   // P-104
     }
 
     public static function require(?string $courseId, string $flag, string $message): void
