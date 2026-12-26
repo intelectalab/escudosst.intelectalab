@@ -228,7 +228,9 @@ final class CompanySettings
         $uid = auth()->id() ? (string) auth()->id() : null;
         $g = DB::selectOne('select * from kpi_definitions where code = ? and company_id is null and deleted_at is null', [$code]) ?? throw ApiProblem::notFound('Ese indicador no existe.');
         if ($v === null || $v === []) {
-            DB::update('update kpi_definitions set deleted_at = now(), updated_by = ? where code = ? and company_id = ? and deleted_at is null', [$uid, $code, $company]);
+            // Un indicador que la empresa desactivó en el catálogo sigue desactivado: solo pierde su meta.
+            DB::update('update kpi_definitions set green_threshold = null, amber_threshold = null, updated_by = ? where code = ? and company_id = ? and not is_active and deleted_at is null', [$uid, $code, $company]);
+            DB::update('update kpi_definitions set deleted_at = now(), updated_by = ? where is_active and code = ? and company_id = ? and deleted_at is null', [$uid, $code, $company]);
 
             return null;
         }

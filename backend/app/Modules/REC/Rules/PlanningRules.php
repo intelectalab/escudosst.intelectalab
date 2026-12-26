@@ -34,6 +34,11 @@ class PlanningRules extends RecordRules
         if (array_key_exists('policy_id', $values) && DB::selectOne('select status from sst_policies where id = ?', [$policy])?->status !== 'current') {
             $this->fail('policy_id', 'El objetivo se liga a la política vigente, no a un borrador ni a una versión anterior.');
         }
+        // El objetivo se mide con un indicador del tablero o con uno redactado; nunca sin ninguno (ESC-POL-04).
+        if (($op === 'create' || array_intersect(['indicator', 'indicator_kpi_id'], array_keys($values)))
+            && ! $this->value($values, $current, 'indicator_kpi_id') && ! trim((string) $this->value($values, $current, 'indicator'))) {
+            $this->fail('indicator', 'Elige el indicador del tablero que mide este objetivo o, si no hay uno, escribe cómo se medirá.');
+        }
         // M-POL §9: draft → approved (gerencia, pol.sst_objectives.approve) → active («En curso»). Quien solo aprueba no edita el objetivo.
         $to = $values['status'] ?? null;
         $from = $current?->status;

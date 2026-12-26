@@ -199,6 +199,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:POL'])->prefix('pol/polici
     Route::post('comments', [PolicyOverviewController::class, 'addComment'])->middleware('throttle:30,1');
 });
 Route::middleware(['auth:sanctum', 'company', 'module:POL'])->get('pol/overview', [PolicyOverviewController::class, 'overview']);
+Route::middleware(['auth:sanctum', 'company', 'module:POL'])->get('pol/objectives/{id}/sources', [PolicyOverviewController::class, 'targetSources'])->whereUuid('id');
 Route::middleware(['auth:sanctum', 'company', 'module:POL'])->match(['get', 'put'], 'pol/settings', [PolicyOverviewController::class, 'settings']);
 Route::middleware('throttle:30,1')->get('public/verify/policy/{company}/{id}', [PolicyOverviewController::class, 'public'])->whereUuid('company')->whereUuid('id');
 

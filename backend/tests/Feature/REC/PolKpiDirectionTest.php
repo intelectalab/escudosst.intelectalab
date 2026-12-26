@@ -29,7 +29,7 @@ function kpiDirMeasure(object $t, float $value, string $target): object
     return kpiDirAs(function () use ($t, $value, $target) {
         $day = $t->year.'-01-01';
         DB::update('update kpi_snapshots set value = ? where kpi_definition_id = ?', [$value, $t->kpi])
-            || DB::insert('insert into kpi_snapshots (company_id, kpi_definition_id, period_start, period_end, value, computed_at) values (?, ?, ?, ?, ?, now())', [HUAYLAS_ID, $t->kpi, $day, $day, $value]);
+            || DB::insert("insert into kpi_snapshots (company_id, kpi_definition_id, population, period_start, period_end, value, computed_at) values (?, ?, 'own', ?, ?, ?, now())", [HUAYLAS_ID, $t->kpi, $day, $day, $value]);
         DocsFieldRules::refreshKpiTargets();
 
         return DB::selectOne('select actual_value::float as v, achievement_pct::float as pct, status from objective_targets where id = ?', [$target]);

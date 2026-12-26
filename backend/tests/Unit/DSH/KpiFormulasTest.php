@@ -20,7 +20,7 @@ function kpiCall(KpiService $svc, string $method, mixed ...$args): mixed
 
 function kpiDef(array $d): object
 {
-    return (object) ($d + ['code' => 'x', 'unit' => '%', 'direction' => 'higher_better', 'green_threshold' => null, 'amber_threshold' => null]);
+    return (object) ($d + ['code' => 'x', 'formula_key' => 'legal_compliance_pct', 'unit' => '%', 'direction' => 'higher_better', 'green_threshold' => null, 'amber_threshold' => null]);
 }
 
 it('semáforo con umbrales propios en ambos sentidos', function () {
@@ -40,6 +40,8 @@ it('semáforo por defecto: % a favor verde ≥ 90 y ámbar ≥ 70; sin valor ni 
         ->and(kpiCall(kpiService(), 'color', kpiDef([]), ['value' => 70]))->toBe('amber')
         ->and(kpiCall(kpiService(), 'color', kpiDef([]), ['value' => 69]))->toBe('red')
         ->and(kpiCall(kpiService(), 'color', kpiDef([]), ['value' => null]))->toBeNull()
+        // Los agregados en la fase 4 no traen umbral: sin el de la empresa van sin color (DA-74).
+        ->and(kpiCall(kpiService(), 'color', kpiDef(['formula_key' => 'iperc_coverage_pct']), ['value' => 95]))->toBeNull()
         ->and(kpiCall(kpiService(), 'color', kpiDef(['direction' => 'target', 'green_threshold' => 1]), ['value' => 3]))->toBeNull()
         ->and(kpiCall(kpiService(), 'color', kpiDef(['unit' => 'n', 'direction' => 'lower_better']), ['value' => 3]))->toBeNull()
         ->and(kpiCall(kpiService(), 'color', kpiDef(['code' => 'corrective_actions_overdue', 'unit' => 'n', 'direction' => 'lower_better']), ['value' => 3]))->toBe('amber');

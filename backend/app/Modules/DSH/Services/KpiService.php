@@ -13,10 +13,17 @@ use Illuminate\Support\Facades\DB;
  * - RN-DSH-02: si el módulo del KPI no está en el plan, se devuelve bloqueado (sin valor).
  * - RN-DSH-03: todo valor trae numerador y denominador, y el módulo donde están sus registros.
  * - RN-DSH-05: los KPI de salud no se muestran con grupos menores a min_group_size.
+ * - RN-DSH-09: se puede pedir solo personal propio o solo contratistas; lo que no distingue población se calcula completo y lo dice.
+ * - RN-DSH-10: si falta un parámetro legal («por definir») se dice cuál y no se calcula.
+ * - RN-DSH-13: lo que aún no tiene cálculo no sale en los tableros (se ve como «pendiente» en el catálogo).
  * - RN-DSH-08: denominador cero → «No aplica» (sin color), nunca 0 % ni 100 %.
  */
 final class KpiService
 {
+    use Formulas\MandatoryFormulas;
+    use Formulas\PeopleFormulas;
+    use Formulas\ProactiveFormulas;
+
     private const PLAN_NAMES = ['E' => 'Esencial', 'P' => 'Profesional', 'C' => 'Corporativo', 'K' => 'Consultora', '+' => 'complemento'];
 
     /** Umbrales por defecto cuando el KPI no trae los suyos: % a favor (verde ≥ 90, ámbar ≥ 70). */
@@ -27,8 +34,26 @@ final class KpiService
     private string $today;
     private ?string $site = null;
 
-    /** @param string|null $asOf  fecha de corte (por defecto hoy); la usa la historia de indicadores (KpiSnapshots). */
-    public function overview(int $year, ?string $site, ?string $asOf = null): array
+    /** De quién se pide el valor: null = como lo muestra la empresa; all, own o contractor (y uno en particular). */
+    private ?string $population = null;
+    private ?string $contractor = null;
+
+    public function forPopulation(?string $population, ?string $contractor = null): self
+    {
+        $this->population = in_array($population, ['all', 'own', 'contractor'], true) ? $population : null;
+        $this->contractor = $this->population === 'contractor' && $contractor && \Illuminate\Support\Str::isUuid($contractor) ? $contractor : null;
+
+        return $this;
+    }
+
+    /** Definición que vale para la empresa: la suya si la tiene (aunque esté desactivada), si no la global. */
+    public const EFFECTIVE = '(k.company_id is not null or not exists (select 1 from kpi_definitions o where o.company_id is not null and o.code = k.code and o.deleted_at is null))';
+
+    /**
+     * @param string|null $asOf  fecha de corte (por defecto hoy); la usa la historia de indicadores (KpiSnapshots).
+     * @param 'main'|'all'|list<string> $set  los del tablero principal, todos, o solo estos códigos
+     */
+    public function overview(int $year, ?string $site, ?string $asOf = null, string|array $set = 'main'): array
     {
         $this->today = $asOf ?? DB::selectOne("select (now() at time zone 'America/Lima')::date as d")->d;
         $this->from = "{$year}-01-01";
@@ -36,13 +61,13 @@ final class KpiService
         $this->site = $site;
 
         $defs = DB::select(
-            "select k.code, k.name, k.description, k.module_code, k.formula_key, k.unit, k.direction, k.green_threshold, k.amber_threshold,
+            "select k.code, k.name, k.description, k.module_code, k.formula_key, k.unit, k.direction, k.green_threshold, k.amber_threshold, k.legal_parameter_key, k.granularity,
                     coalesce(k.required_feature, k.module_code) as feature, f.mode, m.plan_code, m.name as module_name
                from kpi_definitions k
                left join modules m on m.code = coalesce(k.required_feature, k.module_code)
                left join feature_flags f on f.module_code = m.code and f.deleted_at is null
               where k.deleted_at is null and k.is_active
-                and (k.company_id is not null or not exists (select 1 from kpi_definitions o where o.company_id is not null and o.code = k.code and o.deleted_at is null))
+                and ".self::EFFECTIVE."
               order by array_position(array['passt_progress','training_compliance','inspection_compliance','corrective_actions_overdue','corrective_actions_closed',
                 'legal_compliance','baseline_score','ppe_compliance','emo_valid','events_notified_on_time','frequency_index','severity_index','accident_rate',
                 'substandard_reports','credentials_enabled'], k.code), k.name"
@@ -50,9 +75,12 @@ final class KpiService
 
         $out = [];
         foreach ($defs as $d) {
+            if (KpiCatalog::pending($d->formula_key) !== null || (is_array($set) ? ! in_array($d->code, $set, true) : $set === 'main' && KpiCatalog::isMore($d->formula_key))) {
+                continue;
+            }
             $kpi = [
                 'code' => $d->code, 'name' => $d->name, 'description' => $d->description, 'module' => $d->feature, 'module_name' => $d->module_name,
-                'unit' => $d->unit, 'direction' => $d->direction,
+                'unit' => $d->unit, 'direction' => $d->direction, 'granularity' => $d->granularity, 'by_population' => KpiCatalog::byPopulation($d->formula_key), 'main' => ! KpiCatalog::isMore($d->formula_key),
             ];
             if (! in_array($d->mode, ['enabled', 'read_only'], true)) {
                 $out[] = $kpi + ['locked' => true, 'required_plan' => self::PLAN_NAMES[$d->plan_code] ?? $d->plan_code,
@@ -60,8 +88,12 @@ final class KpiService
 
                 continue;
             }
-            $r = $this->compute($d->formula_key);
-            $out[] = $kpi + ['locked' => false] + $r + ['color' => $this->color($d, $r), 'link' => $this->link($d->code)];
+            $missing = self::missingParameter($d->legal_parameter_key);
+            $r = $missing
+                ? $this->none("Parámetros pendientes: falta definir «{$missing}». No se calcula con un valor supuesto.") + ['missing_parameter' => $missing]
+                : $this->compute($d->formula_key);
+            unset($r['group']);
+            $out[] = $kpi + ['locked' => false] + $r + ['color' => $this->color($d, $r), 'link' => $this->link($d->code, $d->formula_key)];
         }
 
         return $out;
@@ -126,7 +158,7 @@ final class KpiService
     }
 
     /** RN-DSH-03: la lista de registros que compone cada KPI, ya filtrada por periodo y sede. */
-    private function link(string $code): array
+    private function link(string $code, string $formula): array
     {
         $site = $this->site ? ['site_id' => $this->site] : [];
         $period = fn (string $field) => [$field.'__gte' => $this->from, $field.'__lte' => $this->to];
@@ -149,7 +181,7 @@ final class KpiService
             'credentials_enabled' => ['FOT', 'credentials', ['status' => 'enabled,expiring']],
             'risst_delivered' => ['RIS', 'risst_deliveries', ['status' => 'delivered']],
             'safe_behavior' => ['OBS', 'behavior_observation_items', ['result' => 'safe,at_risk']],
-            default => [null, null, []],
+            default => [...KpiCatalog::records($formula), []],
         };
 
         return ['module' => $module, 'table' => $table, 'filters' => $filters];
@@ -159,7 +191,10 @@ final class KpiService
 
     private function compute(string $key): array
     {
-        if ($this->areas && ! in_array($key, self::AREA_KPIS, true)) {
+        if ($this->contractor && in_array($key, ['frequency_index', 'severity_index', 'accident_rate'], true)) {
+            return $this->none('Las horas-hombre de los contratistas se registran en un solo total por sede y mes: el índice de un contratista no se puede calcular sin sus horas.');
+        }
+        if ($this->areas && ! KpiCatalog::byArea($key)) {
             return ['value' => null, 'numerator' => null, 'denominator' => null, 'label' => 'No aplica', 'basis' => 'Este indicador es de toda la empresa: no se calcula por área.'];
         }
 
@@ -175,11 +210,11 @@ final class KpiService
                 'inspecciones ejecutadas de las programadas a la fecha'),
             'corrective_actions_overdue_count' => $this->count(
                 "select count(*) filter (where due_on < ?) as num, count(*) as den from corrective_actions
-                  where deleted_at is null and status in ('open','in_progress','overdue')".$this->siteSql('site_id').$this->areaSql('area_id'), [$this->today],
+                  where deleted_at is null and status in ('open','in_progress','overdue')".$this->pop('contractor_id').$this->siteSql('site_id').$this->areaSql('area_id'), [$this->today],
                 'acciones abiertas con la fecha límite pasada'),
             'corrective_actions_on_time_pct' => $this->ratio(
                 "select count(*) filter (where status in ('pending_verification','verified') and completed_at::date <= due_on) as num, count(*) as den
-                   from corrective_actions where deleted_at is null and status <> 'cancelled' and due_on between ? and ?".$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
+                   from corrective_actions where deleted_at is null and status <> 'cancelled' and due_on between ? and ?".$this->pop('contractor_id').$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
                 'acciones cerradas dentro de su plazo'),
             'legal_compliance_pct' => $this->ratio(
                 // RN-MRL-06: cumplidos en su última evaluación / aplicables evaluados (los aún sin evaluar no entran, igual que en SUN).
@@ -205,12 +240,12 @@ final class KpiService
                 "select count(*) filter (where not exists (select 1 from ats_participants p where p.ats_form_id = a.id and p.deleted_at is null and p.late_signature)) as num,
                         count(*) as den
                    from ats_forms a where a.deleted_at is null and a.status in ('signed_by_team','active','closed','not_closed') and a.performed_on between ? and ?"
-                   .$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
+                   .$this->pop('a.contractor_id').$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
                 'ATS firmados por todos antes de iniciar el trabajo'),
             'ats_late_signatures_count' => $this->count(
                 "select count(*) filter (where p.late_signature) as num, count(*) as den from ats_participants p join ats_forms a on a.id = p.ats_form_id
                   where p.deleted_at is null and a.deleted_at is null and p.signed_at is not null and a.performed_on between ? and ?"
-                  .$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
+                  .$this->pop('a.contractor_id').$this->siteSql('a.site_id').$this->areaSql('a.area_id'), [$this->from, $this->to],
                 'firmas de ATS registradas tarde'),
             'ppe_compliance_pct' => $this->ratio(
                 "with req as (select w.id as worker_id, r.ppe_item_id from workers w join ppe_position_requirements r on r.position_id = w.current_position_id and r.deleted_at is null and r.is_mandatory
@@ -228,11 +263,11 @@ final class KpiService
             'events_notified_on_time_pct' => $this->ratio(
                 "select count(*) filter (where n.status in ('sent','acknowledged') and n.notified_at <= n.deadline_at) as num, count(*) as den
                    from event_notifications n join sst_events e on e.id = n.event_id
-                  where n.deleted_at is null and n.status <> 'not_required' and n.deadline_at::date between ? and ?".$this->siteSql('e.site_id').$this->areaSql('e.area_id'), [$this->from, $this->to],
+                  where n.deleted_at is null and n.status <> 'not_required' and n.deadline_at::date between ? and ?".$this->eventsPop('e.', false).$this->siteSql('e.site_id').$this->areaSql('e.area_id'), [$this->from, $this->to],
                 'notificaciones obligatorias hechas dentro del plazo'),
             'frequency_index', 'severity_index', 'accident_rate' => $this->index($key),
             'substandard_reports_count' => $this->count(
-                "select count(*) as num, null as den from substandard_reports where deleted_at is null and reported_at::date between ? and ?".$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
+                "select count(*) as num, null as den from substandard_reports where deleted_at is null and reported_at::date between ? and ?".$this->pop('contractor_id').$this->siteSql('site_id').$this->areaSql('area_id'), [$this->from, $this->to],
                 'reportes de actos y condiciones subestándar en el año'),
             // M-RIS §12: entregas firmadas de la versión vigente del RISST / trabajadores activos (la ficha no da meta).
             // M-OBS RN-OBS-02: % seguro = comportamientos seguros / comportamientos observados (seguros + en riesgo) del año.
@@ -252,34 +287,186 @@ final class KpiService
                 "select count(*) filter (where status in ('enabled', 'expiring') and (expires_on is null or expires_on >= ?)) as num, count(*) as den from credentials
                   where deleted_at is null and status in ('issued', 'enabled', 'expiring', 'not_enabled')", [$this->today],
                 'fotochecks habilitados para ingresar'),
-            default => ['value' => null, 'numerator' => null, 'denominator' => null, 'label' => 'No aplica', 'basis' => 'Fórmula aún no disponible.'],
+            default => $this->mandatory($key) ?? $this->proactive($key) ?? $this->people($key) ?? $this->none('Fórmula aún no disponible.'),
         };
+    }
+
+    // ── Población ─────────────────────────────────────────────────────────────
+
+    /** Población que rige cuando no se elige una: en accidentes, lo que la empresa fijó en Estadísticas (RN-EST-07); en lo demás, toda. */
+    public static function defaultPopulation(string $formula): string
+    {
+        return KpiCatalog::isStatistic($formula) && ! StatsPopulation::includesContractors() ? 'own' : 'all';
+    }
+
+    private function statPopulation(): string
+    {
+        return $this->population ?? (StatsPopulation::includesContractors() ? 'all' : 'own');
+    }
+
+    /** Condición por contratista sobre los registros que lo llevan (acciones, reportes, ATS, permisos). */
+    private function pop(string $col): string
+    {
+        return match ($this->population) {
+            'own' => " and {$col} is null",
+            'contractor' => $this->contractor ? " and {$col} = '{$this->contractor}'::uuid" : " and {$col} is not null",
+            default => '',
+        };
+    }
+
+    /** Condición sobre sst_events. $statistics: sin población elegida sigue el parámetro de Estadísticas. */
+    private function eventsPop(string $a = '', bool $statistics = true): string
+    {
+        return match ($statistics ? $this->statPopulation() : $this->population) {
+            'own' => " and not ({$a}is_contractor_event or {$a}contractor_id is not null)",
+            'contractor' => $this->contractor ? " and {$a}contractor_id = '{$this->contractor}'::uuid" : " and ({$a}is_contractor_event or {$a}contractor_id is not null)",
+            default => '',
+        };
+    }
+
+    /** Horas-hombre del periodo de la misma población; las de un contratista en particular no se registran por separado. */
+    private function hours(): float
+    {
+        if ($this->contractor) {
+            return 0.0;
+        }
+        $sum = match ($this->statPopulation()) {
+            'own' => 'sum(hours_worked)', 'contractor' => 'sum(contractor_hours)', default => 'sum(coalesce(hours_worked, 0) + coalesce(contractor_hours, 0))',
+        };
+
+        return (float) DB::selectOne("select coalesce({$sum}, 0) as h from man_hours where deleted_at is null and make_date(period_year, period_month, 1) between ? and ?".$this->siteSql('site_id'),
+            [substr($this->from, 0, 8).'01', $this->to])->h;
+    }
+
+    private function noHours(): string
+    {
+        return match (true) {
+            $this->contractor !== null => 'Las horas-hombre de los contratistas se registran en un solo total: no hay horas de este contratista por separado.',
+            $this->statPopulation() === 'contractor' => 'No hay horas-hombre de contratistas registradas en el periodo (Estadísticas).',
+            default => 'Registra las horas-hombre trabajadas del año (Estadísticas) para calcular el índice.',
+        };
+    }
+
+    private function who(): string
+    {
+        return ['own' => 'del personal propio', 'contractor' => 'de contratistas', 'all' => 'propias y de contratistas'][$this->statPopulation()];
+    }
+
+    /**
+     * Filtro de kpi_snapshots «s» con su definición «k»: la población pedida en lo que la distingue; sin pedir una, la que rige por
+     * defecto en cada indicador.
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    public static function snapshotPopulation(?string $population): array
+    {
+        $keys = $population ? array_values(array_filter(KpiCatalog::keys(), KpiCatalog::byPopulation(...))) : KpiCatalog::statistics();
+
+        return [' and s.contractor_id is null and s.population = case when k.formula_key = any(?::text[]) then ? else \'all\' end',
+            ['{'.implode(',', $keys).'}', $population ?? self::defaultPopulation('frequency_index')]];
+    }
+
+    /** Indicadores que la empresa puede poner en un tablero: en su plan, activos y con cálculo (RN-DSH-13). @return list<object> */
+    public static function available(): array
+    {
+        return array_values(array_filter(DB::select(
+            // El id es el global: la copia de la empresa se retira cuando vuelve a los valores del catálogo, y lo enlazado debe seguir.
+            "select coalesce((select g.id from kpi_definitions g where g.company_id is null and g.code = k.code), k.id) as id, k.code, k.name, k.formula_key from kpi_definitions k join feature_flags f on f.module_code = coalesce(k.required_feature, k.module_code) and f.deleted_at is null and f.mode in ('enabled', 'read_only')
+              where k.deleted_at is null and k.is_active and ".self::EFFECTIVE.' order by k.name'), fn ($k) => KpiCatalog::pending($k->formula_key) === null));
+    }
+
+    /** RN-DSH-11: la meta del año de cada indicador es la del objetivo SST que lo enlaza. @return array<string, array{objective: string, value: float, unit: string|null}> */
+    public static function goals(int $year): array
+    {
+        $out = [];
+        foreach (DB::select(
+            "select k.code, o.title, t.target_value, t.unit from sst_objectives o join kpi_definitions k on k.id = o.indicator_kpi_id
+               join objective_targets t on t.objective_id = o.id and t.deleted_at is null and t.target_value is not null and t.status <> 'cancelled'
+              where o.deleted_at is null and o.year = ? and o.status not in ('draft', 'cancelled') order by t.target_on nulls last, t.created_at", [$year]) as $g) {
+            $out[$g->code] = ['objective' => $g->title, 'value' => (float) $g->target_value, 'unit' => $g->unit];
+        }
+
+        return $out;
+    }
+
+    public static function planName(?string $code): ?string
+    {
+        return self::PLAN_NAMES[$code] ?? $code;
+    }
+
+    /** RN-DSH-10: parámetro legal del que depende y que todavía está «por definir». */
+    public static function missingParameter(?string $key): ?string
+    {
+        return $key && LegalParams::text($key, '') === 'por_definir' ? $key : null;
+    }
+
+    // ── Piezas de cálculo ─────────────────────────────────────────────────────
+
+    private function day(string $col): string
+    {
+        return "({$col} at time zone 'America/Lima')::date";
+    }
+
+    private function none(string $why, int|float|null $num = null): array
+    {
+        return ['value' => null, 'numerator' => $num, 'denominator' => $num === null ? null : 0, 'label' => 'No aplica', 'basis' => $why];
+    }
+
+    /** @return array{0: float, 1: float, 2: string} */
+    private function pair(string $sql, array $bind, string $basis): array
+    {
+        $r = DB::selectOne($sql, $bind);
+
+        return [(float) $r->num, (float) $r->den, $basis];
+    }
+
+    /** Porcentaje de dos cantidades que pueden tener decimales. */
+    private function share(float $num, float $den, string $basis): array
+    {
+        if ($den <= 0) {
+            return $this->none("Aún no hay registros para medir: {$basis}.", 0);
+        }
+        $pct = round($num * 100 / $den, 1);
+
+        return ['value' => $pct, 'numerator' => round($num, 2), 'denominator' => round($den, 2), 'label' => $this->fmt($pct).' %', 'basis' => "{$this->fmt($num)} de {$this->fmt($den)} {$basis}."];
+    }
+
+    private function average(string $sql, array $bind, string $basis, string $of): array
+    {
+        [$num, $den] = $this->pair($sql, $bind, '');
+        if ($den <= 0) {
+            return $this->none("Aún no hay registros para medir: {$of}.", 0);
+        }
+        $v = round($num / $den, 1);
+
+        return ['value' => $v, 'numerator' => round($num, 2), 'denominator' => $den, 'label' => $this->fmt($v), 'basis' => "{$this->fmt($v)} {$basis} ({$this->fmt(round($num, 1))} entre {$this->fmt($den)} {$of})."];
     }
 
     /** Índices de frecuencia, gravedad y accidentabilidad del año con los factores de legal_parameters. */
     private function index(string $key): array
     {
         // RN-EST-07: accidentes y horas de la misma población (solo propios, o propios y contratistas según el parámetro).
-        $with = StatsPopulation::includesContractors();
         $ev = DB::selectOne(
-            "select count(*) filter (where event_type in ('disabling_accident','fatal_accident')) as accidents, coalesce(sum(lost_days), 0) as days
-               from sst_events where deleted_at is null and status <> 'discarded' and occurred_at::date between ? and ?".StatsPopulation::eventsSql($with).$this->siteSql('site_id'),
+            "select count(*) filter (where event_type in ('disabling_accident','fatal_accident')) as accidents, coalesce(sum(lost_days), 0) as days,
+                    count(*) filter (where is_contractor_event or contractor_id is not null) as outside
+               from sst_events where deleted_at is null and status <> 'discarded' and occurred_at::date between ? and ?".$this->eventsPop().$this->siteSql('site_id'),
             [$this->from, $this->to]
         );
-        $hours = (float) DB::selectOne(
-            'select coalesce('.StatsPopulation::hoursSql($with).', 0) as h from man_hours where deleted_at is null and make_date(period_year, period_month, 1) between ? and ?'.$this->siteSql('site_id'),
-            [substr($this->from, 0, 8).'01', $this->to]
-        )->h;
+        $hours = $this->hours();
+        // RN-DSH-10: pedir «toda la fuerza laboral» con accidentes de contratistas y sin sus horas daría un índice con la base equivocada.
+        if ($this->population === 'all' && $ev->outside > 0 && (clone $this)->forPopulation('contractor')->hours() <= 0) {
+            return $this->none('Hay accidentes de contratistas pero faltan sus horas-hombre en Estadísticas: el índice de toda la fuerza laboral saldría con la base incompleta.', (int) $ev->accidents);
+        }
         $ff = LegalParams::number('frequency_index_factor', 1000000);
         $sf = LegalParams::number('severity_index_factor', 1000000);
         $div = LegalParams::number('accident_rate_divisor', 1000);
         if ($hours <= 0) {
             return ['value' => null, 'numerator' => (int) $ev->accidents, 'denominator' => 0, 'label' => 'No aplica',
-                'basis' => 'Registra las horas-hombre trabajadas del año (Estadísticas) para calcular el índice.'];
+                'basis' => $this->noHours()];
         }
         $fi = $ev->accidents * $ff / $hours;
         $si = $ev->days * $sf / $hours;
-        $who = $with ? 'propias y de contratistas' : 'del personal propio';
+        $who = $this->who();
         [$value, $num, $basis] = match ($key) {
             'frequency_index' => [$fi, (int) $ev->accidents, "accidentes incapacitantes × {$this->fmt($ff)} / horas-hombre {$who}"],
             'severity_index' => [$si, (int) $ev->days, "días perdidos × {$this->fmt($sf)} / horas-hombre {$who}"],
@@ -332,7 +519,7 @@ final class KpiService
     private function health(callable $calc): array
     {
         $min = (int) LegalParams::number('min_group_size', 5);
-        $small = fn (array $r) => $r['denominator'] > 0 && $r['denominator'] < $min;
+        $small = fn (array $r) => ($r['group'] ?? $r['denominator']) > 0 && ($r['group'] ?? $r['denominator']) < $min;
         $r = $calc();
         if (! $small($r)) {
             return $r;
@@ -373,7 +560,7 @@ final class KpiService
         $green = $d->green_threshold !== null ? (float) $d->green_threshold : null;
         $amber = $d->amber_threshold !== null ? (float) $d->amber_threshold : null;
         // Indicadores sin meta en su ficha: sin umbrales propios de la empresa no se colorean (no se inventa una meta).
-        if ($green === null && in_array($d->code, self::NO_DEFAULT_TARGET, true)) {
+        if ($green === null && (KpiCatalog::isMore($d->formula_key) || in_array($d->code, self::NO_DEFAULT_TARGET, true))) {
             return null;
         }
         if ($green === null && $d->unit === '%' && $d->direction === 'higher_better') {
@@ -397,10 +584,6 @@ final class KpiService
 
     /** Áreas del jefe de área (con sus subáreas): sus indicadores se calculan solo con los registros de esas áreas. @var list<string> */
     private array $areas = [];
-
-    /** Indicadores que se pueden acotar a un área (tienen el área en sus registros); los demás no aplican para el área. */
-    private const AREA_KPIS = ['talk_coverage_pct', 'ats_signed_before_start_pct', 'ats_late_signatures_count', 'inspection_compliance_pct', 'corrective_actions_overdue_count', 'corrective_actions_on_time_pct', 'ppe_compliance_pct', 'emo_valid_pct',
-        'events_notified_on_time_pct', 'substandard_reports_count', 'risst_delivered_pct', 'bbs_safe_pct'];
 
     /** @param list<string> $areas */
     public function forAreas(array $areas): self

@@ -689,7 +689,17 @@ try {
     $m = validator(['exam_on' => '2099-01-01'], ['exam_on' => 'before_or_equal:today'])->errors()->first();
     check('P65 El mensaje de fecha futura dice «hoy» y la hora del servidor es la de Lima', str_contains($m, 'anterior a hoy') && config('app.timezone') === 'America/Lima', $m);
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P66...).
+    // ------------------------------------------------ P66: fase 4 de la entrega v3 (indicadores): catálogo, poblaciones y objetivos enlazados.
+    $defs = DB::connection('platform')->select('select code, formula_key from kpi_definitions where company_id is null and deleted_at is null');
+    check('P66 El catálogo tiene sus indicadores globales', count($defs) >= 92, (string) count($defs));
+    check('P66 Cada indicador tiene escrita su fórmula', ! array_filter($defs, fn ($d) => App\Modules\DSH\Services\KpiCatalog::formula($d->formula_key) === null));
+    check('P66 Los valores guardados dicen de qué población son', (bool) DB::selectOne("select 1 as ok from pg_constraint where conname = 'ck_kpi_snapshots_contractor'"));
+    check('P66 La meta recuerda de qué valor salió', (bool) DB::selectOne("select 1 as ok from information_schema.columns where table_name = 'objective_targets' and column_name = 'kpi_snapshot_id'"));
+    foreach (['dsh/catalog', 'dsh/population', 'dsh/overview?set=all&population=contractor'] as $u) {
+        check("P66 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P67...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

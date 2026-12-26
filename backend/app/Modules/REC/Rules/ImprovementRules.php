@@ -431,7 +431,7 @@ class ImprovementRules extends RecordRules
             return [];
         }
         $out = [];
-        foreach (app(KpiService::class)->overview($year, null) as $k) {
+        foreach (app(KpiService::class)->overview($year, null, null, $codes) as $k) {
             if (in_array($k['code'], $codes, true) && empty($k['locked'])) {
                 $out[] = ['codigo' => $k['code'], 'nombre' => $k['name'], 'valor' => $k['value'] ?? null, 'numerador' => $k['numerator'] ?? null,
                     'denominador' => $k['denominator'] ?? null, 'unidad' => $k['unit'] ?? null, 'color' => $k['color'] ?? null];

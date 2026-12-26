@@ -284,7 +284,7 @@ it('una empresa nueva recorre todo el sistema de gestión SST por la API', funct
         'activity_type' => 'inspection', 'goal_quantity' => 4, 'planned_months' => [1, 4, 7, 10]], $a)->qaStatus(201)->json('data.id');
     // Cada actividad se liga a un objetivo de la política vigente (RN-PAS-06, RN-POL-05).
     $this->patchJson("/api/v1/records/PAS/annual_programs/{$prog}", ['status' => 'approved'], $a)->assertStatus(422);
-    $obj = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => $year, 'code' => 'OBJ-1', 'title' => 'Cero accidentes incapacitantes'], $a)->qaStatus(201)
+    $obj = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => $year, 'code' => 'OBJ-1', 'indicator' => 'Accidentes incapacitantes del año', 'title' => 'Cero accidentes incapacitantes'], $a)->qaStatus(201)
         ->assertJsonPath('data.policy_id', $pol)->json('data.id');
     $this->patchJson("/api/v1/records/PAS/program_activities/{$act}", ['objective_id' => $obj], $a)->qaStatus(200);
     // M-PAS §4: sin comité, el PASST lleva la firma del Supervisor SST.

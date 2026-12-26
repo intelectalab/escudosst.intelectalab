@@ -85,6 +85,20 @@ class PolicyOverviewController extends Controller
         ]]);
     }
 
+    /** GET /pol/objectives/{id}/sources — con qué indicador se mide el objetivo y de qué valor guardado salió cada meta (ESC-POL-04). */
+    public function targetSources(string $id): JsonResponse
+    {
+        if (! in_array('pol.objective_targets.read', Permissions::effective(), true)) {
+            throw ApiProblem::forbidden('Tu rol no ve las metas de los objetivos.');
+        }
+        $rows = DB::select(
+            "select t.id, coalesce(t.period_label, to_char(t.target_on, 'DD/MM/YYYY'), 'Meta') as period, t.actual_value::float as actual, k.name, k.unit, s.period_end::text as period_end, s.value::float as value, s.numerator::float as numerator, s.denominator::float as denominator, s.population, s.status
+               from sst_objectives o join kpi_definitions k on k.id = o.indicator_kpi_id join objective_targets t on t.objective_id = o.id and t.deleted_at is null
+               left join kpi_snapshots s on s.id = t.kpi_snapshot_id where o.id = ? and o.deleted_at is null order by t.target_on nulls last, t.created_at", [$id]);
+
+        return response()->json(['data' => $rows]);
+    }
+
     /** GET /pol/policies/{id}/comments — observaciones del Comité SST y revisores sobre una versión de la política. */
     public function comments(string $id): JsonResponse
     {

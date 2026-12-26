@@ -80,6 +80,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-POL-04.** Toda nueva versión vigente genera una campaña de cargos para todos los trabajadores activos y para los nuevos al ingresar.
 - **RN-POL-05.** Cada objetivo debe estar ligado a la política vigente y tener al menos una meta con valor, unidad y periodo.
 - **RN-POL-06.** Si una meta está ligada a un KPI, `actual_value` se toma del último snapshot y no se edita a mano.
+- **RN-POL-09.** Un objetivo se mide con un indicador del tablero o con uno redactado: no se guarda sin ninguno de los dos. Con un indicador enlazado, la meta conserva `kpi_snapshot_id`, el valor guardado del que salió, y la ficha del objetivo lo muestra.
 - **RN-POL-07.** El color de la meta se calcula con el umbral parametrizado `objective_amber_pct` respecto a la meta.
 - **RN-POL-08.** Al cumplirse `next_review_date` sin nueva versión, la política muestra «revisión pendiente» en ámbar.
 

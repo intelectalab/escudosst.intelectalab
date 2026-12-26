@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Core\Tenancy\DbContext;
 use App\Http\Controllers\Controller;
+use App\Modules\DSH\Services\KpiCatalog;
 use App\Modules\DSH\Services\KpiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -69,32 +70,23 @@ class DashboardController extends Controller
         } else {
             $areaFilter = null;
         }
-        $kpis = $this->kpis->forAreas($areas)->forSites(Scope::siteIds())->overview($year, $site);
+        // Filtro de población (ESC-DSH-04): lo que distingue personal propio de contratistas se recalcula; el resto lo indica.
+        $population = $request->query('population') ?: null;
+        if ($population !== null && ! in_array($population, ['all', 'own', 'contractor'], true)) {
+            throw ApiProblem::badRequest('Elige toda la fuerza laboral, personal propio o contratistas.');
+        }
+        $kpis = $this->kpis->forAreas($areas)->forSites(Scope::siteIds())->forPopulation($population)->overview($year, $site, null, $request->query('set') === 'all' ? 'all' : 'main');
         // M-DSH §7 paso 4 y RN-DSH-06: un año terminado se muestra con los valores cerrados al 31 de diciembre (kpi_snapshots), que
         // no cambian aunque después se edite un registro, salvo reproceso explícito. El año en curso es provisional (al día de hoy).
         $periodStatus = $year === $current ? 'provisional' : 'live';
-        if ($year < $current && ! $areas && ! Scope::restricted()) {
-            $closed = collect(DB::select(
-                "select k.code, s.value, s.numerator, s.denominator, s.status_color, s.details from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
-                  where s.period_start = ? and s.site_id is not distinct from ?::uuid and s.area_id is null and s.status = 'closed' and s.deleted_at is null",
-                [$year.'-12-01', $site]))->keyBy('code');
-            if ($closed->isNotEmpty()) {
-                $periodStatus = 'closed';
-                foreach ($kpis as &$k) {
-                    if ($c = $closed->get($k['code'] ?? '')) {
-                        $k['value'] = $c->value === null ? null : (float) $c->value;
-                        $k['numerator'] = $c->numerator === null ? null : (float) $c->numerator;
-                        $k['denominator'] = $c->denominator === null ? null : (float) $c->denominator;
-                        $k['color'] = $c->status_color;
-                        $det = json_decode((string) $c->details, true) ?: [];
-                        $k['label'] = $det['label'] ?? $k['label'] ?? null;
-                        $k['basis'] = $det['basis'] ?? $k['basis'] ?? null;
-                    }
-                }
-                unset($k);
-            }
+        if ($year < $current && ! $areas) {
+            $found = false;
+            $kpis = self::closedValues($kpis, $year, $site, $population, $found);
+            $periodStatus = $found ? 'closed' : $periodStatus;
         }
 
+        $goals = KpiService::goals($year);
+        $kpis = array_map(fn ($k) => $k + ['goal' => $goals[$k['code']] ?? null], $kpis);
         $areaOptions = DB::select(
             "select a.id, a.name, a.site_id, s.name as site_name from areas a left join sites s on s.id = a.site_id where a.deleted_at is null and a.status = 'active'"
             .Scope::andSql('a.site_id', 'a.id', true)
@@ -111,11 +103,36 @@ class DashboardController extends Controller
             'areas' => $areas && ! $areaFilter ? DB::select('select id, name from areas where id = any(?::uuid[]) order by name', ['{'.implode(',', $areas).'}']) : null,
             'area_options' => $areaOptions,
             'kpis' => $kpis,
+            'population' => $population,
             'period_status' => $periodStatus,
             'alerts' => $year === $current ? $this->kpis->alerts() : [],
             'counts' => $this->kpis->counts(),
             'sites' => DB::select("select id, name from sites s where deleted_at is null and status = 'active'".Scope::andSql('s.id', null, true).' order by is_main desc, name'),
         ]]);
+    }
+
+    /** Año terminado: cada indicador toma el valor guardado al cierre de diciembre de su población (RN-DSH-06). Sin cierre guardado, queda el calculado. */
+    public static function closedValues(array $kpis, int $year, ?string $site, ?string $population, bool &$found = false): array
+    {
+        if ($year >= (int) now('America/Lima')->format('Y') || Scope::restricted()) {
+            return $kpis;
+        }
+        [$popSql, $popBind] = KpiService::snapshotPopulation($population);
+        $closed = collect(DB::select(
+            "select k.code, s.value, s.numerator, s.denominator, s.status_color, s.details from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
+              where s.period_start = ? and s.site_id is not distinct from ?::uuid and s.area_id is null and s.status = 'closed' and s.deleted_at is null{$popSql} order by s.computed_at",
+            [$year.'-12-01', $site, ...$popBind]))->keyBy('code');
+        $found = $closed->isNotEmpty();
+        foreach ($kpis as &$k) {
+            if ($c = $closed->get($k['code'] ?? '')) {
+                $det = json_decode((string) $c->details, true) ?: [];
+                $k = ['value' => $c->value === null ? null : (float) $c->value, 'numerator' => $c->numerator === null ? null : (float) $c->numerator,
+                    'denominator' => $c->denominator === null ? null : (float) $c->denominator, 'color' => $c->status_color,
+                    'label' => $det['label'] ?? $k['label'] ?? null, 'basis' => $det['basis'] ?? $k['basis'] ?? null] + $k;
+            }
+        }
+
+        return $kpis;
     }
 
     /** Áreas del alcance del jefe de área, con sus subáreas; vacío para los demás roles. @return list<string> */
@@ -246,7 +263,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * GET /dsh/history?year=&site_id=&code=   historia mensual de los indicadores (kpi_snapshots): valor acumulado del año al cierre de
+     * GET /dsh/history?year=&site_id=&code=&population=   historia mensual de los indicadores (kpi_snapshots): valor acumulado del año al cierre de
      * cada mes, por sede (sin sede = toda la empresa). Con «.xlsx» (GET /dsh/history.xlsx) devuelve las series en Excel.
      */
     public function history(Request $request)
@@ -262,15 +279,18 @@ class DashboardController extends Controller
         if ($mine && (! $area || ! in_array($area, $mine, true))) {
             $area = $mine[0];
         }
+        $population = in_array($request->query('population'), ['all', 'own', 'contractor'], true) ? (string) $request->query('population') : null;
+        [$popSql, $popBind] = $area ? ['', []] : KpiService::snapshotPopulation($population);
         $rows = DB::select(
-            "select k.code, k.name, k.unit, extract(month from s.period_start)::int as month, s.value, s.numerator, s.denominator, s.status_color, s.period_end,
+            "select distinct on (k.name, k.code, s.period_start) k.code, k.name, k.unit, k.formula_key, s.population, extract(month from s.period_start)::int as month, s.value, s.numerator, s.denominator, s.status_color, s.period_end,
                     s.status, s.reprocessed_at, s.reprocess_reason
-               from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
-              where s.deleted_at is null and extract(year from s.period_start) = ?".($area ? ' and s.area_id = ?::uuid' : ' and s.site_id is not distinct from ?::uuid and s.area_id is null').($code ? ' and k.code = ?' : '').'
-              order by k.name, month', array_merge([$year, $area ?? $site], $code ? [$code] : []));
+               from kpi_snapshots s join kpi_definitions d on d.id = s.kpi_definition_id
+               join kpi_definitions k on k.code = d.code and k.deleted_at is null and k.is_active and ".KpiService::EFFECTIVE."
+              where s.deleted_at is null and extract(year from s.period_start) = ?".($area ? ' and s.area_id = ?::uuid' : ' and s.site_id is not distinct from ?::uuid and s.area_id is null').($code ? ' and k.code = ?' : '').$popSql.'
+              order by k.name, k.code, s.period_start, s.computed_at desc', array_merge([$year, $area ?? $site], $code ? [$code] : [], $popBind));
         $series = [];
         foreach ($rows as $r) {
-            $series[$r->code] ??= ['code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'points' => []];
+            $series[$r->code] ??= ['code' => $r->code, 'name' => $r->name, 'unit' => $r->unit, 'population' => $r->population, 'by_population' => KpiCatalog::byPopulation($r->formula_key), 'points' => []];
             $series[$r->code]['points'][] = ['month' => $r->month, 'value' => $r->value === null ? null : (float) $r->value, 'numerator' => $r->numerator, 'denominator' => $r->denominator,
                 'color' => $r->status_color, 'as_of' => $r->period_end, 'status' => $r->status, 'reprocessed_at' => $r->reprocessed_at, 'reprocess_reason' => $r->reprocess_reason];
         }
@@ -282,6 +302,14 @@ class DashboardController extends Controller
             foreach ($series as $s) {
                 $byMonth = array_column($s['points'], 'value', 'month');
                 $sheet[] = array_merge([$s['name'], $s['unit']], array_map(fn ($m) => $byMonth[$m] ?? null, range(1, 12)));
+            }
+            // De dónde sale cada valor: numerador, denominador y población (M-DSH §11).
+            array_push($sheet, [], ['Detalle de cada valor'], ['Indicador', 'Mes', 'Valor', 'Numerador', 'Denominador', 'Población', 'Estado']);
+            foreach ($series as $s) {
+                foreach ($s['points'] as $p) {
+                    $sheet[] = [$s['name'], $months[$p['month'] - 1], $p['value'], $p['numerator'] === null ? null : (float) $p['numerator'], $p['denominator'] === null ? null : (float) $p['denominator'],
+                        ['all' => 'Toda la fuerza laboral', 'own' => 'Personal propio', 'contractor' => 'Contratistas'][$s['population']], $p['status'] === 'closed' ? 'Cerrado' : 'Provisional'];
+                }
             }
 
             return response(\App\Core\Support\Xlsx::build('Indicadores', $sheet, 4), 200, [
@@ -328,9 +356,13 @@ class DashboardController extends Controller
         $boards = DB::select(
             'select id, name, audience_role, is_default, owner_user_id from dashboards where deleted_at is null'.($edit ? '' : ' and (audience_role is null or audience_role = ?)')
             .' order by is_default desc, name', $edit ? [] : [$role]);
+        $available = KpiService::available();
+        $codes = array_column($available, 'code');
         foreach ($boards as $b) {
             $w = DB::select(
                 'select k.code, w.widget_type as type from dashboard_widgets w join kpi_definitions k on k.id = w.kpi_definition_id where w.dashboard_id = ? and w.deleted_at is null order by w.position, w.created_at', [$b->id]);
+            // Un indicador desactivado o fuera del plan desaparece del tablero; su historia se conserva (ESC-DSH-03).
+            $w = array_values(array_filter($w, fn ($x) => in_array($x->code, $codes, true)));
             $b->kpis = array_column($w, 'code');
             // M-DSH §5 widget_type: cada indicador del tablero se muestra como tarjeta, línea, barras o semáforo.
             $b->widgets = array_map(fn ($x) => ['code' => $x->code, 'type' => in_array($x->type, self::WIDGETS, true) ? $x->type : 'card'], $w);
@@ -338,7 +370,7 @@ class DashboardController extends Controller
         }
 
         return response()->json(['data' => ['boards' => $boards, 'can_edit' => $edit, 'role' => $role,
-            'kpis' => DB::select('select distinct on (code) code, name from kpi_definitions where deleted_at is null and is_active order by code, company_id nulls last')]]);
+            'kpis' => array_map(fn ($k) => ['code' => $k->code, 'name' => $k->name], $available)]]);
     }
 
     /** POST /dsh/boards {id?, name, audience_role?, kpi_codes[], widget_types{code: tipo}?} — editor de tableros: nombre, para qué rol y qué indicadores en qué orden. */
@@ -365,8 +397,9 @@ class DashboardController extends Controller
                 $id = DB::selectOne('insert into dashboards (company_id, name, audience_role, owner_user_id, is_default, created_by, updated_by) values (?, ?, ?, ?, false, ?, ?) returning id',
                     [$company, $d['name'], $d['audience_role'] ?? null, $uid, $uid, $uid])->id;
             }
+            $available = array_column(KpiService::available(), null, 'code');
             foreach (array_values(array_unique($d['kpi_codes'])) as $pos => $code) {
-                $k = DB::selectOne('select id, name from kpi_definitions where code = ? and deleted_at is null and is_active order by company_id nulls last limit 1', [$code]);
+                $k = $available[$code] ?? null;
                 if ($k) {
                     DB::insert('insert into dashboard_widgets (company_id, dashboard_id, kpi_definition_id, widget_type, title, position, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?)',
                         [$company, $id, $k->id, $d['widget_types'][$code] ?? 'card', $k->name, $pos, $uid, $uid]);

@@ -26,7 +26,7 @@ it('un requisito legal que no se cumple crea su acción correctiva', function ()
 
 it('el objetivo se liga a la política vigente y se activa con su meta', function () {
     $current = DB::selectOne("select id from sst_policies where company_id = ? and status = 'current' and deleted_at is null", [HUAYLAS_ID]);
-    $r = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => (int) date('Y'), 'code' => 'OBJ-'.substr(uniqid(), -5), 'title' => 'Reducir accidentes'], $this->h);
+    $r = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => (int) date('Y'), 'code' => 'OBJ-'.substr(uniqid(), -5), 'indicator' => 'Accidentes incapacitantes del año', 'title' => 'Reducir accidentes'], $this->h);
     if (! $current) {
         $r->assertStatus(422)->assertJsonValidationErrors('policy_id');
 

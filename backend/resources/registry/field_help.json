@@ -257,7 +257,7 @@
   "sst_policies.principles_checklist": "Lo que la ley pide que diga la política. Marca lo que ya incluye.",
   "sst_objectives.baseline_value": "Cómo está hoy. Por ejemplo, 6 accidentes.",
   "sst_objectives.target_value": "Adónde se quiere llegar. Por ejemplo, 3 accidentes.",
-  "sst_objectives.indicator_kpi_id": "Un indicador del tablero que lo mide solo. Es opcional.",
+  "sst_objectives.indicator_kpi_id": "El indicador del tablero que lo mide: el valor alcanzado se toma solo. Si no hay uno, escribe cómo se medirá.",
   "sst_objectives.policy_id": "La política de la que sale este objetivo.",
   "legal_requirements.applicability": "Por qué le toca a tu empresa.",
   "legal_requirements.applies": "Apágalo si revisaste la norma y no le toca a tu empresa.",

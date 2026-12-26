@@ -11,6 +11,7 @@ use App\Core\Support\RichText;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\API\Webhooks;
 use App\Modules\CTR\ContractorStatus;
+use App\Modules\DSH\Services\KpiService;
 use App\Modules\ING\GateController;
 use App\Modules\NOT\FichaEvents;
 use App\Modules\OFF\Services\SyncService;
@@ -91,6 +92,8 @@ final class RecordsService
 
     /** Etiquetas compuestas para tablas cuya columna de nombre no identifica a la persona o registro ({a} = alias). */
     private const LABEL_SQL = [
+        // Qué mide y cada cuánto (ESC-POL-04).
+        'kpi_definitions' => "concat({a}.name, ' · ', case {a}.granularity when 'daily' then 'diario' when 'monthly' then 'mensual' when 'quarterly' then 'trimestral' else 'anual' end, case when {a}.unit <> '' then ', en ' || {a}.unit end)",
         'contractor_workers' => "concat_ws(' ', {a}.first_name, {a}.paternal_last_name, case when {a}.document_last4 is not null then '· ****' || {a}.document_last4 end)",
         'sctr_policies' => "concat_ws(' · ', case {a}.coverage_kind when 'health' then 'Salud' when 'pension' then 'Pensión' end, {a}.insurer_name, {a}.policy_number)",
         'committee_meetings' => "concat('Sesión N.° ', {a}.number, ' · ', case {a}.meeting_type when 'ordinary' then 'Ordinaria' when 'extraordinary' then 'Extraordinaria' else {a}.meeting_type end)",
@@ -705,6 +708,10 @@ final class RecordsService
                     'trainings' => " and r.status <> 'cancelled'",
                     default => '',
                 };
+            }
+            // ESC-POL-04: solo indicadores que el sistema ya calcula, con su unidad y cada cuánto se miden.
+            if ($id === null && $target === 'kpi_definitions') {
+                $sql .= " and r.id = any('{".implode(',', array_column(KpiService::available(), 'id'))."}'::uuid[])";
             }
             if ($id === null && $target === 'sites') {
                 $sql .= " and not (coalesce(r.is_temporary, false) and r.ends_on < (now() at time zone 'America/Lima')::date)";

@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\DSH\Http\DashboardController;
+use App\Modules\DSH\Http\KpiCatalogController;
 use Illuminate\Support\Facades\Route;
 
 // Tablero e indicadores (M-DSH), con empresa activa.
@@ -10,6 +11,11 @@ Route::middleware(['auth:sanctum', 'company', 'module:DSH', 'permission:dsh.dash
     Route::get('boards', [DashboardController::class, 'boards']);
     Route::post('boards', [DashboardController::class, 'saveBoard']);
     Route::delete('boards/{id}', [DashboardController::class, 'deleteBoard'])->whereUuid('id');
+    Route::get('catalog', [KpiCatalogController::class, 'index']);
+    Route::post('catalog', [KpiCatalogController::class, 'store']);
+    Route::put('catalog/{code}', [KpiCatalogController::class, 'update'])->where('code', '[a-z0-9_]+');
+    Route::get('population', [KpiCatalogController::class, 'population']);
+    Route::get('population/contractors', [KpiCatalogController::class, 'contractors'])->middleware('throttle:60,1');
     Route::get('history.xlsx', [DashboardController::class, 'history']);
     Route::post('history/reprocess', [DashboardController::class, 'reprocess'])->middleware(['permission:dsh.kpi_snapshots.generate', 'throttle:10,1']);
     Route::get('group', [DashboardController::class, 'group']);

@@ -147,7 +147,7 @@ it('la revisión de un equipo de emergencia actualiza su estado y próximo mante
 it('calcula el logro de la meta de un objetivo', function () {
     $h = df();
     currentPolicy(ANDINAS_ID);
-    $obj = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => 2026, 'code' => 'OBJ-1', 'title' => 'Reducir accidentes', 'target_value' => 0], $h)->json('data.id');
+    $obj = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => 2026, 'code' => 'OBJ-1', 'indicator' => 'Accidentes incapacitantes del año', 'title' => 'Reducir accidentes', 'target_value' => 0], $h)->json('data.id');
     $t = $this->postJson('/api/v1/records/POL/objective_targets', ['objective_id' => $obj, 'period_label' => 'Semestre 1', 'target_value' => 10, 'actual_value' => 8], $h)
         ->assertCreated();
     expect($t->json('data.achievement_pct'))->toEqual(80)->and($t->json('data.status'))->toBe('on_track');

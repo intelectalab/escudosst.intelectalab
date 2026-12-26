@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * M-DSH: guarda cada día el valor de los indicadores de cada empresa (kpi_snapshots) para ver su historia por mes y sede.
  * Cada fila es el valor acumulado del año al cierre del mes (o a hoy en el mes en curso), igual que el tablero; una fila por
- * indicador, mes y ámbito: toda la empresa, cada sede y cada área (con sus subáreas). Al correr por primera vez completa los meses ya pasados del año.
+ * indicador, mes, población (RN-DSH-09) y ámbito: toda la empresa, cada sede y cada área (con sus subáreas). Al correr por primera vez completa los meses ya pasados del año.
  */
 final class KpiSnapshots
 {
@@ -49,11 +49,12 @@ final class KpiSnapshots
     public function reprocess(string $company, int $year, int $month, string $reason, string $actorUserId): int
     {
         $start = sprintf('%d-%02d-01', $year, $month);
+        [$popSql, $popBind] = KpiService::snapshotPopulation(null);
         $before = DB::select('select k.code, s.value from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
-                               where s.period_start = ? and s.site_id is null and s.area_id is null and s.deleted_at is null order by k.code', [$start]);
+                               where s.period_start = ? and s.site_id is null and s.area_id is null and s.deleted_at is null'.$popSql.' order by k.code', [$start, ...$popBind]);
         $n = $this->snapshots($company, [$year, $month], $reason);
         $after = DB::select('select k.code, s.value from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
-                              where s.period_start = ? and s.site_id is null and s.area_id is null and s.deleted_at is null order by k.code', [$start]);
+                              where s.period_start = ? and s.site_id is null and s.area_id is null and s.deleted_at is null'.$popSql.' order by k.code', [$start, ...$popBind]);
         $role = app()->bound(\App\Core\Tenancy\CompanyContext::class) ? app(\App\Core\Tenancy\CompanyContext::class)->roleCode : null;
         DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, reason)
                     values (?, ?, ?, 'user', 'kpi_month_reprocessed', 'DSH', 'kpi_snapshots', null, ?::jsonb, ?)",
@@ -77,8 +78,10 @@ final class KpiSnapshots
             foreach (DB::select("select id, site_id from areas where deleted_at is null and coalesce(status, 'active') = 'active'") as $a) {
                 $scopes[] = [$a->site_id, $a->id];
             }
-            $defs = collect(DB::select('select id, code from kpi_definitions where deleted_at is null and is_active
-                and (company_id is not null or not exists (select 1 from kpi_definitions o where o.company_id is not null and o.code = kpi_definitions.code and o.deleted_at is null))'))->keyBy('code');
+            // El valor se guarda siempre con la definición global: así la historia sigue siendo una sola aunque la empresa cambie sus umbrales.
+            $defs = collect(DB::select('select coalesce((select g.id from kpi_definitions g where g.company_id is null and g.code = k.code), k.id) as id, k.code, k.formula_key
+                from kpi_definitions k where k.deleted_at is null and k.is_active and '.KpiService::EFFECTIVE))->keyBy('code');
+            $split = $defs->filter(fn ($d) => KpiCatalog::byPopulation($d->formula_key))->keys()->all();
             // Meses a calcular: los del año en curso hasta hoy, más los meses anteriores que quedaron provisionales (por ejemplo
             // diciembre, si el último cálculo del año no llegó al 31). Con $only, solo ese mes.
             $periods = [];
@@ -110,7 +113,17 @@ final class KpiSnapshots
                         $calc->forAreas(array_column(DB::select(
                             'with recursive t as (select id from areas where id = ? union all select a.id from areas a join t on a.parent_area_id = t.id where a.deleted_at is null) select id from t', [$area]), 'id'));
                     }
-                    foreach ($calc->overview($year, $area ? null : $site, $asOf) as $k) {
+                    // Cada valor con su población; por área solo el de siempre. El detalle por contratista se calcula al pedirlo (DA-76).
+                    $values = array_map(fn ($k) => [$k, $area || ! isset($defs[$k['code']]) ? 'all' : KpiService::defaultPopulation($defs[$k['code']]->formula_key)],
+                        $calc->overview($year, $area ? null : $site, $asOf, 'all'));
+                    foreach ($area || ! $split ? [] : ['all', 'own', 'contractor'] as $p) {
+                        foreach ((clone $calc)->forPopulation($p)->overview($year, $site, $asOf, $split) as $k) {
+                            if (isset($defs[$k['code']]) && KpiService::defaultPopulation($defs[$k['code']]->formula_key) !== $p) {
+                                $values[] = [$k, $p];
+                            }
+                        }
+                    }
+                    foreach ($values as [$k, $population]) {
                         if (! empty($k['locked']) || ! isset($defs[$k['code']]) || ($area && ($k['value'] ?? null) === null)) {
                             continue;
                         }
@@ -122,14 +135,15 @@ final class KpiSnapshots
                                     closed_at = case when ? = 'closed' then coalesce(closed_at, now()) end,
                                     reprocessed_at = case when ? then now() else reprocessed_at end, reprocess_reason = case when ? then ? else reprocess_reason end,
                                     computed_at = now(), updated_at = now()
-                              where kpi_definition_id = ? and period_start = ? and site_id is not distinct from ?::uuid and area_id is not distinct from ?::uuid and deleted_at is null",
-                            [...$vals, $status, (bool) $only, (bool) $only, $reason, $defs[$k['code']]->id, $start, $site, $area]);
+                              where kpi_definition_id = ? and period_start = ? and site_id is not distinct from ?::uuid and area_id is not distinct from ?::uuid
+                                and population = ? and contractor_id is null and deleted_at is null",
+                            [...$vals, $status, (bool) $only, (bool) $only, $reason, $defs[$k['code']]->id, $start, $site, $area, $population]);
                         if (! $upd) {
                             DB::insert(
-                                "insert into kpi_snapshots (company_id, kpi_definition_id, period_start, site_id, area_id, period_end, value, numerator, denominator, status_color, details, status,
+                                "insert into kpi_snapshots (company_id, kpi_definition_id, period_start, site_id, area_id, population, period_end, value, numerator, denominator, status_color, details, status,
                                                             closed_at, reprocessed_at, reprocess_reason, computed_at)
-                                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, case when ? = 'closed' then now() end, case when ? then now() end, ?, now())",
-                                [$company, $defs[$k['code']]->id, $start, $site, $area, ...$vals, $status, (bool) $only, $reason]);
+                                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, case when ? = 'closed' then now() end, case when ? then now() end, ?, now())",
+                                [$company, $defs[$k['code']]->id, $start, $site, $area, $population, ...$vals, $status, (bool) $only, $reason]);
                         }
                         $n++;
                     }

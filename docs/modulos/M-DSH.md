@@ -48,7 +48,7 @@ Roles no listados no tienen acceso al módulo. Los permisos se acotan además po
 | Tabla | Base | Propósito | Campos clave |
 |---|---|---|---|
 | `kpi_definitions` | principal | KPI declarativo | company_id (nulo en globales), code, name, module_code, formula_key, unit, direction (higher_better/lower_better), green_threshold, amber_threshold, granularity, required_feature |
-| `kpi_snapshots` | principal | Valor calculado por periodo y ámbito | company_id, kpi_definition_id, period_start, period_end, site_id, area_id, value, numerator, denominator, status_color, computed_at |
+| `kpi_snapshots` | principal | Valor calculado por periodo y ámbito | company_id, kpi_definition_id, period_start, period_end, site_id, area_id, population (all/own/contractor), contractor_id, value, numerator, denominator, status_color, computed_at |
 | `dashboards` | principal | Tablero por rol o personalizado | company_id, name, audience_role, is_default, layout (jsonb) |
 | `dashboard_widgets` | principal | Widget del tablero | dashboard_id, kpi_definition_id, widget_type (tarjeta, línea, barra, semáforo, lista), filters (jsonb), position |
 
@@ -64,6 +64,8 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-DSH-04 | Tablero consolidado | Multiempresa (consultora o grupo) | Tabla de empresas × KPI con semáforos; orden por riesgo |
 | SCR-DSH-05 | Resumen móvil | Vista compacta para gerencia | 4 indicadores clave en tarjetas grandes y alertas críticas |
 | SCR-DSH-06 | Inicio por rol | Decir a cada persona qué le toca hoy | Titular con su situación, lo que depende de ella y sus accesos. Cada rol tiene su bloque: Comité (próxima reunión y acuerdos), Gerencia (decisiones, cómo estamos, resumen en PDF), Jefe SST (áreas que necesitan apoyo), consultora (clientes por urgencia), auditor externo (avance, pedidos y notas), contratista, capacitador, participante externo y trabajador. Los indicadores quedan en «Ver todos los indicadores» |
+| SCR-DSH-07 | Catálogo de indicadores | Qué hay disponible | Botón «Catálogo» del tablero: los 92 indicadores por módulo con su fórmula, unidad y estado (activo, desactivado, pendiente, parámetros pendientes, fuera del plan); umbrales verde y ámbar, activar o desactivar y crear uno propio |
+| SCR-DSH-08 | Propios y contratistas | Comparación | Botón «Propios y contratistas»: cada indicador que distingue población con las tres lado a lado, su numerador y denominador, y el detalle por contratista cuando se pide |
 
 ## 7. Flujos principales
 
@@ -83,7 +85,12 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-DSH-06.** Los snapshots de periodos cerrados no se recalculan salvo reproceso explícito auditado.
 - **RN-DSH-07.** El tablero consolidado de la consultora solo incluye empresas con `consultant_assignments` vigentes.
 - **RN-DSH-08.** Si un denominador es cero el KPI se muestra «No aplica» (gris), no 0 % ni 100 %.
-- **RN-DSH-09.** El inicio muestra primero lo que cada rol necesita hoy (`GET /dsh/home`, bloque `role`): jefe de área (quién puede trabajar, charla del día), supervisor SST (recorrido, quién no puede entrar, avisos sin responsable), médico y personal de salud (citas, resultados, por citar) y Recursos Humanos (ingresos, ausentes, reglamento, SCTR). Un dato sin registro no se muestra; nunca viaja el diagnóstico ni el motivo del descanso.
+- **RN-DSH-09.** Un valor guardado indica siempre su población: `all`, `own` o `contractor`. Solo `contractor` puede nombrar un contratista. Un indicador que no distingue población se calcula como `all` y la tarjeta lo dice.
+- **RN-DSH-10.** Un indicador que depende de un parámetro legal `por_definir` no se calcula: se muestra «Parámetros pendientes» y cuál falta. Lo mismo si falta la base de horas-hombre.
+- **RN-DSH-11.** Los umbrales verde y ámbar son por empresa; la meta del año viene del objetivo SST enlazado ([POL](M-POL.md)).
+- **RN-DSH-12.** El catálogo es global (`company_id` nulo) y cada empresa puede desactivar los que no usa y crear los suyos sobre una fórmula existente; nadie edita los globales desde una empresa.
+- **RN-DSH-13.** Un indicador sin cálculo aparece en el catálogo como «Pendiente», con su motivo, y no se muestra en los tableros.
+- **RN-DSH-14.** El inicio muestra primero lo que cada rol necesita hoy (`GET /dsh/home`, bloque `role`): jefe de área (quién puede trabajar, charla del día), supervisor SST (recorrido, quién no puede entrar, avisos sin responsable), médico y personal de salud (citas, resultados, por citar) y Recursos Humanos (ingresos, ausentes, reglamento, SCTR). Un dato sin registro no se muestra; nunca viaja el diagnóstico ni el motivo del descanso.
 
 ## 9. Estados y transiciones
 
@@ -130,4 +137,8 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 
 **Preguntas abiertas:**
 
+- Umbrales verde y ámbar de los indicadores agregados en la fase 4 (DA-74): hoy se muestran sin color hasta que cada empresa los fije.
+- Qué cuatro o cinco indicadores encabezan el tablero de gerencia (DA-75): sigue el conjunto anterior.
+- Detalle por contratista (DA-76): se calcula al pedirlo y no se guarda. Las horas-hombre de contratistas se registran en un solo total, por eso sus índices individuales salen «No aplica».
+- Indicadores pendientes: los de foros, SCORM y video esperan esas funciones del aula; `surveillance_coverage` necesita un conteo que no abra los casos médicos, y `psychosocial_high_risk_plan`, un vínculo entre el puesto en riesgo y su plan.
 - ¿Qué conjunto inicial de KPI por plan se precarga (lista a validar con especialista SST)?

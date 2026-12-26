@@ -6,6 +6,7 @@ use App\Core\Auth\Permissions;
 use App\Core\Support\Approvers;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\DSH\Services\KpiService;
 use App\Modules\ACR\AutoAction;
 use App\Modules\ACT\ReportPointController;
 use App\Modules\DOC\ApprovalController;
@@ -847,8 +848,9 @@ class DocsFieldRules extends RecordRules
                 $this->fail('actual_value', 'Esta meta está ligada a un indicador: su valor actual se toma del indicador y no se edita a mano.');
             }
             // En «menor es mejor», cero es un resultado (por ejemplo, cero accidentes) y no la falta de dato.
-            if (! $current && ($last = self::kpiValue($kpi, $until)) !== null && ($last || $lower)) {
-                $values['actual_value'] = $last;
+            if (! $current && ($last = self::kpiSnapshot($kpi, $until)) && ((float) $last->value || $lower)) {
+                $values['actual_value'] = (float) $last->value;
+                $extra['kpi_snapshot_id'] = ['?::uuid', [$last->id]];   // de qué valor guardado salió
             }
         }
         $target = $this->value($values, $current, 'target_value');
@@ -888,12 +890,14 @@ class DocsFieldRules extends RecordRules
     }
 
     /** Último valor guardado del indicador (toda la empresa) hasta la fecha de la meta. */
-    public static function kpiValue(string $kpi, ?string $until): ?float
+    public static function kpiSnapshot(string $kpi, ?string $until): ?object
     {
-        $v = DB::selectOne('select value from kpi_snapshots where kpi_definition_id = ? and site_id is null and area_id is null and deleted_at is null and value is not null
-                              and (?::date is null or period_end <= ?::date) order by period_end desc limit 1', [$kpi, $until, $until])?->value;
+        // Por código: el objetivo puede apuntar a la definición global o a la de la empresa y la historia es una sola.
+        [$popSql, $popBind] = KpiService::snapshotPopulation(null);
 
-        return $v === null ? null : (float) $v;
+        return DB::selectOne('select s.id, s.value from kpi_snapshots s join kpi_definitions k on k.id = s.kpi_definition_id
+                               where k.code = (select code from kpi_definitions where id = ?) and s.site_id is null and s.area_id is null and s.deleted_at is null and s.value is not null
+                                 and (?::date is null or s.period_end <= ?::date)'.$popSql.' order by s.period_end desc, s.computed_at desc limit 1', [$kpi, $until, $until, ...$popBind]);
     }
 
     /** RN-POL-06/07: actualiza las metas ligadas a un indicador con su último valor y su color (lo llama el guardado diario de indicadores). */
@@ -907,13 +911,14 @@ class DocsFieldRules extends RecordRules
                                 and (t.status <> 'achieved' or (k.direction = 'lower_better' and coalesce(t.target_on, make_date(o.year, 12, 31)) >= date_trunc('year', current_date)))") as $t) {
             // «Menor es mejor»: una meta de este año marcada como lograda se vuelve a medir, porque el indicador puede subir.
             $until = $t->target_on ?? ($t->lower ? $t->year_end : null);
-            $v = self::kpiValue($t->indicator_kpi_id, $until);
+            $snap = self::kpiSnapshot($t->indicator_kpi_id, $until);
+            $v = $snap ? (float) $snap->value : null;
             if ($v === null || $t->target_value === null || (! $t->lower && ! (float) $t->target_value)) {
                 continue;
             }
             [$pct, $status] = self::achievement($v, (float) $t->target_value, $amber, $t->lower ? $until : null);
-            $n += DB::update('update objective_targets set actual_value = ?, achievement_pct = ?, status = ?, measured_at = now(), updated_at = now() where id = ?',
-                [$v, $pct, $status, $t->id]);
+            $n += DB::update('update objective_targets set kpi_snapshot_id = ?, actual_value = ?, achievement_pct = ?, status = ?, measured_at = now(), updated_at = now() where id = ?',
+                [$snap->id, $v, $pct, $status, $t->id]);
             if ($status !== $t->status) {
                 FichaEvents::targetRed($t->id, $t);   // M-POL §10: la medición del indicador también avisa la meta en rojo
             }

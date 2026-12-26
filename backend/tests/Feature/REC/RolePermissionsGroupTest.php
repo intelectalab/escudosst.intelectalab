@@ -50,7 +50,7 @@ function rpgWorkerApp(string $dni): array
 
 it('el objetivo lo aprueba la gerencia antes de ponerse en curso', function () {
     $pol = currentPolicy(HUAYLAS_ID);
-    $id = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => (int) date('Y'), 'code' => 'OBJ-'.substr(uniqid(), -5), 'title' => 'Reducir accidentes',
+    $id = $this->postJson('/api/v1/records/POL/sst_objectives', ['year' => (int) date('Y'), 'code' => 'OBJ-'.substr(uniqid(), -5), 'indicator' => 'Accidentes incapacitantes del año', 'title' => 'Reducir accidentes',
         'target_value' => 20, 'unit' => '%'], $this->h)->assertCreated()->assertJsonPath('data.policy_id', $pol)->json('data.id');
 
     // El Jefe SST no aprueba ni salta la aprobación.

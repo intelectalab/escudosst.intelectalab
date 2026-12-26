@@ -11,6 +11,7 @@ import { InvWorkspace } from "./InvWorkspace";
 import { BaselineRadar } from "@/components/modules/LbaExtras";
 import { AccreditationScope } from "@/components/modules/CtrExtras";
 import { AtsTrainingCheck, EscalateReport, PermitQr, RotateQr, TemplateVersion, TrainingProgramVersion } from "./FieldExtras";
+import { populationLabel } from "@/lib/kpiCatalog";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { session } from "@/lib/session";
@@ -227,6 +228,12 @@ function RecordActionsInner({
         <LinkedRecordsList value={asLinked(row.linked_records)} />
       </section>
     );
+  if (res.table === "sst_objectives") return (
+    <div className="space-y-3">
+      <TargetSources row={row} />
+      {!readOnly && <ObjectiveFlow row={row} canApprove={!!res.can.approve} canEdit={res.can.update && !res.can.approve} onChanged={onChanged} />}
+    </div>
+  );
   if (readOnly) return null;
   if (res.table === "corrective_actions") return <CorrectiveFlow row={row} canEdit={res.can.update} onChanged={onChanged} />;
   if (res.table === "inspections") return <InspectionRun row={row} onChanged={onChanged} />;
@@ -241,7 +248,6 @@ function RecordActionsInner({
   if (res.table === "equipment_checks" && row.result === "ok") return null;
   if (ACTION_SOURCES[res.table]) return <FindingAction table={res.table} row={row} onChanged={onChanged} />;
   if (res.table === "baseline_assessments") return <BaselineFlow row={row} canEdit={res.can.update} canApprove={!!res.can.approve} onChanged={onChanged} />;
-  if (res.table === "sst_objectives") return <ObjectiveFlow row={row} canApprove={!!res.can.approve} canEdit={res.can.update && !res.can.approve} onChanged={onChanged} />;
   if (res.table === "monthly_statistics") return <CloseMonth row={row} onChanged={onChanged} />;
   if (res.table === "inspection_dossiers") return <DossierBuild row={row} onChanged={onChanged} />;
   if (res.table === "api_clients") return <ApiSecret row={row} canEdit={res.can.update} onChanged={onChanged} />;
@@ -1202,6 +1208,30 @@ export function PanelActions({ table, onDone }: { table: string; onDone: () => v
 }
 
 // ─────────────── LBA: diagnóstico ───────────────
+
+type Source = { id: string; period: string; actual: number | null; name: string; unit: string | null; period_end: string | null; value: number | null; numerator: number | null; denominator: number | null; population: string | null; status: string | null };
+
+/** ESC-POL-04: con un indicador enlazado, el valor alcanzado se toma solo, y aquí se dice de qué cálculo salió. */
+function TargetSources({ row }: { row: RecordRow }) {
+  const [list, setList] = useState<Source[]>([]);
+  useEffect(() => {
+    if (!row.indicator_kpi_id) return setList([]);
+    api<{ data: Source[] }>(`/pol/objectives/${row.id}/sources`, { withCompany: true }).then((r) => setList(r.data)).catch(() => setList([]));
+  }, [row]);
+  if (!list.length) return null;
+  return (
+    <section className="space-y-1.5 rounded-xl border border-line px-4 py-3 text-sm">
+      <p className="font-semibold">Se mide con el indicador «{list[0].name}»</p>
+      {list.map((s) => (
+        <p key={s.id} className="text-muted"><b className="text-fg">{s.period}:</b>{" "}
+          {s.period_end
+            ? <>valor {String(s.value).replace(".", ",")} {s.unit ?? ""} calculado al {s.period_end.split("-").reverse().join("/")}{s.numerator !== null && s.denominator !== null ? ` (${s.numerator} de ${s.denominator})` : ""}. Población: {populationLabel(s.population).toLowerCase()}. {s.status === "closed" ? "Mes cerrado." : "Mes en curso: puede cambiar hasta que cierre."}</>
+            : s.actual !== null ? `valor ${String(s.actual).replace(".", ",")}, registrado sin guardar de qué cálculo salió.` : "todavía no hay un valor guardado de este indicador. Se toma solo cada noche."}
+        </p>
+      ))}
+    </section>
+  );
+}
 
 /** M-POL §9: el objetivo en borrador lo aprueba la gerencia (pol.sst_objectives.approve); aprobado, el área de SST lo pone en curso. */
 function ObjectiveFlow({ row, canApprove, canEdit, onChanged }: { row: RecordRow; canApprove: boolean; canEdit: boolean; onChanged: () => void }) {

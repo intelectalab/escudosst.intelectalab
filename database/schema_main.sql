@@ -18650,3 +18650,18 @@ comment on table auditor_notes is '[AUI] Notas privadas del auditor externo: sol
 
 -- 2026_12_24_000400_editable_notice_values: fecha en que el Dueño confirmó el precio del plan.
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS price_confirmed_at timestamptz;
+
+-- 2026_12_25_000100_kpi_population: valores de indicadores por población y valor del que salió cada meta.
+ALTER TABLE kpi_snapshots ADD COLUMN IF NOT EXISTS population text NOT NULL DEFAULT 'all';
+ALTER TABLE kpi_snapshots ADD COLUMN IF NOT EXISTS contractor_id uuid;
+ALTER TABLE kpi_snapshots ADD CONSTRAINT kpi_snapshots_population_check CHECK (population IN ('all', 'own', 'contractor'));
+ALTER TABLE kpi_snapshots ADD CONSTRAINT ck_kpi_snapshots_contractor CHECK (contractor_id IS NULL OR population = 'contractor');
+ALTER TABLE kpi_snapshots ADD CONSTRAINT fk_kpi_snapshots_contractor_id FOREIGN KEY (company_id, contractor_id) REFERENCES contractors(company_id, id);
+CREATE INDEX IF NOT EXISTS idx_kpi_snapshots_fk_contractor_id ON kpi_snapshots (company_id, contractor_id);
+DROP INDEX IF EXISTS uq_kpi_snapshots_1;
+CREATE UNIQUE INDEX uq_kpi_snapshots_1 ON kpi_snapshots (company_id, kpi_definition_id, period_start, period_end, site_id, area_id, population, contractor_id) NULLS NOT DISTINCT;
+ALTER TABLE objective_targets ADD COLUMN IF NOT EXISTS kpi_snapshot_id uuid;
+ALTER TABLE objective_targets ADD CONSTRAINT fk_objective_targets_kpi_snapshot_id FOREIGN KEY (company_id, kpi_snapshot_id) REFERENCES kpi_snapshots(company_id, id);
+CREATE INDEX IF NOT EXISTS idx_objective_targets_fk_kpi_snapshot_id ON objective_targets (company_id, kpi_snapshot_id);
+COMMENT ON COLUMN kpi_snapshots.population IS 'De quién es el valor: all (toda la fuerza laboral), own (personal propio) o contractor (contratistas)';
+COMMENT ON COLUMN objective_targets.kpi_snapshot_id IS 'Valor guardado del indicador del que salió actual_value';

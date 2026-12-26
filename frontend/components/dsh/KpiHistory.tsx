@@ -8,14 +8,15 @@ import { api, ApiError } from "@/lib/api";
 import { downloadFile } from "@/lib/records";
 import { Icon } from "@/components/ui/Icon";
 import { ScrollSelect } from "@/components/ui/ScrollSelect";
+import { populationLabel, type Population } from "@/lib/kpiCatalog";
 
 type Point = { month: number; value: number | null; numerator: number | null; denominator: number | null; color: string | null; as_of: string;
   status: "provisional" | "closed"; reprocessed_at: string | null; reprocess_reason: string | null };
-type Series = { code: string; name: string; unit: string | null; points: Point[] };
+type Series = { code: string; name: string; unit: string | null; population: string; by_population: boolean; points: Point[] };
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
 const COLOR: Record<string, string> = { green: "bg-ok", amber: "bg-[#F4B90F]", red: "bg-bad" };
 
-export function KpiHistory({ year, site, areaFromHeader = "" }: { year: number; site: string; areaFromHeader?: string }) {
+export function KpiHistory({ year, site, areaFromHeader = "", population = "" }: { year: number; site: string; areaFromHeader?: string; population?: Population }) {
   const [series, setSeries] = useState<Series[] | null>(null);
   const [code, setCode] = useState("");
   // M-DSH: historia por área (además de por sede) y su gráfico en barras o en línea.
@@ -27,7 +28,7 @@ export function KpiHistory({ year, site, areaFromHeader = "" }: { year: number; 
   const [canReprocess, setCanReprocess] = useState(false);
   const [redo, setRedo] = useState<{ month: string; reason: string; busy: boolean; msg: string | null } | null>(null);
   const [reload, setReload] = useState(0);
-  const qs = `year=${year}${area ? `&area_id=${area}` : site ? `&site_id=${site}` : ""}`;
+  const qs = `year=${year}${area ? `&area_id=${area}` : site ? `&site_id=${site}` : ""}${population ? `&population=${population}` : ""}`;
   useEffect(() => {
     api<{ data: { series: Series[]; areas: { id: string; name: string; site: string | null }[]; can_reprocess?: boolean } }>(`/dsh/history?${qs}`, { withCompany: true })
       .then((r) => { setSeries(r.data.series); setAreas(r.data.areas ?? []); setCanReprocess(!!r.data.can_reprocess); setCode((c) => (c && r.data.series.some((x) => x.code === c) ? c : r.data.series[0]?.code || "")); })
@@ -110,7 +111,7 @@ export function KpiHistory({ year, site, areaFromHeader = "" }: { year: number; 
               })}
             </div>
           )}
-          <p className="mt-2 text-xs text-muted">Cada {kind === "bar" ? "barra" : "punto"} es el valor acumulado del año al cierre del mes{s?.unit ? ` (${s.unit})` : ""}{area ? `, solo con los registros del área${areas.find((a) => a.id === area) ? ` ${areas.find((a) => a.id === area)!.name}` : ""}` : ""}.
+          <p className="mt-2 text-xs text-muted">Cada {kind === "bar" ? "barra" : "punto"} es el valor acumulado del año al cierre del mes{s?.unit ? ` (${s.unit})` : ""}{area ? `, solo con los registros del área${areas.find((a) => a.id === area) ? ` ${areas.find((a) => a.id === area)!.name}` : ""}` : ""}{s?.by_population && !area ? `. Población: ${populationLabel(s.population).toLowerCase()}` : ""}.
             {s?.points.some((p) => p.status === "provisional") && " El mes marcado con * está en curso: es provisional y se actualiza cada día."} Los meses terminados quedan cerrados y no cambian aunque se edite un registro, salvo que se recalculen.</p>
           {redone.map((p) => (
             <p key={p.month} className="mt-1 text-xs text-muted">{MONTHS[p.month - 1]} se recalculó el {new Date(p.reprocessed_at!).toLocaleDateString("es-PE")}: {p.reprocess_reason}</p>

@@ -77,6 +77,8 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 - **RN-EST-06.** Los acumulados anuales se calculan sumando numeradores y horas, no promediando índices.
 - **RN-EST-07.** La inclusión de contratistas se rige por `include_contractors_in_stats` y se indica en el reporte.
 - **RN-EST-08.** Los meses cerrados son inmutables salvo ajustes registrados con motivo y usuario.
+- **RN-EST-09.** La tasa de incidencia de enfermedades ocupacionales se calcula sobre los trabajadores expuestos al agente (exposiciones declaradas en MAG), no sobre el total; sin expuestos declarados es «No aplica».
+- **RN-EST-10.** Cada índice se puede ver para personal propio, contratistas o toda la fuerza laboral, siempre con las horas-hombre de esa misma población.
 
 ## 9. Estados y transiciones
 

@@ -7,6 +7,9 @@
 import { BoardEditorModal, useBoards } from "./Boards";
 import { BoardCharts } from "./BoardCharts";
 import { KpiHistory } from "./KpiHistory";
+import { KpiCatalogModal } from "./KpiCatalogModal";
+import { PopulationModal } from "./PopulationModal";
+import { POPULATIONS, goalText, populationLabel, type Goal, type Population } from "@/lib/kpiCatalog";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -38,6 +41,9 @@ type Kpi = {
   label?: string;
   basis?: string;
   color?: "green" | "amber" | "red" | null;
+  by_population?: boolean;
+  main?: boolean;
+  goal?: Goal | null;
   link: Link_;
 };
 
@@ -88,6 +94,13 @@ export function Dashboard() {
   const [colorFilter, setColorFilter] = useState<"red" | "amber" | "green" | "none" | null>(null);
   const { data: boards, reload: reloadBoards } = useBoards();
   const [board, setBoard] = useState("");
+  // RN-DSH-09: de quién se muestran los indicadores. Los del tablero principal bastan para el inicio; el resto se pide al abrirlos.
+  const [population, setPopulation] = useState<Population>("");
+  const [full, setFull] = useState(false);
+  const [catalog, setCatalog] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const [version, setVersion] = useState(0);
+  const wantsAll = full || board !== "" || editBoards;
   const [home, setHome] = useState<Home | null>(null);
   const isManagement = company.role.code === "management";
   const isConsultant = company.role.code === "consultant";
@@ -101,9 +114,17 @@ export function Dashboard() {
     const q = new URLSearchParams({ year: String(year) });
     if (site) q.set("site_id", site);
     if (area) q.set("area_id", area);
+    if (population) q.set("population", population);
+    if (wantsAll) q.set("set", "all");
+    let live = true;
     api<{ data: Overview }>(`/dsh/overview?${q}`, { withCompany: true })
-      .then((r) => setData(r.data))
-      .catch((e: ApiError) => setError(e.detail ?? e.title));
+      .then((r) => live && setData(r.data))
+      .catch((e: ApiError) => live && setError(e.detail ?? e.title));
+    return () => { live = false; };
+  }, [year, site, area, population, wantsAll, version, canSee]);
+
+  useEffect(() => {
+    if (!canSee) return;
     const qh = new URLSearchParams({ year: String(year) });
     if (site) qh.set("site_id", site);
     if (isManagement) qh.set("view", "management");
@@ -116,7 +137,7 @@ export function Dashboard() {
         setHome(clients ? { ...r.data, role: { code: "consultant", today: limaToday(), clients } } : r.data);
       })
       .catch(() => setHome(null));
-  }, [year, site, area, canSee, isManagement, isConsultant]);
+  }, [year, site, canSee, isManagement, isConsultant]);
 
   // Contratista, capacitador y participante externo: sin tablero, pero con su propio inicio.
   const ownRole = !canSee && OWN_HOME.includes(company.role.code);
@@ -161,11 +182,12 @@ export function Dashboard() {
   const chosen = boards?.boards.find((b) => b.id === board);
   // Los indicadores marcados como línea, barras o semáforo se ven como gráfico; en la grilla quedan las tarjetas.
   const cardCodes = chosen ? (chosen.widgets?.filter((w) => w.type === "card").map((w) => w.code) ?? chosen.kpis) : null;
-  const inBoard = cardCodes ? cardCodes.map((c) => active.find((k) => k.code === c)).filter((k): k is (typeof active)[number] => !!k) : active;
+  const shown = full ? active : active.filter((k) => k.main !== false);
+  const inBoard = cardCodes ? cardCodes.map((c) => active.find((k) => k.code === c)).filter((k): k is (typeof active)[number] => !!k) : shown;
   const filtered = colorFilter ? inBoard.filter((k) => (colorFilter === "none" ? !k.color : k.color === colorFilter)) : inBoard;
   const groupOf = (code: string) => modules.find((m) => m.code === code)?.group_number ?? 9;
   const groups = [...new Set(filtered.map((k) => groupOf(k.module)))].sort((a, b) => a - b);
-  const count = (c: "green" | "amber" | "red") => active.filter((k) => k.color === c).length;
+  const count = (c: "green" | "amber" | "red") => shown.filter((k) => k.color === c).length;
 
   return (
     <div className="mx-auto max-w-[1360px] space-y-8 py-2 lg:px-3 lg:py-4">
@@ -229,6 +251,18 @@ export function Dashboard() {
               className="w-24"
               align="right"
             />
+            {showAll && (
+              <ScrollSelect
+                id="dsh-population"
+                ariaLabel="Población"
+                value={population}
+                onChange={(v) => setPopulation(v as Population)}
+                options={POPULATIONS}
+                searchable={false}
+                className="min-w-[13rem]"
+                align="right"
+              />
+            )}
             </div>
           </div>
         )}
@@ -284,12 +318,25 @@ export function Dashboard() {
                     value={board}
                     onChange={setBoard}
                     options={[
-                      { value: "", label: "Todos los indicadores" },
+                      { value: "", label: "Sin tablero" },
                       ...boards.boards.filter((b) => b.mine).map((b) => ({ value: b.id, label: b.name })),
                     ]}
                     className="min-w-[10rem]"
                   />
                 )}
+                <div className="inline-flex h-8 overflow-hidden rounded-lg border border-line text-xs font-semibold" role="group" aria-label="Cuántos indicadores ver">
+                  {([[false, "Principales"], [true, "Todos"]] as const).map(([v, l]) => (
+                    <button key={l} type="button" aria-pressed={full === v && !board} onClick={() => { setFull(v); setBoard(""); }} className={`px-3 ${full === v && !board ? "bg-brand text-white" : "bg-surface hover:bg-bg"}`}>{l}</button>
+                  ))}
+                </div>
+                {!data.areas && (
+                  <button type="button" onClick={() => setCompare(true)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-brand hover:border-brand hover:bg-brand-soft/40">
+                    <Icon name="people" size={13} /> Propios y contratistas
+                  </button>
+                )}
+                <button type="button" onClick={() => setCatalog(true)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-brand hover:border-brand hover:bg-brand-soft/40">
+                  <Icon name="checklist" size={13} /> Catálogo
+                </button>
                 {boards?.can_edit && (
                   <button
                     type="button"
@@ -301,7 +348,7 @@ export function Dashboard() {
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filtrar indicadores">
-                {([[null, `Todos (${active.length})`, "border-line", ""], ["red", `Crítico (${count("red")})`, "border-bad/40 text-bad", "bg-bad"], ["amber", `Atención (${count("amber")})`, "border-amber-ink/40 text-amber-ink", "bg-amber-ink"], ["green", `En meta (${count("green")})`, "border-ok/40 text-ok", "bg-ok"]] as const).map(([v, label, cls, dot]) => (
+                {([[null, `Todos (${shown.length})`, "border-line", ""], ["red", `Crítico (${count("red")})`, "border-bad/40 text-bad", "bg-bad"], ["amber", `Atención (${count("amber")})`, "border-amber-ink/40 text-amber-ink", "bg-amber-ink"], ["green", `En meta (${count("green")})`, "border-ok/40 text-ok", "bg-ok"]] as const).map(([v, label, cls, dot]) => (
                   <button key={String(v)} type="button" onClick={() => setColorFilter(v)} aria-pressed={colorFilter === v}
                     className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 font-semibold transition ${cls} ${colorFilter === v ? "bg-bg ring-2 ring-brand/30" : "bg-surface hover:bg-bg"}`}>
                     {dot && <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />}{label}
@@ -309,6 +356,7 @@ export function Dashboard() {
                 ))}
               </div>
             </div>
+            {population && <p className="text-xs text-muted">Ves: <b className="text-fg">{populationLabel(population)}</b>. Los indicadores marcados «Toda la empresa» no se separan por población.</p>}
             {chosen?.widgets && <BoardCharts widgets={chosen.widgets.filter((w) => active.some((k) => k.code === w.code))} year={data.year} site={site} area={area} />}
             <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4">
               {groups.flatMap((g) => filtered.filter((k) => groupOf(k.module) === g)).map((k) => {
@@ -331,7 +379,7 @@ export function Dashboard() {
                     {(() => {
                       const content = (
                         <>
-                      <p className="line-clamp-2 min-h-[2.5rem] text-[13px] font-semibold leading-snug">{k.name}</p>
+                      <p className="line-clamp-2 min-h-9 shrink-0 text-[13px] font-semibold leading-snug">{k.name}</p>
                       <div className="mt-1 flex items-end justify-between gap-2">
                         <p className={`font-display font-bold leading-none ${k.value === null || k.value === undefined ? "text-lg text-muted" : `text-3xl ${c ? c.text : "text-brand"}`}`}>{k.label}</p>
                         {canOpen(k.link) && <span className="hidden text-[11px] font-semibold text-brand sm:inline">Ver →</span>}
@@ -341,6 +389,7 @@ export function Dashboard() {
                           <div className={`h-full rounded-full ${c ? c.dot : "bg-brand"}`} style={{ width: `${pct}%` }} />
                         </div>
                       )}
+                      {population && !k.by_population && <p className="mt-2 text-[11px] font-semibold text-muted">Toda la empresa</p>}
                       <p className="mt-2 line-clamp-2 hidden text-[11px] leading-snug text-muted sm:block">{k.basis}</p>
                         </>
                       );
@@ -354,7 +403,7 @@ export function Dashboard() {
             </div>
             {filtered.length === 0 && !(chosen?.widgets?.some((w) => w.type !== "card")) && <p className="rounded-xl bg-bg px-4 py-3 text-sm text-muted">No hay indicadores con ese estado.</p>}
           </section>
-          <KpiHistory year={data.year} site={site} areaFromHeader={area} />
+          <KpiHistory key={version} year={data.year} site={site} areaFromHeader={area} population={population} />
           {!isManagement && home?.monthly && <MonthlyCard data={home.monthly} />}
           {home?.actions && <ActionsCard data={home.actions} />}
 
@@ -425,6 +474,7 @@ export function Dashboard() {
           <div className="space-y-3 text-sm">
             <p className="font-display text-4xl font-semibold">{open.label}</p>
             <p>{open.basis}</p>
+            {open.goal && <p>{goalText(open.goal)}</p>}
             {open.numerator !== null && open.denominator !== null && open.denominator !== undefined && (
               <p className="rounded-lg bg-bg px-3 py-2 text-muted">
                 Numerador: <b className="text-fg">{open.numerator}</b> · Denominador: <b className="text-fg">{open.denominator}</b>
@@ -432,11 +482,13 @@ export function Dashboard() {
             )}
             <p className="text-muted">
               {open.direction === "higher_better" ? "Mientras más alto, mejor." : open.direction === "lower_better" ? "Mientras más bajo, mejor." : "Sirve para seguir la tendencia."}
-              {open.unit === "%" && open.direction === "higher_better" && " Verde desde 90 %, ámbar desde 70 %."}
+              {" "}{open.color ? "Sus colores se ven y se cambian en el Catálogo." : "Sin color: aún no tiene umbrales fijados en el Catálogo."}
             </p>
           </div>
         </Modal>
       )}
+      {catalog && <KpiCatalogModal onClose={() => setCatalog(false)} onChanged={() => { setVersion((n) => n + 1); void reloadBoards(); }} />}
+      {compare && data && <PopulationModal year={data.year} site={site} siteName={data.sites.find((s) => s.id === site)?.name ?? "Todas las sedes"} onClose={() => setCompare(false)} />}
       {editBoards && boards && (
         <BoardEditorModal
           data={boards}

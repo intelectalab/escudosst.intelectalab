@@ -95,6 +95,17 @@ class IsoPseController extends Controller
             : ($limit !== null && $e->source_type !== null && substr((string) ($e->last_reviewed_on ?? $e->created_at), 0, 10) < $limit);
     }
 
+    /** Cláusulas cubiertas y aplicables de una norma, con la misma regla de la matriz; null si la norma no está cargada. */
+    public static function coverage(string $code): ?array
+    {
+        if (! DB::selectOne('select 1 as ok from iso_standards where code = ? and deleted_at is null', [$code])) {
+            return null;
+        }
+        $m = (new self)->matrixData($code);
+
+        return ['covered' => $m['covered'], 'applicable' => count(array_filter($m['clauses'], fn ($c) => $c['coverage'] !== 'not_applicable'))];
+    }
+
     private function matrixData(string $code): array
     {
         $std = ($code !== '' ? DB::selectOne('select id, code, name from iso_standards where code = ? and deleted_at is null', [$code]) : null)

@@ -115,7 +115,7 @@ final class FichaEvents
         }
         $what = $t->status === 'missed' ? 'no se logró' : 'va en rojo ('.rtrim(rtrim(number_format((float) $t->achievement_pct, 2, ',', ''), '0'), ',').' % de avance)';
         Notify::users([$t->responsible_user_id, ...Notify::roles(['sst_manager'])], 'pol.target_red', 'POL', $id, 'Meta en rojo',
-            "La meta del objetivo «{$t->title}»".($t->period_label ? " ({$t->period_label})" : '')." {$what}.", '/m/pol?t=objective_targets&open='.$id, 'normal',
+            "La meta del objetivo «{$t->title}»".($t->period_label ? " ({$t->period_label})" : '')." {$what}.", '/m/pol?t=sst_objectives&open='.$t->objective, 'normal',
             'pol.target_red:'.$id.':'.$t->status, (string) $t->company_id);
 
         return true;
