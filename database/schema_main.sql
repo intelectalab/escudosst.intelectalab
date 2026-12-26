@@ -698,8 +698,8 @@ COMMENT ON COLUMN arco_requests.requester_contact IS '[CIFRADO EN APLICACIÓN]';
 CREATE TABLE IF NOT EXISTS bulk_imports (
   id uuid NOT NULL DEFAULT uuidv7(),
   company_id uuid NOT NULL,
-  file_id uuid NOT NULL,
-  import_type text NOT NULL DEFAULT 'workers' CHECK (import_type IN ('workers', 'assignments', 'trainings', 'man_hours', 'ppe_deliveries', 'questions', 'external_learners', 'position_training_requirements', 'other')),
+  file_id uuid,
+  import_type text NOT NULL DEFAULT 'workers' CHECK (import_type IN ('workers', 'assignments', 'trainings', 'man_hours', 'ppe_deliveries', 'questions', 'external_learners', 'position_training_requirements', 'medical_exams', 'other')),
   template_version text NOT NULL,
   mode text NOT NULL DEFAULT 'create' CHECK (mode IN ('create', 'upsert', 'terminate')),
   status text NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'validating', 'validated', 'validated_with_errors', 'importing', 'completed', 'failed')),
@@ -719,9 +719,11 @@ CREATE TABLE IF NOT EXISTS bulk_imports (
   updated_by uuid,
   deleted_at timestamptz,
   PRIMARY KEY (id),
-  CONSTRAINT uq_bulk_imports_company_id_id UNIQUE (company_id, id)
+  CONSTRAINT uq_bulk_imports_company_id_id UNIQUE (company_id, id),
+  CONSTRAINT ck_bulk_imports_file CHECK ((import_type = 'medical_exams') = (file_id IS NULL))
 );
 COMMENT ON TABLE bulk_imports IS '[TRB] Carga masiva desde Excel (trabajadores y otros)';
+COMMENT ON COLUMN bulk_imports.file_id IS 'archivo subido; vacío en medical_exams: el Excel de la clínica trae datos clínicos y no se guarda (options lleva su nombre y su huella)';
 
 -- TRB · bulk_import_rows (company, hard_delete)
 CREATE TABLE IF NOT EXISTS bulk_import_rows (

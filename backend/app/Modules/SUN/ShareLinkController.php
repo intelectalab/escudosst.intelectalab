@@ -222,6 +222,21 @@ class ShareLinkController extends Controller
         }, 'document');
     }
 
+    /** ESC-SUN-04: confirma o niega que una huella sea de este expediente, sin decir de qué registro ni de quién. */
+    public function verify(Request $request, string $company, string $token): JsonResponse
+    {
+        $hash = strtolower(trim((string) $request->query('hash')));
+
+        return $this->publicLink($request, $company, $token, function (object $l, $ip, $ua) use ($company, $hash) {
+            if (! preg_match('/^[a-f0-9]{64}$/', $hash)) {
+                return new ApiProblem(422, 'validation_failed', 'Revisa la huella', 'La huella tiene 64 letras y números. Cópiala completa del certificado.');
+            }
+            $this->log($l->id, 'document', 'Comprobó una huella del certificado', null, $ip, $ua, $company);
+
+            return response()->json(['data' => ['matches' => DossierIntegrity::matches($l->dossier_id, $hash)]]);
+        }, 'document');
+    }
+
     public function itemFile(Request $request, string $company, string $token, string $item, string $file): mixed
     {
         return $this->publicLink($request, $company, $token, function (object $l, $ip, $ua) use ($company, $item, $file) {

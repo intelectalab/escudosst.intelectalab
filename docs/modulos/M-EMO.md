@@ -68,6 +68,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-EMO-05 | Historia de EMO (médico) | Historial clínico ocupacional | Línea de tiempo de exámenes con archivos; cada apertura registrada en `sensitive_access_logs` |
 | SCR-EMO-06 | Protocolos por puesto | Configuración médica | Exámenes por puesto y exposición (derivados de IPERC/MAG), periodicidad |
 | SCR-EMO-07 | Mis exámenes (app del trabajador) | Mis órdenes y resultados | Próxima cita; estado de aptitud; ver mis resultados con re-autenticación y descarga del informe |
+| SCR-EMO-08 | Importar resultados de la clínica (médico) | Registrar de una vez el Excel que envía la clínica (ESC-EMO-05) | Exige re-autenticación; reconoce las columnas de la clínica y permite corregirlas; revisión fila por fila antes de guardar; las filas con error no frenan a las demás; el mismo examen (trabajador, tipo y fecha) no se duplica; lo clínico va solo a la base médica y el Excel no se guarda |
 
 ## 7. Flujos principales
 

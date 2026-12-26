@@ -218,7 +218,16 @@ class EmoClinicalController extends Controller
         if (in_array($o->status, ['cancelled', 'no_show'], true)) {
             throw new ApiProblem(409, 'conflict', 'Orden sin atención', 'La orden está anulada o el trabajador no asistió: no se registran resultados.');
         }
-        $d = $request->validate([
+        $d = $request->validate(...self::rules());
+        [$examId, $publish, $created] = $this->register($o, $d, $this->reauthId($request));
+
+        return response()->json(['data' => ['id' => $examId, 'fitness_published' => $publish]], $created ? 201 : 200);
+    }
+
+    /** Reglas, mensajes y nombres de un resultado: las mismas a mano y al importar el Excel de la clínica. @return array{0: array, 1: array, 2: array} */
+    protected static function rules(): array
+    {
+        return [[
             'exam_on' => ['required', 'date', 'before_or_equal:today'],
             'clinic_name' => ['nullable', 'string', 'max:200'], 'clinic_ruc' => ['nullable', 'digits:11'],
             'examining_doctor_name' => ['nullable', 'string', 'max:200'], 'examining_doctor_cmp' => ['nullable', 'string', 'max:20'],
@@ -235,7 +244,26 @@ class EmoClinicalController extends Controller
         ], ['diagnoses.*.code.regex' => 'El código CIE-10 no es válido (ej.: H83.3).'], [
             'exam_on' => 'fecha del examen', 'clinic_ruc' => 'RUC de la clínica', 'fitness_result' => 'aptitud', 'work_restrictions' => 'restricciones',
             'fitness_valid_until' => 'vigencia', 'diagnoses.*.code' => 'código CIE-10',
-        ]);
+        ]];
+    }
+
+    /** Hasta cuándo puede valer la aptitud según la periodicidad del puesto. @return array{0: string, 1: int} fecha y meses */
+    protected static function validityLimit(?string $position, string $examOn): array
+    {
+        $key = $position ? (DB::selectOne('select emo_periodicity_param from positions where id = ?', [$position])?->emo_periodicity_param ?: null) : null;
+        $months = max(1, (int) LegalParams::number($key ?: 'emo_periodic_months', (float) LegalParams::number('emo_periodic_months', 24)));
+
+        return [date('Y-m-d', strtotime($examOn.' +'.$months.' months')), $months];
+    }
+
+    /**
+     * Guarda el resultado de una orden en la base médica y publica la aptitud en la principal.
+     *
+     * @param  array<string, mixed>  $d  datos ya validados con rules()
+     * @return array{0: string, 1: bool, 2: bool} resultado, si se publicó la aptitud y si es nuevo
+     */
+    protected function register(object $o, array $d, string $reauth): array
+    {
         $fitness = $d['fitness_result'];
         if ($fitness !== 'pending' && ! $this->canIssueFitness()) {
             throw ApiProblem::forbidden('Solo el médico ocupacional registra la aptitud.');
@@ -246,9 +274,7 @@ class EmoClinicalController extends Controller
         // RN-EMO-05: la vigencia es la fecha del examen más la periodicidad del protocolo del puesto (emo_periodicity_param del
         // puesto o emo_periodic_months); el médico puede fijar una menor, nunca una mayor.
         if (in_array($fitness, ['fit', 'fit_with_restrictions'], true)) {
-            $paramKey = $o->position_id ? (DB::selectOne('select emo_periodicity_param from positions where id = ?', [$o->position_id])?->emo_periodicity_param ?: null) : null;
-            $months = max(1, (int) LegalParams::number($paramKey ?: 'emo_periodic_months', (float) LegalParams::number('emo_periodic_months', 24)));
-            $max = date('Y-m-d', strtotime($d['exam_on'].' +'.$months.' months'));
+            [$max, $months] = self::validityLimit($o->position_id, $d['exam_on']);
             if (empty($d['fitness_valid_until'])) {
                 $d['fitness_valid_until'] = $max;
             } elseif ($d['fitness_valid_until'] > $max) {
@@ -256,7 +282,6 @@ class EmoClinicalController extends Controller
                     ['errors' => ['fitness_valid_until' => ['Como máximo hasta el '.date('d/m/Y', strtotime($max)).'.']]]);
             }
         }
-        $reauth = $this->reauthId($request);
 
         $results = array_values(array_map(fn ($r) => ['exam' => trim($r['exam']), 'result' => $r['result'] ?? null], $d['results'] ?? []));
         // Hallazgos, observaciones y restricciones clínicas van juntos y cifrados con la llave médica (M-EMO §5 restrictions_clinical,
@@ -341,7 +366,7 @@ class EmoClinicalController extends Controller
             });
         }
 
-        return response()->json(['data' => ['id' => $examId, 'fitness_published' => $publish]], $created ? 201 : 200);
+        return [$examId, $publish, $created];
     }
 
     public function upload(Request $request, string $exam): JsonResponse
@@ -504,7 +529,7 @@ class EmoClinicalController extends Controller
 
     // ── apoyo ──
 
-    private function order(string $id): object
+    protected function order(string $id): object
     {
         $o = Str::isUuid($id) ? DB::selectOne('select o.*, w.full_name as worker, w.document_last4, p.name as position
                                                   from medical_exam_orders o join workers w on w.id = o.worker_id left join positions p on p.id = coalesce(o.position_id, w.current_position_id)
@@ -549,7 +574,7 @@ class EmoClinicalController extends Controller
     }
 
     /** Ejecuta en la base médica dentro de una transacción con el contexto RLS de la empresa, el usuario y la re-autenticación. */
-    private function med(string $reauth, callable $fn): mixed
+    protected function med(string $reauth, callable $fn): mixed
     {
         $db = app(MedicalRepository::class)->db();
 
@@ -562,7 +587,7 @@ class EmoClinicalController extends Controller
     }
 
     /** Clave médica vigente (la misma de VMD, VUL y DES) o 401 reauth_required (docs/02 §11 y 08 §7). */
-    private function reauthId(Request $request): string
+    protected function reauthId(Request $request): string
     {
         return MedicalAccess::reauthId($request);
     }
@@ -577,7 +602,7 @@ class EmoClinicalController extends Controller
     }
 
     /** Registro en sensitive_access_logs de la base principal (previo a la lectura: si falla, la petición falla). */
-    private function audit(string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $reauth, ?string $purpose): void
+    protected function audit(string $resource, ?string $resourceId, ?string $workerId, string $action, ?string $reauth, ?string $purpose): void
     {
         Scope::assertWorker($workerId);
         DB::insert("insert into sensitive_access_logs (company_id, user_id, role_code, worker_id, resource, resource_id, action, purpose, reauth_session_id, result, ip, user_agent, created_by)
@@ -586,7 +611,7 @@ class EmoClinicalController extends Controller
                 request()->ip(), mb_substr((string) request()->userAgent(), 0, 300), $this->uid()]);
     }
 
-    private function canIssueFitness(): bool
+    protected function canIssueFitness(): bool
     {
         return $this->has('emo.medical_exams.update') && $this->has('emo.fitness_status.create');
     }
@@ -604,7 +629,7 @@ class EmoClinicalController extends Controller
         }
     }
 
-    private function canAny(array $perms): void
+    protected function canAny(array $perms): void
     {
         if (! array_intersect($perms, Permissions::effective())) {
             MedicalAccess::denied('Sin permiso '.implode(' / ', $perms));

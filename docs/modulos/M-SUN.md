@@ -67,6 +67,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-SUN-06 | Compartir con el inspector | Enlace temporal | Vencimiento, número máximo de vistas, permitir descarga sí/no; aprobación de gerencia; copiar enlace; revocar |
 | SCR-SUN-07 | Vista del inspector (pública con token) | Solo lectura | Índice navegable, visor de documentos, marca de agua con nombre de la empresa, código de expediente y fecha; sin datos médicos |
 | SCR-SUN-08 | Historial de expedientes | Seguimiento | Expedientes por estado y fecha; accesos al enlace |
+| SCR-SUN-09 | Certificado de integridad (ESC-SUN-04) | Demostrar que los documentos no se cambiaron | Huella de cada documento del expediente en el anexo del PDF y en el ZIP; en la vista del inspector, comprobación de una huella («coincide» o «no coincide») |
 
 ## 7. Flujos principales
 

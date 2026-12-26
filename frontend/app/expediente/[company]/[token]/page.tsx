@@ -64,6 +64,14 @@ export default function ExpedienteCompartido() {
       })
       .catch((e: Error) => setDocErr(e.message));
   };
+  const [hash, setHash] = useState("");
+  const [proof, setProof] = useState<{ ok: boolean; text: string } | null>(null);
+  const checkHash = () => {
+    setProof(null);
+    api<{ data: { matches: boolean } }>(`/public/sun/${company}/${token}/verify?hash=${encodeURIComponent(hash.trim())}`, { headers: kh })
+      .then((r) => setProof(r.data.matches ? { ok: true, text: "Sí: la huella corresponde a un registro de este expediente." } : { ok: false, text: "No: esa huella no corresponde a ningún registro de este expediente." }))
+      .catch((e: ApiError) => setProof({ ok: false, text: e.detail ?? e.title }));
+  };
   useEffect(() => () => {
     if (view) URL.revokeObjectURL(view.url);
   }, [view]);
@@ -187,6 +195,14 @@ export default function ExpedienteCompartido() {
                 {dl.msg && <span className="text-xs text-[#5b6b7c]">{dl.msg}</span>}
               </div>
             )}
+            <form className="space-y-2 border-t border-[#e3eaf2] pt-4" onSubmit={(e) => { e.preventDefault(); checkHash(); }}>
+              <label htmlFor="huella" className="block text-sm font-semibold">Comprobar una huella del certificado de integridad</label>
+              <div className="flex flex-wrap gap-2">
+                <input id="huella" autoComplete="off" spellCheck={false} maxLength={80} value={hash} onChange={(e) => setHash(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[#c9d6e3] px-3 py-2 font-mono text-xs" />
+                <button type="submit" disabled={!hash.trim()} className="rounded-lg bg-[#1b6fb7] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Comprobar</button>
+              </div>
+              {proof && <p role="status" className={`text-sm ${proof.ok ? "text-[#17703e]" : "text-[#a3261f]"}`}>{proof.text}</p>}
+            </form>
             <p className="text-xs text-[#5b6b7c]">
               Enlace disponible hasta el {new Date(data.expires_at).toLocaleString("es-PE", { timeZone: "America/Lima" })}
               {data.views_left !== null ? ` · visitas restantes: ${data.views_left}` : ""}. Los documentos originales se presentan en la diligencia.

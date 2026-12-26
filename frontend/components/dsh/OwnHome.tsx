@@ -147,6 +147,20 @@ export function TrainerMain({ d }: { d: Of<"trainer"> }) {
           )}
         </Block>
       )}
+      {d.questions && (
+        <Block id="consultas" title="Mensajes sin responder">
+          {d.questions.items.length === 0 ? none("No tienes consultas sin responder.") : (
+            <>
+              <ul className="border-b border-line">
+                {d.questions.items.map((q) => (
+                  <Task key={q.id} main={false} title={q.title} text={q.late ? `De ${q.course}. Ya pasó el plazo para responder.` : `De ${q.course}.`} action="Responder" href={`/m/aul/foros/${q.forum_id}?tema=${q.id}`} />
+                ))}
+              </ul>
+              {d.questions.total > d.questions.items.length && <Link href="/m/aul/foros" className={LINK}>Ver las {d.questions.total} consultas</Link>}
+            </>
+          )}
+        </Block>
+      )}
       {d.classes && (
         <Block id="clases" title="Tus próximas clases">
           {d.classes.length === 0 ? none("No tienes clases programadas.") : (

@@ -55,6 +55,7 @@ export function Wizard<T extends object>({
   onConfirm,
   onClose,
   inline = false,
+  draft = true,
 }: {
   /** Identificador del asistente para el borrador (p. ej. «lba-new»). */
   id: string;
@@ -71,13 +72,15 @@ export function Wizard<T extends object>({
   onClose: () => void;
   /** Sin ventana: se muestra dentro de la página. */
   inline?: boolean;
+  /** En «false» no se guarda borrador en el equipo: para asistentes que muestran datos de salud. */
+  draft?: boolean;
 }) {
   const { user, company } = useApp();
   const key = draftKey(user.id, company.company_id, id);
   const restored = useRef<Draft<T> | null>(null);
   if (restored.current === null) {
     try {
-      const raw = storage()?.getItem(key);
+      const raw = draft ? storage()?.getItem(key) : null;
       restored.current = raw ? (JSON.parse(raw) as Draft<T>) : ({ data: null, step: -1, saved_at: "" } as unknown as Draft<T>);
     } catch {
       restored.current = { data: null, step: -1, saved_at: "" } as unknown as Draft<T>;
@@ -99,7 +102,7 @@ export function Wizard<T extends object>({
 
   // Guardado automático del borrador al cambiar datos o paso.
   useEffect(() => {
-    if (result) return;
+    if (result || !draft) return;
     const at = new Date().toISOString();
     try {
       storage()?.setItem(key, JSON.stringify({ data, step: current, saved_at: at } satisfies Draft<T>));
@@ -107,7 +110,7 @@ export function Wizard<T extends object>({
     } catch {
       /* sin almacenamiento local: el asistente sigue funcionando sin borrador */
     }
-  }, [data, current, key, result]);
+  }, [data, current, key, result, draft]);
 
   const set = useCallback((patch: Partial<T>) => setData((d) => ({ ...d, ...patch })), []);
   const clearDraft = () => {

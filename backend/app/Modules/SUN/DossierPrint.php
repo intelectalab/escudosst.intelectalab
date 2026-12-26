@@ -21,6 +21,9 @@ class DossierPrint extends Controller
     /** Puntos por hoja del índice. */
     public const INDEX_PER_PAGE = 22;
 
+    /** Registros por hoja del certificado de integridad. */
+    public const ANNEX_PER_PAGE = 9;
+
     public function __invoke(string $dossier): JsonResponse
     {
         $d = Str::isUuid($dossier) ? DB::selectOne(
@@ -74,6 +77,10 @@ class DossierPrint extends Controller
                 'frozen_at' => $it->frozen_at,
             ];
         }
+        // Anexo: certificado de integridad (ESC-SUN-04), en los últimos folios.
+        $annex = DossierIntegrity::certificate($d->id, app(CompanyContext::class)->companyId);
+        $annexFrom = $folio + 1;
+        $folio += max(1, (int) ceil(count($annex['items']) / self::ANNEX_PER_PAGE));
         DossierBuilder::markGenerated($d->id);
 
         return response()->json(['data' => [
@@ -83,6 +90,7 @@ class DossierPrint extends Controller
             'index_per_page' => self::INDEX_PER_PAGE,
             'total_folios' => $folio,
             'items' => $items,
+            'integrity' => $annex + ['first_folio' => $annexFrom, 'per_page' => self::ANNEX_PER_PAGE, 'statement' => DossierIntegrity::statement($annex)],
             'sections' => array_values($sections),
             'summary' => [
                 'total' => count($rows),

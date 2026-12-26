@@ -41,6 +41,7 @@ import { ModuleActions } from "@/components/modules/ModuleActions";
 import { SctReconcile } from "@/components/modules/SctReconcile";
 import { SctCoverage } from "@/components/modules/SctCoverage";
 import { Ch5Talks } from "@/components/modules/Ch5Talks";
+import { EmoImportButton } from "@/components/modules/EmoImport";
 import { EmoProtocols } from "@/components/modules/EmoProtocols";
 import { SimRun } from "@/components/modules/SimRun";
 import { SimBrigades, SimCalendar } from "@/components/modules/SimExtras";
@@ -88,6 +89,7 @@ export default function ModulePage() {
   const router = useRouter();
   const { modules, company } = useApp();
   const { t, groupTitle, moduleName, moduleDesc } = useI18n();
+  const [emoImports, setEmoImports] = useState(0);   // tras importar resultados se vuelven a leer las listas de EMO
   const upper = code.toUpperCase();
   const m = modules.find((x) => x.code === upper);
 
@@ -234,10 +236,11 @@ export default function ModulePage() {
             <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Protocolos por puesto</summary>
             <div className="border-t border-line p-4"><EmoProtocols readOnly={m.mode === "read_only"} /></div>
           </details>
-          <EmoDue readOnly={m.mode === "read_only"} />
+          {m.mode !== "read_only" && <EmoImportButton onDone={() => setEmoImports((n) => n + 1)} />}
+          <EmoDue key={`due-${emoImports}`} readOnly={m.mode === "read_only"} />
           <SunMedicalApprovals />
           <VmdIndicators />
-          <ModuleRecords code={m.code} readOnly={m.mode === "read_only"} />
+          <ModuleRecords key={`emo-${emoImports}`} code={m.code} readOnly={m.mode === "read_only"} />
         </div>
       ) : m.code === "SIM" ? (
         <SimPage readOnly={m.mode === "read_only"} />

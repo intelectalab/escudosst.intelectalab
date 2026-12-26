@@ -154,6 +154,8 @@ it('el capacitador ve lo que falta calificar, sus clases y quién se quedó atr�
             $w = DB::selectOne("insert into workers (company_id, document_number, document_number_hash, first_name, paternal_last_name, status) values (?, 'x', decode(md5(random()::text), 'hex'), 'Ana', 'Atras', 'active') returning id", [HUAYLAS_ID])->id;
             $e = DB::selectOne("insert into course_enrollments (company_id, course_id, worker_id, source, status, enrolled_at) values (?, ?, ?, 'manual', 'in_progress', now() - interval '30 days') returning id", [HUAYLAS_ID, $c, $w])->id;
             DB::insert("insert into quiz_attempts (company_id, enrollment_id, lesson_id, attempt_number, status, submitted_at, source) values (?, ?, ?, 1, 'submitted', now(), 'internal')", [HUAYLAS_ID, $e, $l]);
+            $f = DB::selectOne("insert into course_forums (company_id, course_id, code, title, forum_type, status) values (?, ?, 'FOR-PH', 'Consultas', 'questions', 'open') returning id", [HUAYLAS_ID, $c])->id;
+            DB::insert("insert into forum_threads (company_id, forum_id, thread_number, title, author_user_id, author_enrollment_id, status, moderation_status, created_at) values (?, ?, 1, ?, ?, ?, 'open', 'published', now() - interval '5 days')", [HUAYLAS_ID, $f, "Duda de {$t}", phUser(), $e]);
             $out[] = $c;
         }
         DB::insert('insert into trainer_permissions (company_id, trainer_user_id, course_id, can_grade) values (?, ?, ?, true)', [HUAYLAS_ID, phUser(), $out[0]]);
@@ -165,6 +167,7 @@ it('el capacitador ve lo que falta calificar, sus clases y quién se quedó atr�
     });
     $r = $this->getJson('/api/v1/dsh/home/mine', phMember('trainer'))->assertOk()->json('data.role');
     expect($r['grading'])->toBe([['id' => $mine, 'title' => 'Primeros auxilios', 'count' => 1]])
+        ->and($r['questions']['total'])->toBe(1)->and($r['questions']['items'][0]['title'])->toBe('Duda de Primeros auxilios')->and($r['questions']['items'][0]['late'])->toBeTrue()
         ->and(array_column($r['classes'], 'place'))->toBe(['Planta Lurín'])
         ->and($r['classes'][0]['on'])->toBe(phDay(3))
         ->and(array_column($r['lagging']['courses'], 'id'))->toBe([$mine])->not->toContain($foreign)

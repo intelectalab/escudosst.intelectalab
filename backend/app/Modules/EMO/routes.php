@@ -26,6 +26,9 @@ Route::middleware(['auth:sanctum', 'company', 'module:EMO', 'no.store'])->prefix
     // RN-EMO-09: enlace firmado de vida medical_signed_url_ttl.
     Route::post('files/{file}/link', [EmoClinicalController::class, 'link'])->whereUuid('file')->middleware('throttle:30,1');
     Route::get('workers/{worker}/history', [EmoClinicalController::class, 'history'])->whereUuid('worker');
+    // ESC-EMO-05: sábana de resultados de la clínica, con vista previa.
+    Route::post('results/import/preview', [\App\Modules\EMO\EmoImport::class, 'preview'])->middleware('throttle:30,1');
+    Route::post('results/import', [\App\Modules\EMO\EmoImport::class, 'import'])->middleware('throttle:10,1');
     // Protocolos por puesto (SCR-EMO-06), sin datos clínicos.
     Route::get('protocols', [\App\Modules\EMO\ProtocolsController::class, 'index']);
     Route::post('protocols', [\App\Modules\EMO\ProtocolsController::class, 'save']);

@@ -2,6 +2,7 @@
 
 use App\Modules\SUN\DiagnosisController;
 use App\Modules\SUN\DossierBuilder;
+use App\Modules\SUN\DossierIntegrity;
 use App\Modules\SUN\DossierItemsController;
 use App\Modules\SUN\DossierPrint;
 use App\Modules\SUN\DossierZip;
@@ -23,6 +24,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.insp
     Route::get('dossiers/{dossier}/versions', [DossierBuilder::class, 'versions'])->whereUuid('dossier');
     Route::get('dossiers/{dossier}/zip', DossierZip::class)->whereUuid('dossier');
     Route::get('dossiers/{dossier}/print', DossierPrint::class)->whereUuid('dossier');
+    Route::get('dossiers/{dossier}/integrity', DossierIntegrity::class)->whereUuid('dossier');
     Route::get('dossiers/{dossier}/share-links', [ShareLinkController::class, 'index'])->whereUuid('dossier');
     Route::get('dossiers/{dossier}/items', [DossierItemsController::class, 'index'])->whereUuid('dossier');
     Route::patch('dossiers/{dossier}/items/{id}', [DossierItemsController::class, 'update'])->whereUuid(['dossier', 'id']);
@@ -35,6 +37,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.insp
 });
 Route::middleware('throttle:30,1')->get('public/sun/{company}/{token}', [ShareLinkController::class, 'show']);
 Route::middleware('throttle:10,1')->get('public/sun/{company}/{token}/download', [ShareLinkController::class, 'download']);
+// ESC-SUN-04: el inspector comprueba si una huella corresponde a este expediente (responde solo sí o no).
+Route::middleware('throttle:30,1')->get('public/sun/{company}/{token}/verify', [ShareLinkController::class, 'verify']);
 Route::middleware('throttle:60,1')->get('public/sun/{company}/{token}/items/{item}', [ShareLinkController::class, 'item'])->whereUuid('item');
 Route::middleware('throttle:60,1')->get('public/sun/{company}/{token}/items/{item}/files/{file}', [ShareLinkController::class, 'itemFile'])->whereUuid(['item', 'file']);
 Route::middleware(['auth:sanctum', 'company', 'module:SUN', 'permission:sun.self_diagnostics.read'])->prefix('sun/self-diagnostics')->group(function () {

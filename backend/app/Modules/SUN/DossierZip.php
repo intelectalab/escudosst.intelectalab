@@ -70,9 +70,10 @@ class DossierZip extends Controller
         }
         $html = '<!doctype html><html lang="es"><meta charset="utf-8"><title>'.e($d->title).'</title><style>body{font-family:Arial,sans-serif;margin:24px;color:#0b2440}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cdd8e4;padding:6px;text-align:left;vertical-align:top}th{background:#eef4fb}small{color:#5b6b7c}</style>'
             .'<h1>'.e($d->title).'</h1><p>'.e($company->legal_name).' · RUC '.e(trim($company->ruc)).'<br>Periodo: '.e(date('d/m/Y', strtotime($d->period_from))).' al '.e(date('d/m/Y', strtotime($d->period_to)))
-            .' · Revisado: '.e(date('d/m/Y H:i', strtotime($d->built_at))).'</p><table><tr><th>N.°</th><th>Punto</th><th>Estado</th><th>Documentos</th></tr>'.$rows.'</table>'
+            .' · Revisado: '.e(date('d/m/Y H:i', strtotime($d->built_at))).'</p><table><tr><th>N.°</th><th>Punto</th><th>Estado</th><th>Documentos</th></tr>'.$rows.'</table><p><a href="certificado-de-integridad.html">Certificado de integridad de los registros</a></p>'
             .'<p><small>Generado con EscudoSST. Los registros sin archivo adjunto están en el sistema y se muestran en la diligencia.</small></p></html>';
         $zip->addFromString('indice.html', $html);
+        $zip->addFromString('certificado-de-integridad.html', DossierIntegrity::html($d, $companyId));
         $zip->close();
 
         return $tmp;

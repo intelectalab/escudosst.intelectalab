@@ -43,12 +43,20 @@ type Sheet = {
   index_per_page: number;
   total_folios: number;
   items: Item[];
+  integrity?: {
+    first_folio: number;
+    per_page: number;
+    items: { number: number; code: string; title: string; record_id: string | null; hash: string | null; created_at: string | null; signers: { name: string; at: string }[]; state: "ok" | "broken" | "none"; reason: string | null }[];
+    statement: string[];
+    checked_at: string;
+  };
   sections?: { key: string; worker_id: string | null; title: string; first_folio: number; first_number: number; count: number; gaps: number }[];
   summary: { total: number; included: number; gaps: number };
   generated_at: string;
 };
 
 const ST: Record<string, string> = { included: "Incluido", missing: "Pendiente", expired: "Vencido", not_applicable: "No aplica", excluded: "Excluido", pending_approval: "Por aprobar (médico ocupacional)" };
+const CHECK = { ok: "Verificado", broken: "No verificable", none: "Resume varios registros o no tiene uno propio" };
 const day = (v: string | null) => (v ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeZone: "America/Lima" }).format(new Date(v.length === 10 ? `${v}T12:00:00-05:00` : v)) : "—");
 const dtm = (v: string | null) => (v ? new Intl.DateTimeFormat("es-PE", { dateStyle: "short", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(v)) : "—");
 
@@ -92,6 +100,9 @@ export function DossierSheet({ id }: { id: string }) {
   const chunks: Item[][] = [];
   for (let i = 0; i < data.items.length; i += data.index_per_page) chunks.push(data.items.slice(i, i + data.index_per_page));
   if (chunks.length === 0) chunks.push([]);
+  const annex = data.integrity;
+  const proofs: NonNullable<typeof annex>["items"][] = [];
+  if (annex) for (let i = 0; i < Math.max(1, annex.items.length); i += annex.per_page) proofs.push(annex.items.slice(i, i + annex.per_page));
 
   return (
     <div className="min-h-screen space-y-4 bg-gray-100 p-4 text-gray-900 print:space-y-0 print:bg-white print:p-0">
@@ -165,6 +176,7 @@ export function DossierSheet({ id }: { id: string }) {
               })}
             </tbody>
           </table>
+          {annex && p === chunks.length - 1 && <p className="mt-3 text-sm">Anexo: certificado de integridad, folio {annex.first_folio}.</p>}
         </Page>
       ))}
 
@@ -205,6 +217,36 @@ export function DossierSheet({ id }: { id: string }) {
             </dl>
           )}
           {it.gap && <p className="mt-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{it.gap}</p>}
+        </Page>
+      ))}
+
+      {annex && proofs.map((rows, p) => (
+        <Page key={`int-${p}`} folio={annex.first_folio + p} total={data.total_folios} data={data} brand={brand}>
+          <h2 className="mb-1 text-xl font-bold">Certificado de integridad{proofs.length > 1 ? ` (${p + 1} de ${proofs.length})` : ""}</h2>
+          <p className="mb-3 text-sm">Comprobado el {dtm(annex.checked_at)}.</p>
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="bg-gray-100">
+                {["N.°", "Registro", "Creado en el servidor", "Firmado por", "Comprobación"].map((h) => <th key={h} className="border border-gray-300 px-2 py-1 text-left">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((it) => (
+                <tr key={it.number} className="align-top">
+                  <td className="border border-gray-300 px-2 py-1">{it.number}</td>
+                  <td className="border border-gray-300 px-2 py-1">
+                    <b>{it.code}.</b> {it.title}
+                    {it.record_id && <span className="block break-all font-mono text-[10px] text-gray-600">ID {it.record_id}</span>}
+                    {it.hash && <span className="block break-all font-mono text-[10px] text-gray-600">SHA-256 {it.hash}</span>}
+                  </td>
+                  <td className="border border-gray-300 px-2 py-1">{dtm(it.created_at)}</td>
+                  <td className="border border-gray-300 px-2 py-1">{it.signers.length ? it.signers.map((s, i) => <span key={i} className="block">{s.name} ({dtm(s.at)})</span>) : "—"}</td>
+                  <td className={`border border-gray-300 px-2 py-1 ${it.state === "broken" ? "font-semibold text-red-700" : ""}`}>{CHECK[it.state]}{it.reason && <span className="block font-normal">{it.reason}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {p === proofs.length - 1 && annex.statement.map((s) => <p key={s} className="mt-3 text-xs">{s}</p>)}
         </Page>
       ))}
     </div>

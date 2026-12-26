@@ -6,6 +6,8 @@ use App\Core\Auth\Permissions;
 use App\Core\Support\LegalParams;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\AUL\AulController;
+use App\Modules\AUL\Forum\ForumAccess;
+use App\Modules\AUL\Forum\ForumAlerts;
 use App\Modules\AUL\TrainerAccess;
 use App\Modules\CTR\ContractorStatus;
 use App\Modules\REC\AuditorWorkspace;
@@ -34,7 +36,7 @@ final class PersonalHome
     {
         $data = match ($role) {
             'contractor_admin' => $this->contractor(),
-            'trainer' => ['grading' => $this->grading(), 'classes' => $this->classes(), 'lagging' => $this->lagging()],
+            'trainer' => ['grading' => $this->grading(), 'questions' => $this->questions(), 'classes' => $this->classes(), 'lagging' => $this->lagging()],
             'external_learner' => ['courses' => $this->courses(), 'certificates' => $this->certificates()],
             'external_auditor' => AuditorWorkspace::home($this->userId),
             default => null,
@@ -206,6 +208,21 @@ final class PersonalHome
 
         return array_values(array_map(fn ($r) => ['id' => $r->id, 'title' => $r->title, 'count' => (int) $r->n],
             array_filter($rows, fn ($r) => TrainerAccess::can($r->id, 'can_grade'))));
+    }
+
+    /** Consultas de los foros de sus cursos que nadie respondió, de la más antigua a la más nueva. */
+    private function questions(): ?array
+    {
+        if (! $this->can('aul.course_forums.update')) {
+            return null;
+        }
+        [$staff, $bind] = ForumAccess::staffCourses('c.id');
+        $sla = max(1, (int) LegalParams::number('aul.forum_answer_sla_hours', 48));
+        $sql = ForumAlerts::UNANSWERED.$staff;
+
+        return ['total' => (int) DB::selectOne("select count(*) as n {$sql}", $bind)->n,
+            'items' => array_map(fn ($r) => ['id' => $r->id, 'forum_id' => $r->forum_id, 'title' => $r->title, 'course' => $r->course, 'late' => (bool) $r->late],
+                DB::select("select t.id, t.title, f.id as forum_id, c.title as course, t.created_at + make_interval(hours => coalesce(f.answer_sla_hours, ?)) <= now() as late {$sql} order by t.created_at limit 4", [$sla, ...$bind]))];
     }
 
     /** Sus próximas sesiones, con cuántas personas están en la lista. */

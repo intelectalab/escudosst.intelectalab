@@ -39,7 +39,8 @@ it('arma el PDF único con índice y folios correlativos', function () {
     expect($items)->not->toBeEmpty()
         ->and($items[0]['number'])->toBe(1)
         ->and($items[0]['folio'])->toBe($p->json('data.index_pages') + 1)
-        ->and(end($items)['folio'])->toBe($p->json('data.total_folios'))
+        ->and(end($items)['folio'] + 1)->toBe($p->json('data.integrity.first_folio'))
+        ->and($p->json('data.total_folios'))->toBe(end($items)['folio'] + (int) ceil(count($items) / $p->json('data.integrity.per_page')))
         ->and($p->json('data.summary.total'))->toBe(count($items))
         ->and($p->json('data.company.ruc'))->not->toBe('');
     // Ningún folio se repite.
@@ -75,6 +76,39 @@ it('limita vistas y descargas del enlace y guarda el historial de accesos', func
     expect($actions)->toContain('created', 'view', 'download', 'denied')
         ->and(collect($l['accesses'])->firstWhere('action', 'view')['from'])->toContain('.x.x');
     expect(collect($links->firstWhere('id', $s2['id'])['accesses'])->pluck('action')->all())->toContain('denied');
+});
+
+it('el certificado de integridad lista huella, fecha y firmas, y dice qué no se puede verificar', function () {
+    $d = sunBuiltDossier();
+    // Un punto con registro propio: la sede, con la misma copia y huella que guarda el armado.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    $site = DB::selectOne('select id from sites where company_id = ? and deleted_at is null limit 1', [ANDINAS_ID])->id;
+    [$json, $hash] = App\Modules\SUN\DossierBuilder::snapshot('sites', $site);
+    DB::update("update dossier_items set status = 'included', source_type = 'sites', source_id = ?, snapshot = ?::jsonb, snapshot_hash = ? where id = (select id from dossier_items where dossier_id = ? and deleted_at is null order by sort_order limit 1)", [$site, $json, $hash, $d]);
+    $c = $this->getJson("/api/v1/sun/dossiers/{$d}/integrity", sunH())->assertOk()->json('data');
+    $ok = collect($c['items'])->firstWhere('state', 'ok');
+    expect($ok)->not->toBeNull()->and($ok['hash'])->toMatch('/^[a-f0-9]{64}$/')->and($ok['created_at'])->not->toBeNull()
+        ->and($c['immutable'])->toContain('Firmas')->and(collect($c['items'])->where('state', 'broken'))->toHaveCount(0);
+
+    // El inspector comprueba una huella: solo sí o no.
+    $s = $this->postJson("/api/v1/sun/dossiers/{$d}/share", ['days' => 2, 'allow_download' => true], sunH())->assertCreated()->json('data');
+    approveShareLink($s['id'], ANDINAS_ID);
+    [$company, $token] = sunToken($s['url']);
+    $url = "/api/v1/public/sun/{$company}/{$token}/verify?hash=";
+    expect($this->getJson($url.strtoupper($ok['hash']))->assertOk()->json('data'))->toBe(['matches' => true]);
+    $this->getJson($url.str_repeat('0', 64))->assertOk()->assertJsonPath('data.matches', false);
+    $this->getJson($url.'corta')->assertStatus(422);
+
+    // El ZIP lleva el certificado.
+    $zip = new ZipArchive;
+    $zip->open($this->get("/api/v1/public/sun/{$company}/{$token}/download")->assertOk()->baseResponse->getFile()->getPathname());
+    expect($zip->getFromName('certificado-de-integridad.html'))->toContain($ok['hash']);
+
+    // Una copia alterada se informa, no se oculta.
+    DB::select("select set_config('app.company_id', ?, false)", [ANDINAS_ID]);
+    DB::update("update dossier_items set snapshot = snapshot || '{\"title\": \"otro\"}' where dossier_id = ? and source_id = ?", [$d, $ok['record_id']]);
+    $bad = collect($this->getJson("/api/v1/sun/dossiers/{$d}/integrity", sunH())->json('data.items'))->firstWhere('record_id', $ok['record_id']);
+    expect($bad['state'])->toBe('broken')->and($bad['reason'])->toContain('no coincide');
 });
 
 it('todo enlace queda por aprobar y no funciona hasta que gerencia lo aprueba', function () {
