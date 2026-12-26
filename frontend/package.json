@@ -34,7 +34,7 @@
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9",
-    "eslint-config-next": "15.5.29",
+    "eslint-config-next": "16.5.3",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4",
