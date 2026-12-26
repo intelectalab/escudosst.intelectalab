@@ -268,7 +268,7 @@ jobs:
         run: bash tools/e2e/correr.sh
       - name: Informe de Playwright y capturas de los fallos
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-informe
           path: |
