@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\AUL\Forum\Forums;
 use App\Modules\AUL\Scorm\Runtime;
 use App\Modules\AUL\Video\VideoLibrary;
+use App\Modules\AUL\Video\VideoProviders;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -166,7 +167,9 @@ class AulController extends Controller
      */
     public static function player(string $courseId, ?object $e): array
     {
-        $course = DB::selectOne('select id, title, summary, description, hours, passing_score, sequential, min_active_time_pct, completion_commitment from courses where id = ?', [$courseId]);
+        $course = DB::selectOne('select id, title, summary, description, hours, passing_score, sequential, min_active_time_pct, completion_commitment, video_download_allowed from courses where id = ?', [$courseId]);
+        $download = VideoLibrary::downloadable($course->video_download_allowed);
+        unset($course->video_download_allowed);
         $progress = $e ? (json_decode($e->lesson_progress ?? '{}', true) ?: []) : [];
         $sections = DB::select('select id, section_number, title, description, unlock_rule, unlock_on from course_sections where course_id = ? and deleted_at is null and is_visible order by sort_order, section_number', [$courseId]);
         $lessons = DB::select('select id, course_id, section_id, lesson_number, title, lesson_type, content_html, video_provider, video_external_id, media_asset_id, external_url, file_id, duration_minutes, is_required, scorm_package_id, scorm_completion_source,
@@ -198,6 +201,7 @@ class AulController extends Controller
                 $l->scorm = $e ? Runtime::overview($e, $l) : null;
             }
             $l->has_video = $l->media_asset_id !== null;
+            $l->can_download = $e && $download && $l->has_video && in_array(DB::selectOne('select provider as p from media_assets where id = ?', [$l->media_asset_id])?->p, VideoProviders::DOWNLOADS, true);
             if (! $e) {   // vista como participante: el personal abre el video y el paquete desde la biblioteca
                 $l->preview_video = $l->media_asset_id;
                 $l->preview_package = $l->scorm_package_id;
@@ -343,6 +347,24 @@ class AulController extends Controller
         DB::update('update media_assets set plays_count = plays_count + 1, last_played_at = now() where id = ?', [$a->id]);
 
         return response()->json(['data' => $play]);
+    }
+
+    /** GET …/lessons/{lesson}/video/download — enlace para bajar un video propio, si el curso o la empresa lo permiten (P-112). */
+    public function videoDownload(string $id, string $lesson): JsonResponse
+    {
+        $e = $this->enrollment($id);
+        $l = $this->lesson($e, $lesson);
+        $a = $l->lesson_type === 'video' && $l->media_asset_id ? DB::selectOne('select * from media_assets where id = ? and deleted_at is null', [$l->media_asset_id]) : null;
+        if (! $a) {
+            throw ApiProblem::notFound('Esta lección no tiene un video propio.');
+        }
+        if (! VideoLibrary::downloadable(DB::selectOne('select video_download_allowed as v from courses where id = ?', [$e->course_id])?->v)) {
+            throw ApiProblem::forbidden('Los videos de este curso no se pueden descargar.');
+        }
+        $this->requireCommitment($e);
+        $this->assertOpen($e, $l);
+
+        return response()->json(['data' => ['url' => VideoLibrary::download($a)]]);
     }
 
     /** POST …/lessons/{lesson}/scorm/launch — abrir una parte del paquete (SCO) donde quedó. {origin, part?, restart?} */

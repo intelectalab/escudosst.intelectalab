@@ -12,6 +12,7 @@ use App\Modules\REC\Registry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -21,6 +22,7 @@ use Illuminate\Support\Str;
  *  GET    /aul/admin/my/availability                   «Mi disponibilidad» del capacitador: sus franjas semanales (SCR-AUL-12)
  *  DELETE /aul/admin/my/availability/{id}              quitar una franja propia
  *  GET    /aul/admin/my/courses                        «Mis cursos» del capacitador: por calificar, rezagados y mensajes (SCR-AUL-13)
+ *  GET    /aul/admin/my/courses.xlsx                   lo mismo en Excel: resumen por curso o, con ?course_id, el detalle por participante
  *  GET    /aul/admin/courses/{id}/messages             mensajes enviados a los participantes del curso
  *  POST   /aul/admin/courses/{id}/messages             {body, enrollment_ids?} mensaje a participantes (capacitador con «enviar mensajes»)
  *  POST   /aul/admin/recommendations/preview           a quiénes alcanzaría una recomendación manual: ya aprobados, matriculados o
@@ -103,10 +105,50 @@ class AulWorkController extends Controller
 
     public function myCourses(): JsonResponse
     {
+        return response()->json(['data' => $this->board()]);
+    }
+
+    /** GET /aul/admin/my/courses.xlsx: resumen de sus cursos y detalle por participante. */
+    public function myCoursesXlsx(): Response
+    {
+        $b = $this->board();
+        $sum = fn (?float $v) => $v ?? '';
+        $out = [['Mis cursos'], ["Sin avanzar: sin actividad en {$b['inactive_days']} días. Aprobación al primer intento: evaluaciones calificadas aprobadas en el intento 1. Horas reales: tiempo medido por el aula."], [],
+            ['Curso', 'Participante', 'Matriculados', 'Avance (%)', 'Aprobó o completó', 'Aprobación (%)', 'Aprobación al primer intento (%)', 'Horas reales', 'Sin empezar', 'Sin avanzar', 'Por calificar', 'Última actividad']];
+        $people = [];
+        foreach ($b['courses'] ? DB::select(
+            "select e.course_id, e.status, e.progress_pct, e.active_seconds_total, e.started_at, e.last_activity_at, (e.id = any(?::uuid[])) as lagging,
+                    coalesce(w.full_name, xl.first_name || ' ' || xl.last_name, cw.first_name || ' ' || cw.paternal_last_name, 'Participante') as name,
+                    (select round(100.0 * count(*) filter (where q.passed) / nullif(count(*), 0), 1) from quiz_attempts q where q.enrollment_id = e.id and q.deleted_at is null and q.status = 'graded' and q.attempt_number = 1) as first_pct,
+                    (select count(*) from quiz_attempts q where q.enrollment_id = e.id and q.deleted_at is null and q.status = 'submitted') as to_grade
+               from course_enrollments e left join workers w on w.id = e.worker_id left join external_learners xl on xl.id = e.external_learner_id left join contractor_workers cw on cw.id = e.contractor_worker_id
+              where e.deleted_at is null and e.status <> 'cancelled' and e.course_id = any(?::uuid[]) order by name",
+            ['{'.implode(',', array_merge(...array_map(fn ($c) => array_column($c['lagging'], 'enrollment_id'), $b['courses']))).'}', '{'.implode(',', array_column($b['courses'], 'id')).'}']) : [] as $p) {
+            $people[$p->course_id][] = $p;
+        }
+        foreach ($b['courses'] as $c) {
+            $name = "{$c['code']} · {$c['title']}";
+            $out[] = [$name, 'TODO EL CURSO', $c['enrolled'], $sum($c['avg_progress']), $c['passed'], $sum($c['pass_rate']), $sum($c['first_attempt_pass_rate']), round($c['avg_active_seconds'] / 3600, 2), $c['not_started'], count($c['lagging']), $c['to_grade'], ''];
+            foreach ($people[$c['id']] ?? [] as $p) {
+                $out[] = [$name, $p->name, '', (float) $p->progress_pct, $p->status === 'completed' ? 'Sí' : 'No', '', $p->first_pct === null ? '' : (float) $p->first_pct, round((int) $p->active_seconds_total / 3600, 2),
+                    $p->started_at === null ? 'Sí' : 'No', $p->lagging ? 'Sí' : 'No', (int) $p->to_grade, $p->last_activity_at ? Carbon::parse($p->last_activity_at)->timezone('America/Lima')->format('d/m/Y H:i') : ''];
+            }
+        }
+        if ($b['courses'] === []) {
+            $out[] = ['No tienes cursos publicados asignados'];
+        }
+
+        return response(Xlsx::build('Mis cursos', $out, 4), 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition' => 'attachment; filename="mis-cursos.xlsx"']);
+    }
+
+    /** @return array{inactive_days: int, start_days: ?int, courses: list<array<string, mixed>>} */
+    private function board(): array
+    {
         $this->staff();
         $trainer = TrainerAccess::isTrainer();
         $me = (string) auth()->id();
         $days = max(1, (int) LegalParams::number('aul_inactive_learner_days', 7));
+        $start = AulaParams::int('aul.enrollment_start_deadline_days');   // P-99: quien aún no empezó tiene su propio plazo
         $courses = DB::select(
             "select c.id, c.code, c.title, c.status,
                     (select count(*) from course_enrollments e where e.course_id = c.id and e.deleted_at is null and e.status <> 'cancelled') as enrolled,
@@ -115,24 +157,42 @@ class AulWorkController extends Controller
                 .($trainer ? ' and exists (select 1 from trainer_permissions tp where tp.course_id = c.id and tp.trainer_user_id = ? and tp.deleted_at is null)' : '').' order by c.code',
             $trainer ? [$me] : []);
         $ids = array_column($courses, 'id');
+        $stats = [];
+        foreach ($ids ? DB::select(
+            "select e.course_id, round(avg(e.progress_pct), 1) as progress, count(*) filter (where e.status = 'completed') as passed, round(avg(e.active_seconds_total))::int as seconds,
+                    count(*) filter (where e.started_at is null and e.status = 'enrolled') as not_started,
+                    count(*) filter (where e.status in ('completed', 'failed')) as closed
+               from course_enrollments e where e.deleted_at is null and e.status <> 'cancelled' and e.course_id = any(?::uuid[]) group by 1", ['{'.implode(',', $ids).'}']) : [] as $s) {
+            $stats[$s->course_id] = $s;
+        }
+        $first = [];
+        foreach ($ids ? DB::select(
+            "select e.course_id, count(*) as n, count(*) filter (where q.passed) as ok from quiz_attempts q join course_enrollments e on e.id = q.enrollment_id and e.deleted_at is null and e.status <> 'cancelled'
+              where q.deleted_at is null and q.status = 'graded' and q.attempt_number = 1 and e.course_id = any(?::uuid[]) group by 1", ['{'.implode(',', $ids).'}']) : [] as $f) {
+            $first[$f->course_id] = $f;
+        }
         $lagging = $ids ? DB::select(
-            "select e.id, e.course_id, e.progress_pct, coalesce(e.last_activity_at, e.enrolled_at) as since,
+            "select e.id, e.course_id, (e.started_at is null) as not_started, e.progress_pct, coalesce(e.last_activity_at, e.enrolled_at) as since,
                     coalesce(w.full_name, xl.first_name || ' ' || xl.last_name, cw.first_name || ' ' || cw.paternal_last_name, 'Participante') as name
                from course_enrollments e left join workers w on w.id = e.worker_id left join external_learners xl on xl.id = e.external_learner_id
                left join contractor_workers cw on cw.id = e.contractor_worker_id
               where e.deleted_at is null and e.status in ('enrolled', 'in_progress') and (e.access_until is null or e.access_until > now())
-                and coalesce(e.last_activity_at, e.enrolled_at) < now() - make_interval(days => ?::int) and e.course_id = any(?::uuid[])
-              order by 4", [$days, '{'.implode(',', $ids).'}']) : [];
+                and coalesce(e.last_activity_at, e.enrolled_at) < now() - make_interval(days => case when e.started_at is null then ?::int else ?::int end) and e.course_id = any(?::uuid[])
+              order by since", [$start ?? $days, $days, '{'.implode(',', $ids).'}']) : [];
 
-        return response()->json(['data' => [
-            'inactive_days' => $days,
+        return [
+            'inactive_days' => $days, 'start_days' => $start,
             'courses' => array_map(fn ($c) => [
                 'id' => $c->id, 'code' => $c->code, 'title' => $c->title, 'enrolled' => (int) $c->enrolled, 'to_grade' => (int) $c->to_grade,
+                'avg_progress' => isset($stats[$c->id]) ? (float) $stats[$c->id]->progress : null, 'passed' => (int) ($stats[$c->id]->passed ?? 0), 'not_started' => (int) ($stats[$c->id]->not_started ?? 0),
+                // De quienes ya terminaron: aprobados entre aprobados y desaprobados.
+                'pass_rate' => ($closed = (int) ($stats[$c->id]->closed ?? 0)) > 0 ? round((int) $stats[$c->id]->passed * 100 / $closed, 1) : null,
+                'first_attempt_pass_rate' => isset($first[$c->id]) ? round((int) $first[$c->id]->ok * 100 / (int) $first[$c->id]->n, 1) : null, 'avg_active_seconds' => (int) ($stats[$c->id]->seconds ?? 0),
                 'can_message' => TrainerAccess::can($c->id, 'can_message_participants'), 'can_grade' => TrainerAccess::can($c->id, 'can_grade'),
-                'lagging' => array_values(array_map(fn ($l) => ['enrollment_id' => $l->id, 'name' => $l->name, 'progress_pct' => (float) $l->progress_pct, 'since' => $l->since,
+                'lagging' => array_values(array_map(fn ($l) => ['enrollment_id' => $l->id, 'name' => $l->name, 'progress_pct' => (float) $l->progress_pct, 'since' => $l->since, 'not_started' => (bool) $l->not_started,
                     'idle_days' => (int) floor((time() - strtotime($l->since)) / 86400)], array_filter($lagging, fn ($l) => $l->course_id === $c->id))),
             ], $courses),
-        ]]);
+        ];
     }
 
     public function messages(string $id): JsonResponse

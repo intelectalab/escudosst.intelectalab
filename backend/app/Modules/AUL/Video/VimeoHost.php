@@ -58,6 +58,20 @@ final class VimeoHost extends VideoHost
         $this->call(fn () => $this->api()->delete(self::API.'/videos/'.rawurlencode($asset->external_id)));
     }
 
+    /** Solo las cuentas de pago de Vimeo entregan los archivos; las demás responden sin enlaces. */
+    public function download(object $asset, int $expires): ?string
+    {
+        $files = array_filter((array) $this->call(fn () => $this->api()->get(self::API.'/videos/'.rawurlencode($asset->external_id).'?fields=download'))->json('download'),
+            fn ($f) => is_array($f) && is_string($f['link'] ?? null) && str_starts_with($f['link'], 'https://'));
+        if (! $files) {
+            throw new RuntimeException('Tu cuenta de Vimeo no entrega los archivos para descargar: depende del plan contratado con Vimeo.');
+        }
+        usort($files, fn ($a, $b) => (int) ($b['height'] ?? 0) <=> (int) ($a['height'] ?? 0));
+        $fit = array_values(array_filter($files, fn ($f) => (int) ($f['height'] ?? 0) <= 1080));
+
+        return ($fit ?: $files)[0]['link'];
+    }
+
     /** @return list<string> dominios donde se puede incrustar: el del sistema y los que agregó la empresa */
     private function domains(): array
     {

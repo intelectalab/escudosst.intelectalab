@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { readDuration, type UploadPlan, uploadVideo, type VideoLibraryData, videoMime } from "@/lib/video";
+import { readVideo, type UploadPlan, uploadVideo, type VideoLibraryData, videoMime } from "@/lib/video";
 import { Notice } from "@/components/addons/Forum";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
@@ -19,6 +19,7 @@ export function AulVideoUpload() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [conn, setConn] = useState("");
+  const [course, setCourse] = useState("");
   const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
@@ -32,7 +33,8 @@ export function AulVideoUpload() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [uploading]);
   const ready = lib?.connections.filter((c) => c.status === "active") ?? [];
-  const chosen = ready.find((c) => c.id === conn) ?? ready.find((c) => c.is_default) ?? ready[0];
+  const ofCourse = lib?.courses.find((c) => c.id === course)?.media_connection_id;
+  const chosen = ready.find((c) => c.id === conn) ?? ready.find((c) => c.id === ofCourse) ?? ready.find((c) => c.is_default) ?? ready[0];
   const limits = [chosen?.upload_max_mb, lib?.max_mb].filter((x): x is number => !!x);
   const max = limits.length ? Math.min(...limits) : null;
 
@@ -45,8 +47,8 @@ export function AulVideoUpload() {
     stop.current = new AbortController();
     let id: string | null = null;
     try {
-      const duration = await readDuration(file);
-      const r = await api<{ data: { id: string; upload: UploadPlan } }>("/aul/admin/video/assets", { method: "POST", withCompany: true, body: { title: title.trim(), bytes: file.size, mime: videoMime(file), connection_id: chosen.id, ...(duration ? { duration } : {}) } });
+      const { duration, thumbnail } = await readVideo(file);
+      const r = await api<{ data: { id: string; upload: UploadPlan } }>("/aul/admin/video/assets", { method: "POST", withCompany: true, body: { title: title.trim(), bytes: file.size, mime: videoMime(file), connection_id: chosen.id, ...(duration ? { duration } : {}), ...(thumbnail ? { thumbnail } : {}) } });
       id = r.data.id;
       await uploadVideo(file, r.data.upload, stop.current.signal, setSent);
       await api(`/aul/admin/video/assets/${id}/uploaded`, { method: "POST", withCompany: true }).catch(() => undefined);   // si el proveedor no responde ahora, el sistema lo vuelve a consultar solo
@@ -77,6 +79,7 @@ export function AulVideoUpload() {
             <input className="input" type="file" accept="video/*,.mkv,.avi" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, "").slice(0, 150)); }} />
           </FormField>
           <FormField label="Nombre *"><input className="input" maxLength={150} value={title} disabled={uploading} onChange={(e) => setTitle(e.target.value)} /></FormField>
+          {ready.length > 1 && !!lib?.courses.length && <FormField label="Para el curso (opcional)" hint="Se usa la cuenta de video que tiene ese curso en «Configuración». Luego agrega el video a una lección."><select className="input" value={course} disabled={uploading} onChange={(e) => { setCourse(e.target.value); setConn(""); }}><option value="">Ninguno en especial</option>{lib.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></FormField>}
           {ready.length > 1 && <FormField label="Cuenta de video"><select className="input" value={chosen?.id ?? ""} disabled={uploading} onChange={(e) => setConn(e.target.value)}>{ready.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.provider_name})</option>)}</select></FormField>}
           {uploading && file && (
             <div className="space-y-1 text-sm">

@@ -3,6 +3,7 @@
 namespace App\Modules\AUL\Video;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /** Cloudflare Stream: id de la cuenta (library_id), dominio customer-….cloudflarestream.com y token de la API con permiso de Stream. */
@@ -61,6 +62,29 @@ final class CloudflareHost extends VideoHost
     public function delete(object $asset): void
     {
         $this->call(fn () => $this->api()->delete($this->url('/'.rawurlencode($asset->external_id))));
+    }
+
+    public function download(object $asset, int $expires): ?string
+    {
+        // El archivo MP4 se genera la primera vez que alguien lo pide; mientras tanto, Cloudflare dice cuánto le falta.
+        $path = $this->url('/'.rawurlencode($asset->external_id));
+        $d = $this->call(fn () => $this->api()->get($path.'/downloads'))->json('result.default');
+        if (! is_array($d) || $d === []) {
+            $d = $this->call(fn () => $this->api()->post($path.'/downloads'))->json('result.default');
+        }
+        if (! is_array($d) || ($d['status'] ?? '') !== 'ready') {
+            if (($d['status'] ?? '') === 'error') {
+                throw new RuntimeException('Cloudflare no pudo preparar la descarga.');
+            }
+
+            return null;
+        }
+        $id = $asset->external_id;
+        if ($this->conn->signed_playback_enabled) {
+            $id = (string) $this->call(fn () => $this->api()->post($path.'/token', ['exp' => min($expires, time() + 86000), 'downloadable' => true]))->json('result.token');
+        }
+
+        return 'https://'.$this->conn->playback_hostname.'/'.rawurlencode($id).'/downloads/default.mp4?filename='.(substr(Str::slug($asset->title), 0, 100) ?: 'video');
     }
 
     private function api(): \Illuminate\Http\Client\PendingRequest

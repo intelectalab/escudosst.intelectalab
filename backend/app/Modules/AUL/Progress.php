@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Avance de una matrícula (M-AUL RN-AUL-10/11/18): guarda el estado de cada lección, recalcula el avance, la nota
- * final ponderada (peso de cada evaluación) convertida a la escala del curso y, al completar, emite el certificado.
+ * final ponderada (peso de cada evaluación y de cada paquete que trae su nota, RN-AUL-67) convertida a la escala del curso y, al completar, emite el certificado.
  * La matrícula se completa con todas las lecciones obligatorias hechas y, si el curso pide permanencia mínima,
  * con el tiempo activo suficiente.
  */
@@ -26,6 +26,13 @@ final class Progress
         $pct = $required ? round($done * 100 / count($required), 2) : 100;
         $exams = DB::select("select id, coalesce((exam_config->>'weight')::numeric, 1) as weight from course_lessons where course_id = ? and deleted_at is null and lesson_type = 'exam'", [$e->course_id]);
         $sum = $w = 0.0;
+        // Un paquete cuenta solo si declaró una nota: muchos no traen evaluación.
+        foreach (DB::select("select id, coalesce((exam_config->>'weight')::numeric, 1) as weight from course_lessons where course_id = ? and deleted_at is null and lesson_type = 'scorm'
+                                and coalesce((exam_config->>'counts')::boolean, true)", [$e->course_id]) as $x) {
+            if (isset($progress[$x->id]['score'])) {
+                $exams[] = $x;
+            }
+        }
         foreach ($exams as $x) {
             if (isset($progress[$x->id]['score'])) {
                 $sum += (float) $progress[$x->id]['score'] * (float) $x->weight;

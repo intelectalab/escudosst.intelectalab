@@ -4174,6 +4174,8 @@ CREATE TABLE IF NOT EXISTS courses (
   version_number integer NOT NULL DEFAULT 1,
   previous_course_id uuid,
   allow_self_enrollment boolean NOT NULL DEFAULT false,
+  media_connection_id uuid,
+  video_download_allowed boolean,
   PRIMARY KEY (id),
   CONSTRAINT ck_courses_1 CHECK ((source = 'catalog') = (company_id IS NULL)),
   CONSTRAINT ck_courses_2 CHECK (source <> 'external' OR (lms_connection_id IS NOT NULL AND external_course_id IS NOT NULL)),
@@ -4196,6 +4198,8 @@ COMMENT ON COLUMN courses.passing_score IS 'nota mínima aprobatoria en la escal
 COMMENT ON COLUMN courses.hours IS 'horas acreditables en el certificado';
 COMMENT ON COLUMN courses.min_active_time_pct IS '% mínimo de tiempo de permanencia real sobre las horas para certificar';
 COMMENT ON COLUMN courses.certificate_validity_months IS 'vigencia del certificado; NULL = sin vencimiento';
+COMMENT ON COLUMN courses.media_connection_id IS 'cuenta de video para los videos nuevos del curso; NULL = la cuenta por defecto de la empresa';
+COMMENT ON COLUMN courses.video_download_allowed IS 'permite descargar sus videos; NULL = lo que diga la empresa';
 
 -- AUL · course_sections (hybrid, module=AUL)
 CREATE TABLE IF NOT EXISTS course_sections (
@@ -19088,6 +19092,7 @@ CREATE TABLE IF NOT EXISTS scorm_tracking (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   deleted_at timestamptz,
+  rejected_reasons jsonb NOT NULL DEFAULT '{}'::jsonb,
   PRIMARY KEY (id),
   CONSTRAINT uq_scorm_tracking_company_id_id UNIQUE (company_id, id),
   CONSTRAINT ck_scorm_tracking_1 CHECK (attempt_number > 0),
@@ -19120,6 +19125,9 @@ ALTER TABLE media_assets ADD CONSTRAINT fk_media_assets_caption_file_id FOREIGN 
 ALTER TABLE media_assets ADD CONSTRAINT fk_media_assets_uploaded_by FOREIGN KEY (uploaded_by) REFERENCES users (id);
 ALTER TABLE media_assets ADD CONSTRAINT fk_media_assets_created_by FOREIGN KEY (created_by) REFERENCES users (id);
 ALTER TABLE media_assets ADD CONSTRAINT fk_media_assets_updated_by FOREIGN KEY (updated_by) REFERENCES users (id);
+COMMENT ON COLUMN scorm_tracking.rejected_reasons IS 'guardados rechazados por motivo: expired, closed, replaced, locked, invalid';
+ALTER TABLE courses ADD CONSTRAINT fk_courses_media_connection_id FOREIGN KEY (company_id, media_connection_id) REFERENCES media_connections (company_id, id);
+CREATE INDEX IF NOT EXISTS idx_courses_fk_media_connection_id ON courses (company_id, media_connection_id);
 ALTER TABLE scorm_tracking ADD CONSTRAINT fk_scorm_tracking_company_id FOREIGN KEY (company_id) REFERENCES companies (id);
 ALTER TABLE scorm_tracking ADD CONSTRAINT fk_scorm_tracking_enrollment_id FOREIGN KEY (company_id, enrollment_id) REFERENCES course_enrollments (company_id, id);
 ALTER TABLE scorm_tracking ADD CONSTRAINT fk_scorm_tracking_lesson_id FOREIGN KEY (lesson_id) REFERENCES course_lessons (id);

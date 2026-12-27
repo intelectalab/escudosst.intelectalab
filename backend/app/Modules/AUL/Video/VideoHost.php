@@ -36,6 +36,18 @@ abstract class VideoHost
 
     abstract public function delete(object $asset): void;
 
+    /** Enlace temporal para bajar el video (proveedores de VideoProviders::DOWNLOADS); null si el proveedor todavía lo está preparando. */
+    public function download(object $asset, int $expires): ?string
+    {
+        throw new RuntimeException('Este proveedor de video no permite descargarlo desde el aula.');
+    }
+
+    /** Pide volver a procesar un video que falló. false: el proveedor no tiene esa opción y solo queda volver a consultarlo. */
+    public function retry(object $asset): bool
+    {
+        return false;
+    }
+
     protected function http(int $timeout = 20): PendingRequest
     {
         return Http::timeout($timeout)->withOptions(['allow_redirects' => false])->acceptJson();

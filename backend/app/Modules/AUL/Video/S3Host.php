@@ -60,6 +60,13 @@ final class S3Host extends VideoHost
         $this->call(fn () => SafeHttp::for($url, 20)->delete($url));
     }
 
+    public function download(object $asset, int $expires): ?string
+    {
+        $name = (Str::slug(mb_substr($asset->title, 0, 80)) ?: 'video').'.'.pathinfo($asset->external_id, PATHINFO_EXTENSION);
+
+        return $this->presign('GetObject', ['Key' => $asset->external_id, 'ResponseContentDisposition' => 'attachment; filename="'.$name.'"'], max(60, min($expires - time(), 604800)));
+    }
+
     private function head(string $command, array $args): int
     {
         $url = $this->presign($command, $args, 300);

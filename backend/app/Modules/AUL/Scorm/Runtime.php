@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\SetTenantContext;
 use App\Core\Support\LegalParams;
 use App\Modules\AUL\Forum\ForumAccess;
+use App\Modules\AUL\Grading;
 use App\Modules\AUL\Progress;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -14,11 +15,16 @@ use Illuminate\Support\Str;
 /**
  * Ejecución de un paquete dentro del curso (RN-AUL-45 a 50): abrir por parte (SCO) e intento, retomar donde quedó, guardar lo que
  * el paquete declara y dar por hecha la lección según su «qué la completa». Lo que declara el paquete es de un tercero: su tiempo no
- * acredita horas y su nota es de referencia.
+ * acredita horas. Si trae su propia evaluación, su nota entra al curso como un intento externo, en la escala del curso y con la nota
+ * mínima del curso (RN-AUL-67); la nota de dominio del paquete es de referencia.
  */
 final class Runtime
 {
     public const SUSPEND_MAX = 64000;
+
+    /** Motivos por los que no se guarda un envío, como los ve el personal (scorm_tracking.rejected_reasons). */
+    public const REASONS = ['expired' => 'Permiso vencido: pasó mucho tiempo sin guardar', 'closed' => 'Matrícula anulada, vencida o sin acceso', 'replaced' => 'El intento ya se reemplazó por otro',
+        'locked' => 'La lección estaba bloqueada', 'invalid' => 'Datos que no corresponden al estándar'];
 
     /** Partes del paquete en su orden. @return list<array{id: string, title: string, href: string}> */
     public static function scos(object $p): array
@@ -53,7 +59,7 @@ final class Runtime
 
         return ['parts' => array_map(fn ($s) => ['id' => $s['id'], 'title' => $s['title'], 'status' => self::state($p, $rows[$s['id']] ?? null)], self::scos($p)),
             'attempt' => $rows ? (int) reset($rows)->attempt_number : 0, 'can_open' => ContentDomain::configured(),
-            'can_restart' => (bool) array_filter($rows, fn ($r) => self::state($p, $r) === 'failed'), 'missing' => self::missing($e, $l, $rows)];
+            'can_restart' => self::failing($l, $p, $rows), 'missing' => self::missing($e, $l, $rows), 'score' => self::grade($l, $p, $rows), 'passing' => self::counts($l) ? self::passing($l) : null];
     }
 
     public static function launch(object $e, object $l, string $origin, ?string $sco, bool $restart): array
@@ -64,7 +70,7 @@ final class Runtime
             $attempt = $rows ? (int) reset($rows)->attempt_number : 1;
             $p = self::package($l, $rows);
             if ($restart) {
-                if (! array_filter($rows, fn ($r) => self::state($p, $r) === 'failed')) {
+                if (! self::failing($l, $p, $rows)) {
                     throw new ApiProblem(409, 'conflict', 'No hace falta', 'Puedes continuar donde te quedaste.');
                 }
                 $attempt++;
@@ -108,21 +114,28 @@ final class Runtime
         }
         $p = DB::selectOne('select * from scorm_packages where id = ?', [$row->scorm_package_id]);
         $why = match (true) {
-            (int) ($t['x'] ?? 0) <= time() => 'Pasó mucho tiempo desde el último guardado. Vuelve a abrir el contenido para continuar.',
-            $blocked !== null => $blocked,
-            in_array($p->standard, ['cmi5', 'xapi'], true) => 'Este contenido guarda su avance por su cuenta.',
-            (int) $row->attempt_number < (int) DB::selectOne('select max(attempt_number) as n from scorm_tracking where enrollment_id = ? and lesson_id = ? and deleted_at is null', [$e->id, $l->id])->n => 'Este intento ya se reemplazó por uno nuevo. Vuelve a abrir el contenido.',
+            (int) ($t['x'] ?? 0) <= time() => ['expired', 'Pasó mucho tiempo desde el último guardado. Vuelve a abrir el contenido para continuar.'],
+            $blocked !== null => ['locked', $blocked],
+            in_array($p->standard, ['cmi5', 'xapi'], true) => ['invalid', 'Este contenido guarda su avance por su cuenta.'],
+            (int) $row->attempt_number < (int) DB::selectOne('select max(attempt_number) as n from scorm_tracking where enrollment_id = ? and lesson_id = ? and deleted_at is null', [$e->id, $l->id])->n => ['replaced', 'Este intento ya se reemplazó por uno nuevo. Vuelve a abrir el contenido.'],
             default => null,
         };
         $set = $why === null ? self::parse($p, $row, $cmi, $finish) : null;
         if ($set === null) {
             // La petición termina en error y se deshace: la cuenta de rechazos se guarda aparte.
-            SetTenantContext::afterRequest(fn () => DB::update('update scorm_tracking set commits_count = commits_count + 1, rejected_commits_count = rejected_commits_count + 1 where id = ?', [$row->id]));
-            throw new ApiProblem(409, 'scorm_rejected', 'No se guardó', $why ?? 'El contenido envió datos que no corresponden a su estándar.');
+            SetTenantContext::afterRequest(fn () => self::reject($row->id, $why[0] ?? 'invalid'));
+            throw new ApiProblem(409, 'scorm_rejected', 'No se guardó', $why[1] ?? 'El contenido envió datos que no corresponden a su estándar.');
         }
         ['row' => $row, 'done' => $done, 'missing' => $missing] = self::settle($e, $l, $p, $row, $set, ForumAccess::me());
 
         return ['part' => $row->sco_identifier, 'status' => self::state($p, $row), 'lesson_done' => $done, 'missing' => $done ? null : $missing, 'run_token' => self::token($e, $l, $row)];
+    }
+
+    /** Cuenta un envío que no se guardó, con su motivo. */
+    public static function reject(string $id, string $reason): void
+    {
+        DB::update('update scorm_tracking set commits_count = commits_count + 1, rejected_commits_count = rejected_commits_count + 1,
+            rejected_reasons = rejected_reasons || jsonb_build_object(?::text, coalesce((rejected_reasons->>?::text)::int, 0) + 1) where id = ?', [$reason, $reason, $id]);
     }
 
     /**
@@ -142,12 +155,109 @@ final class Runtime
         $missing = self::missing($e, $l, $rows);
         $done = ! empty((json_decode($e->lesson_progress ?? '{}', true) ?: [])[$l->id]['done']);
         $source = $l->scorm_completion_source ?? 'both';
+        $score = self::record($e, $l, $p, $rows, $me);
         if (! $done && $missing === null && $source !== 'activity_time') {
-            Progress::mark($e, $l->id, ['done' => true, 'at' => now()->toIso8601String()]);
+            Progress::mark($e, $l->id, ['done' => true, 'at' => now()->toIso8601String()] + $score);
             $done = true;
+        } elseif ($score) {
+            Progress::mark($e, $l->id, $score);
         }
 
         return ['row' => $row, 'done' => $done, 'missing' => $missing];
+    }
+
+    /** ¿La nota del paquete cuenta para el curso? Se elige en la lección; si no se dijo nada, cuenta. */
+    public static function counts(object $l): bool
+    {
+        return (bool) ((json_decode($l->exam_config ?? '{}', true) ?: [])['counts'] ?? true);
+    }
+
+    private static function passing(object $l): float
+    {
+        $min = DB::selectOne('select passing_score from courses where id = ?', [$l->course_id])?->passing_score;
+
+        return Grading::passingPct(null, $min === null ? null : (float) $min, Grading::scaleOf($l->course_id));
+    }
+
+    /** Nota que declara una parte, en porcentaje; null si no trae una nota que se pueda convertir. */
+    public static function pct(object $r): ?float
+    {
+        if ($r->score_scaled !== null) {
+            return round(max(0, (float) $r->score_scaled * 100), 2);
+        }
+        if ($r->score_raw === null) {
+            return null;
+        }
+        $raw = (float) $r->score_raw;
+        if ($r->score_max !== null) {
+            $min = (float) ($r->score_min ?? 0);
+
+            return (float) $r->score_max > $min ? round(max(0, min(100, ($raw - $min) * 100 / ((float) $r->score_max - $min))), 2) : null;
+        }
+
+        return $raw >= 0 && $raw <= 100 ? round($raw, 2) : null;   // sin máximo declarado, el estándar la da de 0 a 100
+    }
+
+    /** Nota del intento: el promedio de las partes que declaran una, cuando todas terminaron. @param array<string, object> $rows */
+    public static function grade(object $l, object $p, array $rows): ?float
+    {
+        if (! self::counts($l)) {
+            return null;
+        }
+        $all = [];
+        foreach (self::scos($p) as $s) {
+            $r = $rows[$s['id']] ?? null;
+            $state = self::state($p, $r);
+            $pct = $r ? self::pct($r) : null;
+            if (! in_array($state, ['done', 'failed'], true) || ($state === 'failed' && $pct === null)) {
+                return null;
+            }
+            if ($pct !== null) {
+                $all[] = $pct;
+            }
+        }
+
+        return $all ? round(array_sum($all) / count($all), 2) : null;
+    }
+
+    /** ¿Este intento ya no puede dar por hecha la lección? Con nota manda la mínima del curso; sin nota, lo que diga el paquete. @param array<string, object> $rows */
+    private static function failing(object $l, object $p, array $rows): bool
+    {
+        if (($pct = self::grade($l, $p, $rows)) !== null) {
+            return $pct < self::passing($l);
+        }
+        $counts = self::counts($l);
+
+        return (bool) array_filter($rows, fn ($r) => self::state($p, $r) === 'failed' && (! $counts || self::pct($r) === null));
+    }
+
+    /**
+     * RN-AUL-67: guarda la nota del paquete como intento externo del curso. Lo ya aprobado no baja si se vuelve a abrir el contenido.
+     *
+     * @param  array<string, object>  $rows
+     * @return array<string, mixed> lo que cambia en el avance de la lección; vacío si no hay nada que anotar
+     */
+    private static function record(object $e, object $l, object $p, array $rows, string $me): array
+    {
+        $pct = self::grade($l, $p, $rows);
+        $first = reset($rows);
+        if ($pct === null || $first === false) {
+            return [];
+        }
+        $ok = $pct >= self::passing($l);
+        $saved = DB::selectOne("insert into quiz_attempts (company_id, enrollment_id, lesson_id, source, external_attempt_id, attempt_number, started_at, submitted_at, score, max_score, grade_label, passed, graded_at, status, created_by, updated_by)
+             values (?, ?, ?, 'external', ?, ?, ?, now(), ?, 100, ?, ?, now(), 'graded', ?, ?)
+             on conflict (company_id, enrollment_id, lesson_id, attempt_number) where deleted_at is null
+             do update set score = excluded.score, grade_label = excluded.grade_label, passed = excluded.passed, submitted_at = now(), graded_at = now(), updated_by = excluded.updated_by
+              where quiz_attempts.source = 'external' and quiz_attempts.score is distinct from excluded.score and (not coalesce(quiz_attempts.passed, false) or excluded.score > quiz_attempts.score) returning id",
+            [$e->company_id, $e->id, $l->id, $first->id, (int) $first->attempt_number, $first->created_at, $pct, Grading::label($pct, Grading::scaleOf($l->course_id)), $ok ? 'true' : 'false', $me, $me]);
+        $now = DB::selectOne('select status, lesson_progress from course_enrollments where id = ?', [$e->id]);
+        $best = (json_decode($now->lesson_progress ?? '{}', true) ?: [])[$l->id]['score'] ?? null;
+        if (! $saved || $now->status === 'completed') {
+            return [];   // un curso completado conserva la nota con que se cerró
+        }
+
+        return $ok ? ($best === null || $pct > (float) $best ? ['score' => $pct, 'passed' => true] : []) : ['last_score' => $pct];
     }
 
     /** Fila sin avance, para probar un paquete. */
@@ -168,7 +278,7 @@ final class Runtime
         $p = self::package($l, []);
         DB::insert('insert into scorm_tracking (company_id, enrollment_id, lesson_id, scorm_package_id, sco_identifier, attempt_number, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?)',
             [$e->company_id, $e->id, $l->id, $p->id, self::scos($p)[0]['id'], $attempt, ForumAccess::me(), ForumAccess::me()]);
-        Progress::mark($e, $l->id, ['done' => false]);
+        Progress::mark($e, $l->id, ['done' => false, 'passed' => false, 'score' => null]);
 
         return $attempt;
     }
@@ -178,13 +288,17 @@ final class Runtime
     {
         $rows ??= self::current($e->id, $l->id);
         $source = $l->scorm_completion_source ?? 'both';
+        $p = self::package($l, $rows);
+        if (($pct = self::grade($l, $p, $rows)) !== null && $pct < ($min = self::passing($l))) {
+            return 'Tu nota fue '.Grading::label($pct, null).' y el curso pide '.Grading::label($min, null).'. Empieza un intento nuevo.';
+        }
         if ($source !== 'activity_time') {
-            $p = self::package($l, $rows);
             $states = array_map(fn ($s) => self::state($p, $rows[$s['id']] ?? null), self::scos($p));
-            if (in_array('failed', $states, true)) {
+            if (self::failing($l, $p, $rows)) {
                 return 'El contenido quedó desaprobado. Empieza un intento nuevo.';
             }
-            $left = count(array_filter($states, fn ($s) => $s !== 'done'));
+            // Una parte desaprobada por el paquete, pero con nota, terminó: la nota del curso se decide con todas.
+            $left = count(array_filter($states, fn ($s) => ! in_array($s, ['done', 'failed'], true)));
             if ($left) {
                 return count($states) > 1 ? 'Termina las partes del contenido: '.($left === 1 ? 'falta 1' : "faltan {$left}").' de '.count($states).'.' : 'Termina el contenido hasta el final.';
             }

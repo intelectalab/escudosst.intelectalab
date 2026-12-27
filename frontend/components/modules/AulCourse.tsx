@@ -33,6 +33,7 @@ type Course = {
   passing_score: string | number | null; max_attempts: number | null; randomize_questions: boolean; randomize_options: boolean; completion_commitment: string; commitment_text: string | null;
   min_active_time_pct: string | number | null; certificate_enabled: boolean; certificate_validity_months: number | null; public_verification_enabled: boolean; grading_scale_id: string | null;
   certificate_template_id: string | null; certificate_template_name?: string | null; scale_name: string | null; published_at: string | null;
+  media_connection_id: string | null; video_download_allowed: boolean | null;
 };
 type Section = { id: string; section_number: number; title: string; sort_order: number; unlock_rule?: string; unlock_on?: string | null };
 type Lesson = {
@@ -41,7 +42,7 @@ type Lesson = {
   max_attempts: number | null; time_limit_minutes: number | null; package_title?: string | null; package_version?: number | null; scorm_completion_source?: string | null;
   forum_id?: string | null; forum_title?: string | null; forum_status?: string | null; min_posts_for_completion?: number | null;
   exam_config: { num_questions?: number; shuffle_questions?: boolean; shuffle_options?: boolean; show_feedback?: string; answers_disclosure?: string; cooldown_hours?: number; weight?: number; bank_ids?: string[];
-    difficulty_mix?: { easy?: number; medium?: number; hard?: number }; manual_grading?: boolean } | null;
+    difficulty_mix?: { easy?: number; medium?: number; hard?: number }; manual_grading?: boolean; counts?: boolean } | null;
 };
 type Bank = { id: string; code: string; name: string; course_id: string | null; questions: number };
 type Detail = { course: Course; kpis: { enrolled: number; avg_progress: number; passed: number; avg_active_seconds: number }; sections: Section[]; lessons: Lesson[]; banks: Bank[]; trainers: TrainerPerm[]; can: AulCan };
@@ -56,6 +57,7 @@ type Grades = {
 };
 
 const TYPE: Record<string, [string, string]> = { text: ["file", "Texto"], video: ["play", "Video"], document: ["file", "Documento"], link: ["link", "Enlace"], exam: ["checklist", "Evaluación"], forum: ["chat", "Foro"], scorm: ["box", "Paquete SCORM"] };
+const PACKAGE_GRADE = "Si el paquete trae su propia evaluación, su nota se pasa a la escala del curso y se compara con la nota mínima del curso. Si no trae nota, no cambia nada.";
 const TABS = ["Contenido", "Participantes", "Calificaciones", "Evaluaciones", "Foros", "Configuración"] as const;
 const n = (v: string | number | null | undefined) => (v == null || v === "" ? null : Number(v));
 const fmtDate = (v: string | null) => (v ? new Date(v.length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
@@ -165,6 +167,7 @@ export function AulCourse({ id, readOnly }: { id: string; readOnly: boolean }) {
 // ─────────────── Contenido (SCR-AUL-04) ───────────────
 
 function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onChanged: () => void; goEval: () => void }) {
+  const [grading, setGrading] = useState<Lesson | null>(null);
   const [edit, setEdit] = useState(false);
   const [adding, setAdding] = useState<string | null | undefined>(undefined); // sección donde se agrega (null = sin sección)
   const [renaming, setRenaming] = useState<Section | null>(null);
@@ -286,7 +289,7 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                 const meta = l.lesson_type === "video" ? `Vimeo ${l.video_external_id ?? ""}` : l.lesson_type === "link" ? (l.external_url ?? "") : l.lesson_type === "exam"
                   ? `${l.exam_config?.num_questions ?? 10} preguntas · ${l.max_attempts ?? c.max_attempts ?? "los"} intentos${l.max_attempts ?? c.max_attempts ? "" : " de la empresa"} · ${l.bank_name ?? "sin banco"}` : l.lesson_type === "document" ? "Documento adjunto"
                   : l.lesson_type === "forum" ? `${l.forum_title ?? "sin foro"}${l.min_posts_for_completion ? ` · pide ${l.min_posts_for_completion} mensaje(s)` : ""}${l.forum_status && l.forum_status !== "open" ? " · foro sin abrir" : ""}`
-                  : l.lesson_type === "scorm" ? `${l.package_title ?? "sin paquete"} (versión ${l.package_version ?? 1})` : "Lectura";
+                  : l.lesson_type === "scorm" ? `${l.package_title ?? "sin paquete"} (versión ${l.package_version ?? 1})${l.exam_config?.counts === false ? " · su nota no cuenta" : " · si trae nota, cuenta"}` : "Lectura";
                 return (
                   <li key={l.id} draggable={edit} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${edit ? "cursor-grab" : ""} ${drag?.id === l.id ? "opacity-50" : ""} ${edit && over === l.id ? "border-t-2 border-brand" : ""}`}
                     onDragStart={(e) => { if (!edit) return; e.dataTransfer.effectAllowed = "move"; setDrag({ kind: "lesson", id: l.id }); }} onDragEnd={endDrag}
@@ -300,6 +303,7 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
                     {c.sequential && <span className="text-xs text-muted">Paso {step}</span>}
                     <Chip tone={l.is_required ? "brand" : "na"}>{l.is_required ? "Obligatorio" : "Opcional"}</Chip>
                     {l.lesson_type === "exam" && !edit && <Button size="sm" variant="ghost" onClick={goEval}>Configurar</Button>}
+                    {l.lesson_type === "scorm" && !edit && can.edit_content && <Button size="sm" variant="ghost" onClick={() => setGrading(l)}>Nota</Button>}
                     {l.lesson_type === "forum" && l.forum_id && !edit && <Link className="text-sm font-semibold text-brand hover:underline" href={`/m/aul/foros/${l.forum_id}`}>Entrar</Link>}
                     {l.lesson_type === "video" && l.video_external_id && !edit && (
                       <a className="text-sm font-semibold text-brand hover:underline" href={`https://vimeo.com/${l.video_external_id}`} target="_blank" rel="noreferrer">Ver</a>
@@ -319,6 +323,7 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
         </section>
       ))}
       {edit && can.sections && <Button variant="primary" icon="plus" onClick={() => setNewSection(true)}>Agregar sección</Button>}
+      {grading && <PackageGrade l={grading} courseId={c.id} onClose={() => setGrading(null)} onSaved={() => { setGrading(null); onChanged(); }} />}
       {adding !== undefined && <AddLesson course={d} sectionId={adding} onClose={() => setAdding(undefined)} onSaved={() => { setAdding(undefined); onChanged(); }} />}
       {(renaming || newSection) && (
         <SectionName section={renaming} courseId={c.id} onClose={() => { setRenaming(null); setNewSection(false); }} onSaved={() => { setRenaming(null); setNewSection(false); onChanged(); }} />
@@ -330,6 +335,28 @@ function ContentTab({ d, can, onChanged, goEval }: { d: Detail; can: AulCan; onC
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Si la nota de un paquete entra al curso y cuánto pesa (RN-AUL-67). */
+function PackageGrade({ l, courseId, onClose, onSaved }: { l: Lesson; courseId: string; onClose: () => void; onSaved: () => void }) {
+  const [counts, setCounts] = useState(l.exam_config?.counts !== false);
+  const [weight, setWeight] = useState(String(l.exam_config?.weight ?? 1));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    setBusy(true);
+    api(`/aul/admin/courses/${courseId}/lessons/${l.id}/package-grade`, { method: "PUT", withCompany: true, body: { counts, weight: Number(weight.replace(",", ".")) } }).then(onSaved).catch((e) => { setError(errorText(e)); setBusy(false); });
+  };
+  return (
+    <Modal title={`Nota de «${l.title}»`} icon="checklist" size="sm" onClose={onClose}
+      footer={<div className="flex w-full justify-end gap-2"><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} onClick={save}>Guardar</Button></div>}>
+      <div className="space-y-3">
+        <SwitchRow label="La nota del paquete cuenta para el curso" hint={PACKAGE_GRADE} checked={counts} onChange={setCounts} />
+        {counts && <FormField label="Peso en la nota final" hint="Con 1 vale igual que cada evaluación."><input className="input max-w-32" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} /></FormField>}
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -381,7 +408,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  const [x, setX] = useState({ forum_id: "", min_posts: "1", min_replies: "", package_id: "", source: "", video_id: "" });
+  const [x, setX] = useState({ forum_id: "", min_posts: "1", min_replies: "", package_id: "", source: "", video_id: "", counts: true, weight: "1" });
   const [own, setOwn] = useState(false);
   const [videos, setVideos] = useState<VideoAsset[] | null>(null);
   const [forums, setForums] = useState<Forum[]>([]);
@@ -389,7 +416,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
   useEffect(() => {
     if (type === "forum") api<{ data: Forum[] }>(`/aul/admin/forums?course_id=${course.course.id}`, { withCompany: true }).then((r) => setForums(r.data.filter((v) => !v.lesson_title && (v.status === "open" || v.status === "draft")))).catch(() => setForums([]));
     if (type === "scorm") api<{ data: ScormPackage[]; meta: { completion_source_default: string; can_open: boolean } }>("/aul/admin/scorm", { withCompany: true }).then((r) => setPackages({ rows: r.data.filter((v) => v.status === "ready"), source: r.meta.completion_source_default, canOpen: r.meta.can_open })).catch(() => setPackages({ rows: [], source: "both", canOpen: true }));
-    if (type === "video") api<{ data: VideoLibraryData }>("/aul/admin/video", { withCompany: true }).then((r) => { const ready = r.data.assets.filter((v) => v.processing_status === "ready"); setVideos(ready); setOwn(ready.length > 0); }).catch(() => setVideos([]));
+    if (type === "video") api<{ data: VideoLibraryData }>("/aul/admin/video", { withCompany: true }).then((r) => { const ready = r.data.assets.filter((v) => v.processing_status === "ready" && v.status === "active"); setVideos(ready); setOwn(ready.length > 0); }).catch(() => setVideos([]));
   }, [type, course.course.id]);
   const sec = course.sections.find((s) => s.id === sectionId);
   const upload = async (file: File | undefined) => {
@@ -418,7 +445,7 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
           question_bank_id: type === "exam" ? f.question_bank_id || null : null, num_questions: type === "exam" ? nn(f.num_questions) : null,
           passing_score: type === "exam" ? nn(f.passing_score) : null, max_attempts: type === "exam" ? nn(f.max_attempts) : null, time_limit_minutes: type === "exam" ? nn(f.time_limit_minutes) : null,
           ...(type === "forum" ? { forum_id: x.forum_id || null, min_posts: nn(x.min_posts), min_replies: nn(x.min_replies) } : {}),
-          ...(type === "scorm" ? { scorm_package_id: x.package_id || null, scorm_completion_source: x.source || null } : {}),
+          ...(type === "scorm" ? { scorm_package_id: x.package_id || null, scorm_completion_source: x.source || null, scorm_counts: x.counts, weight: nn(x.weight.replace(",", ".")) } : {}),
         },
       });
       onSaved();
@@ -492,6 +519,8 @@ function AddLesson({ course, sectionId, onClose, onSaved }: { course: Detail; se
               <select className="input" value={x.package_id} onChange={(e) => { const p = packages?.rows.find((q) => q.id === e.target.value); setX({ ...x, package_id: e.target.value }); if (p && !f.title.trim()) set({ title: p.title }); }}><option value="">Elige un paquete</option>{(packages?.rows ?? []).map((p) => <option key={p.id} value={p.id}>{p.title} (versión {p.package_version})</option>)}</select>
             </FormField>
             <FormField label="Qué da por hecha la lección"><select className="input" value={x.source || packages?.source || "both"} onChange={(e) => setX({ ...x, source: e.target.value })}>{Object.entries(COMPLETION_SOURCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></FormField>
+            <SwitchRow label="La nota del paquete cuenta para el curso" hint={PACKAGE_GRADE} checked={x.counts} onChange={(v) => setX({ ...x, counts: v })} />
+            {x.counts && <FormField label="Peso en la nota final" hint="Con 1 vale igual que cada evaluación." error={err("weight")}><input className="input max-w-32" inputMode="decimal" value={x.weight} onChange={(e) => setX({ ...x, weight: e.target.value })} /></FormField>}
           </div>
         )}
         {type !== "exam" && !(type === "video" && own) && <FormField label="Duración estimada (min)"><input className="input" inputMode="numeric" value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} /></FormField>}
@@ -939,6 +968,7 @@ function ConfigTab({ d, can, onChanged }: { d: Detail; can: AulCan; onChanged: (
           </div>
         )}
       </section>
+      <CourseVideo c={c} canEdit={can.update_course} onSaved={onChanged} />
       <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
         <h3 className="font-display font-semibold">Capacitadores de este curso</h3>
         <p className="text-sm text-muted">El capacitador ve solo los cursos que tiene asignados. Los permisos de este curso prevalecen sobre sus permisos por defecto.</p>
@@ -960,5 +990,41 @@ function ConfigTab({ d, can, onChanged }: { d: Detail; can: AulCan; onChanged: (
         )}
       </section>
     </div>
+  );
+}
+
+/** Cuenta de video y descarga propias del curso (P-112, SCR-AUL-31). Vacío = lo que diga la empresa. */
+function CourseVideo({ c, canEdit, onSaved }: { c: Course; canEdit: boolean; onSaved: () => void }) {
+  const [conns, setConns] = useState<VideoLibraryData["connections"]>([]);
+  const [conn, setConn] = useState(c.media_connection_id ?? "");
+  const [down, setDown] = useState(c.video_download_allowed === null ? "" : c.video_download_allowed ? "yes" : "no");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<{ data: VideoLibraryData }>("/aul/admin/video", { withCompany: true }).then((r) => setConns(r.data.connections)).catch(() => setConns([])); }, []);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(`/aul/admin/courses/${c.id}/video`, { method: "PUT", withCompany: true, body: { media_connection_id: conn || null, video_download_allowed: down === "" ? null : down === "yes" } });
+      setMsg({ ok: true, text: "Guardado." });
+      onSaved();
+    } catch (e) {
+      setMsg({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <h3 className="font-display font-semibold">Videos de este curso</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Cuenta de video para los videos nuevos" hint={conns.length ? "Los videos ya subidos siguen en su cuenta." : "Tu empresa aún no conectó una cuenta: se hace en Aula virtual › Videos."}>
+          <select className="input" disabled={!canEdit} value={conn} onChange={(e) => setConn(e.target.value)}><option value="">La de la empresa</option>{conns.filter((x) => x.status !== "disabled" || x.id === c.media_connection_id).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.provider_name})</option>)}</select>
+        </FormField>
+        <FormField label="Descargar los videos" hint="Con Vimeo, Cloudflare Stream o almacenamiento propio. Bunny y Mux no lo ofrecen desde el aula.">
+          <select className="input" disabled={!canEdit} value={down} onChange={(e) => setDown(e.target.value)}><option value="">Lo que diga la empresa</option><option value="yes">Sí, el participante puede bajarlos</option><option value="no">No</option></select>
+        </FormField>
+      </div>
+      {canEdit && <div className="flex items-center gap-3"><Button loading={busy} onClick={() => void save()}>Guardar videos</Button>{msg && <span role="status" className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</span>}</div>}
+    </section>
   );
 }

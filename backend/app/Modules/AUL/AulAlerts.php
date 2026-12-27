@@ -30,6 +30,8 @@ use Throwable;
  *  aul.commitment_reminder recordatorio por compromiso asumido: el participante que pidió recordatorio (reminder_opt_in) y no
  *                        termina, course_due_notice_days antes de la fecha a la que se comprometió (target_date) → participante
  *  aul.inactive_learner  participante sin actividad (aul_inactive_learner_days) → capacitadores del curso y Jefe SST
+ *  aul.scorm_rejected    un paquete no pudo guardar varias veces en un curso (aul.scorm_rejected_alert_count) → capacitadores del curso o Jefe SST
+ *  aul.video_failed      el proveedor no pudo preparar un video → quien lo subió (VideoLibrary::sync)
  *  aul.recommendations_pending resumen diario (desde digest_hour) de recomendaciones por aprobar → Jefe SST
  *  aul.forum_*           avisos de los foros del curso (Forum\ForumAlerts)
  *  vta.order_expiring    pedido por vencer sin pago (order_expiry_notice_minutes) → comprador (correo)
@@ -80,6 +82,7 @@ final class AulAlerts
             $n += ForumAlerts::forCompany($db, $company, $digest);
             VideoLibrary::syncPending($db, $company);
             $n += VideoUsage::alert($db, $company);
+            $n += $this->packageRejections($db, $company);
             PackageLibrary::archiveReplaced($db);   // RN-AUL-45: la versión reemplazada se archiva cuando ningún curso la usa
             if ($digest ?? ((int) now('America/Lima')->format('G') >= self::days('digest_hour', 7))) {
                 $n += $this->pendingRecommendations($db, $company);
@@ -260,6 +263,30 @@ final class AulAlerts
             foreach (array_unique(array_merge(self::trainers($db, $p->course_id), $sst)) as $u) {
                 $n += self::note($db, $company, 'aul.inactive_learner', $p->id, $u, null, 'Participante rezagado', $body, '/m/aul/'.$p->course_id, 'low',
                     "aul.inactive_learner:{$p->id}:".$from->format('Y-m-d'));
+            }
+        }
+
+        return $n;
+    }
+
+    /** SCR-AUL-33: el contenido de un paquete falla al guardar → capacitadores del curso; sin capacitador, Jefe SST. Avisa de nuevo cada vez que se junta otro tanto. */
+    private function packageRejections(ConnectionInterface $db, string $company): int
+    {
+        $min = self::days('aul.scorm_rejected_alert_count', 5);
+        if ($min < 1) {
+            return 0;
+        }
+        $rows = $db->select(
+            'select t.scorm_package_id as pid, p.title as package, c.id as course_id, c.title as course, sum(t.rejected_commits_count)::int as n, count(distinct t.enrollment_id)::int as people
+               from scorm_tracking t join scorm_packages p on p.id = t.scorm_package_id join course_enrollments e on e.id = t.enrollment_id and e.deleted_at is null
+               join courses c on c.id = e.course_id and c.deleted_at is null
+              where t.deleted_at is null and t.rejected_commits_count > 0 group by 1, 2, 3, 4 having sum(t.rejected_commits_count) >= ?', [$min]);
+        $sst = null;
+        $n = 0;
+        foreach ($rows as $r) {
+            $body = "El paquete «{$r->package}» del curso «{$r->course}» no pudo guardar el avance {$r->n} veces ({$r->people} participante(s)). Mira el motivo en «Seguimiento» del paquete.";
+            foreach (self::trainers($db, $r->course_id) ?: ($sst ??= self::roleUsers($db, ['sst_manager'])) as $u) {
+                $n += self::note($db, $company, 'aul.scorm_rejected', $r->pid, $u, null, 'Un paquete no guarda el avance', $body, '/m/aul/paquetes', 'normal', "aul.scorm_rejected:{$r->pid}:{$r->course_id}:".intdiv($r->n, $min));
             }
         }
 

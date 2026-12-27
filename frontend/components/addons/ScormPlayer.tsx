@@ -77,7 +77,7 @@ export function ScormFrame({ launch, commitPath, onClose }: { launch: ScormLaunc
   );
 }
 
-export type ScormOverview = { parts: { id: string; title: string; status: string }[]; attempt: number; can_open: boolean; can_restart: boolean; missing: string | null };
+export type ScormOverview = { parts: { id: string; title: string; status: string }[]; attempt: number; can_open: boolean; can_restart: boolean; missing: string | null; score: number | null; passing: number | null };
 const PART: Record<string, [string, string]> = { pending: ["Sin empezar", "text-muted"], started: ["En curso", "text-amber-ink"], done: ["Completado", "text-ok"], failed: ["Desaprobado", "text-bad"] };
 
 /** La lección de paquete para quien aprende: sus partes, abrir o continuar, y empezar otro intento si desaprobó. */
@@ -100,7 +100,6 @@ export function ScormLesson({ enrollmentId, lessonId, info, done, locked, onChan
   const finish = () => api(`${base}/done`, { method: "POST", withCompany: true }).then(onChanged).catch((e) => setError((e as ApiError).detail ?? "No se pudo guardar."));
   if (launch) return <ScormFrame key={`${launch.part}-${launch.attempt}`} launch={launch} commitPath={`${base}/scorm/commit`} onClose={() => { setLaunch(null); onChanged(); }} />;
   if (!info.can_open) return <p className="rounded-lg bg-amber-soft px-3 py-2 text-sm text-amber-ink">Este contenido no se puede abrir por ahora. Avisa a quien administra el curso.</p>;
-  const failed = info.parts.some((p) => p.status === "failed");
   return (
     <div className="space-y-3 text-sm">
       {info.parts.length > 1 && (
@@ -113,11 +112,12 @@ export function ScormLesson({ enrollmentId, lessonId, info, done, locked, onChan
           ))}
         </ul>
       )}
+      {info.score !== null && <p>Tu nota: <b>{info.score.toLocaleString("es-PE")} %</b>{info.passing !== null && <span className="text-muted"> · para aprobar se pide {info.passing.toLocaleString("es-PE")} %</span>}</p>}
       {done ? <p className="text-ok">Lección vista ✓</p> : info.attempt > 0 && info.missing && <p className="rounded-lg bg-amber-soft px-3 py-2 text-amber-ink">{info.missing}</p>}
       {!locked && (
         <div className="flex flex-wrap gap-2">
           {info.can_restart && !done && <Button variant="primary" loading={busy} onClick={() => void open({ restart: true })}>Empezar otro intento</Button>}
-          {!(failed && !done) && <Button variant={done ? "secondary" : "primary"} loading={busy} onClick={() => void open({})}>{done ? "Volver a abrir" : info.attempt > 0 ? "Continuar" : "Abrir el contenido"}</Button>}
+          {!(info.can_restart && !done) && <Button variant={done ? "secondary" : "primary"} loading={busy} onClick={() => void open({})}>{done ? "Volver a abrir" : info.attempt > 0 ? "Continuar" : "Abrir el contenido"}</Button>}
           {!done && info.attempt > 0 && !info.missing && <Button onClick={() => void finish()}>Marcar como vista</Button>}
         </div>
       )}

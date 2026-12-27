@@ -7,7 +7,9 @@ use App\Core\Support\FieldCipher;
 use App\Core\Support\LegalParams;
 use App\Core\Support\SafeHttp;
 use App\Core\Tenancy\CompanyContext;
+use App\Modules\AUL\AulAlerts;
 use App\Http\Controllers\Controller;
+use App\Modules\AUL\AulaParams;
 use App\Modules\AUL\AulaPlatform;
 use App\Modules\AUL\Forum\ForumAccess;
 use App\Modules\AUL\Forum\Forums;
@@ -28,9 +30,11 @@ use RuntimeException;
  *  POST   /aul/admin/video/connections/{id}/default la que se usa para los videos nuevos
  *  POST   /aul/admin/video/connections/{id}/toggle  apagar o volver a encender
  *  DELETE /aul/admin/video/connections/{id}         solo si no guarda videos
- *  POST   /aul/admin/video/assets                   preparar una subida {title, bytes, mime, connection_id?, duration?}
+ *  POST   /aul/admin/video/assets                   preparar una subida {title, bytes, mime, connection_id?, course_id?, duration?, thumbnail?}
  *  POST   /aul/admin/video/assets/{id}/uploaded     el navegador terminó de subir
  *  POST   /aul/admin/video/assets/{id}/refresh      preguntar al proveedor cómo va
+ *  POST   /aul/admin/video/assets/{id}/retry        volver a procesar uno que falló, sin subirlo otra vez (si el proveedor aún lo tiene)
+ *  POST   /aul/admin/video/assets/{id}/archive      {archive} guardarlo aparte: no se ofrece para lecciones nuevas y las que ya lo usan siguen
  *  PUT    /aul/admin/video/assets/{id}              cambiar el nombre
  *  GET    /aul/admin/video/assets/{id}/playback     verlo (personal del aula)
  *  DELETE /aul/admin/video/assets/{id}              borrarlo también del proveedor; solo si ninguna lección lo usa
@@ -45,9 +49,9 @@ class VideoLibrary extends Controller
         $this->staff();
         $conns = array_map(fn ($c) => $this->view($c), DB::select('select * from media_connections where deleted_at is null order by is_default desc, name'));
         $assets = DB::select(
-            "select a.id, a.title, a.provider, a.media_connection_id, a.processing_status, a.processing_error, a.duration_seconds, a.size_mb, a.plays_count, a.last_played_at, a.created_at, u.full_name as uploaded_by,
+            "select a.id, a.title, a.provider, a.media_connection_id, a.processing_status, a.processing_error, a.duration_seconds, a.size_mb, a.plays_count, a.last_played_at, a.created_at, a.status, a.thumbnail_url, u.full_name as uploaded_by,
                     (select coalesce(sum(s.video_seconds), 0) / 60 from learning_activity_sessions s join course_lessons l on l.id = s.lesson_id where l.media_asset_id = a.id and s.deleted_at is null)::int as minutes
-               from media_assets a left join users u on u.id = a.uploaded_by where a.deleted_at is null and a.status = 'active' order by a.created_at desc");
+               from media_assets a left join users u on u.id = a.uploaded_by where a.deleted_at is null order by a.created_at desc");
         $uses = [];
         foreach (DB::select('select l.media_asset_id as aid, c.id, c.title from course_lessons l join courses c on c.id = l.course_id and c.deleted_at is null where l.deleted_at is null and l.media_asset_id is not null order by c.title') as $r) {
             $uses[$r->aid][$r->id] = ['id' => $r->id, 'title' => $r->title];
@@ -62,6 +66,7 @@ class VideoLibrary extends Controller
         }
 
         return response()->json(['data' => ['connections' => $conns, 'assets' => $assets, 'usage' => VideoUsage::month(DB::connection(), $this->company()), 'providers' => $form,
+            'courses' => DB::select("select id, title, media_connection_id from courses where company_id is not null and deleted_at is null and status in ('draft', 'published') order by title"),
             'provider_default' => AulaPlatform::get('aul.video_provider_default'), 'ttl_default' => self::ttlDefault(), 'max_mb' => self::platformMaxMb(),
             'can' => ['connect' => ForumAccess::has('media_connections.create'), 'edit' => ForumAccess::has('media_connections.update'), 'disconnect' => ForumAccess::has('media_connections.delete'), 'test' => ForumAccess::has('media_connections.verify'),
                 'upload' => ForumAccess::has('media_assets.create'), 'rename' => ForumAccess::has('media_assets.update'), 'delete' => ForumAccess::has('media_assets.delete')]]]);
@@ -241,9 +246,12 @@ class VideoLibrary extends Controller
     {
         $this->staff();
         $d = $request->validate(['title' => ['required', 'string', 'min:2', 'max:150'], 'bytes' => ['required', 'integer', 'min:1'], 'mime' => ['required', Rule::in(self::MIMES)],
-            'connection_id' => ['nullable', 'uuid'], 'duration' => ['nullable', 'integer', 'between:1,86400']],
+            'connection_id' => ['nullable', 'uuid'], 'course_id' => ['nullable', 'uuid'], 'duration' => ['nullable', 'integer', 'between:1,86400'],
+            'thumbnail' => ['nullable', 'string', 'max:40000', 'regex:#^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$#']],
             ['title.required' => 'Escribe el nombre del video.', 'mime.in' => 'Elige un archivo de video (MP4, MOV, WebM, MKV, AVI o MPEG).', 'bytes.min' => 'El archivo está vacío.']);
-        $c = ! empty($d['connection_id']) ? $this->conn($d['connection_id']) : DB::selectOne('select * from media_connections where is_default and deleted_at is null');
+        // La cuenta: la elegida; si no, la del curso; si no, la de la empresa para los videos nuevos.
+        $own = $d['connection_id'] ?? (empty($d['course_id']) ? null : DB::selectOne('select media_connection_id as id from courses where id = ? and deleted_at is null', [$d['course_id']])?->id);
+        $c = $own ? $this->conn($own) : DB::selectOne('select * from media_connections where is_default and deleted_at is null');
         if (! $c || $c->status !== 'active') {
             throw new ApiProblem(409, 'no_video_provider', 'Falta la cuenta de video', $c ? "La conexión «{$c->name}» no está activa: pruébala primero." : 'Conecta primero la cuenta de video de tu empresa.');
         }
@@ -259,9 +267,9 @@ class VideoLibrary extends Controller
         } catch (RuntimeException $e) {
             throw new ApiProblem(502, 'video_provider_error', 'No se pudo empezar la subida', $e->getMessage());
         }
-        $id = DB::selectOne("insert into media_assets (company_id, media_connection_id, provider, title, external_id, size_mb, duration_seconds, uploaded_by, processing_status, created_by, updated_by)
-                             values (?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?) returning id",
-            [$this->company(), $c->id, $c->provider, trim($d['title']), $up['external_id'], max(0.01, round($d['bytes'] / 1048576, 2)), $d['duration'] ?? null, ForumAccess::me(), ForumAccess::me(), ForumAccess::me()])->id;
+        $id = DB::selectOne("insert into media_assets (company_id, media_connection_id, provider, title, external_id, size_mb, duration_seconds, thumbnail_url, uploaded_by, processing_status, created_by, updated_by)
+                             values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?) returning id",
+            [$this->company(), $c->id, $c->provider, trim($d['title']), $up['external_id'], max(0.01, round($d['bytes'] / 1048576, 2)), $d['duration'] ?? null, $d['thumbnail'] ?? null, ForumAccess::me(), ForumAccess::me(), ForumAccess::me()])->id;
         Forums::audit('aul.video_upload_started', 'media_assets', $id, ['title' => trim($d['title']), 'provider' => $c->provider]);
 
         return response()->json(['data' => ['id' => $id, 'upload' => $up['upload']]], 201);
@@ -290,6 +298,43 @@ class VideoLibrary extends Controller
         $a = $this->asset($id);
 
         return response()->json(['data' => ['id' => $a->id, 'processing_status' => $a->processing_status, 'processing_error' => $a->processing_error, 'duration_seconds' => $a->duration_seconds]]);
+    }
+
+    public function retry(string $id): JsonResponse
+    {
+        $this->staff();
+        $a = $this->asset($id);
+        if ($a->processing_status !== 'error') {
+            throw new ApiProblem(409, 'conflict', 'No hace falta', 'Este video no tiene un error.');
+        }
+        $c = $this->conn($a->media_connection_id);
+        try {
+            $again = VideoProviders::host($c)->retry($a);
+            DB::update("update media_assets set processing_status = 'processing', processing_error = null, updated_by = ? where id = ?", [ForumAccess::me(), $a->id]);
+            if (! $again) {
+                self::sync(DB::connection(), $this->asset($id), $c, notify: false);
+            }
+        } catch (RuntimeException $e) {
+            throw new ApiProblem(409, 'video_retry_failed', 'No se pudo volver a procesar', $e->getMessage().' Bórralo y súbelo de nuevo.');
+        }
+        $a = $this->asset($id);
+        if ($a->processing_status === 'error') {
+            throw new ApiProblem(409, 'video_retry_failed', 'No se pudo volver a procesar', 'El proveedor sigue diciendo que el video falló. Bórralo y súbelo de nuevo.');
+        }
+        Forums::audit('aul.video_retry', 'media_assets', $a->id, ['title' => $a->title, 'provider' => $a->provider]);
+
+        return response()->json(['data' => ['id' => $a->id, 'processing_status' => $a->processing_status]]);
+    }
+
+    public function archive(Request $request, string $id): JsonResponse
+    {
+        $this->staff();
+        $a = $this->asset($id);
+        $to = $request->validate(['archive' => ['required', 'boolean']])['archive'] ? 'archived' : 'active';
+        DB::update('update media_assets set status = ?, updated_by = ? where id = ?', [$to, ForumAccess::me(), $a->id]);
+        Forums::audit('aul.video_status', 'media_assets', $a->id, ['title' => $a->title, 'to' => $to]);
+
+        return response()->json(['data' => ['id' => $a->id, 'status' => $to]]);
     }
 
     public function rename(Request $request, string $id): JsonResponse
@@ -363,8 +408,31 @@ class VideoLibrary extends Controller
         }
     }
 
+    /** ¿Puede el participante bajar los videos de este curso? Manda el curso; si no dice nada, la empresa (P-112). */
+    public static function downloadable(?bool $course): bool
+    {
+        return $course ?? AulaParams::flag('aul.video_download_allowed');
+    }
+
+    /** Enlace temporal para bajar el video. */
+    public static function download(object $a): string
+    {
+        if ($a->processing_status !== 'ready' || ! in_array($a->provider, VideoProviders::DOWNLOADS, true)) {
+            throw new ApiProblem(409, 'video_not_downloadable', 'Sin descarga', 'Este video no se puede descargar.');
+        }
+        $c = DB::selectOne('select * from media_connections where id = ?', [$a->media_connection_id]);
+        try {
+            $url = VideoProviders::host($c)->download($a, time() + 3600);
+        } catch (RuntimeException $e) {
+            report($e);
+            throw new ApiProblem(502, 'video_provider_error', 'No se pudo descargar', 'El proveedor de video no entregó el archivo. Avisa a quien administra el curso.');
+        }
+
+        return $url ?? throw new ApiProblem(409, 'video_download_preparing', 'Preparando la descarga', 'El archivo se está preparando. Inténtalo en unos minutos.');
+    }
+
     /** Trae del proveedor cómo va un video. */
-    public static function sync(ConnectionInterface $db, object $a, object $c): void
+    public static function sync(ConnectionInterface $db, object $a, object $c, bool $notify = true): void
     {
         if (in_array($a->processing_status, ['ready', 'error'], true)) {
             return;
@@ -376,6 +444,9 @@ class VideoLibrary extends Controller
         $db->update("update media_assets set processing_status = ?, processing_error = ?, ready_at = case when ? = 'ready' then now() end, external_id = coalesce(?, external_id), playback_id = coalesce(?, playback_id),
                 duration_seconds = coalesce(?::int, duration_seconds), width = coalesce(?::int, width), height = coalesce(?::int, height), size_mb = coalesce(?::numeric, size_mb) where id = ?",
             [$status, $error, $status, $s['external_id'] ?? null, $s['playback_id'] ?? null, $s['duration'] ?? null, $s['width'] ?? null, $s['height'] ?? null, ! empty($s['size']) ? max(0.01, round($s['size'] / 1048576, 2)) : null, $a->id]);
+        if ($status === 'error' && $notify) {
+            AulAlerts::note($db, $a->company_id, 'aul.video_failed', $a->id, $a->uploaded_by, null, 'Un video no se pudo preparar', "«{$a->title}»: {$error}", '/m/aul/videos', 'normal', 'aul.video_failed:'.$a->id.':'.now()->format('YmdH'));
+        }
     }
 
     /** Revisión de cada hora: los videos que nadie está mirando en pantalla también terminan de procesarse. */

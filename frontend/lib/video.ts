@@ -22,10 +22,10 @@ export type VideoConnection = {
 };
 export type VideoAsset = {
   id: string; title: string; provider: string; media_connection_id: string; processing_status: string; processing_error: string | null; duration_seconds: number | null; size_mb: string | number | null;
-  plays_count: number; last_played_at: string | null; created_at: string; uploaded_by: string | null; minutes: number; courses: { id: string; title: string }[];
+  status: string; thumbnail_url: string | null; plays_count: number; last_played_at: string | null; created_at: string; uploaded_by: string | null; minutes: number; courses: { id: string; title: string }[];
 };
 export type VideoLibraryData = {
-  connections: VideoConnection[]; assets: VideoAsset[]; usage: { minutes: number; limit: number | null }; providers: VideoProvider[]; provider_default: string | null; ttl_default: number; max_mb: number | null;
+  connections: VideoConnection[]; assets: VideoAsset[]; courses: { id: string; title: string; media_connection_id: string | null }[]; usage: { minutes: number; limit: number | null }; providers: VideoProvider[]; provider_default: string | null; ttl_default: number; max_mb: number | null;
   can: { connect: boolean; edit: boolean; disconnect: boolean; test: boolean; upload: boolean; rename: boolean; delete: boolean };
 };
 export type UploadPlan = { method: "tus" | "put" | "put_whole"; create: boolean; url: string; headers: Record<string, string>; metadata?: string; chunk: number };
@@ -43,16 +43,31 @@ export const videoMime = (f: { name: string; type: string }) => MIME[f.name.spli
 /** Trozo «desde-hasta/total» de la cabecera Content-Range. */
 export const contentRange = (from: number, to: number, total: number) => `bytes ${from}-${to - 1}/${total}`;
 
-/** Duración que lee el navegador; null si no entiende el formato. */
-export function readDuration(file: File): Promise<number | null> {
+const THUMB_MAX = 40000;
+
+/** Duración y una imagen pequeña del comienzo, leídas en el navegador; null lo que no se pueda (formato que no entiende). */
+export function readVideo(file: File): Promise<{ duration: number | null; thumbnail: string | null }> {
   return new Promise((resolve) => {
     const v = document.createElement("video");
     const url = URL.createObjectURL(file);
-    const end = (d: number | null) => { URL.revokeObjectURL(url); resolve(d); };
+    let duration: number | null = null;
+    const end = (thumbnail: string | null) => { window.clearTimeout(t); URL.revokeObjectURL(url); resolve({ duration, thumbnail }); };
     const t = window.setTimeout(() => end(null), 8000);
-    v.preload = "metadata";
-    v.onloadedmetadata = () => { window.clearTimeout(t); end(Number.isFinite(v.duration) && v.duration > 0 ? Math.ceil(v.duration) : null); };
-    v.onerror = () => { window.clearTimeout(t); end(null); };
+    v.preload = "auto";
+    v.muted = true;
+    v.onloadeddata = () => {
+      duration = Number.isFinite(v.duration) && v.duration > 0 ? Math.ceil(v.duration) : null;
+      v.currentTime = Math.min(2, (duration ?? 1) / 4);   // el primer cuadro suele salir en negro
+    };
+    v.onseeked = () => {
+      const c = document.createElement("canvas");
+      c.width = 240;
+      c.height = Math.max(1, Math.round((240 * v.videoHeight) / (v.videoWidth || 240)));
+      c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+      const img = v.videoWidth ? c.toDataURL("image/jpeg", 0.6) : "";
+      end(img.startsWith("data:image/jpeg") && img.length <= THUMB_MAX ? img : null);
+    };
+    v.onerror = () => end(null);
     v.src = url;
   });
 }

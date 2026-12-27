@@ -10,6 +10,9 @@ final class VideoProviders
 {
     public const NAMES = ['vimeo' => 'Vimeo', 'bunny_stream' => 'Bunny Stream', 'cloudflare_stream' => 'Cloudflare Stream', 'mux' => 'Mux', 's3_compatible' => 'Almacenamiento propio (compatible con S3)'];
 
+    /** Los que entregan un archivo para bajar. Bunny y Mux piden configurarlo antes en su panel: por ahora no se ofrece. */
+    public const DOWNLOADS = ['vimeo', 'cloudflare_stream', 's3_compatible'];
+
     private const HOSTS = ['vimeo' => VimeoHost::class, 'bunny_stream' => BunnyHost::class, 'cloudflare_stream' => CloudflareHost::class, 'mux' => MuxHost::class, 's3_compatible' => S3Host::class];
 
     /**

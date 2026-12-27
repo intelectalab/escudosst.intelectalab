@@ -2,6 +2,8 @@
 
 namespace App\Modules\AUL\Video;
 
+use RuntimeException;
+
 /** Bunny Stream: biblioteca (library_id), clave de la API y clave de protección del reproductor. */
 final class BunnyHost extends VideoHost
 {
@@ -48,6 +50,24 @@ final class BunnyHost extends VideoHost
     public function delete(object $asset): void
     {
         $this->call(fn () => $this->api()->delete($this->url('/'.rawurlencode($asset->external_id))));
+    }
+
+    /** Vuelve a procesar desde el archivo original; Bunny solo puede si la biblioteca guarda los originales. */
+    public function retry(object $asset): bool
+    {
+        $gone = false;
+        try {
+            $this->call(function () use ($asset, &$gone) {
+                $r = $this->api()->post($this->url('/'.rawurlencode($asset->external_id)).'/reencode');
+                $gone = $r->status() === 400;
+
+                return $r;
+            });
+        } catch (RuntimeException $e) {
+            throw $gone ? new RuntimeException('Bunny ya no tiene el archivo original.') : $e;
+        }
+
+        return true;
     }
 
     private function api(): \Illuminate\Http\Client\PendingRequest

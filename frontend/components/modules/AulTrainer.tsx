@@ -18,7 +18,8 @@ import { Bar } from "./Summary";
 import { RefSelect } from "./RefSelect";
 import { errorText } from "./Wizard";
 import { Unanswered } from "./AulForums";
-import { AulCrumbs, MODALITY, WEEKDAYS } from "./AulAdmin";
+import { AulCrumbs, MODALITY, WEEKDAYS, hm } from "./AulAdmin";
+import { ReportButton } from "./CtrExtras";
 
 type Slot = { id: string; weekday: number; start_time: string; end_time: string; modality: string | null; site_id: string | null; site: string | null; date_from: string | null; date_to: string | null };
 
@@ -135,22 +136,29 @@ export function AulMyAvailability({ readOnly }: { readOnly: boolean }) {
 }
 
 type Lagging = { enrollment_id: string; name: string; progress_pct: number; since: string; idle_days: number };
-type MyCourse = { id: string; code: string; title: string; enrolled: number; to_grade: number; can_message: boolean; can_grade: boolean; lagging: Lagging[] };
+type MyCourse = {
+  id: string; code: string; title: string; enrolled: number; to_grade: number; avg_progress: number | null; passed: number; not_started: number; pass_rate: number | null; first_attempt_pass_rate: number | null; avg_active_seconds: number;
+  can_message: boolean; can_grade: boolean; lagging: Lagging[];
+};
+const pc = (v: number | null) => (v === null ? "—" : `${v.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %`);
 type Msg = { at: string; author: string | null; body: string; recipients: number };
 
 export function AulMyCourses({ readOnly }: { readOnly: boolean }) {
-  const [data, setData] = useState<{ inactive_days: number; courses: MyCourse[] } | null>(null);
+  const [data, setData] = useState<{ inactive_days: number; start_days: number | null; courses: MyCourse[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api<{ data: { inactive_days: number; courses: MyCourse[] } }>("/aul/admin/my/courses", { withCompany: true }).then((r) => setData(r.data)).catch((e) => setError(errorText(e)));
+    api<{ data: { inactive_days: number; start_days: number | null; courses: MyCourse[] } }>("/aul/admin/my/courses", { withCompany: true }).then((r) => setData(r.data)).catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
   return (
     <div className="space-y-4">
       <AulCrumbs items={[{ label: "Mis cursos" }]} />
-      <div>
-        <h1 className="font-display text-2xl font-bold">Mis cursos</h1>
-        <p className="text-sm text-muted">Tus cursos publicados con lo pendiente del día: evaluaciones por calificar, participantes rezagados y mensajes.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex-1 basis-80">
+          <h1 className="font-display text-2xl font-bold">Mis cursos</h1>
+          <p className="text-sm text-muted">Cómo va cada curso publicado y lo pendiente del día: evaluaciones por calificar, participantes rezagados y mensajes.</p>
+        </div>
+        {!!data?.courses.length && <ReportButton path="/aul/admin/my/courses.xlsx" file="mis-cursos.xlsx" label="Descargar en Excel" />}
       </div>
       {error && <p className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
       <Unanswered compact />
@@ -158,14 +166,14 @@ export function AulMyCourses({ readOnly }: { readOnly: boolean }) {
         <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">No tienes cursos publicados asignados.</div>
       ) : (
         <div className="space-y-3">
-          {data.courses.map((c) => <CourseWork key={c.id} c={c} inactiveDays={data.inactive_days} readOnly={readOnly} />)}
+          {data.courses.map((c) => <CourseWork key={c.id} c={c} inactiveDays={data.inactive_days} startDays={data.start_days} readOnly={readOnly} />)}
         </div>
       )}
     </div>
   );
 }
 
-function CourseWork({ c, inactiveDays, readOnly }: { c: MyCourse; inactiveDays: number; readOnly: boolean }) {
+function CourseWork({ c, inactiveDays, startDays, readOnly }: { c: MyCourse; inactiveDays: number; startDays: number | null; readOnly: boolean }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [body, setBody] = useState("");
@@ -204,10 +212,16 @@ function CourseWork({ c, inactiveDays, readOnly }: { c: MyCourse; inactiveDays: 
         <Chip tone={c.lagging.length ? "bad" : "ok"}>{c.lagging.length} rezagado(s)</Chip>
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Ocultar" : "Ver rezagados y mensajes"}</Button>
       </div>
+      {c.enrolled > 0 && (
+        <dl className="grid grid-cols-2 gap-3 border-t border-line px-4 py-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+          {([["Avance promedio", pc(c.avg_progress)], ["Completaron", `${c.passed} de ${c.enrolled}`], ["Aprobación", pc(c.pass_rate)], ["Aprobó al primer intento", pc(c.first_attempt_pass_rate)], ["Tiempo real promedio", hm(c.avg_active_seconds)], ["Sin empezar", String(c.not_started)]] as const)
+            .map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>)}
+        </dl>
+      )}
       {open && (
         <div className="space-y-4 border-t border-line px-4 py-3 text-sm">
           <div className="space-y-2">
-            <p className="font-semibold">Participantes rezagados <span className="font-normal text-muted">(sin actividad en {inactiveDays} días o más)</span></p>
+            <p className="font-semibold">Participantes rezagados <span className="font-normal text-muted">(sin actividad en {inactiveDays} días o más{startDays ? `; quien no empezó, en ${startDays}` : ""})</span></p>
             {c.lagging.length === 0 ? <p className="text-muted">Nadie está rezagado.</p> : (
               <ul className="divide-y divide-line rounded-lg border border-line">
                 {c.lagging.map((l) => (

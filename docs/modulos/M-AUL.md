@@ -209,6 +209,9 @@ flowchart TD
 - **RN-AUL-52.** Las declaraciones xAPI son inalterables: corregir o anular se hace con otra declaración (verbo `voided`). El actor es un código por persona y empresa; una declaración con nombre o correo se rechaza. Se aceptan solo mientras la matrícula está activa y el permiso vigente.
 - **RN-AUL-53.** Las declaraciones se borran al pasar `aul.xapi_statement_retention_months` desde que se cierra la matrícula, y cuando se atiende un pedido de cancelación de datos del titular. Vacío: no se borra nada por fecha. La nota, el avance y la constancia no dependen de ellas.
 - **RN-AUL-66 (LRS).** El envío al LRS de la empresa es opcional y manda solo lo recibido desde que se enciende, con el mismo identificador para no duplicar. Tras `lms_sync_failure_threshold` fallas seguidas se detiene y avisa; el curso no se afecta. La credencial se guarda cifrada y no se vuelve a mostrar.
+- **RN-AUL-67 (nota del paquete).** Cuando todas las partes de un paquete terminan y traen nota, el promedio se guarda como intento externo del curso, en porcentaje, y se compara con la nota mínima del curso; la nota de dominio del paquete es de referencia. Entra en la nota final con el peso de la lección. Quien no llega a la mínima empieza un intento nuevo del paquete, sin límite de intentos. Al agregar la lección se puede indicar que la nota no cuente; con matriculados ya no se cambia. Una nota aprobada no baja si se vuelve a abrir el paquete, y no se modifica a mano. Un paquete sin nota no cambia la calificación.
+- **RN-AUL-68 (videos del curso).** El curso puede tener su propia cuenta de video y su propia regla de descarga (`aul.video_download_allowed`); si no las tiene, rigen las de la empresa. La descarga se ofrece con Vimeo, Cloudflare Stream y almacenamiento propio, con un enlace temporal. Un video que falló se vuelve a procesar sin subirlo otra vez si el proveedor conserva el archivo. Un video archivado no se ofrece para lecciones nuevas y sigue viéndose donde ya está.
+- **RN-AUL-69 (guardados rechazados).** Cada guardado rechazado de un paquete queda contado con su motivo. Al juntarse `aul.scorm_rejected_alert_count` en un curso se avisa a sus capacitadores o, si no tiene, al Jefe SST.
 - **RN-AUL-54.** Un foro pertenece a un curso y solo participan sus matriculados (y el capacitador asignado y el administrador del aula); un participante externo ve solo los foros de los cursos que compró o le asignaron por cupo.
 - **RN-AUL-55.** El foro es asíncrono. Con moderación previa (`before`) ningún mensaje se publica sin aprobación; con moderación posterior (`after`) se publica y puede ocultarse con motivo; sin moderación (`none`) se publica y solo se oculta por reporte.
 - **RN-AUL-56.** Un mensaje se edita dentro de `aul.forum_edit_window_minutes`; después queda fijo. Toda edición guarda el texto original y aumenta el contador: lo que se dijo en una capacitación no se reescribe sin rastro.
@@ -244,6 +247,8 @@ flowchart TD
 | Curso por vencer sin completar | Participante, jefe del área | App, correo | `course_due_notice_days` antes de `due_on` o `access_until` |
 | Evaluación práctica por calificar | Capacitador | App | Al enviar el participante |
 | Participante rezagado | Capacitador, Jefe SST | App | Sin actividad durante `aul_inactive_learner_days` |
+| Un paquete no guarda el avance | Capacitador; sin capacitador, Jefe SST | App | Cada `aul.scorm_rejected_alert_count` guardados rechazados en el curso |
+| Un video no se pudo preparar | Quien lo subió | App | Cuando el proveedor informa el error |
 | Curso completado | Participante, capacitador | App, correo | Al completar |
 | Curso recomendado | Destinatario (con consentimiento y dentro del límite de envíos) | App, correo, WhatsApp | Al aprobarse o según la regla |
 | Recomendaciones por aprobar | Jefe SST | App | Al acumularse; resumen diario |
@@ -302,9 +307,8 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 **Fuera de alcance:**
 
 - Clases en vivo por videoconferencia dentro del aula (las sesiones en vivo se registran en [CAP](M-CAP.md) con su enlace).
-- Que la nota de un paquete entre como intento del examen del curso: se muestra en el seguimiento, pero la nota del curso sale de la evaluación del aula.
 - Declaraciones xAPI de instructores o de grupos y archivos adjuntos en las declaraciones.
-- Subtítulos, DRM y descarga del video. El consumo se ve por video y por mes, no por curso.
+- Subtítulos y DRM en los videos. Con Bunny Stream y Mux no se ofrece la descarga desde el aula.
 - Chat en tiempo real entre participantes (los foros son asíncronos).
 - Catálogo de cursos producidos por EscudoSST para todas las empresas (no forma parte de esta decisión).
 

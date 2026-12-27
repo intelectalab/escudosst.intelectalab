@@ -14,7 +14,7 @@ import type { RecordRow } from "@/lib/records";
 import { AULA_ACTIVITY } from "@/lib/scorm";
 import type { VideoWatch } from "@/lib/video";
 import { ScormLesson, type ScormOverview, ScormPreview } from "./ScormPlayer";
-import { FramePlayer, OwnVideo } from "./VideoPlayer";
+import { FramePlayer, OwnVideo, VideoDownload } from "./VideoPlayer";
 
 type MyCourse = { id: string; title: string; status: string; progress_pct: number; final_score: number | null; summary: string | null; hours: number | null };
 const ST: Record<string, string> = { enrolled: "Sin empezar", in_progress: "En curso", completed: "Completado", failed: "Desaprobado", expired: "Vencido" };
@@ -46,7 +46,7 @@ type Question = { id: string; type: string; statement: string; points: number; o
 type Answers = Record<string, string | string[]>;
 type Attempt = { id: string; attempt_number: number; started_at: string; expires_at: string | null; questions: Question[]; answers: Answers };
 type Lesson = {
-  id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; has_video?: boolean; preview_video?: string | null; preview_package?: string | null; scorm?: ScormOverview | null; external_url: string | null;
+  id: string; section_id: string | null; title: string; lesson_type: string; content_html: string | null; video_external_id: string | null; has_video?: boolean; can_download?: boolean; preview_video?: string | null; preview_package?: string | null; scorm?: ScormOverview | null; external_url: string | null;
   is_required: boolean; done: boolean; locked?: boolean; locked_reason?: string | null; best_score: number | null; max_attempts: number | null; time_limit_minutes: number | null;
   forum?: { id: string; title: string; description: string | null; status: string; counts: boolean; missing: string | null } | null;
   num_questions?: number | null; attempts_used?: number; pending_review?: boolean; open_attempt?: Attempt | null; next_attempt_at?: string | null;
@@ -209,6 +209,7 @@ export function CoursePlayer({ id, preview = false }: { id: string; preview?: bo
             {l.lesson_type === "video" && l.has_video && (preview || !l.locked) && (
               <OwnVideo key={l.id} path={preview ? `/aul/admin/video/assets/${l.preview_video}/playback` : `/aul/enrollments/${id}/lessons/${l.id}/video`} title={l.title} watch={video} />
             )}
+            {l.can_download && !preview && !l.locked && <VideoDownload key={`d${l.id}`} path={`/aul/enrollments/${id}/lessons/${l.id}/video/download`} />}
             {l.lesson_type === "link" && l.external_url && <a href={l.external_url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">Abrir el material ↗</a>}
             {l.lesson_type === "forum" && l.forum && (
               <div className="space-y-2 text-sm">

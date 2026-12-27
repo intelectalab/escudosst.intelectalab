@@ -30,6 +30,7 @@ export function AulVideos({ readOnly }: { readOnly: boolean }) {
   const [rename, setRename] = useState<VideoAsset | null>(null);
   const [removing, setRemoving] = useState<{ path: string; title: string; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [archived, setArchived] = useState(false);
   const load = useCallback(() => api<{ data: VideoLibraryData }>("/aul/admin/video", { withCompany: true }).then((r) => setD(r.data)).catch((e) => setMsg({ ok: false, text: errorText(e) })), []);
   useEffect(() => { void load(); }, [load]);
   // Mientras haya videos preparándose, pregunta al proveedor cada 15 segundos.
@@ -43,11 +44,11 @@ export function AulVideos({ readOnly }: { readOnly: boolean }) {
     return () => window.clearInterval(t);
   }, [waiting, load]);
   const can = d && !readOnly ? d.can : { connect: false, edit: false, disconnect: false, test: false, upload: false, rename: false, delete: false };
-  const act = async (key: string, path: string, ok: string | null, method: "POST" | "DELETE" = "POST") => {
+  const act = async (key: string, path: string, ok: string | null, method: "POST" | "DELETE" = "POST", body?: object) => {
     setBusy(key);
     setMsg(null);
     try {
-      const r = await api<{ data: { ok?: boolean; message?: string } }>(`/aul/admin/video/${path}`, { method, withCompany: true });
+      const r = await api<{ data: { ok?: boolean; message?: string } }>(`/aul/admin/video/${path}`, { method, withCompany: true, body });
       await load();
       setMsg(ok ? { ok: true, text: ok } : { ok: r.data.ok !== false, text: r.data.message ?? "Listo." });
     } catch (e) {
@@ -57,6 +58,8 @@ export function AulVideos({ readOnly }: { readOnly: boolean }) {
       setRemoving(null);
     }
   };
+  const old = d?.assets.filter((a) => a.status === "archived").length ?? 0;
+  const shown = d?.assets.filter((a) => (a.status === "archived") === (archived && old > 0)) ?? [];
   const active = d?.connections.some((c) => c.status === "active");
   const used = d ? d.usage : null;
   const pct = used?.limit ? Math.round((used.minutes * 100) / used.limit) : null;
@@ -105,23 +108,26 @@ export function AulVideos({ readOnly }: { readOnly: boolean }) {
           </section>
           <AulVideoUsage />
           <section className="overflow-hidden rounded-xl border border-line bg-surface">
-            <h2 className="px-4 pt-4 font-display text-base font-semibold">Biblioteca</h2>
-            {!d.assets.length ? <EmptyState icon="video" text="Aún no hay videos." /> : (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4"><h2 className="font-display text-base font-semibold">{archived && old > 0 ? "Videos archivados" : "Biblioteca"}</h2>
+              {old > 0 && <Button size="sm" onClick={() => setArchived(!archived)}>{archived ? "Volver a la biblioteca" : `Ver archivados (${old})`}</Button>}</div>
+            {!shown.length ? <EmptyState icon="video" text="Aún no hay videos." /> : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[52rem] text-sm">
                   <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2">Video</th><th className="px-2">Estado</th><th className="px-2">Duración</th><th className="px-2">Cursos</th><th className="px-2">Visto</th><th className="px-4 text-right">Acciones</th></tr></thead>
                   <tbody className="divide-y divide-line">
-                    {d.assets.map((a) => {
+                    {shown.map((a) => {
                       const [st, tone] = PROC[a.processing_status] ?? [a.processing_status, "na" as ChipTone];
                       return (
                         <tr key={a.id} className="align-top">
-                          <td className="px-4 py-3"><b>{a.title}</b><span className="block text-xs text-muted">{a.size_mb ? `${fmtNum(Number(a.size_mb), 1)} MB · ` : ""}{a.uploaded_by ?? "—"} · {fmtWhen(a.created_at)}</span></td>
+                          <td className="px-4 py-3"><div className="flex gap-3">{a.thumbnail_url && <img src={a.thumbnail_url} alt="" className="h-12 w-20 shrink-0 rounded object-cover" />}<div><b>{a.title}</b><span className="block text-xs text-muted">{a.size_mb ? `${fmtNum(Number(a.size_mb), 1)} MB · ` : ""}{a.uploaded_by ?? "—"} · {fmtWhen(a.created_at)}</span></div></div></td>
                           <td className="px-2 py-3"><Chip tone={tone}>{st}</Chip>{a.processing_error && <span className="mt-1 block max-w-56 text-xs text-bad">{a.processing_error}</span>}</td>
                           <td className="px-2 py-3 tabular-nums">{videoTime(a.duration_seconds)}</td>
                           <td className="px-2 py-3">{a.courses.length ? a.courses.map((c) => <Link key={c.id} href={`/m/aul/${c.id}`} className="block text-brand hover:underline">{c.title}</Link>) : <span className="text-muted">Ninguno</span>}</td>
                           <td className="px-2 py-3">{fmtNum(a.minutes)} min<span className="block text-xs text-muted">{a.plays_count === 1 ? "1 vez" : `${a.plays_count} veces`}</span></td>
                           <td className="px-4 py-3"><div className="flex justify-end gap-1">
                             {a.processing_status === "ready" && <Button size="sm" icon="play" onClick={() => setView(a)}>Ver</Button>}
+                            {can.rename && a.processing_status === "error" && <Button size="sm" icon="refresh" loading={busy === `r${a.id}`} onClick={() => void act(`r${a.id}`, `assets/${a.id}/retry`, "Se está procesando otra vez. No hace falta subirlo de nuevo.")}>Reintentar</Button>}
+                            {can.rename && a.processing_status === "ready" && <Button size="sm" icon="box" loading={busy === `a${a.id}`} onClick={() => void act(`a${a.id}`, `assets/${a.id}/archive`, a.status === "archived" ? "El video volvió a la biblioteca." : "Video archivado: ya no se ofrece para lecciones nuevas. Los cursos que lo usan lo siguen mostrando.", "POST", { archive: a.status !== "archived" })}>{a.status === "archived" ? "Devolver" : "Archivar"}</Button>}
                             {can.rename && <Button size="sm" icon="pen" aria-label={`Cambiar nombre de ${a.title}`} onClick={() => setRename(a)} />}
                             {can.delete && !a.courses.length && <Button size="sm" variant="danger-ghost" icon="trash" aria-label={`Eliminar ${a.title}`} onClick={() => setRemoving({ path: `assets/${a.id}`, title: "Eliminar video", text: `¿Eliminar «${a.title}»? También se borra de la cuenta de video de tu empresa y no se puede recuperar.` })} />}
                           </div></td>

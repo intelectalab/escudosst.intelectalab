@@ -10,7 +10,7 @@ type Row = { key: string; group: string; label: string; unit: string | null; val
 export type Params = { rows: Row[]; new_course: { sequential: boolean; commitment: boolean } };
 
 const ORIGIN = { course: "De este curso", company: "De tu empresa", platform: "General de EscudoSST", none: "Sin definir" } as const;
-const text = (r: Row) => (r.value === null ? "—" : typeof r.value === "string" ? r.value : `${r.value} ${r.unit ?? ""}`.trim());
+const text = (r: Row) => (r.value === null ? "—" : typeof r.value === "boolean" ? (r.value ? "Sí" : "No") : typeof r.value === "string" ? r.value : `${r.value} ${r.unit ?? ""}`.trim());
 
 export function useAulaParams(courseId?: string): Params | null {
   const [data, setData] = useState<Params | null>(null);

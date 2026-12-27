@@ -15,6 +15,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/addons/Forum";
 import { ScormPreview } from "@/components/addons/ScormPlayer";
 import { AulCrumbs } from "./AulAdmin";
+import { ReportButton } from "./CtrExtras";
 import { fmtNum } from "./Summary";
 import { errorText } from "./Wizard";
 
@@ -145,7 +146,7 @@ function Rename({ p, onClose, onSaved }: { p: ScormPackage; onClose: () => void;
 
 type Track = {
   id: string; enrollment_id: string; lesson_id: string; person: string; course: string; lesson: string; part: string; attempt: number; is_current: boolean; status: string; score: number | null; score_max: number | null;
-  progress: number | null; declared_seconds: number; measured_seconds: number; commits: number; rejected: number; last_commit_at: string | null;
+  progress: number | null; declared_seconds: number; measured_seconds: number; commits: number; rejected: number; rejected_reasons: { text: string; count: number }[]; last_commit_at: string | null;
 };
 const TRACK: Record<string, [string, ChipTone]> = { pending: ["Sin empezar", "na"], started: ["En curso", "amber"], done: ["Completado", "ok"], failed: ["Desaprobado", "bad"] };
 const mins = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
@@ -163,7 +164,8 @@ function Tracking({ p, readOnly, onClose }: { p: ScormPackage; readOnly: boolean
   return (
     <Modal title={`Seguimiento de «${p.title}»`} subtitle={`Versión ${p.package_version}`} icon="activity" size="lg" onClose={onClose}>
       <div className="space-y-3 text-sm">
-        <p className="text-muted">El tiempo del paquete es el que él declara y no da horas. Las horas salen del tiempo medido por el aula.</p>
+        <div className="flex flex-wrap items-start justify-between gap-2"><p className="flex-1 basis-72 text-muted">El tiempo del paquete es el que él declara y no da horas. Las horas salen del tiempo medido por el aula.</p>
+          {!!d?.data.length && <ReportButton path={`/aul/admin/scorm/${p.id}/tracking.xlsx`} file="seguimiento-paquete.xlsx" label="Descargar en Excel" />}</div>
         <Notice msg={msg} />
         {!d ? !msg && <div className="h-24 animate-pulse rounded-xl bg-bg" /> : !d.data.length ? <EmptyState icon="activity" text="Todavía nadie abrió este paquete en un curso." /> : (
           <div className="overflow-x-auto">
@@ -179,7 +181,7 @@ function Tracking({ p, readOnly, onClose }: { p: ScormPackage; readOnly: boolean
                       <td className="px-2 py-2"><Chip tone={tone}>{st}</Chip>{t.progress !== null && <span className="block text-xs text-muted">{t.progress} %</span>}</td>
                       <td className="px-2 py-2">{t.score !== null ? `${fmtNum(t.score, 2)}${t.score_max !== null ? ` de ${fmtNum(t.score_max)}` : ""}` : "—"}</td>
                       <td className="px-2 py-2">{mins(t.measured_seconds)} medidos<span className="block text-xs text-muted">{mins(t.declared_seconds)} según el paquete</span></td>
-                      <td className="px-2 py-2">{t.commits}{t.rejected > 0 && <span className="block text-xs text-bad">{t.rejected} rechazados</span>}</td>
+                      <td className="px-2 py-2">{t.commits}{t.rejected > 0 && <span className="block text-xs text-bad">{t.rejected === 1 ? "1 rechazado" : `${t.rejected} rechazados`}</span>}{t.rejected_reasons.map((r) => <span key={r.text} className="block max-w-48 text-xs text-muted">{r.text}: {r.count}</span>)}</td>
                       <td className="space-y-1 py-2 text-right">{["cmi5", "xapi"].includes(p.standard) && <Link href={`/m/aul/declaraciones?matricula=${t.enrollment_id}`} className="block text-xs font-semibold text-brand hover:underline">Declaraciones</Link>}{!readOnly && d.meta.can_reset && t.is_current && <Button size="sm" icon="refresh" onClick={() => setReset(t)}>Reiniciar</Button>}</td>
                     </tr>
                   );

@@ -60,7 +60,7 @@ export function AulVideoUsage() {
         <div>
           <h3 className="font-semibold">Nadie los vio en {label(d.month)}</h3>
           <p className="text-muted">Ocupan espacio en tu cuenta de video. Si ya no los necesitas, bórralos en la lista de videos.</p>
-          <ul className="divide-y divide-line">{idle.map((v) => <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{v.title}{v.size_mb ? ` · ${size(v.size_mb)}` : ""}</span><Chip tone={v.in_use ? "na" : "warn"}>{v.in_use ? "Está en un curso" : "Se puede borrar"}</Chip></li>)}</ul>
+          <ul className="divide-y divide-line">{idle.map((v) => <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{v.title}{v.size_mb ? ` · ${size(v.size_mb)}` : ""}</span><Chip tone={v.in_use ? "na" : "warn"}>{v.in_use ? "Está en un curso" : "Se puede archivar o borrar"}</Chip></li>)}</ul>
         </div>
       )}
       <details>

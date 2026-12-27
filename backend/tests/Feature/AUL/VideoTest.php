@@ -213,3 +213,86 @@ it('el participante lo ve en su lección, se mide con la duración real y el pla
     $v2 = $this->postJson("/api/v1/aul/admin/courses/{$course}/new-version", [], $this->h)->assertSuccessful()->json('data.id');
     expect(vidDb(fn () => DB::selectOne('select media_asset_id as a from course_lessons where course_id = ?', [$v2])->a))->toBe($up['id']);
 });
+
+it('cada curso puede usar su cuenta de video y decidir si se descargan; si no dice nada, manda la empresa', function () {
+    Http::fake(['api.cloudflare.com/*/stream/cf-1/downloads' => Http::sequence()->push(['result' => []])->push(['result' => ['default' => ['status' => 'inprogress', 'percentComplete' => 10]]])
+        ->whenEmpty(Http::response(['result' => ['default' => ['status' => 'ready', 'url' => 'https://x/y.mp4']]]))] + vidFakes());
+    $bunny = vidConnect($this, 'bunny_stream');
+    $cf = vidConnect($this, 'cloudflare_stream');
+    $course = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Con cuenta '.uniqid(), 'hours' => 1, 'category' => 'Alto riesgo'], $this->h)->assertCreated()->json('data.id');
+    $rules = fn (?string $conn, ?bool $down) => $this->putJson("/api/v1/aul/admin/courses/{$course}/video", ['media_connection_id' => $conn, 'video_download_allowed' => $down], $this->h);
+    $rules((string) Illuminate\Support\Str::uuid(), null)->assertStatus(422);
+    $rules($cf['id'], null)->assertOk();
+    $up = vidUpload($this, ['course_id' => $course, 'thumbnail' => 'data:image/jpeg;base64,/9j/4AAQ']);
+    $row = vidDb(fn () => DB::selectOne('select media_connection_id, thumbnail_url from media_assets where id = ?', [$up['id']]));
+    expect($row->media_connection_id)->toBe($cf['id'])->and($row->thumbnail_url)->toStartWith('data:image/jpeg');
+    $other = vidUpload($this);   // sin curso, la cuenta por defecto de la empresa
+    expect(vidDb(fn () => DB::selectOne('select media_connection_id as c from media_assets where id = ?', [$other['id']])->c))->toBe($bunny['id']);
+    $this->postJson('/api/v1/aul/admin/video/assets', ['title' => 'Malo', 'bytes' => 10, 'mime' => 'video/mp4', 'thumbnail' => 'data:image/svg+xml;base64,AAAA'], $this->h)->assertStatus(422);
+
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/uploaded", [], $this->h)->assertOk();
+    $this->postJson("/api/v1/aul/admin/courses/{$course}/lessons", ['lesson_type' => 'video', 'title' => 'Mira', 'media_asset_id' => $up['id']], $this->h)->assertCreated();
+    $this->postJson("/api/v1/aul/admin/courses/{$course}/publish", ['publish' => true], $this->h)->assertOk();
+    $wid = $this->postJson('/api/v1/records/TRB/workers', ['document_number' => (string) random_int(40000000, 79999999), 'first_name' => 'Baja', 'paternal_last_name' => 'Video'], $this->h)->assertCreated()->json('data.id');
+    [$e, $l] = vidDb(fn () => [DB::selectOne("insert into course_enrollments (company_id, course_id, worker_id, source, status, enrolled_at) values (?, ?, ?, 'manual', 'enrolled', now()) returning id", [HUAYLAS_ID, $course, $wid])->id,
+        DB::selectOne('select id from course_lessons where course_id = ?', [$course])->id]);
+    $url = "/api/v1/aul/enrollments/{$e}/lessons/{$l}/video/download";
+    $offers = fn () => $this->getJson("/api/v1/aul/enrollments/{$e}", $this->h)->assertOk()->json('data.lessons.0.can_download');
+    expect($offers())->toBeFalse();   // el valor general es no
+    $this->getJson($url, $this->h)->assertForbidden();
+    $this->putJson('/api/v1/company-settings/aul.video_download_allowed', ['value' => true], $this->h)->assertOk();
+    expect($offers())->toBeTrue();
+    $this->getJson($url, $this->h)->assertStatus(409);   // Cloudflare lo está preparando
+    expect($this->getJson($url, $this->h)->assertOk()->json('data.url'))->toBe('https://customer-x1.cloudflarestream.com/permiso-cf/downloads/default.mp4?filename=uso-del-arnes');
+    $rules(null, false)->assertOk();   // el curso manda sobre la empresa
+    expect($offers())->toBeFalse();
+    $this->getJson($url, $this->h)->assertForbidden();
+    $p = collect($this->getJson("/api/v1/aul/admin/params?course_id={$course}", $this->h)->json('data.rows'))->firstWhere('key', 'aul.video_download_allowed');
+    expect($p)->toMatchArray(['value' => false, 'origin' => 'course']);
+    // La versión nueva del curso conserva su regla.
+    $v2 = $this->postJson("/api/v1/aul/admin/courses/{$course}/new-version", [], $this->h)->assertSuccessful()->json('data.id');
+    expect(vidDb(fn () => DB::selectOne('select video_download_allowed as v from courses where id = ?', [$v2])->v))->toBeFalse();
+});
+
+it('entrega el archivo con el almacenamiento propio y con Vimeo si su plan lo permite', function () {
+    $links = [['link' => 'https://vod.example/2160.mp4', 'height' => 2160], ['link' => 'https://vod.example/720.mp4', 'height' => 720], ['link' => 'https://vod.example/1080.mp4', 'height' => 1080]];
+    Http::fake(['api.vimeo.com/videos/777?fields=download' => Http::sequence()->push(['download' => []])->push(['download' => $links])] + vidFakes());
+    foreach (['s3_compatible', 'vimeo'] as $p) {
+        $c = vidConnect($this, $p);
+        $a[$p] = vidUpload($this, ['connection_id' => $c['id']])['id'];
+        $this->postJson("/api/v1/aul/admin/video/assets/{$a[$p]}/uploaded", [], $this->h)->assertOk()->assertJsonPath('data.processing_status', 'ready');
+    }
+    $get = fn (string $p) => vidDb(fn () => VideoLibrary::download(DB::selectOne('select * from media_assets where id = ?', [$a[$p]])));
+    expect(urldecode($get('s3_compatible')))->toContain('attachment; filename="uso-del-arnes.mp4"')->toContain('X-Amz-Signature=');
+    expect(fn () => $get('vimeo'))->toThrow(App\Core\Http\ApiProblem::class);
+    expect($get('vimeo'))->toBe('https://vod.example/1080.mp4');
+});
+
+it('un video que falló avisa a quien lo subió y se vuelve a procesar sin subirlo de nuevo si el proveedor lo conserva', function () {
+    $state = 5;
+    $gone = true;
+    Http::fake(['video.bunnycdn.com/library/4321/videos/guid-1/reencode' => function () use (&$gone) {
+        return Http::response([], $gone ? 400 : 200);
+    }, 'video.bunnycdn.com/library/4321/videos/guid-1' => function () use (&$state) {
+        return Http::response(['status' => $state, 'length' => 120]);
+    }] + vidFakes());
+    vidConnect($this, 'bunny_stream');
+    $up = vidUpload($this);
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/retry", [], $this->h)->assertStatus(409);   // no falló
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/uploaded", [], $this->h)->assertOk()->assertJsonPath('data.processing_status', 'error');
+    expect(vidDb(fn () => (int) DB::selectOne("select count(*) as n from notifications where event_code = 'aul.video_failed' and subject_id = ?", [$up['id']])->n))->toBe(1);
+    expect($this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/retry", [], $this->h)->assertStatus(409)->json('detail'))->toContain('archivo original');
+    $gone = false;
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/retry", [], $this->h)->assertOk()->assertJsonPath('data.processing_status', 'processing');
+    $state = 4;
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/refresh", [], $this->h)->assertOk()->assertJsonPath('data.processing_status', 'ready');
+
+    // Archivado: sale de las lecciones nuevas y se puede devolver.
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/archive", ['archive' => true], $this->h)->assertOk();
+    $course = $this->postJson('/api/v1/aul/admin/courses', ['title' => 'Archivo '.uniqid(), 'hours' => 1], $this->h)->assertCreated()->json('data.id');
+    $lesson = ['lesson_type' => 'video', 'title' => 'Mira', 'media_asset_id' => $up['id']];
+    $this->postJson("/api/v1/aul/admin/courses/{$course}/lessons", $lesson, $this->h)->assertStatus(422);
+    expect(collect($this->getJson('/api/v1/aul/admin/video', $this->h)->json('data.assets'))->firstWhere('id', $up['id'])['status'])->toBe('archived');
+    $this->postJson("/api/v1/aul/admin/video/assets/{$up['id']}/archive", ['archive' => false], $this->h)->assertOk();
+    $this->postJson("/api/v1/aul/admin/courses/{$course}/lessons", $lesson, $this->h)->assertCreated();
+});

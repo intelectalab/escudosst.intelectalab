@@ -57,6 +57,24 @@ function NativePlayer({ play, title, watch, onError }: { play: Playback; title: 
   );
 }
 
+/** Baja el video cuando el curso o la empresa lo permiten: pide un enlace temporal y lo abre. */
+export function VideoDownload({ path }: { path: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      window.location.assign((await api<{ data: { url: string } }>(path, { withCompany: true })).data.url);
+    } catch (e) {
+      setError((e as ApiError).detail ?? "No se pudo descargar el video.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="flex flex-wrap items-center gap-2 text-sm"><Button size="sm" icon="download" loading={busy} onClick={() => void go()}>Descargar video</Button>{error && <span role="alert" className="text-bad">{error}</span>}</div>;
+}
+
 /** Pide el permiso de reproducción en `path` y muestra el video. El permiso vence: si falla, se pide otro. */
 export function OwnVideo({ path, title, watch }: { path: string; title: string; watch?: Watch }) {
   const [play, setPlay] = useState<Playback | null>(null);

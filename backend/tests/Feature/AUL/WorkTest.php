@@ -214,6 +214,33 @@ it('«Mis cursos» del capacitador lista rezagados y envía mensajes solo con el
     expect($this->postJson("/api/v1/aul/admin/courses/{$c}/messages", ['body' => 'Aviso general'], $h)->assertCreated()->json('data.sent'))->toBe(2);
 });
 
+it('«Mis cursos» muestra la aprobación al primer intento, quién no empezó y se exporta a Excel', function () {
+    $h = aulwkH();
+    $c = aulwkCourse($this, $h, 'Tablero');
+    $ajeno = aulwkCourse($this, $h, 'De otro');
+    $w = array_map(fn ($n) => aulwkWorker($this, $h, $n)[0], ['Ana', 'Beto', 'Caro', 'Dino']);
+    $this->postJson("/api/v1/aul/admin/courses/{$c}/enroll", ['worker_ids' => $w], $h)->assertCreated();
+    DB::select("select set_config('app.company_id', ?, false)", [HUAYLAS_ID]);
+    $set = fn (int $i, string $sql) => DB::selectOne("update course_enrollments set {$sql} where course_id = ? and worker_id = ? returning id", [$c, $w[$i]])->id;
+    $e = [$set(0, "status = 'completed', started_at = now(), completed_at = now(), progress_pct = 100, active_seconds_total = 7200, last_activity_at = now()"),
+        $set(1, "status = 'failed', started_at = now(), progress_pct = 50, last_activity_at = now()"), $set(2, "enrolled_at = now() - interval '4 days'"), $set(3, "status = 'in_progress', started_at = now(), last_activity_at = now() - interval '4 days'")];
+    $l = DB::selectOne('select id from course_lessons where course_id = ? limit 1', [$c])?->id;
+    foreach ([[0, 1, 'true'], [1, 1, 'false'], [1, 2, 'true'], [3, 1, 'false']] as [$i, $n, $ok]) {
+        DB::insert("insert into quiz_attempts (company_id, enrollment_id, lesson_id, attempt_number, score, max_score, passed, status, submitted_at) values (?, ?, ?, ?, 10, 20, ?, 'graded', now())", [HUAYLAS_ID, $e[$i], $l, $n, $ok]);
+    }
+    $this->putJson('/api/v1/company-settings/aul.enrollment_start_deadline_days', ['value' => 3], $h)->assertOk();
+
+    [, $th] = aulwkTrainer($c);
+    $m = $this->getJson('/api/v1/aul/admin/my/courses', $th)->assertOk()->json('data.courses');
+    expect($m)->toHaveCount(1)->and($m[0])->toMatchArray(['enrolled' => 4, 'avg_progress' => 37.5, 'passed' => 1, 'not_started' => 1, 'avg_active_seconds' => 1800])
+        ->and($m[0]['pass_rate'])->toEqual(50)->and($m[0]['first_attempt_pass_rate'])->toEqual(33.3)
+        // Solo quien no empezó pasó su plazo (3 días); quien ya empezó tiene el suyo (7).
+        ->and($m[0]['lagging'])->toHaveCount(1)->and($m[0]['lagging'][0]['name'])->toContain('Caro')->and($m[0]['lagging'][0]['not_started'])->toBeTrue();
+
+    $rows = json_encode(aulwkSheet($this->get('/api/v1/aul/admin/my/courses.xlsx', $th)->assertOk()->getContent()), JSON_UNESCAPED_UNICODE);
+    expect($rows)->toContain('Ana')->toContain('TODO EL CURSO')->toContain('33.3')->not->toContain('De otro');
+});
+
 it('recomienda una oferta a un participante externo o a una empresa compradora y avisa de quién no tiene consentimiento', function () {
     $h = aulwkH();
     $c = aulwkCourse($this, $h, 'Oferta');

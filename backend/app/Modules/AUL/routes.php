@@ -127,6 +127,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul')->gro
     Route::get('enrollments/{id}', [AulController::class, 'show'])->whereUuid('id');
     Route::post('enrollments/{id}/lessons/{lesson}/done', [AulController::class, 'done'])->whereUuid(['id', 'lesson']);
     Route::get('enrollments/{id}/lessons/{lesson}/video', [AulController::class, 'video'])->whereUuid(['id', 'lesson'])->middleware('throttle:60,1');
+    Route::get('enrollments/{id}/lessons/{lesson}/video/download', [AulController::class, 'videoDownload'])->whereUuid(['id', 'lesson'])->middleware('throttle:20,1');
     Route::post('enrollments/{id}/lessons/{lesson}/scorm/launch', [AulController::class, 'scormLaunch'])->whereUuid(['id', 'lesson'])->middleware('throttle:30,1');
     Route::post('enrollments/{id}/lessons/{lesson}/scorm/commit', [AulController::class, 'scormCommit'])->whereUuid(['id', 'lesson'])->middleware('throttle:120,1');
     Route::post('enrollments/{id}/lessons/{lesson}/attempts', [AulController::class, 'startAttempt'])->whereUuid(['id', 'lesson'])->middleware('throttle:20,1');
@@ -185,6 +186,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
     Route::controller(TrackingController::class)->prefix('scorm')->group(function () {
         Route::post('{id}/preview', 'preview')->whereUuid('id')->middleware(['permission:aul.scorm_packages.read', 'throttle:30,1']);
         Route::get('{id}/tracking', 'index')->whereUuid('id')->middleware('permission:aul.scorm_tracking.read');
+        Route::get('{id}/tracking.xlsx', 'xlsx')->whereUuid('id')->middleware(['permission:aul.scorm_tracking.read', 'throttle:30,1']);
         Route::post('tracking/{enrollment}/{lesson}/reset', 'reset')->whereUuid(['enrollment', 'lesson'])->middleware(['permission:aul.scorm_tracking.update', 'throttle:30,1']);
     });
     // SCR-AUL-20 a 22: cuenta de video de la empresa, biblioteca y minutos vistos.
@@ -201,6 +203,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
         Route::post('assets/{id}/uploaded', 'uploaded')->whereUuid('id')->middleware(['permission:aul.media_assets.create', 'throttle:30,1']);
         Route::post('assets/{id}/refresh', 'refresh')->whereUuid('id')->middleware(['permission:aul.media_assets.read', 'throttle:60,1']);
         Route::get('assets/{id}/playback', 'watch')->whereUuid('id')->middleware(['permission:aul.media_assets.read', 'throttle:60,1']);
+        Route::post('assets/{id}/retry', 'retry')->whereUuid('id')->middleware(['permission:aul.media_assets.update', 'throttle:20,1']);
+        Route::post('assets/{id}/archive', 'archive')->whereUuid('id')->middleware('permission:aul.media_assets.update');
         Route::put('assets/{id}', 'rename')->whereUuid('id')->middleware('permission:aul.media_assets.update');
         Route::delete('assets/{id}', 'destroy')->whereUuid('id')->middleware('permission:aul.media_assets.delete');
     });
@@ -216,6 +220,8 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
     Route::post('courses/{id}/new-version', 'newVersion')->whereUuid('id')->middleware('permission:aul.courses.create');
     Route::post('courses/{id}/sections', 'addSection')->whereUuid('id')->middleware('permission:aul.course_sections.create');
     Route::post('courses/{id}/lessons', 'addLesson')->whereUuid('id')->middleware('permission:aul.course_lessons.create');
+    Route::put('courses/{id}/video', 'videoRules')->whereUuid('id')->middleware('permission:aul.courses.update');
+    Route::put('courses/{id}/lessons/{lesson}/package-grade', 'packageGrade')->whereUuid(['id', 'lesson'])->middleware('permission:aul.course_lessons.update');
     Route::put('courses/{id}/order', 'order')->whereUuid('id')->middleware('permission:aul.course_lessons.update');
     Route::get('courses/{id}/participants', 'participants')->whereUuid('id')->middleware('permission:aul.course_enrollments.read');
     Route::post('courses/{id}/enroll', 'enroll')->whereUuid('id')->middleware('permission:aul.course_enrollments.create');
@@ -281,6 +287,7 @@ Route::middleware(['auth:sanctum', 'company', 'module:AUL'])->prefix('aul/admin'
         Route::get('my/availability', 'myAvailability')->middleware('permission:aul.trainer_availability.read');
         Route::delete('my/availability/{id}', 'deleteMyAvailability')->whereUuid('id')->middleware('permission:aul.trainer_availability.delete');
         Route::get('my/courses', 'myCourses')->middleware('permission:aul.courses.read');
+        Route::get('my/courses.xlsx', 'myCoursesXlsx')->middleware(['permission:aul.quiz_attempts.read', 'throttle:30,1']);
         Route::get('courses/{id}/messages', 'messages')->whereUuid('id')->middleware('permission:aul.course_enrollments.read');
         Route::post('courses/{id}/messages', 'sendMessage')->whereUuid('id')->middleware(['permission:aul.course_enrollments.read', 'throttle:20,1']);
         Route::get('recommendations/targets', 'targets')->middleware('permission:aul.course_recommendations.create');

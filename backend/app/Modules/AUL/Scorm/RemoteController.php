@@ -155,28 +155,28 @@ class RemoteController extends Controller
             if ($user = User::query()->find($t['u'])) {
                 auth()->setUser($user);
             }
-            $why = $write ? $this->blocked($t, $e, $l, $r) : (RunLink::member((string) $t['u'], $p->company_id) ? null : 'Ya no tienes acceso a esta empresa.');
-            $out = $why === null ? $fn(['e' => $e, 'l' => $l, 'r' => $r, 'actor' => RunLink::actor($e), 'registration' => RunLink::registration($e->id, $l->id, (int) $r->attempt_number), 'user' => (string) $t['u']] + $x) : [403, $why];
+            $why = $write ? $this->blocked($t, $e, $l, $r) : (RunLink::member((string) $t['u'], $p->company_id) ? null : ['closed', 'Ya no tienes acceso a esta empresa.']);
+            $out = $why === null ? $fn(['e' => $e, 'l' => $l, 'r' => $r, 'actor' => RunLink::actor($e), 'registration' => RunLink::registration($e->id, $l->id, (int) $r->attempt_number), 'user' => (string) $t['u']] + $x) : [403, $why[1]];
             if ($write && $out[0] >= 400) {
-                DB::update('update scorm_tracking set commits_count = commits_count + 1, rejected_commits_count = rejected_commits_count + 1 where id = ?', [$r->id]);
+                Runtime::reject($r->id, $why[0] ?? 'invalid');
             }
 
             return $out;
         });
     }
 
-    /** @param array<string, mixed> $t */
-    private function blocked(array $t, object $e, object $l, object $r): ?string
+    /** @param array<string, mixed> $t @return ?array{0: string, 1: string} motivo (Runtime::REASONS) y mensaje */
+    private function blocked(array $t, object $e, object $l, object $r): ?array
     {
         $idle = max(10, min(1440, (int) LegalParams::number('aul.scorm_commit_token_ttl_minutes', 120))) * 60;
 
         return match (true) {
-            time() - max((int) $t['i'], strtotime((string) $r->last_commit_at) ?: 0) > $idle => 'Pasó mucho tiempo desde el último guardado. Vuelve a abrir el contenido para continuar.',
-            ! RunLink::member((string) $t['u'], $e->company_id) => 'Ya no tienes acceso a esta empresa.',
-            ! DB::selectOne("select 1 as ok from feature_flags where module_code = 'AUL' and mode = 'enabled' and deleted_at is null") => 'El aula virtual no está activa.',
-            $e->status === 'cancelled' || ($e->access_until && strtotime($e->access_until) < time()) => 'La matrícula está anulada o venció su acceso.',
-            (int) $r->attempt_number < (int) DB::selectOne('select max(attempt_number) as n from scorm_tracking where enrollment_id = ? and lesson_id = ? and deleted_at is null', [$e->id, $l->id])->n => 'Este intento ya se reemplazó por uno nuevo. Vuelve a abrir el contenido.',
-            default => AulController::lockedReason($e, $l->id),
+            time() - max((int) $t['i'], strtotime((string) $r->last_commit_at) ?: 0) > $idle => ['expired', 'Pasó mucho tiempo desde el último guardado. Vuelve a abrir el contenido para continuar.'],
+            ! RunLink::member((string) $t['u'], $e->company_id) => ['closed', 'Ya no tienes acceso a esta empresa.'],
+            ! DB::selectOne("select 1 as ok from feature_flags where module_code = 'AUL' and mode = 'enabled' and deleted_at is null") => ['closed', 'El aula virtual no está activa.'],
+            $e->status === 'cancelled' || ($e->access_until && strtotime($e->access_until) < time()) => ['closed', 'La matrícula está anulada o venció su acceso.'],
+            (int) $r->attempt_number < (int) DB::selectOne('select max(attempt_number) as n from scorm_tracking where enrollment_id = ? and lesson_id = ? and deleted_at is null', [$e->id, $l->id])->n => ['replaced', 'Este intento ya se reemplazó por uno nuevo. Vuelve a abrir el contenido.'],
+            default => ($locked = AulController::lockedReason($e, $l->id)) === null ? null : ['locked', $locked],
         };
     }
 

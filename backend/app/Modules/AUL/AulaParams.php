@@ -17,7 +17,8 @@ final class AulaParams
         'aul.passing_score_default' => 'passing_score', 'aul.quiz_max_attempts' => 'max_attempts', 'aul.quiz_attempt_cooldown_hours' => null, 'aul.quiz_time_limit_minutes' => null,
         'aul.quiz_random_questions_default' => null, 'aul.quiz_answers_disclosure' => null, 'aul_idle_minutes' => null, 'aul_heartbeat_seconds' => null, 'aul_min_video_pct' => null,
         'aul.certificate_min_hours' => null, 'aul.certificate_validity_months_default' => 'certificate_validity_months', 'aul.enrollment_start_deadline_days' => null,
-        'aul_inactive_learner_days' => null, 'training_expiry_notice_days' => null, 'recommendation_dismiss_cooldown_days' => null, 'recommendation_max_messages_per_period' => null,
+        'aul_inactive_learner_days' => null, 'training_expiry_notice_days' => null, 'aul.video_download_allowed' => 'video_download_allowed', 'aul.scorm_rejected_alert_count' => null,
+        'recommendation_attribution_days' => null, 'recommendation_dismiss_cooldown_days' => null, 'recommendation_max_messages_per_period' => null,
     ];
 
     public static function int(string $key): ?int
@@ -72,7 +73,7 @@ final class AulaParams
             $d = CompanySettings::DEFS[$key];
             $e = CompanySettings::effective($key);
             if ($c && $column && $c->{$column} !== null) {
-                $e = ['value' => (float) $c->{$column}, 'origin' => 'course'];
+                $e = ['value' => $d['type'] === 'boolean' ? (bool) $c->{$column} : (float) $c->{$column}, 'origin' => 'course'];
             }
             $value = $d['type'] === 'choice' && $e['value'] !== null ? $d['options'][$e['value']] : $e['value'];
             $out[] = ['key' => $key, 'group' => $d['group'] ?? 'Otros', 'label' => $d['label'], 'unit' => $d['unit'] ?? null, 'value' => $value, 'origin' => $e['origin'], 'per_course' => $column !== null];

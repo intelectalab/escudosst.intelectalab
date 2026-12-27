@@ -276,11 +276,11 @@ class AulAdminController extends Controller
                 "insert into courses (company_id, code, title, summary, description, objectives, target_audience, category, source, cover_file_id, promo_video_provider, promo_video_id, modality,
                         delivery_mode, sequential, grading_scale_id, passing_score, max_attempts, randomize_questions, randomize_options, completion_commitment, commitment_text, hours,
                         min_active_time_pct, certificate_enabled, certificate_template_id, certificate_validity_months, public_verification_enabled, is_mandatory_induction,
-                        allow_self_enrollment, status, version_number, previous_course_id, created_by, updated_by)
+                        allow_self_enrollment, media_connection_id, video_download_allowed, status, version_number, previous_course_id, created_by, updated_by)
                  select company_id, ?, title, summary, description, objectives, target_audience, category, source, cover_file_id, promo_video_provider, promo_video_id, modality,
                         delivery_mode, sequential, grading_scale_id, passing_score, max_attempts, randomize_questions, randomize_options, completion_commitment, commitment_text, hours,
                         min_active_time_pct, certificate_enabled, certificate_template_id, certificate_validity_months, public_verification_enabled, is_mandatory_induction,
-                        allow_self_enrollment, 'draft', ?, id, ?, ? from courses where id = ? returning id", [mb_substr($base, 0, 40)."-V{$v}", $v, $uid, $uid, $c->id])->id;
+                        allow_self_enrollment, media_connection_id, video_download_allowed, 'draft', ?, id, ?, ? from courses where id = ? returning id", [mb_substr($base, 0, 40)."-V{$v}", $v, $uid, $uid, $c->id])->id;
             $map = $lessons = [];
             foreach (DB::select('select * from course_sections where course_id = ? and deleted_at is null order by sort_order', [$c->id]) as $sct) {
                 $map[$sct->id] = DB::selectOne('insert into course_sections (company_id, course_id, section_number, title, description, sort_order, is_visible, created_by, updated_by)
@@ -349,6 +349,8 @@ class AulAdminController extends Controller
             'min_replies' => ['nullable', 'integer', 'min:1', 'max:100'],
             'scorm_package_id' => ['required_if:lesson_type,scorm', 'nullable', 'uuid'],
             'scorm_completion_source' => ['nullable', 'in:package,activity_time,both'],
+            'scorm_counts' => ['boolean'],
+            'weight' => ['nullable', 'numeric', 'min:0.1', 'max:100'],
         ], [
             'scorm_package_id.required_if' => 'Elige un paquete de la biblioteca.',
             'title.required' => 'Escribe el título.',
@@ -420,7 +422,8 @@ class AulAdminController extends Controller
             if ($c->status !== 'draft' && ! ContentDomain::configured()) {
                 $this->fail('scorm_package_id', 'El curso está publicado: '.PackageLibrary::NOT_RUNNABLE);
             }
-            $values += ['scorm_package_id' => $p->id, 'scorm_completion_source' => $d['scorm_completion_source'] ?? PackageLibrary::sourceDefault()];
+            $values += ['scorm_package_id' => $p->id, 'scorm_completion_source' => $d['scorm_completion_source'] ?? PackageLibrary::sourceDefault(),
+                'exam_config' => json_encode(['counts' => (bool) ($d['scorm_counts'] ?? true), 'weight' => (float) ($d['weight'] ?? 1)])];
         } elseif ($d['lesson_type'] === 'video') {
             $a = VideoLibrary::ready((string) $d['media_asset_id']);
             $values['media_asset_id'] = $a->id;
@@ -570,7 +573,9 @@ class AulAdminController extends Controller
     {
         $c = $this->find($id);
         $exams = DB::select("select id, title, passing_score, max_attempts, coalesce((exam_config->>'weight')::numeric, 1) as weight from course_lessons
-                              where course_id = ? and deleted_at is null and lesson_type = 'exam' order by sort_order, lesson_number", [$id]);
+                              where course_id = ? and deleted_at is null and (lesson_type = 'exam' or (lesson_type = 'scorm' and coalesce((exam_config->>'counts')::boolean, true)
+                                and exists (select 1 from quiz_attempts q where q.lesson_id = course_lessons.id and q.deleted_at is null)))
+                              order by sort_order, lesson_number", [$id]);
         $agg = DB::select(
             'select q.enrollment_id, q.lesson_id, count(*) as attempts, max(case when q.max_score > 0 then round(q.score * 100 / q.max_score, 2) end) as best_pct, bool_or(coalesce(q.passed, false)) as passed
                from quiz_attempts q join course_enrollments e on e.id = q.enrollment_id
@@ -589,6 +594,40 @@ class AulAdminController extends Controller
               where e.course_id = ? and q.deleted_at is null order by q.submitted_at desc nulls last limit 100", [$id]);
 
         return response()->json(['data' => ['passing_score' => $c->passing_score === null ? null : (float) $c->passing_score, 'exams' => $exams, 'rows' => $rows, 'attempts' => $recent]]);
+    }
+
+    /** PUT /aul/admin/courses/{id}/video {media_connection_id, video_download_allowed}: cuenta de video y descarga de este curso; null = lo que diga la empresa. */
+    public function videoRules(Request $request, string $id): JsonResponse
+    {
+        $c = $this->find($id);
+        TrainerAccess::require($id, 'can_edit_content', 'No tienes permiso para editar este curso.');
+        $d = $request->validate(['media_connection_id' => ['present', 'nullable', 'uuid'], 'video_download_allowed' => ['present', 'nullable', 'boolean']]);
+        if ($d['media_connection_id'] && ! DB::selectOne("select 1 as ok from media_connections where id = ? and deleted_at is null and status <> 'disabled'", [$d['media_connection_id']])) {
+            $this->fail('media_connection_id', 'Elige una cuenta de video encendida de tu empresa.');
+        }
+        $down = $d['video_download_allowed'] === null ? null : ($request->boolean('video_download_allowed') ? 'true' : 'false');
+        DB::update('update courses set media_connection_id = ?, video_download_allowed = ?::boolean, updated_by = ? where id = ?', [$d['media_connection_id'], $down, (string) auth()->id(), $c->id]);
+        Forums::audit('aul.course_video_rules', 'courses', $c->id, ['media_connection_id' => $d['media_connection_id'], 'video_download_allowed' => $down]);
+
+        return response()->json(['data' => ['id' => $c->id]]);
+    }
+
+    /** PUT /aul/admin/courses/{id}/lessons/{lesson}/package-grade {counts, weight}: si la nota de un paquete cuenta para el curso y cuánto pesa (RN-AUL-67). */
+    public function packageGrade(Request $request, string $id, string $lesson): JsonResponse
+    {
+        $c = $this->find($id);
+        TrainerAccess::require($id, 'can_edit_assessments', 'No tienes permiso para cambiar las evaluaciones de este curso.');
+        $l = DB::selectOne("select id, title from course_lessons where id = ? and course_id = ? and lesson_type = 'scorm' and deleted_at is null", [$lesson, $c->id]) ?? throw ApiProblem::notFound('La lección no existe.');
+        $d = $request->validate(['counts' => ['required', 'boolean'], 'weight' => ['required', 'numeric', 'min:0.1', 'max:100']], ['weight.min' => 'El peso debe ser mayor que cero.']);
+        // RN-AUL-17: con matriculados no cambia cómo se califica.
+        if (in_array($c->status, ['published', 'closed'], true) && DB::selectOne("select 1 as ok from course_enrollments where course_id = ? and deleted_at is null and status <> 'cancelled' limit 1", [$c->id])) {
+            throw new ApiProblem(409, 'conflict', 'Curso con matriculados', 'El curso está publicado y tiene matriculados: su forma de calificar no cambia. Crea una nueva versión del curso.');
+        }
+        $cfg = ['counts' => $request->boolean('counts'), 'weight' => (float) $d['weight']];
+        DB::update('update course_lessons set exam_config = ?::jsonb, updated_by = ? where id = ?', [json_encode($cfg), (string) auth()->id(), $l->id]);
+        Forums::audit('aul.package_grade', 'course_lessons', $l->id, ['title' => $l->title] + $cfg);
+
+        return response()->json(['data' => ['id' => $l->id] + $cfg]);
     }
 
     public function banks(Request $request): JsonResponse
