@@ -754,7 +754,7 @@ try {
 
     // ------------------------------------------------ P71 · Cierre del aula: nota del paquete, tablero del capacitador, videos por curso
     check('P71 El curso tiene cuenta de video y regla de descarga', (int) $pdb->selectOne("select count(*) n from information_schema.columns where table_name = 'courses' and column_name in ('media_connection_id', 'video_download_allowed')")->n === 2);
-    check('P71 Los guardados rechazados tienen motivo', (int) $pdb->selectOne("select count(*) n from information_schema.columns where table_name = 'scorm_tracking' and column_name = 'rejected_reasons'")->n === 1);
+    check('P71 Los guardados rechazados tienen motivo', (int) $pdb->selectOne("select count(*) n from pg_attribute where attrelid = 'scorm_tracking'::regclass and attname = 'rejected_reasons' and not attisdropped")->n === 1);
     check('P71 Las tres reglas nuevas tienen valor general', (int) $pdb->selectOne("select count(distinct key) n from legal_parameters where company_id is null and deleted_at is null and key in ('recommendation_attribution_days', 'aul.video_download_allowed', 'aul.scorm_rejected_alert_count')")->n === 3);
     check('P71 El artículo de ayuda está publicado', (bool) $pdb->selectOne("select 1 as ok from help_articles where slug = 'nota-de-los-paquetes-tablero-del-capacitador-y-videos' and status = 'published'"));
     $u0 = '00000000-0000-4000-8000-000000000000';
