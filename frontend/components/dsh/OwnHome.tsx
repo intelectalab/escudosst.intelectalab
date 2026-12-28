@@ -219,7 +219,7 @@ export function LearnerMain({ d }: { d: Of<"external_learner"> }) {
                 c.next && <Task key={c.id} main={i === 0} title={`${c.title}: ${c.next.title}`} text={lessonText(c)} action={c.done === 0 ? "Empezar" : "Continuar"} href={`/aula/${c.id}`} />,
                 c.exam && !(c.next?.exam) && (
                   <li key={`${c.id}-ex`} className="border-t border-line py-5">
-                    <h3 className="text-[17px] font-semibold leading-snug">{c.exam.title}</h3>
+                    <h3 className="text-base font-semibold leading-snug">{c.exam.title}</h3>
                     <p className="mt-0.5 text-muted">{c.exam.waiting ? "Ya lo entregaste. Tu profesor lo está calificando." : `${c.exam.open ? "Ya puedes darlo." : (c.exam.reason ?? "Se abre al terminar las lecciones.")}${c.exam.attempts_left != null ? ` ${c.exam.attempts_left === 1 ? "Te queda un intento." : `Tienes ${inWords(c.exam.attempts_left)} intentos.`}` : ""}`}</p>
                   </li>
                 ),

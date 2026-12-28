@@ -9,7 +9,7 @@ export const button = (main: boolean) =>
 export function Block({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="pb-3 font-display text-xl font-semibold">{title}</h2>
+      <h2 id={id} className="pb-3 font-display text-lg font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -18,7 +18,7 @@ export function Block({ id, title, children }: { id: string; title: string; chil
 export function Panel({ id, title, children, strong = false }: { id: string; title: string; children: React.ReactNode; strong?: boolean }) {
   return (
     <section aria-labelledby={id} className={strong ? "rounded-md bg-brand-soft/60 p-6" : ""}>
-      <h2 id={id} className="font-display text-xl font-semibold">{title}</h2>
+      <h2 id={id} className="font-display text-lg font-semibold">{title}</h2>
       <div className="mt-2">{children}</div>
     </section>
   );
@@ -44,7 +44,7 @@ export function Task({ when, title, text, action, href, main }: { when?: string 
     <li className="flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="min-w-0">
         {when && <p className="text-sm font-semibold text-amber-ink">{when}</p>}
-        <h3 className="text-[17px] font-semibold leading-snug">{title}</h3>
+        <h3 className="text-base font-semibold leading-snug">{title}</h3>
         {text && <p className="mt-0.5 text-muted">{text}</p>}
       </div>
       <Link href={href} className={button(main)}>{action}<span className="sr-only">: {title}</span></Link>

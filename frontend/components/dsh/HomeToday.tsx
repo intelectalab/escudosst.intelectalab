@@ -83,7 +83,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
         {role && <RoleMain d={role} />}
         {tasks && !((empty || second) && tasks.length === 0) && (
           <section aria-labelledby="hoy">
-            <h2 id="hoy" className="pb-3 font-display text-xl font-semibold">{role?.code === "consultant" ? `Lo que depende de ti en ${company.name}` : "Lo que depende de ti"}</h2>
+            <h2 id="hoy" className="pb-3 font-display text-lg font-semibold">{role?.code === "consultant" ? `Lo que depende de ti en ${company.name}` : "Lo que depende de ti"}</h2>
             {tasks.length === 0 ? (
               <p className="flex items-center gap-2 border-t border-line py-5 text-ok"><Icon name="check" size={18} /> No tienes nada pendiente ni por vencer.</p>
             ) : (
@@ -92,7 +92,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
                   <li key={t.key} className="flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
                     <div className="min-w-0">
                       {t.when && <p className={`text-sm font-semibold ${t.tone === "bad" ? "text-bad" : "text-amber-ink"}`}>{t.when}</p>}
-                      <h3 className="text-[17px] font-semibold leading-snug">{t.title}</h3>
+                      <h3 className="text-base font-semibold leading-snug">{t.title}</h3>
                       {t.text && <p className="mt-0.5 text-muted">{t.text}</p>}
                     </div>
                     <Link
@@ -116,7 +116,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
 
         {shortcuts.length > 0 && (
           <section aria-labelledby="hacer">
-            <h2 id="hacer" className="pb-3 font-display text-xl font-semibold">¿Qué quieres hacer?</h2>
+            <h2 id="hacer" className="pb-3 font-display text-lg font-semibold">¿Qué quieres hacer?</h2>
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {shortcuts.map((c) => (
                 <li key={c}>
@@ -132,7 +132,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
 
         {upcoming.length > 0 && (
           <section aria-labelledby="viene">
-            <h2 id="viene" className="pb-3 font-display text-xl font-semibold">Lo que viene</h2>
+            <h2 id="viene" className="pb-3 font-display text-lg font-semibold">Lo que viene</h2>
             <ul className="border-b border-line">
               {upcoming.map((x) => (
                 <li key={x.id} className="border-t border-line">
@@ -151,7 +151,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
         {role && <RoleSide d={role} site={site} />}
         {usable("SUN") && !empty && role?.code !== "external_auditor" && !OWN_HOME.includes(company.role.code) && (
           <section aria-labelledby="sunafil" className="rounded-md border border-line bg-surface p-6">
-            <h2 id="sunafil" className="font-display text-xl font-semibold">Si SUNAFIL viniera hoy</h2>
+            <h2 id="sunafil" className="font-display text-lg font-semibold">Si SUNAFIL viniera hoy</h2>
             <p className="mt-1.5 text-muted">
               {typeof score === "number"
                 ? `La última revisión dio ${score} de 100${home?.management?.sunafil?.gaps ? ` y encontró ${home.management.sunafil.gaps} puntos por completar` : ""}.`
@@ -162,7 +162,7 @@ export function HomeToday({ tasks, home, year, empty, site }: { tasks: TodayTask
         )}
         {passt && (
           <section aria-labelledby="anio">
-            <h2 id="anio" className="font-display text-xl font-semibold">El programa de {year}</h2>
+            <h2 id="anio" className="font-display text-lg font-semibold">El programa de {year}</h2>
             <p className="mt-1.5 text-muted">
               {passt.done >= passt.total ? `Se hicieron las ${passt.total} actividades del año.` : `Van ${passt.done} de ${passt.total} actividades. ${passt.total - passt.done === 1 ? "Falta una" : `Faltan ${passt.total - passt.done}`}.`}
             </p>

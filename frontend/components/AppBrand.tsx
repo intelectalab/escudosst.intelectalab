@@ -57,7 +57,8 @@ export function AppBrand({ light = false, compact = false }: { light?: boolean; 
 
   const file = m && (light ? (m.logoDark ?? m.logo) : m.logo);
   const src = m?.logoUrl ?? (file ? assetUrl(file) : null);
-  if (!m || !src) return <Brand light={light} name={m?.name} compact={compact} />;
+  // En pequeño, el logo largo de EscudoSST no se lee: va el escudo solo.
+  if (!m || !src || (compact && !m.logoUrl && m.name === "EscudoSST")) return <Brand light={light} name={m?.name} compact={compact} />;
   const plate = light && !m.logoDark;   // logo normal sobre fondo oscuro: placa blanca para que se vea
   return <BrandLogo src={src} name={m.name} plate={plate} compact={compact} textClass={light ? "text-white" : "text-fg"} height={28} />;
 }

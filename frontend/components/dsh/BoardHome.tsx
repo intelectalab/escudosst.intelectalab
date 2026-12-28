@@ -45,7 +45,7 @@ function MeetingBlock({ m, today }: { m: Scheduled; today: string }) {
   return (
     <Block id="reunion" title="La próxima reunión">
       <div className="border-y border-line py-5">
-        <p className="text-[17px] font-semibold leading-snug">{cap(onDay(m.on, today))} a las {m.at}</p>
+        <p className="text-base font-semibold leading-snug">{cap(onDay(m.on, today))} a las {m.at}</p>
         <p className="mt-0.5 text-muted">{[m.committee, m.virtual ? "Reunión virtual" : null, m.place].filter(Boolean).join(" · ")}</p>
         <p className="mt-0.5 text-muted">{inputs.absent.length === 0 ? "Nadie avisó que vaya a faltar." : `No podrá ir: ${inputs.absent.join(", ")}.`}</p>
 
@@ -223,7 +223,7 @@ export function ConsultantMain({ d }: { d: Of<"consultant"> }) {
                 <li key={c.company_id} className="flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
                   <div className="min-w-0">
                     {a.tone === "bad" && <p className="text-sm font-semibold text-bad">Urgente</p>}
-                    <h3 className="text-[17px] font-semibold leading-snug">{c.name}</h3>
+                    <h3 className="text-base font-semibold leading-snug">{c.name}</h3>
                     <p className="mt-0.5 text-muted">{a.count === 1 ? p.one : p.many(a.count)}.{more > 0 ? ` Y ${more === 1 ? "un asunto más" : `${inWords(more)} asuntos más`}.` : ""}</p>
                   </div>
                   {c.is_active ? <p className="shrink-0 font-semibold text-muted">Estás aquí</p>

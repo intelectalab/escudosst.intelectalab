@@ -213,18 +213,18 @@ function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () =
   }
   return (
     <section aria-labelledby="gente-formas">
-      <h2 id="gente-formas" className="pb-3 font-display text-xl font-semibold">¿Cómo quieres registrar a tu gente?</h2>
+      <h2 id="gente-formas" className="pb-3 font-display text-lg font-semibold">¿Cómo quieres registrar a tu gente?</h2>
       <ul className="border-b border-line">
         <li className={WAY}>
           <div className="min-w-0">
-            <h3 className="text-[17px] font-semibold">Tengo una lista en Excel</h3>
+            <h3 className="text-base font-semibold">Tengo una lista en Excel</h3>
             <p className="text-muted">{missing ? `Antes crea al menos ${missing === "sites" ? "una sede" : "un puesto"}: la lista ubica a cada persona en su lugar.` : "La subes y revisas los datos antes de guardarlos."}</p>
           </div>
           <Button variant="primary" onClick={() => (missing ? onStep(missing) : onImport())}>{missing === "sites" ? "Crear una sede" : missing === "positions" ? "Crear un puesto" : "Subir mi lista"}</Button>
         </li>
         <li className={WAY}>
           <div className="min-w-0">
-            <h3 className="text-[17px] font-semibold">Prefiero escribirlos</h3>
+            <h3 className="text-base font-semibold">Prefiero escribirlos</h3>
             <p className="text-muted">Los agregas uno por uno.</p>
           </div>
           <Link href={recordsHref("TRB", "workers")} className={BTN}>Agregar a una persona</Link>
@@ -233,7 +233,7 @@ function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () =
           <li className="border-t border-line py-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
               <div className="min-w-0">
-                <h3 className="text-[17px] font-semibold">Que lo haga alguien de mi equipo</h3>
+                <h3 className="text-base font-semibold">Que lo haga alguien de mi equipo</h3>
                 <p className="text-muted">Le enviamos un enlace por correo a la persona de Recursos Humanos.</p>
               </div>
               {!open && <Button onClick={() => { setOpen(true); setMsg(null); }}>Enviar enlace</Button>}

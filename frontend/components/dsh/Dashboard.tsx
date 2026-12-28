@@ -190,7 +190,7 @@ export function Dashboard() {
   const count = (c: "green" | "amber" | "red") => shown.filter((k) => k.color === c).length;
 
   return (
-    <div className="mx-auto max-w-[1360px] space-y-8 py-2 lg:px-3 lg:py-4">
+    <div className="mx-auto max-w-[1360px] space-y-8 py-2 text-sm lg:px-3 lg:py-4">
       {data?.areas && data.areas.length > 0 && (
         <p role="status" className="rounded-xl bg-brand-soft px-4 py-2 text-sm">Indicadores de tu área: <b>{data.areas.map((x) => x.name).join(", ")}</b>. Los de toda la empresa no se muestran por área.</p>
       )}
@@ -199,9 +199,9 @@ export function Dashboard() {
       {/* Cabecera plana (prototipo m-inicio.js) */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{empty ? `Hola, ${first}. Ahora cuéntanos quiénes trabajan contigo` : own?.title ?? headline(first, !mine && year === now && !empty && tasks ? tasks.length : null)}</h1>
-          {own?.text && <p className="text-[17px]">{own.text}</p>}
-          <p className="text-[17px] text-muted">
+          <h1 className="text-balance font-display text-2xl font-bold leading-tight tracking-tight">{empty ? `Hola, ${first}. Ahora cuéntanos quiénes trabajan contigo` : own?.title ?? headline(first, !mine && year === now && !empty && tasks ? tasks.length : null)}</h1>
+          {own?.text && <p>{own.text}</p>}
+          <p className="text-muted">
             {empty ? `Prepara ${company.name} paso a paso. Puedes parar y seguir otro día.` : `${company.name} · ${new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}`}
           </p>
         </div>

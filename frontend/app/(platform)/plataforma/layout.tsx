@@ -201,7 +201,9 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
 
   const brand = (mini: boolean) => (
     <div className="overflow-hidden whitespace-nowrap border-b border-white/10 px-[17px] py-4">
-      <div className={mini ? "[&_.font-display]:opacity-0 [&_.font-display]:transition-opacity group-hover/side:[&_.font-display]:opacity-100" : ""}>
+      {/* Contraído queda solo el escudo; al pasar el mouse, el logo completo. */}
+      {mini && <div className="-ml-2 w-[50px] group-hover/side:hidden"><AppBrand light compact /></div>}
+      <div className={mini ? "hidden group-hover/side:block" : ""}>
         <AppBrand light />
       </div>
       <div
@@ -282,7 +284,7 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
               <UserMenu name={user.full_name} email={user.email} role={roleLabel(user)} accountHref="/plataforma/cuenta" noticesHref="/plataforma/avisos" onLogout={logout} />
             </div>
           </header>
-          <main className="flex-1 p-3 sm:p-4 xl:p-5">
+          <main className="flex-1 p-3 text-sm sm:p-4 xl:p-5">
             {moving ? (
               <p className="text-muted">Cargando…</p>
             ) : blocked ? (

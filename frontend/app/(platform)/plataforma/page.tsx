@@ -43,8 +43,8 @@ export default function PlataformaInicio() {
   return (
     <div className="mx-auto max-w-[1360px] space-y-8 py-2 lg:px-3 lg:py-4">
       <div className="space-y-1">
-        <h1 className="text-balance font-display text-[28px] font-semibold leading-tight tracking-[-0.02em] sm:text-[34px]">{head.title}</h1>
-        {head.text && <p className="text-[17px] text-muted">{head.text}</p>}
+        <h1 className="text-balance font-display text-2xl font-bold leading-tight tracking-tight">{head.title}</h1>
+        {head.text && <p className="text-muted">{head.text}</p>}
       </div>
       {error && <p role="alert" className="rounded-lg bg-bad-soft px-4 py-3 text-bad">{error}</p>}
       {!d && !error && <div className="h-72 animate-pulse rounded-xl bg-surface" aria-label="Cargando" />}

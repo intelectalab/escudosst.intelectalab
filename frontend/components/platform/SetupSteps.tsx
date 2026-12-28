@@ -108,7 +108,7 @@ export function SetupSteps({ initial }: { initial: SetupStep[] }) {
     <section aria-labelledby="primeros-pasos" className="space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1">
         <div>
-          <h2 id="primeros-pasos" className="font-display text-xl font-semibold">Primeros pasos</h2>
+          <h2 id="primeros-pasos" className="font-display text-lg font-semibold">Primeros pasos</h2>
           <p className="text-muted">{complete ? "La plataforma está lista." : "Lo que falta para que la plataforma quede lista."}</p>
         </div>
         <button type="button" onClick={() => toggle(true)} aria-expanded={true} className={TEXT_BUTTON}>Ocultar</button>
