@@ -108,7 +108,7 @@ export function Onboarding() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
     {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { go(c); document.getElementById("primeros-pasos")?.scrollIntoView({ behavior: "smooth" }); }} onSaved={load} />}
     <section id="primeros-pasos" className="scroll-mt-20 rounded-xl border border-line bg-surface" aria-label="Primeros pasos">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
@@ -185,7 +185,21 @@ export function Onboarding() {
   );
 }
 
-const WAY = "flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8";
+/** Una forma de registrar a la gente: ícono, qué es y su botón abajo. */
+function Way({ icon, title, text, children }: { icon: string; title: string; text: string; children: React.ReactNode }) {
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border border-line p-4">
+      <div className="flex flex-1 gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong" aria-hidden="true"><Icon name={icon} size={18} /></span>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold leading-snug">{title}</h3>
+          <p className="text-[13px] leading-snug text-muted">{text}</p>
+        </div>
+      </div>
+      <div className="[&>*]:w-full [&>*]:justify-center">{children}</div>
+    </li>
+  );
+}
 
 /** Empresa sin trabajadores: tres formas de registrarlos. El enlace es una invitación real con el rol de Recursos Humanos. */
 function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () => void; onStep: (code: string) => void; onSaved: () => void }) {
@@ -212,47 +226,35 @@ function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () =
     }
   }
   return (
-    <section aria-labelledby="gente-formas">
-      <h2 id="gente-formas" className="pb-3 font-display text-lg font-semibold">¿Cómo quieres registrar a tu gente?</h2>
-      <ul className="border-b border-line">
-        <li className={WAY}>
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold">Tengo una lista en Excel</h3>
-            <p className="text-muted">{missing ? `Antes crea al menos ${missing === "sites" ? "una sede" : "un puesto"}: la lista ubica a cada persona en su lugar.` : "La subes y revisas los datos antes de guardarlos."}</p>
-          </div>
+    <section aria-labelledby="gente-formas" className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 id="gente-formas" className="font-display text-lg font-semibold">¿Cómo quieres registrar a tu gente?</h2>
+        <p className="text-sm text-muted">¿Prefieres ayuda por videollamada? <a href="/demo" target="_blank" rel="noreferrer" className="font-semibold text-brand underline underline-offset-4">Elegir un horario</a></p>
+      </div>
+      <ul className={`grid gap-3 ${s.can.users ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+        <Way icon="file" title="Tengo una lista en Excel" text={missing ? `Antes crea al menos ${missing === "sites" ? "una sede" : "un puesto"}: la lista ubica a cada persona en su lugar.` : "La subes y revisas los datos antes de guardarlos."}>
           <Button variant="primary" onClick={() => (missing ? onStep(missing) : onImport())}>{missing === "sites" ? "Crear una sede" : missing === "positions" ? "Crear un puesto" : "Subir mi lista"}</Button>
-        </li>
-        <li className={WAY}>
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold">Prefiero escribirlos</h3>
-            <p className="text-muted">Los agregas uno por uno.</p>
-          </div>
+        </Way>
+        <Way icon="user" title="Prefiero escribirlos" text="Los agregas uno por uno.">
           <Link href={recordsHref("TRB", "workers")} className={BTN}>Agregar a una persona</Link>
-        </li>
+        </Way>
         {s.can.users && (
-          <li className="border-t border-line py-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
-              <div className="min-w-0">
-                <h3 className="text-base font-semibold">Que lo haga alguien de mi equipo</h3>
-                <p className="text-muted">Le enviamos un enlace por correo a la persona de Recursos Humanos.</p>
-              </div>
-              {!open && <Button onClick={() => { setOpen(true); setMsg(null); }}>Enviar enlace</Button>}
-            </div>
-            {open && (
-              <form onSubmit={invite} className="mt-4 grid gap-3 sm:grid-cols-2">
-                <FormField label="Nombre completo"><input className="input" required minLength={3} maxLength={200} value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></FormField>
-                <FormField label="Correo"><input className="input" required type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></FormField>
-                <div className="flex gap-2 sm:col-span-2">
-                  <Button type="submit" variant="primary" loading={busy}>Enviar enlace</Button>
-                  <Button onClick={() => setOpen(false)}>Cancelar</Button>
-                </div>
-              </form>
-            )}
-            {msg && <p role="status" className={`mt-2 ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</p>}
-          </li>
+          <Way icon="people" title="Que lo haga alguien de mi equipo" text="Le enviamos un enlace por correo a la persona de Recursos Humanos.">
+            <Button aria-expanded={open} onClick={() => { setOpen(!open); setMsg(null); }}>Enviar enlace</Button>
+          </Way>
         )}
       </ul>
-      <p className="mt-4 text-muted">¿Prefieres hacerlo acompañado? Una persona de nuestro equipo te ayuda por videollamada. <a href="/demo" target="_blank" rel="noreferrer" className="font-semibold text-brand underline underline-offset-4">Elegir un horario</a></p>
+      {open && (
+        <form onSubmit={invite} aria-label="Enviar enlace a Recursos Humanos" className="grid gap-3 rounded-xl bg-bg p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+          <FormField label="Nombre completo"><input className="input" required minLength={3} maxLength={200} value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></FormField>
+          <FormField label="Correo"><input className="input" required type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></FormField>
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
+            <Button type="submit" variant="primary" loading={busy}>Enviar</Button>
+            <Button onClick={() => setOpen(false)}>Cancelar</Button>
+          </div>
+        </form>
+      )}
+      {msg && <p role="status" className={`text-sm ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</p>}
     </section>
   );
 }

@@ -24,6 +24,7 @@ const step = (name: RegExp) => screen.getByRole("button", { name });
 describe("primeros pasos de la empresa", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    Element.prototype.scrollIntoView = vi.fn();   // jsdom no la trae
     api.mockReset().mockResolvedValue({ data: state });
   });
 
@@ -52,5 +53,18 @@ describe("primeros pasos de la empresa", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Diagnóstico de línea base/ }));
     expect(screen.getByText("Paso 6 de 6")).toBeInTheDocument();
     expect(step(/^Siguiente$/)).toBeDisabled();
+  });
+
+  it("ofrece tres formas de registrar a la gente y envía el enlace a Recursos Humanos", async () => {
+    render(<Onboarding />);
+    fireEvent.click(await screen.findByRole("button", { name: "Crear un puesto" }));
+    expect(screen.getByText("Paso 3 de 6")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Agregar a una persona" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+    fireEvent.change(screen.getByLabelText("Nombre completo"), { target: { value: "Ana Ruiz" } });
+    fireEvent.change(screen.getAllByLabelText("Correo")[0], { target: { value: "ana@example.com" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Enviar enlace a Recursos Humanos" }));
+    expect(await screen.findByText(/Enviamos el enlace a ana@example.com/)).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith("/company/users", expect.objectContaining({ body: { full_name: "Ana Ruiz", email: "ana@example.com", role_code: "hr" } }));
   });
 });
