@@ -140,6 +140,9 @@ echo "== Paso 74 · cada programa con sus claves, bases separadas y copias apart
 for c in api worker scheduler copias web proxy pdf redis; do
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' escudo-prod-\$c-1 2>/dev/null | cut -d= -f1 | grep -q '^POSTGRES_' && echo "FALLA P74 \$c: tiene la clave maestra de una base" || echo "OK    P74 \$c: sin la clave maestra"
 done
+for c in api worker scheduler copias web; do
+  [ "\$(docker inspect -f '{{.State.OOMKilled}}' escudo-prod-\$c-1 2>/dev/null)" = false ] && echo "OK    P74 \$c: no se ha quedado sin memoria" || echo "FALLA P74 \$c: se quedó sin memoria desde que arrancó (subir su MEM_* en deploy/backend.env)"
+done
 [ -z "\$(docker ps -q --filter name=mantenimiento)" ] && echo "OK    P74 El programa de mantenimiento está apagado" || echo "FALLA P74 El programa de mantenimiento quedó encendido"
 for c in web proxy; do
   \$DC exec -T \$c sh -c 'getent hosts pg-main || getent hosts pg-medical || getent hosts redis' </dev/null >/dev/null 2>&1 && echo "FALLA P74 \$c: llega a las bases o a Redis" || echo "OK    P74 \$c: no llega a las bases ni a Redis"
