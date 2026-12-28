@@ -231,9 +231,9 @@ try {
     check('P13 Permisos: el médico registra el diagnóstico y RR. HH. pide exámenes', $rp('occupational_doctor', 'acc.sst_events.update') && $rp('hr', 'emo.medical_exam_orders.create'));
     check('P13 Aprobar exige permiso (PETS, investigación, cambio y medición)', App\Modules\REC\RecordsService::APPROVAL_STATES['procedure_versions'] === ['approved']
         && isset(App\Modules\REC\RecordsService::APPROVAL_STATES['measurements']));
-    check('P13 Soporte no cambia los ajustes del sitio ni responde reclamos', ! App\Core\Auth\PlatformAccess::supportSiteAllows('PATCH', 'api/v1/internal/site/settings', null)
-        && ! App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'answer')
-        && App\Core\Auth\PlatformAccess::supportSiteAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'note'));
+    check('P13 Soporte no cambia los ajustes del sitio ni responde reclamos', ! App\Core\Auth\PlatformAccess::supportAllows('PATCH', 'api/v1/internal/site/settings', null)
+        && ! App\Core\Auth\PlatformAccess::supportAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'answer')
+        && App\Core\Auth\PlatformAccess::supportAllows('POST', 'api/v1/internal/site/complaints/x/actions', 'note'));
 
     // ------------------------------------------------ P14: permisos opcionales que elige el administrador; línea base y mapa con permiso.
     check('P14 Roles: trabajador y auditor externo traen permisos opcionales para un rol propio',
@@ -776,7 +776,24 @@ try {
         check("P72 {$u} pide sesión", req('GET', "/api/v1/acc/events/{$u0}/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P73...).
+    // ------------------------------------------------ P73 · Superadmin: primeros pasos y roles del panel
+    $pa = App\Core\Auth\PlatformAccess::class;
+    check('P73 La tabla de los primeros pasos existe y las empresas no la leen', (bool) $pdb->selectOne("select 1 as ok where to_regclass('public.platform_setup_marks') is not null and not has_table_privilege('escudo_app', 'platform_setup_marks', 'SELECT')"));
+    check('P73 Ningún rol guarda la sección antigua «site» ni las claves', (int) $pdb->selectOne("select count(*) n from platform_roles where jsonb_exists_any(permissions, array['site', 'providers', 'site_settings'])")->n === 0);
+    $can = fn (string $role, string $m, string $path) => $pa::customAllows($role, $pa::sectionsOf('api/v1/internal/'.$path, $m), $pa::isRead($m) ? 'view' : 'edit');
+    check('P73 Cobranzas confirma el pago de una cotización y no la prepara', $can('billing', 'POST', 'site/quotes/x/confirm-payment') && ! $can('billing', 'POST', 'site/quotes'));
+    check('P73 Ventas prepara la cotización y no confirma el pago', $can('sales', 'POST', 'site/quotes') && ! $can('sales', 'POST', 'site/quotes/x/confirm-payment'));
+    check('P73 Contenido web cambia las páginas y no ve cuentas ni reclamos', $can('web_content', 'POST', 'site/pages') && ! $can('web_content', 'GET', 'accounts') && ! $can('web_content', 'GET', 'site/complaints'));
+    check('P73 Soporte ve cuentas y no ve planes, catálogos ni ajustes', $pa::supportAllows('GET', 'api/v1/internal/accounts', null) && ! $pa::supportAllows('GET', 'api/v1/internal/plans', null)
+        && ! $pa::supportAllows('GET', 'api/v1/internal/catalogs/iso', null) && ! $pa::supportAllows('GET', 'api/v1/internal/site/settings', null));
+    check('P73 Un acceso de soporte no ve lesiones ni adecuaciones de puesto', App\Core\Auth\SupportPrivacy::blocks('acc.event_people.read') && App\Core\Auth\SupportPrivacy::blocks('vul.work_adjustments.read')
+        && ! App\Core\Auth\SupportPrivacy::blocks('acc.sst_events.read'));
+    check('P73 Sigue habiendo al menos un Dueño activo', (int) $pdb->selectOne("select count(*) n from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null")->n >= 1);
+    foreach (['setup', 'home', 'search?q=revision'] as $u) {
+        check("P73 {$u} pide sesión", req('GET', "/api/v1/internal/{$u}")[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P74...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
