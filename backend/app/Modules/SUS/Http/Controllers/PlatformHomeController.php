@@ -3,9 +3,9 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Core\Auth\PlatformAccess;
-use App\Core\Support\Providers;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\SUS\Services\SetupSteps;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +29,8 @@ class PlatformHomeController extends Controller
         $on = fn (string $section, callable $fn) => in_array($section, $sees, true) ? $fn() : null;
 
         return response()->json(['data' => [
-            'setup' => $this->setup($request),
+            // Primeros pasos: solo el Dueño, que es quien cambia los ajustes de la plataforma.
+            'setup' => $request->user()?->platform_role === 'owner' ? app(SetupSteps::class)->list() : null,
             'requests' => $on('site', fn () => $this->requests()),
             'payments' => $on('site', fn () => $this->payments()),
             'late' => $on('accounts', fn () => $this->late()),
@@ -39,44 +40,6 @@ class PlatformHomeController extends Controller
             'tickets' => $on('tickets', fn () => $this->tickets()),
             'topics' => $on('tickets', fn () => $this->topics()),
         ]])->header('Cache-Control', 'no-store, private');
-    }
-
-    /**
-     * Lo que el equipo completa antes de salir en vivo. Cada dato llega solo a quien puede cambiarlo.
-     *
-     * @return list<array{key: string, done: bool, value: ?string}>
-     */
-    private function setup(Request $request): array
-    {
-        $can = fn (string $section) => PlatformAccess::canManage($request->user(), $section);
-        $item = fn (string $key, bool $done, mixed $value = null) => ['key' => $key, 'done' => $done, 'value' => $value === null ? null : (string) $value];
-        $out = [];
-        if ($can('site')) {
-            $s = (array) $this->db()->selectOne("select nullif(trim(legal_address), '') as legal_address,
-                    case when nullif(trim(complaints_officer_email), '') is not null then nullif(trim(complaints_officer_name), '') end as complaints,
-                    nullif(trim(privacy_email), '') as privacy, nullif(trim(sales_email), '') as sales,
-                    case when nullif(trim(payment_instructions), '') is not null then 'Escritos' end as payment,
-                    nullif(trim(contact_email), '') as email, nullif(trim(contact_phone), '') as phone,
-                    nullif(trim(whatsapp_number), '') as whatsapp, nullif(trim(support_email), '') as support
-                    from site_settings where singleton and deleted_at is null");
-            $n = (int) $this->db()->selectOne("select count(*) as n from site_testimonials where status = 'published' and publication_consent and not is_example and deleted_at is null")->n;
-            foreach (['legal_address', 'complaints', 'privacy', 'sales', 'payment', 'email', 'phone', 'whatsapp', 'support'] as $key) {
-                $out[] = $item($key, isset($s[$key]), $s[$key] ?? null);
-            }
-        }
-        if ($can('plans')) {
-            $p = $this->db()->selectOne("select price_reference, price_confirmed_at from plans where code = 'K' and deleted_at is null");
-            $out[] = $item('price', isset($p->price_reference, $p->price_confirmed_at), $p->price_reference ?? null);
-        }
-        if ($can('site')) {
-            $out[] = $item('testimonials', $n > 0, $n);
-        }
-        if ($can('providers')) {
-            $out[] = $item('antivirus', trim((string) config('escudo.antivirus.host')) !== '' || Providers::live('antivirus'));
-            $out[] = $item('captcha', Providers::live('captcha'));
-        }
-
-        return $out;
     }
 
     /** Solicitudes nuevas del sitio (cotización, demostración o consulta), la que más espera primero. */

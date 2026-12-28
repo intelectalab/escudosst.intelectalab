@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
+import { useHashScroll } from "@/lib/useHashScroll";
 
 type Target = { target: string; label: string; last_ok_at: string | null; last_size_bytes: number | null; last_status: string | null; last_error: string | null; overdue: boolean };
 type Run = { id: string; target: string; trigger: string; status: "running" | "ok" | "failed"; started_at: string; finished_at: string | null; size_bytes: number | null; error: string | null; deleted_at: string | null; requested_by: string | null; remote_status: "skipped" | "ok" | "failed" | null; remote_uploaded_at: string | null; remote_deleted_at: string | null };
@@ -34,6 +35,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
     api<{ data: Status }>("/internal/backups").then((r) => setS(r.data));
   }, []);
   useEffect(load, [load]);
+  useHashScroll(s !== null);
 
   async function runNow() {
     setBusy(true);
@@ -178,7 +180,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
         </table>
       </div>
       {s.restore && (
-        <div className="border-t border-line" aria-label="Pruebas de restauración">
+        <div id="restauracion" className="scroll-mt-24 border-t border-line" aria-label="Pruebas de restauración">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
             <div className="min-w-0">
               <h3 className="flex items-center gap-2 font-display font-semibold">

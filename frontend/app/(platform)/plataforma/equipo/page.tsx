@@ -15,6 +15,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
+import { useHashScroll } from "@/lib/useHashScroll";
 
 type Member = { id: string; full_name: string; email: string; platform_role: string; status: "invited" | "active" | "locked" | "disabled"; mfa_enabled: boolean; last_login_at: string | null; invite_pending: boolean };
 type Level = "view" | "edit";
@@ -69,6 +70,11 @@ export default function EquipoPage() {
       .catch(() => undefined);
   }, []);
   useEffect(load, [load]);
+  useHashScroll(rows !== null);
+  // «Primeros pasos» abre directo la invitación.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("invitar")) setInviting(true);
+  }, []);
 
   async function run(key: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(key);
@@ -137,7 +143,7 @@ export default function EquipoPage() {
         <p className="text-sm text-muted">Cargando…</p>
       ) : (
         <>
-          <h2 className="font-display text-lg font-semibold">Personas</h2>
+          <h2 id="personas" className="scroll-mt-24 font-display text-lg font-semibold">Personas</h2>
           <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
             <ul className="divide-y divide-line">
               {rows.map((m) => (

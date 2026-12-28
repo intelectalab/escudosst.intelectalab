@@ -3,8 +3,11 @@
 // Inicio del panel de la plataforma: consultas por orden de espera, solicitudes, y cada rol solo con sus secciones.
 
 use App\Core\Auth\PlatformAccess;
+use App\Core\Http\ApiProblem;
+use App\Core\Http\Middleware\RequirePlatformOwner;
 use App\Models\User;
 use App\Modules\SUS\Http\Controllers\PlatformHomeController;
+use App\Modules\SUS\Services\SetupSteps;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -52,37 +55,61 @@ it('no la ve un usuario de empresa', function () {
     $this->getJson('/api/v1/internal/home', authHeaders(tokenFor(ESENCIAL_EMAIL)))->assertForbidden();
 });
 
-it('dice qué falta completar antes de salir en vivo y lo marca al llenarlo', function () {
+it('los primeros pasos dicen qué falta, se marcan solos y nunca muestran lo guardado', function () {
     $db = DB::connection('platform');
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
-    $db->update('update site_settings set contact_phone = null, contact_email = null where singleton');
-    $db->update("update site_testimonials set status = 'withdrawn' where status = 'published' and not is_example");
+    $db->update("update site_settings set contact_email = null, sales_email = null, contact_phone = null, legal_address = null, complaints_officer_name = 'Ana Ríos', complaints_officer_email = null, payment_instructions = null, privacy_email = null where singleton");
     $db->update("update plans set price_confirmed_at = null where code = 'K'");
-    $setup = fn () => collect($this->getJson('/api/v1/internal/home', $h)->assertOk()->json('data.setup'))->keyBy('key');
-    expect($setup()->map(fn ($x) => $x['done'])->all())->toMatchArray(['phone' => false, 'email' => false, 'price' => false, 'testimonials' => false]);
+    $db->update("update site_testimonials set status = 'withdrawn' where status = 'published' and not is_example");
+    $steps = fn () => collect($this->getJson('/api/v1/internal/setup', $h)->assertOk()->json('data'))->keyBy('key');
+    $s = $steps();
+    expect($s->keys()->all())->toBe(array_keys(SetupSteps::STEPS))
+        ->and($s['contact'])->toMatchArray(['done' => false, 'missing' => ['correo de contacto', 'correo de ventas', 'teléfono']])
+        ->and($s['legal_data']['missing'])->toBe(['domicilio legal', 'nombre y correo del responsable de reclamos'])   // un responsable sin correo no recibe el reclamo
+        ->and($s['prices']['missing'])->toContain($db->selectOne("select name from plans where code = 'K'")->name)
+        ->and($s['whatsapp']['optional'])->toBeTrue()->and($s['mfa']['optional'])->toBeFalse();
 
-    $db->update("update site_settings set legal_address = null, complaints_officer_name = 'Ana Ríos', complaints_officer_email = null, payment_instructions = 'Cuenta 1' where singleton");
-    // Un responsable sin correo todavía no sirve: el reclamo no llegaría a nadie. Los datos de pago no viajan al inicio.
-    expect($setup()['complaints'])->toMatchArray(['done' => false, 'value' => null])->and($setup()['legal_address']['done'])->toBeFalse()
-        ->and($setup()['payment'])->toMatchArray(['done' => true, 'value' => 'Escritos'])->and($setup()->keys()->all())->toContain('captcha', 'whatsapp', 'privacy', 'sales', 'support');
-
-    $db->update("update site_settings set contact_phone = '01 555 0100', contact_email = 'hola@example.com' where singleton");
+    $db->update("update site_settings set contact_email = 'hola@example.com', sales_email = 'ventas@example.com', contact_phone = '01 555 0100', legal_address = 'Av. Secreta 123', complaints_officer_email = 'ana@example.com', payment_instructions = 'Cuenta 191-55', privacy_email = 'datos@example.com' where singleton");
+    $db->update('update plans set price_reference = coalesce(price_reference, 100), price_confirmed_at = now() where is_active');
     // Un testimonio de ejemplo no cuenta como real.
     $db->insert("insert into site_testimonials (author_name, quote, status, is_example, publication_consent, approved_at) values ('Muestra', 'Texto de ejemplo', 'published', true, false, now())");
-    expect($setup()['testimonials']['done'])->toBeFalse();
-    $db->insert("insert into site_testimonials (author_name, quote, status, publication_consent, approved_at) values ('Rosa P.', 'Nos ayuda cada día', 'published', true, now())");
-    $plan = collect($this->getJson('/api/v1/internal/plans', $h)->json('data.plans') ?? $this->getJson('/api/v1/internal/plans', $h)->json('plans'))->firstWhere('code', 'K');
-    $this->patchJson('/api/v1/internal/plans/K', ['name' => $plan['name'], 'price_reference' => 4000, 'billing_periods' => ['monthly'], 'is_public' => true, 'is_active' => true, 'limits' => $plan['limits']], $h)->assertNoContent();
-    $s = $setup();
-    expect($s['phone'])->toMatchArray(['done' => true, 'value' => '01 555 0100'])->and($s['email']['done'])->toBeTrue()
-        ->and($s['price'])->toMatchArray(['done' => true, 'value' => '4000.00'])->and($s['testimonials'])->toMatchArray(['done' => true, 'value' => '1']);
+    $s = $steps();
+    foreach (['contact', 'legal_data', 'payment', 'prices', 'privacy'] as $k) {
+        expect($s[$k])->toMatchArray(['done' => true, 'auto' => true, 'missing' => []]);
+    }
+    expect($s['testimonials']['done'])->toBeFalse();
+    foreach (['/api/v1/internal/setup', '/api/v1/internal/home'] as $url) {
+        $body = json_encode($this->getJson($url, $h)->json($url === '/api/v1/internal/home' ? 'data.setup' : 'data'), JSON_UNESCAPED_UNICODE);
+        expect($body)->not->toContain('example.com')->not->toContain('Secreta')->not->toContain('191-55')->not->toContain('555');
+    }
 });
 
-it('no muestra lo que falta completar a quien no lo puede cambiar', function () {
+it('un paso se marca y se desmarca a mano, y queda en la auditoría una sola vez', function () {
+    $db = DB::connection('platform');
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $db->update('update site_settings set privacy_email = null where singleton');
+    $db->delete('delete from platform_setup_marks');
+    $log = fn (string $a) => (int) $db->selectOne("select count(*) as n from audit_logs where action = ? and changes->>'step' = 'Correo de privacidad'", [$a])->n;
+    [$m, $u] = [$log('setup_step_marked'), $log('setup_step_unmarked')];
+    $row = fn ($r) => collect($r->assertOk()->json('data'))->firstWhere('key', 'privacy');
+    $this->putJson('/api/v1/internal/setup/privacy', [], $h)->assertOk();
+    $p = $row($this->putJson('/api/v1/internal/setup/privacy', [], $h));
+    expect($p)->toMatchArray(['done' => true, 'auto' => false])->and($p['marked_by'])->not->toBeNull()->and($log('setup_step_marked'))->toBe($m + 1);
+    expect($row($this->deleteJson('/api/v1/internal/setup/privacy', [], $h))['done'])->toBeFalse()->and($log('setup_step_unmarked'))->toBe($u + 1);
+    $this->putJson('/api/v1/internal/setup/no_existe', [], $h)->assertNotFound();
+});
+
+it('los primeros pasos son solo del Dueño, también en el servidor', function () {
     $user = (new User)->forceFill(['is_platform_staff' => true, 'platform_role' => 'support']);
     $request = Request::create('/api/v1/internal/home');
     $request->setUserResolver(fn () => $user);
-    expect(app()->call(PlatformHomeController::class, ['request' => $request])->getData(true)['data']['setup'])->toBe([]);
+    expect(app()->call(PlatformHomeController::class, ['request' => $request])->getData(true)['data']['setup'])->toBeNull();
+    foreach (['support', 'web_content'] as $role) {
+        $request = Request::create('/api/v1/internal/setup');
+        $request->setUserResolver(fn () => (new User)->forceFill(['is_platform_staff' => true, 'platform_role' => $role]));
+        expect(fn () => app(RequirePlatformOwner::class)->handle($request, fn () => response('ok')))->toThrow(ApiProblem::class);
+    }
+    $this->getJson('/api/v1/internal/setup', authHeaders(tokenFor(ESENCIAL_EMAIL)))->assertForbidden();
 });
 
 it('los días sin entrar se cambian desde el panel, con límites y sin valor por empresa', function () {

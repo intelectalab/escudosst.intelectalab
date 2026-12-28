@@ -54,6 +54,8 @@ export const AUDIT_ACTIONS: Record<string, { label: string; icon: string; tone: 
   holiday_created: { label: "Feriado agregado", icon: "clock", tone: "ok" },
   holiday_updated: { label: "Feriado actualizado", icon: "clock", tone: "brand" },
   holiday_deleted: { label: "Feriado quitado", icon: "close", tone: "na" },
+  setup_step_marked: { label: "Primeros pasos: marcado como hecho", icon: "check", tone: "ok" },
+  setup_step_unmarked: { label: "Primeros pasos: marca quitada", icon: "history", tone: "na" },
   site_settings_updated: { label: "Ajustes del sitio web guardados", icon: "globe", tone: "brand" },
   legal_draft_saved: { label: "Borrador de política guardado", icon: "pen", tone: "brand" },
   legal_version_created: { label: "Versión nueva de política", icon: "plus", tone: "brand" },
@@ -61,6 +63,7 @@ export const AUDIT_ACTIONS: Record<string, { label: string; icon: string; tone: 
 };
 
 export const ENTITY_LABELS: Record<string, string> = {
+  platform_setup_marks: "Primeros pasos",
   plans: "Plan",
   plan_modules: "Módulos del plan",
   addons: "Complemento",
@@ -79,6 +82,7 @@ export const ENTITY_LABELS: Record<string, string> = {
 
 /** Etiquetas de campos para la tabla «antes / después». */
 export const FIELD_LABELS: Record<string, string> = {
+  step: "Paso",
   plan: "Plan",
   status: "Estado",
   name: "Nombre",

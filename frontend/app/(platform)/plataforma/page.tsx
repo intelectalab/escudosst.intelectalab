@@ -5,8 +5,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { SetupSteps } from "@/components/platform/SetupSteps";
 import { usePlatformUser } from "@/components/PlatformContext";
-import { SetupCards } from "@/components/dsh/SetupCards";
 import { Block, button, LINK, none, Panel, Row, Task } from "@/components/dsh/RoleHomeParts";
 import { api, ApiError } from "@/lib/api";
 import { platformHeadline, platformTasks, waiting, type PlatformHome } from "@/lib/platformHome";
@@ -47,7 +47,7 @@ export default function PlataformaInicio() {
       </div>
       {error && <p role="alert" className="rounded-lg bg-bad-soft px-4 py-3 text-bad">{error}</p>}
       {!d && !error && <div className="h-72 animate-pulse rounded-xl bg-surface" aria-label="Cargando" />}
-      {d && <SetupCards items={d.setup} />}
+      {d?.setup && <SetupSteps initial={d.setup} />}
       {d && (
         <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-10">

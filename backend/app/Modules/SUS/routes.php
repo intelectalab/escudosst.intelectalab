@@ -20,6 +20,7 @@ use App\Modules\SUS\Http\Controllers\PlatformSearchController;
 use App\Modules\SUS\Http\Controllers\AulaSettingsController;
 use App\Modules\SUS\Http\Controllers\ProvidersController;
 use App\Modules\SUS\Http\Controllers\RoleTemplatesController;
+use App\Modules\SUS\Http\Controllers\SetupStepsController;
 use App\Modules\SUS\Http\Controllers\SpecialistCatalogsController;
 use App\Modules\SUS\Http\Controllers\SubscriptionsController;
 use App\Modules\SUS\Http\Controllers\SupportTicketsController;
@@ -30,6 +31,12 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('internal')->group(funct
     // Avisos de la campana del panel
     Route::get('notifications', [PlatformNotificationsController::class, 'index']);
     Route::get('home', PlatformHomeController::class);
+    // Primeros pasos de la plataforma: solo el Dueño.
+    Route::middleware('platform.owner')->controller(SetupStepsController::class)->group(function () {
+        Route::get('setup', 'index');
+        Route::put('setup/{step}', 'mark')->where('step', '[a-z_]{2,40}');
+        Route::delete('setup/{step}', 'unmark')->where('step', '[a-z_]{2,40}');
+    });
     // Buscador de la cabecera del panel (empresas, consultas e interesados)
     Route::get('search', PlatformSearchController::class)->middleware('throttle:60,1');
     // Consultas de las empresas al equipo

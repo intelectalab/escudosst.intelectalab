@@ -19271,6 +19271,15 @@ ALTER TABLE sat_form_reviews OWNER TO escudo_owner;
 CREATE INDEX IF NOT EXISTS idx_sat_form_reviews_1 ON sat_form_reviews (reviewed_at);
 GRANT SELECT, INSERT ON sat_form_reviews TO escudo_platform;
 COMMENT ON TABLE sat_form_reviews IS '[ACC] Cada vez que el Dueño revisó si salió una norma nueva del formulario del MTPE y cuándo se le recuerda otra vez';
+CREATE TABLE IF NOT EXISTS platform_setup_marks (
+  step text NOT NULL CHECK (step ~ '^[a-z][a-z_]{1,39}$'),
+  marked_at timestamptz NOT NULL DEFAULT now(),
+  marked_by uuid REFERENCES users (id),
+  PRIMARY KEY (step)
+);
+ALTER TABLE platform_setup_marks OWNER TO escudo_owner;
+GRANT SELECT, INSERT, DELETE ON platform_setup_marks TO escudo_platform;
+COMMENT ON TABLE platform_setup_marks IS '[SUS] Primeros pasos de la plataforma que el Dueño marcó a mano como hechos; sin datos de empresas';
 CREATE TABLE IF NOT EXISTS event_sat_sheets (
   id uuid NOT NULL DEFAULT uuidv7(),
   company_id uuid NOT NULL,

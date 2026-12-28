@@ -109,7 +109,7 @@ export default function SitioPage() {
   }
 
   const input = (k: keyof Settings, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <input className="input" value={val(k)} aria-invalid={!!err(k) || undefined} onChange={(e) => set(k, e.target.value as never)} {...props} />
+    <input id={k} className="input" value={val(k)} aria-invalid={!!err(k) || undefined} onChange={(e) => set(k, e.target.value as never)} {...props} />
   );
 
   return (
@@ -180,7 +180,7 @@ export default function SitioPage() {
           <Card id="whatsapp" icon="mail" title="WhatsApp" text="Número de ventas de EscudoSST. Activa el botón verde del sitio.">
             <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
               <FormField label="Número" hint="Código de país + número, sin + ni espacios. Ej.: 51987654321" error={err("whatsapp_number")}>
-                <input className="input tabular-nums" inputMode="numeric" placeholder="51987654321" value={val("whatsapp_number")} aria-invalid={!!err("whatsapp_number") || undefined} onChange={(e) => set("whatsapp_number", e.target.value.replace(/\D/g, "").slice(0, 15))} />
+                <input id="whatsapp_number" className="input tabular-nums" inputMode="numeric" placeholder="51987654321" value={val("whatsapp_number")} aria-invalid={!!err("whatsapp_number") || undefined} onChange={(e) => set("whatsapp_number", e.target.value.replace(/\D/g, "").slice(0, 15))} />
               </FormField>
               <FormField label="Mensaje que se escribe solo" counter={`${val("whatsapp_default_message").length}/300`} hint="Lo que verá escrito la persona al abrir el chat." error={err("whatsapp_default_message")}>
                 {input("whatsapp_default_message", { maxLength: 300, placeholder: "Hola, quiero conocer EscudoSST" })}
