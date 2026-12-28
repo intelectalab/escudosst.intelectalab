@@ -11,6 +11,8 @@ import { missingText, setupView, type SetupStep, type SetupView } from "@/lib/se
 
 const HIDE_KEY = "escudo.setup";
 const TEXT_BUTTON = "inline-flex min-h-11 items-center font-semibold text-brand-strong underline underline-offset-4 disabled:opacity-60";
+// Botones de cada paso: más bajos en la computadora, del tamaño del dedo en el celular.
+const STEP_BUTTON = "inline-flex min-h-11 items-center text-sm font-semibold text-brand-strong underline underline-offset-4 disabled:opacity-60 md:min-h-9";
 
 export function SetupSteps({ initial }: { initial: SetupStep[] }) {
   const [steps, setSteps] = useState(initial);
@@ -57,35 +59,35 @@ export function SetupSteps({ initial }: { initial: SetupStep[] }) {
   }
 
   const list = (items: SetupView[]) => (
-    <ul className="divide-y divide-line border-y border-line">
+    <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {items.map((s) => (
-        <li key={s.key} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-4">
-          <span className="flex min-w-0 flex-1 gap-3">
-            <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${s.done ? "bg-ok text-white" : "border-2 border-line"}`} aria-hidden="true">
-              {s.done && <Icon name="check" size={14} />}
+        <li key={s.key} className="flex flex-col justify-between gap-2 rounded-xl border border-line p-3">
+          <span className="flex min-w-0 gap-3">
+            <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${s.done ? "bg-ok text-white" : "border-2 border-line"}`} aria-hidden="true">
+              {s.done && <Icon name="check" size={12} />}
             </span>
             <span className="min-w-0">
-              <b className="block font-semibold">
+              <b className="block text-[15px] font-semibold leading-snug">
                 {s.title}
                 <span className="sr-only">{s.done ? " (hecho)" : " (falta)"}</span>
               </b>
-              <span className="block text-sm text-muted">{s.why}</span>
-              {!s.done && s.missing.length > 0 && <span className="mt-0.5 block text-sm font-medium text-amber-ink">{missingText(s.missing)}</span>}
-              {s.done && !s.auto && <span className="mt-0.5 block text-sm text-muted">Marcado a mano{s.marked_by ? ` por ${s.marked_by}` : ""}. El sistema aún no lo detecta.</span>}
+              <span className="block text-[13px] leading-snug text-muted">{s.why}</span>
+              {!s.done && s.missing.length > 0 && <span className="mt-0.5 block text-[13px] leading-snug font-medium text-amber-ink">{missingText(s.missing)}</span>}
+              {s.done && !s.auto && <span className="mt-0.5 block text-[13px] leading-snug text-muted">Marcado a mano{s.marked_by ? ` por ${s.marked_by}` : ""}. El sistema aún no lo detecta.</span>}
             </span>
           </span>
-          <span className="flex flex-wrap items-center gap-x-5 gap-y-1 pl-9 sm:shrink-0 sm:pl-0">
+          <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
             {!s.done && (
-              <button type="button" className={TEXT_BUTTON} disabled={busy !== null} onClick={() => mark(s, true)} aria-label={`Ya lo hice: ${s.title}`}>
+              <button type="button" className={STEP_BUTTON} disabled={busy !== null} onClick={() => mark(s, true)} aria-label={`Ya lo hice: ${s.title}`}>
                 Ya lo hice
               </button>
             )}
             {s.done && !s.auto && (
-              <button type="button" className={TEXT_BUTTON} disabled={busy !== null} onClick={() => mark(s, false)} aria-label={`Desmarcar: ${s.title}`}>
+              <button type="button" className={STEP_BUTTON} disabled={busy !== null} onClick={() => mark(s, false)} aria-label={`Desmarcar: ${s.title}`}>
                 Desmarcar
               </button>
             )}
-            <Link href={s.href} aria-label={`${s.done ? "Abrir" : "Ir ahora"}: ${s.title}`} className={s.done ? TEXT_BUTTON : "inline-flex min-h-11 items-center rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-strong"}>
+            <Link href={s.href} aria-label={`${s.done ? "Abrir" : "Ir ahora"}: ${s.title}`} className={s.done ? STEP_BUTTON : "inline-flex min-h-11 items-center rounded-lg bg-brand px-3 text-sm font-semibold md:min-h-9 text-white hover:bg-brand-strong"}>
               {s.done ? "Abrir" : "Ir ahora"}
             </Link>
           </span>
