@@ -3,9 +3,10 @@
 #   ./deploy/escudo.sh build            construir imágenes (api y web)
 #   ./deploy/escudo.sh pull [etiqueta]  descargar imágenes construidas en CI desde IMAGE_REGISTRY (GHCR)
 #   ./deploy/escudo.sh up               levantar o actualizar todo
-#   ./deploy/escudo.sh migrate          migraciones de la base principal (rol dueño) y de la base médica
+#   ./deploy/escudo.sh migrate          migraciones de la base principal y de la médica (programa de mantenimiento)
 #   ./deploy/escudo.sh smoke            prueba rápida: bases, migraciones, Redis, archivos, llaves y páginas (la corre «update»)
-#   ./deploy/escudo.sh artisan <cmd>    cualquier comando de Laravel (como www-data)
+#   ./deploy/escudo.sh artisan <cmd>    cualquier comando de Laravel (como www-data), con las claves de la API
+#   ./deploy/escudo.sh copias <cmd>     un comando de Laravel en el programa de copias (escudo:backup, escudo:fields-reencrypt...)
 #   ./deploy/escudo.sh logs [servicio]  registros (Ctrl+C para salir)
 #   ./deploy/escudo.sh ps               estado de los contenedores
 #   ./deploy/escudo.sh watchdog         reinicia el programador si se trabó (lo corre el cron cada 5 min)
@@ -14,6 +15,12 @@
 #   ./deploy/escudo.sh versions         versiones desplegadas (etiquetas prod-…) y la que está en uso
 #   ./deploy/escudo.sh rollback [vers.] vuelve a la versión anterior (o a la indicada) sin tocar la base (docs/15 §8 paso 7)
 #   ./deploy/escudo.sh restore-test     prueba de restauración de la última copia en una base temporal (queda registrada)
+#   ./deploy/escudo.sh restore <main|medical> [archivo]   restauración REAL de una copia lógica (pide confirmar; guarda la base de antes)
+#   ./deploy/escudo.sh restore-undo <main|medical> <base> vuelve a la base que «restore» dejó guardada
+#   ./deploy/escudo.sh restore-files <files|medical_files> [archivo]   recupera los archivos subidos o los médicos de una copia
+#   ./deploy/escudo.sh db-rotate        contraseñas nuevas para las dos bases (todas a la vez; corte de un minuto)
+#   ./deploy/escudo.sh db-roles         vuelve a poner usuarios, contraseñas y dueños según deploy/backend.env
+#   ./deploy/escudo.sh keys-check       qué claves recibe cada programa (solo nombres) y que ninguno tenga de más
 #   ./deploy/escudo.sh field-key-rotate nueva llave de campos: la actual pasa a anterior y se re-cifra todo por la cola
 #   ./deploy/escudo.sh pitr-backup      copia base del respaldo continuo (completa el domingo, diferencial el resto; va en el cron)
 #   ./deploy/escudo.sh pitr-info        copias del respaldo continuo y hasta qué minuto se puede volver
@@ -32,6 +39,37 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 DC=(docker compose -f compose.prod.yml --env-file "$ENV_FILE")
+
+# Reparto de claves (docs/10 §2): deploy/env/<programa>.env = deploy/backend.env sin las claves que ese programa no usa
+# (deploy/claves-por-programa.conf). Se rehacen en cada uso para que siempre sigan a backend.env; solo los lee root.
+KEYS_FILE=deploy/claves-por-programa.conf
+PROGRAMS=(api worker scheduler copias mantenimiento)
+env_split() {
+  local p tmp
+  mkdir -p deploy/env && chmod 700 deploy/env
+  for p in "${PROGRAMS[@]}"; do
+    tmp="$(mktemp deploy/env/.XXXXXX)"
+    awk -v prog="$p" '
+      { sub(/\r$/, "") }
+      NR == FNR { if ($0 !~ /^[ \t]*(#|$)/) { k = $1; listed[k] = 1; for (i = 2; i <= NF; i++) if ($i == prog) allowed[k] = 1 } next }
+      /^[A-Za-z_][A-Za-z0-9_]*=/ {
+        k = substr($0, 1, index($0, "=") - 1)
+        if (k ~ /^POSTGRES_/) next
+        secret = (k in listed) || k ~ /(PASSWORD|PASS|SECRET|TOKEN|KEY|KEYS|KEY_ID|DSN|WEBHOOK_URL)$/ || k ~ /^(DB|DB_MEDICAL|REDIS|MAIL)_URL$/
+        if (!secret || (k in allowed)) print
+      }' "$KEYS_FILE" "$ENV_FILE" > "$tmp"
+    chmod 600 "$tmp"
+    if cmp -s "$tmp" "deploy/env/$p.env"; then rm -f "$tmp"; else mv -f "$tmp" "deploy/env/$p.env"; fi
+  done
+}
+# Claves de backend.env que nadie recibe porque faltan en la lista (solo nombres).
+unlisted_keys() {
+  awk '{ sub(/\r$/, "") }
+    NR == FNR { if ($0 !~ /^[ \t]*(#|$)/) listed[$1] = 1; next }
+    /^[A-Za-z_][A-Za-z0-9_]*=./ { k = substr($0, 1, index($0, "=") - 1)
+      if (k !~ /^POSTGRES_/ && !(k in listed) && (k ~ /(PASSWORD|PASS|SECRET|TOKEN|KEY|KEYS|KEY_ID|DSN|WEBHOOK_URL)$/ || k ~ /^(DB|DB_MEDICAL|REDIS|MAIL)_URL$/)) print k }' "$KEYS_FILE" "$ENV_FILE"
+}
+env_split
 
 # Servidor compartido (activa): el 443 lo reparte por dominio la «puerta» de nginx stream entre ActivaCRM y EscudoSST.
 PUERTA=/etc/nginx/stream.d/puerta-443.conf
@@ -169,23 +207,18 @@ END $$;
 SQL
 }
 
-# Migraciones de la base médica: cada backend/database/migrations/medical/*.sql que aún no figure en medical_migrations
-# se aplica una sola vez, en una transacción, como escudo_med_owner (el dueño de las tablas médicas, sin inicio de
-# sesión: se asume desde el superusuario del contenedor). Deben ser idempotentes, como las de la base principal,
-# porque una instalación nueva ya trae database/schema_medical.sql y luego pasa por aquí.
-migrate_medical() {
-  local PSQL=("${DC[@]}" exec -T pg-medical psql -v ON_ERROR_STOP=1 -U postgres -d escudo_medical -q)
-  "${PSQL[@]}" -c "CREATE TABLE IF NOT EXISTS medical_migrations (migration text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()); GRANT SELECT ON medical_migrations TO escudo_med_app;"
-  local f name
-  for f in "$ROOT"/backend/database/migrations/medical/*.sql; do
-    [ -e "$f" ] || continue
-    name="$(basename "$f" .sql)"
-    [[ "$name" =~ ^[0-9a-z_]+$ ]] || { echo "Nombre de migración médica no válido: $name" >&2; return 1; }
-    if [ "$("${PSQL[@]}" -At -c "select 1 from medical_migrations where migration = '$name'")" = "1" ]; then continue; fi
-    echo ">> Base médica: $name"
-    { echo "BEGIN; SET LOCAL ROLE escudo_med_owner;"; cat "$f"; echo ";"; echo "RESET ROLE; INSERT INTO medical_migrations (migration) VALUES ('$name'); COMMIT;"; } | "${PSQL[@]}"
-  done
+# Programa de mantenimiento: el único con las claves de los dueños de las tablas. Se levanta para una orden y se borra al terminar.
+maintenance() { "${DC[@]}" run --rm -T mantenimiento "$@"; }
+
+migrate_all() {
+  maintenance php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
+  main_roles
+  maintenance php artisan escudo:medical-migrate
 }
+
+# Dónde corren las copias: en el programa «copias» o, si el servidor aún tiene la versión anterior levantada, en la API.
+copies_service() { if [ -n "$("${DC[@]}" ps -q copias 2>/dev/null)" ]; then echo copias; else echo api; fi; }
+backup_now() { "${DC[@]}" exec -T -u www-data "$(copies_service)" php artisan escudo:backup "$@"; }
 
 # Llave de los campos cifrados (docs/10 §3): cambia una variable de deploy/backend.env sin tocar las demás.
 set_env() {
@@ -196,7 +229,198 @@ set_env() {
   cat "$tmp" > "$ENV_FILE"
   rm -f "$tmp"
 }
-env_value() { (grep -E "^$1=" "$ENV_FILE" || true) | tail -1 | cut -d= -f2- ; }
+env_value() { (grep -E "^$1=" "$ENV_FILE" || true) | tail -1 | cut -d= -f2- | tr -d '\r' ; }
+
+# ---------- Claves que se crean solas en el servidor (nunca se muestran) ----------
+new_password() { openssl rand -hex 24; }
+DB_PASSWORDS=(POSTGRES_SUPERUSER_PASSWORD POSTGRES_MEDICAL_SUPERUSER_PASSWORD DB_PASSWORD DB_PLATFORM_PASSWORD DB_OWNER_PASSWORD
+  DB_PURGE_PASSWORD DB_BACKUP_PASSWORD BACKUP_RESTORE_DB_PASSWORD DB_MEDICAL_PASSWORD DB_MEDICAL_OWNER_PASSWORD
+  DB_MEDICAL_BACKUP_PASSWORD BACKUP_RESTORE_MEDICAL_DB_PASSWORD)
+
+# Instalación nueva: crea lo que falte. Las llaves que cifran datos solo se crean si están vacías; nunca se cambian aquí.
+ensure_keys() {
+  local k made=""
+  [ -n "$(env_value REDIS_PASSWORD)" ] || set_env REDIS_PASSWORD "$(new_password)"
+  for k in APP_KEY MEDICAL_FIELD_KEY BACKUP_KEY BACKUP_MEDICAL_KEY; do
+    if [ -z "$(env_value "$k")" ]; then set_env "$k" "base64:$(openssl rand -base64 32)"; made="$made $k"; fi
+  done
+  # La clave maestra de la base médica no se crea aquí: aparece junto con el cambio de todas (db_new_passwords).
+  for k in "${DB_PASSWORDS[@]}"; do
+    [ "$k" = POSTGRES_MEDICAL_SUPERUSER_PASSWORD ] || [ -n "$(env_value "$k")" ] || set_env "$k" "$(new_password)"
+  done
+  # La prueba de restauración deja de usar la clave maestra: usuario propio, que solo crea bases temporales.
+  case "$(env_value BACKUP_RESTORE_DB_USERNAME)" in ""|postgres) set_env BACKUP_RESTORE_DB_USERNAME escudo_restore ;; esac
+  ensure_field_key
+  if [ -n "$made" ]; then
+    echo ">> Se crearon en $ENV_FILE:$made"
+    echo "   Guárdalas también fuera del servidor: sin ellas no se leen los datos cifrados ni se restauran las copias."
+  fi
+}
+
+db_new_passwords() {
+  local k
+  for k in "${DB_PASSWORDS[@]}"; do set_env "$k" "$(new_password)"; done
+  set_env DB_KEYS_ROTATED_ON "$(date +%F)"
+  echo ">> Contraseñas nuevas para los usuarios de las dos bases (guardadas en $ENV_FILE)."
+}
+
+# Pone en cada base los usuarios, sus contraseñas y el dueño de las tablas (docker/postgres/roles-*.sql). Entra por dentro del
+# contenedor de la base; las contraseñas van por la entrada, no por la línea de comandos ni a los registros.
+psql_var() { printf "\\\\set %s '%s'\n" "$1" "$(env_value "$2" | sed "s/'/''/g")"; }
+db_roles() {
+  { psql_var api DB_PASSWORD; psql_var platform DB_PLATFORM_PASSWORD; psql_var owner DB_OWNER_PASSWORD; psql_var purge DB_PURGE_PASSWORD
+    psql_var backup DB_BACKUP_PASSWORD; psql_var restore BACKUP_RESTORE_DB_PASSWORD; psql_var super POSTGRES_SUPERUSER_PASSWORD
+    cat docker/postgres/roles-main.sql; } | "${DC[@]}" exec -T pg-main psql -X -q -v ON_ERROR_STOP=1 -U postgres -d escudo_main
+  { psql_var api DB_MEDICAL_PASSWORD; psql_var owner DB_MEDICAL_OWNER_PASSWORD; psql_var backup DB_MEDICAL_BACKUP_PASSWORD
+    psql_var restore BACKUP_RESTORE_MEDICAL_DB_PASSWORD; psql_var super POSTGRES_MEDICAL_SUPERUSER_PASSWORD
+    cat docker/postgres/roles-medical.sql; } | "${DC[@]}" exec -T pg-medical psql -X -q -v ON_ERROR_STOP=1 -U postgres -d escudo_medical
+  echo ">> Usuarios y dueños de las dos bases al día."
+}
+
+# Versiones anteriores a la separación usan en la base médica las mismas contraseñas de copias y maestra que en la principal: antes de
+# volver a una de ellas se igualan. La siguiente «update» las separa otra vez (db_roles).
+db_roles_legacy() {
+  { psql_var backup DB_BACKUP_PASSWORD; psql_var super POSTGRES_SUPERUSER_PASSWORD
+    echo "SET log_statement = 'none'; ALTER ROLE escudo_backup PASSWORD :'backup'; ALTER ROLE postgres PASSWORD :'super';"
+  } | "${DC[@]}" exec -T pg-medical psql -X -q -v ON_ERROR_STOP=1 -U postgres -d escudo_medical
+}
+has_split_keys() { git cat-file -e "$1:$KEYS_FILE" 2>/dev/null; }
+
+# Lo que cada programa encendido tiene de verdad en su entorno, contra la lista. Solo nombres, nunca valores.
+keys_check() {
+  local bad=0 p extra names k
+  for p in api worker scheduler copias; do
+    names="$("${DC[@]}" exec -T -u www-data "$p" env 2>/dev/null | cut -d= -f1 | tr -d '\r')"
+    [ -n "$names" ] || { echo "  FALLA  claves de $p: el programa no responde"; bad=1; continue; }
+    extra="$(printf '%s\n' "$names" | awk -v prog="$p" '
+      NR == FNR { if ($0 !~ /^[ \t]*(#|$)/) { listed[$1] = 1; for (i = 2; i <= NF; i++) if ($i == prog) allowed[$1] = 1 } next }
+      /^POSTGRES_/ || (($0 in listed) && !($0 in allowed)) { printf "%s ", $0 }' "$KEYS_FILE" -)"
+    if [ -z "$extra" ]; then echo "  OK     claves de $p: solo las suyas"; else echo "  FALLA  claves de $p: tiene de más $extra"; bad=1; fi
+  done
+  if [ -n "$("${DC[@]}" --profile mantenimiento ps -q mantenimiento 2>/dev/null)" ]; then echo "  FALLA  el programa de mantenimiento quedó encendido"; bad=1; else echo "  OK     mantenimiento apagado"; fi
+  for k in $(unlisted_keys); do echo "  FALLA  $k no está en $KEYS_FILE: ningún programa la recibe"; bad=1; done
+  return "$bad"
+}
+
+# ---------- Restauración real de una copia lógica ----------
+APPS=(api worker scheduler copias)
+target_db() { case "$1" in main) echo "pg-main escudo_main" ;; medical) echo "pg-medical escudo_medical" ;; *) echo "Indica main o medical." >&2; return 1 ;; esac; }
+psql_as_admin() { local svc="$1"; shift; "${DC[@]}" exec -T "$svc" psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
+
+confirm() {
+  [ "${CONFIRMO:-}" = "RESTAURAR" ] && return 0
+  local a
+  printf '%s\nEscribe RESTAURAR para seguir: ' "$1"
+  read -r a || true
+  [ "$a" = "RESTAURAR" ] || { echo "No se cambió nada."; exit 1; }
+}
+
+# La copia pedida (ruta dentro de la carpeta de copias) o la última buena de esa base o de esos archivos.
+backup_path() {
+  if [ -n "${2:-}" ]; then echo "$2"; return 0; fi
+  # Los archivos se buscan en la carpeta: si antes se restauró la base, su lista de copias no tiene las más nuevas.
+  if [ "$1" = files ] || [ "$1" = medical_files ]; then
+    "${DC[@]}" exec -T -u www-data copias sh -c 'cd storage/app/private/backups && find "$1" -type f -name "*.enc" | sort | tail -1' _ "$1" </dev/null | tr -d '\r'
+    return 0
+  fi
+  "${DC[@]}" exec -T pg-main psql -X -At -U postgres -d escudo_main -c "select path from backup_runs where target = '$1' and status = 'ok' and deleted_at is null order by started_at desc limit 1" </dev/null | tr -d '\r'   # sin </dev/null, «exec» se llevaría lo que se escribe para confirmar
+}
+
+# Cambia de nombre las bases con todo detenido: la que está en uso queda guardada y entra la otra.
+swap_db() {
+  local svc="$1" db="$2" from="$3" keep="$4"
+  psql_as_admin "$svc" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$db', '$from') AND pid <> pg_backend_pid()" >/dev/null
+  psql_as_admin "$svc" -d postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$keep\""
+  psql_as_admin "$svc" -d postgres -c "ALTER DATABASE \"$from\" RENAME TO \"$db\""
+}
+
+restore_db() {
+  local target="$1" svc db path stamp new keep tmp ok
+  read -r svc db <<< "$(target_db "$target")"
+  path="$(backup_path "$target" "${2:-}")"
+  [[ "$path" =~ ^[A-Za-z0-9_./-]+$ ]] && [[ "$path" != *..* ]] || { echo "No hay una copia buena de $target (o el nombre no es válido)." >&2; return 1; }
+  confirm "Se va a restaurar «$path» sobre la base $db. El sistema se detiene unos minutos y se pierde lo registrado después de esa copia (la base actual queda guardada con otro nombre)."
+  stamp="$(date +%Y%m%d_%H%M%S)"; new="${db}_nueva_$stamp"; keep="${db}_antes_$stamp"; tmp="/tmp/restaurar-$stamp.dump"
+  echo ">> 1/6 Copia de la base actual, por si acaso"
+  backup_now --target="$target" || echo "   Aviso: no se pudo copiar la base actual; se sigue porque queda guardada como $keep."
+  echo ">> 2/6 Descifrar la copia y cargarla en una base nueva (el sistema sigue en línea)"
+  "${DC[@]}" exec -T -u www-data copias php artisan escudo:backup:decrypt "storage/app/private/backups/$path" "$tmp" --target="$target" >/dev/null
+  psql_as_admin "$svc" -d postgres -c "CREATE DATABASE \"$new\" TEMPLATE template0"
+  ok=1
+  # Pasa de un contenedor al otro sin tocar el disco del servidor. Con dueños y permisos, como estaban al hacer la copia.
+  "${DC[@]}" exec -T -u www-data copias cat "$tmp" | "${DC[@]}" exec -T "$svc" pg_restore --exit-on-error -U postgres -d "$new" || ok=0
+  "${DC[@]}" exec -T -u www-data copias rm -f "$tmp"
+  # Las copias hechas antes de guardar dueños y permisos cargan, pero la aplicación no podría leerlas: no se ponen en uso.
+  if [ "$ok" = 1 ] && [ "$(psql_as_admin "$svc" -d "$new" -At -c "select count(*) > 0 from pg_class c, aclexplode(c.relacl) a join pg_roles r on r.oid = a.grantee where c.relnamespace = 'public'::regnamespace and r.rolname in ('escudo_app', 'escudo_med_app')" | tr -d '\r')" != "t" ]; then
+    echo "   Esta copia no trae los permisos de las tablas (es de una versión anterior): usa una más nueva o el respaldo continuo." >&2; ok=0
+  fi
+  if [ "$ok" != 1 ]; then
+    psql_as_admin "$svc" -d postgres -c "DROP DATABASE IF EXISTS \"$new\" WITH (FORCE)"
+    echo "La copia no se pudo restaurar: se borró la base a medio cargar y el sistema sigue igual." >&2
+    return 1
+  fi
+  echo ">> 3/6 Detener el sistema y poner la base restaurada"
+  "${DC[@]}" stop "${APPS[@]}"
+  swap_db "$svc" "$db" "$new" "$keep"
+  echo ">> 4/6 Usuarios, dueños y migraciones que falten"
+  db_roles
+  migrate_all
+  echo ">> 5/6 Encender y comprobar"
+  start_apps
+  smoke || echo "!! Revisa las fallas. Para volver a la base de antes: ./deploy/escudo.sh restore-undo $target $keep" >&2
+  echo ">> 6/6 Listo. La base de antes quedó guardada como «$keep» (ocupa disco)."
+  echo "   Volver a ella:   ./deploy/escudo.sh restore-undo $target $keep"
+  if [ "$target" = main ]; then echo "   Haz una copia base nueva del respaldo continuo: ./deploy/escudo.sh pitr-backup"; fi
+}
+
+restore_undo() {
+  local target="$1" keep="$2" svc db out
+  read -r svc db <<< "$(target_db "$target")"
+  [[ "$keep" =~ ^${db}_(antes|descartada)_[0-9_]+$ ]] || { echo "El nombre debe ser el que dejó «restore» (${db}_antes_...)." >&2; return 1; }
+  [ "$(psql_as_admin "$svc" -d postgres -At -c "select 1 from pg_database where datname = '$keep'" </dev/null | tr -d '\r')" = 1 ] || { echo "No existe la base $keep." >&2; return 1; }
+  confirm "Se va a volver a la base guardada «$keep». El sistema se detiene un momento."
+  out="${db}_descartada_$(date +%Y%m%d_%H%M%S)"
+  "${DC[@]}" stop "${APPS[@]}"
+  swap_db "$svc" "$db" "$keep" "$out"
+  db_roles
+  migrate_all
+  start_apps
+  smoke
+  echo ">> En uso la base de antes. La que se quitó quedó como «$out»."
+}
+
+restore_files() {
+  local target="$1" path tmp dir vol
+  case "$target" in files) dir=storage/app/private ;; medical_files) dir=storage/app/private/medical ;; *) echo "Indica files o medical_files." >&2; return 1 ;; esac
+  path="$(backup_path "$target" "${2:-}")"
+  [[ "$path" =~ ^[A-Za-z0-9_./-]+$ ]] && [[ "$path" != *..* ]] || { echo "No hay una copia buena de $target (o el nombre no es válido)." >&2; return 1; }
+  confirm "Se van a recuperar los archivos de «$path». Los que existan con el mismo nombre se reemplazan por los de la copia; ninguno se borra."
+  tmp="/tmp/restaurar-$$.tar.gz"
+  "${DC[@]}" exec -T -u www-data copias php artisan escudo:backup:decrypt "storage/app/private/backups/$path" "$tmp" --target="$target" >/dev/null
+  # Los escribe la API, que es la dueña de los archivos: el programa de copias los tiene de solo lectura (médicos).
+  "${DC[@]}" exec -T -u www-data copias cat "$tmp" | "${DC[@]}" exec -T -u www-data api tar --extract --gzip --no-same-permissions --directory="$dir"
+  "${DC[@]}" exec -T -u www-data copias rm -f "$tmp"
+  echo ">> Archivos recuperados en $dir."
+}
+
+# Levanta todo con la configuración al día y deja los permisos de siempre.
+start_apps() {
+  "${DC[@]}" up -d --remove-orphans
+  # El proxy recibe docker/nginx/escudo.conf montado como archivo: git lo reemplaza por uno nuevo y el contenedor seguiría
+  # viendo el anterior. Se recrea para que tome la configuración al día (corte de 1–2 segundos).
+  "${DC[@]}" up -d --force-recreate --no-deps proxy
+  # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
+  "${DC[@]}" exec -T -u root api sh -c 'chown www-data:www-data storage/app/private/medical && chmod 700 storage/app/private/medical'
+  # Espera a que la API y las copias respondan (arman su configuración al arrancar).
+  local i
+  for i in $(seq 1 60); do
+    [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:${PROXY_PORT:-8096}/up" || true)" = 200 ] \
+      && "${DC[@]}" exec -T -u www-data copias php artisan escudo:copias:check >/dev/null 2>&1 && break
+    sleep 2
+  done
+}
+
+db_start() { "${DC[@]}" up -d --wait pg-main pg-medical redis; }
 
 # Si no hay FIELD_KEY la crea (los campos se siguen leyendo con APP_KEY y se re-cifran después con «fields_reencrypt»).
 ensure_field_key() {
@@ -209,7 +433,8 @@ ensure_field_key() {
 }
 
 fields_reencrypt() {
-  "${DC[@]}" exec -T -u www-data api php artisan escudo:fields-reencrypt
+  # Busca los campos con el usuario de copias (el único que ve todas las empresas); el cambio lo hace la cola.
+  "${DC[@]}" exec -T -u www-data "$(copies_service)" php artisan escudo:fields-reencrypt
 }
 
 # Respaldo continuo de la base principal (pgBackRest, docs/10 §8 y docs/15 §9). La configuración va en las variables
@@ -244,7 +469,7 @@ pitr_backup() {
 # empresas y borra todo al salir. La base de producción no se toca. El resultado se anota en deploy/pitr.log.
 pitr_test() {
   local vol img
-  vol="$(docker volume ls -q --filter name=_pg_main_pitr | head -1)"
+  vol="$("${DC[@]}" config --format json | tr -d '\n' | sed -n 's/.*"pg_main_pitr": *{ *"name": *"\([^"]*\)".*/\1/p')"
   img="$("${DC[@]}" images -q pg-main | head -1)"
   [ -n "$vol" ] && [ -n "$img" ] || { echo "No se encontró el repositorio o la imagen de pg-main" >&2; return 1; }
   # La llave sale del entorno del contenedor en marcha (no se escribe en la línea de comandos).
@@ -317,9 +542,11 @@ antivirus_sync() {
 smoke() {
   local ok=0 u code
   "${DC[@]}" exec -T -u www-data api php artisan escudo:smoke || ok=1
+  "${DC[@]}" exec -T -u www-data copias php artisan escudo:smoke || ok=1
+  keys_check || ok=1
   if "${PGBR[@]}" check >/dev/null 2>&1; then echo "  OK     respaldo continuo: el WAL llega al repositorio"; else echo "  FALLA  respaldo continuo: el WAL no llega (./deploy/escudo.sh pitr-info)"; ok=1; fi
   for u in /up / /login; do
-    code="$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://127.0.0.1:8096$u" || true)"
+    code="$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://127.0.0.1:${PROXY_PORT:-8096}$u" || true)"
     if [ "$code" = "200" ]; then echo "  OK     página $u"; else echo "  FALLA  página $u (HTTP $code)"; ok=1; fi
   done
   if [ "$ok" -ne 0 ]; then
@@ -350,52 +577,66 @@ prepare_images() {
   "${DC[@]}" build
 }
 
+# Un cambio a la vez: el vigilante del cron no reenciende programas mientras se actualiza, se restaura o se cambian claves.
+if [ "${ESCUDO_LOCKED:-0}" != 1 ]; then
+  exec 9>"$ROOT/deploy/.en-curso"
+  case "${1:-}" in
+    update|rollback|migrate|restore|restore-undo|restore-files|db-roles|db-rotate|field-key-rotate)
+      flock -w 60 9 || { echo "Hay otra actualización o restauración en marcha: espera a que termine." >&2; exit 1; }
+      export ESCUDO_LOCKED=1 ;;
+    watchdog)
+      flock -n 9 || exit 0 ;;
+  esac
+fi
+
 case "${1:-}" in
   build)   "${DC[@]}" build ;;
   pull)
     IMAGE_TAG="${2:-}" prepare_images
     ;;
   up)      "${DC[@]}" up -d --remove-orphans ;;
-  migrate)
-    "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
-    main_roles
-    migrate_medical
-    ;;
+  migrate) db_roles; migrate_all ;;
   smoke)   smoke ;;
   artisan) shift; "${DC[@]}" exec -u www-data api php artisan "$@" ;;
+  copias)  shift; "${DC[@]}" exec -u www-data copias php artisan "$@" ;;
   logs)    shift; "${DC[@]}" logs -f --tail=100 "$@" ;;
   ps)      "${DC[@]}" ps ;;
   update)
-    # docs/15 §8 paso 2: copia de seguridad previa de las bases antes de tocar nada. Si falla, no se actualiza.
-    # (Solo para la primera instalación, cuando aún no hay contenedores: SKIP_BACKUP=1 ./deploy/escudo.sh update)
-    if [ "${SKIP_BACKUP:-0}" = "1" ]; then
-      echo ">> Sin copia previa (SKIP_BACKUP=1)."
-    else
-      echo ">> Copia de seguridad previa (base principal y médica)"
-      if ! "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=all; then
-        echo "La copia de seguridad previa falló: la actualización se detuvo y no se cambió nada." >&2
-        echo "Revisa el error de arriba (o «Salud del sistema › Copias de seguridad») y vuelve a intentarlo." >&2
-        exit 1
+    # Va en dos partes: la primera baja la versión nueva y le pasa el mando a su propio «escudo.sh», para que cada versión se
+    # instale con sus instrucciones y no con las de la anterior.
+    if [ "${ESCUDO_UPDATE_STEP:-1}" = 1 ]; then
+      # docs/15 §8 paso 2: copia de seguridad previa de las bases antes de tocar nada. Si falla, no se actualiza.
+      # (Solo para la primera instalación, cuando aún no hay contenedores: SKIP_BACKUP=1 ./deploy/escudo.sh update)
+      if [ "${SKIP_BACKUP:-0}" = "1" ]; then
+        echo ">> Sin copia previa (SKIP_BACKUP=1)."
+      else
+        echo ">> Copia de seguridad previa (base principal y médica)"
+        if ! backup_now --target=all; then
+          echo "La copia de seguridad previa falló: la actualización se detuvo y no se cambió nada." >&2
+          echo "Revisa el error de arriba (o «Salud del sistema › Copias de seguridad») y vuelve a intentarlo." >&2
+          exit 1
+        fi
       fi
+      to_main
+      git pull --ff-only
+      if [ -n "${2:-}" ]; then
+        # Despliegue de una versión aprobada (etiqueta o commit), no de la última de main.
+        git rev-parse -q --verify "${2}^{commit}" >/dev/null || { echo "No existe la versión ${2} (./deploy/escudo.sh versions)." >&2; exit 1; }
+        has_split_keys "$2" || { echo "La versión ${2} es anterior a la separación de claves: usa ./deploy/escudo.sh rollback ${2}" >&2; exit 1; }
+        git -c advice.detachedHead=false checkout -q "${2}"
+      fi
+      ESCUDO_UPDATE_STEP=2 exec "$ROOT/deploy/escudo.sh" update
     fi
-    to_main
-    git pull --ff-only
-    if [ -n "${2:-}" ]; then
-      # Despliegue de una versión aprobada (etiqueta o commit), no de la última de main.
-      git rev-parse -q --verify "${2}^{commit}" >/dev/null || { echo "No existe la versión ${2} (./deploy/escudo.sh versions)." >&2; exit 1; }
-      git -c advice.detachedHead=false checkout -q "${2}"
-    fi
-    ensure_field_key
-    prepare_images
-    "${DC[@]}" up -d --remove-orphans
-    # El proxy recibe docker/nginx/escudo.conf montado como archivo: git lo reemplaza por uno nuevo y el contenedor seguiría
-    # viendo el anterior. Se recrea para que tome la configuración al día (corte de 1–2 segundos).
-    "${DC[@]}" up -d --force-recreate --no-deps proxy
-    # El volumen de archivos médicos nace vacío y de root: que lo pueda escribir la aplicación.
-    "${DC[@]}" exec -T -u root api sh -c 'chown www-data:www-data storage/app/private/medical && chmod 700 storage/app/private/medical'
-    "${DC[@]}" exec -T -u www-data api php artisan migrate --database=pgsql_owner --path=database/migrations/main --force
-    main_roles
-    migrate_medical
+    ensure_keys
+    env_split
+    prepare_images   # lo más lento, con el sistema todavía en línea
+    # Primera vez con las claves separadas: las contraseñas de las bases estaban en todos los programas, así que se cambian todas.
+    ROTATED=0
+    if [ -z "$(env_value DB_KEYS_ROTATED_ON)" ]; then db_new_passwords; env_split; ROTATED=1; fi
+    db_start
+    db_roles
+    migrate_all
+    start_apps
     pitr_setup
     # Una migración pudo cambiar los módulos de una empresa directo en la base: el caché por empresa se recalcula.
     "${DC[@]}" exec -T -u www-data api php artisan escudo:flags-forget
@@ -414,6 +655,8 @@ case "${1:-}" in
     # Al final, para que el resultado sea lo último que se lee. Solo una versión que pasa queda etiquetada.
     smoke
     mark_version "actualización"
+    # Las copias de antes no guardaban dueños ni permisos: se hace ya una completa para que la restauración real tenga de dónde.
+    if [ "$ROTATED" = 1 ]; then echo ">> Primera copia completa con los usuarios nuevos"; backup_now --target=all; fi
     ;;
   versions)
     echo "En uso: $(current_version) — $(git log -1 --format='%h %s' | cut -c1-100)"
@@ -432,10 +675,22 @@ case "${1:-}" in
     git rev-parse -q --verify "${TARGET}^{commit}" >/dev/null || { echo "No existe la versión $TARGET." >&2; exit 1; }
     echo ">> Reversión: de $(current_version) a $TARGET"
     echo ">> Copia de seguridad previa (base principal y médica)"
-    "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=all
+    backup_now --target=all
+    LEGACY=0
+    has_split_keys "$TARGET" || LEGACY=1
     git -c advice.detachedHead=false checkout -q "$TARGET"
     prepare_images
+    if [ "$LEGACY" = 1 ]; then db_roles_legacy; fi
     "${DC[@]}" up -d --remove-orphans
+    if [ "$LEGACY" = 1 ]; then
+      # Desde aquí manda el «escudo.sh» de esa versión (sin programa de copias ni reparto de claves).
+      sleep 10
+      "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
+      ./deploy/escudo.sh smoke
+      printf '%s | %s | %s | %s | %s\n' "$(date '+%F %T')" "reversión" "$TARGET" "$(git rev-parse --short HEAD)" "$(git log -1 --format=%s | cut -c1-90)" >> "$VERSIONS_LOG"
+      echo ">> En uso: $TARGET. Para volver a la última: git checkout main && git pull && ./deploy/escudo.sh update"
+      exit 0
+    fi
     "${DC[@]}" exec -T -u www-data api php artisan escudo:flags-forget
     "${DC[@]}" exec -T -u www-data api php artisan schedule:clear-cache
     NEWER="$(newer_migrations)"
@@ -454,6 +709,11 @@ case "${1:-}" in
       echo "$(date '+%F %T') programador sin latido: se reinicia" >> "$ROOT/deploy/watchdog.log"
       "${DC[@]}" restart scheduler >> "$ROOT/deploy/watchdog.log" 2>&1
     fi
+    # Igual con el programa de copias.
+    if ! "${DC[@]}" exec -T -u www-data copias php artisan escudo:copias:check --minutes=10 >/dev/null 2>&1; then
+      echo "$(date '+%F %T') programa de copias sin latido: se reinicia" >> "$ROOT/deploy/watchdog.log"
+      "${DC[@]}" restart copias >> "$ROOT/deploy/watchdog.log" 2>&1 || true
+    fi
     # Igual con la cola: si Horizon no está corriendo (detenido o en pausa), se reinicia el servicio «worker».
     if ! "${DC[@]}" exec -T -u www-data worker php artisan horizon:status >/dev/null 2>&1; then
       echo "$(date '+%F %T') Horizon sin correr: se reinicia el worker" >> "$ROOT/deploy/watchdog.log"
@@ -463,18 +723,34 @@ case "${1:-}" in
     ;;
   restore-test)
     # docs/15 §9: restaura la última copia buena en una base temporal, la revisa, la borra y deja el resultado en el panel.
-    "${DC[@]}" exec -T -u www-data api php artisan escudo:backup:restore-test "${@:2}"
+    "${DC[@]}" exec -T -u www-data copias php artisan escudo:backup:restore-test "${@:2}"
+    ;;
+  restore)       restore_db "${2:?Indica main o medical}" "${3:-}" ;;
+  restore-undo)  restore_undo "${2:?Indica main o medical}" "${3:?Indica la base guardada}" ;;
+  restore-files) restore_files "${2:?Indica files o medical_files}" "${3:-}" ;;
+  db-roles)      db_roles ;;
+  keys-check)    keys_check ;;
+  db-rotate)
+    # Contraseñas nuevas para todos los usuarios de las dos bases, a la vez. Las llaves que cifran datos y copias no se tocan.
+    backup_now --target=all
+    db_new_passwords
+    env_split
+    db_start
+    db_roles
+    start_apps
+    smoke
     ;;
   field-key-rotate)
     # docs/10 §3: la llave actual pasa a FIELD_PREVIOUS_KEYS, se crea una nueva, se reinician la API, la cola y el
     # programador con ella y se re-cifra todo. Cuando «artisan escudo:fields-reencrypt --dry-run» muestre 0 pendientes
     # (salvo filas inalterables), la anterior se puede quitar de FIELD_PREVIOUS_KEYS.
-    "${DC[@]}" exec -T -u www-data api php artisan escudo:backup --target=main
+    backup_now --target=main
     OLD="$(env_value FIELD_KEY)"; PREV="$(env_value FIELD_PREVIOUS_KEYS)"
     [ -n "$OLD" ] || { echo "No hay FIELD_KEY: corre primero ./deploy/escudo.sh update" >&2; exit 1; }
     set_env FIELD_PREVIOUS_KEYS "$OLD${PREV:+,$PREV}"
     set_env FIELD_KEY "base64:$(openssl rand -base64 32)"
-    "${DC[@]}" up -d --force-recreate api worker scheduler
+    env_split
+    "${DC[@]}" up -d --force-recreate "${APPS[@]}"
     fields_reencrypt
     echo ">> Nueva FIELD_KEY puesta. Guárdala fuera del servidor (la anterior quedó en FIELD_PREVIOUS_KEYS)."
     ;;
@@ -503,5 +779,5 @@ case "${1:-}" in
       publish_domain "$D" || echo "Aún no se pudo publicar $D (¿el CNAME ya apunta a este servidor?). Se reintenta en la próxima vuelta."
     done
     ;;
-  *) sed -n '2,22p' "$0"; exit 1 ;;
+  *) sed -n '2,31p' "$0"; exit 1 ;;
 esac

@@ -18,6 +18,7 @@ services:
       ESCUDO_API_PASSWORD: escudo_api_dev
       ESCUDO_OWNER_PASSWORD: escudo_owner_dev
       ESCUDO_PLATFORM_PASSWORD: escudo_platform_dev
+      ESCUDO_PURGE_PASSWORD: escudo_purge_dev
       TZ: America/Lima
     ports:
       - "5440:5432"

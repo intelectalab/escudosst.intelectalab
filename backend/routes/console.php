@@ -29,6 +29,7 @@ use App\Modules\DSH\Services\KpiSnapshots;
 use App\Modules\NOT\AlertDelivery;
 use App\Modules\NOT\SstAlerts;
 use App\Modules\SUS\Services\AccountsService;
+use App\Modules\SUS\Services\BackupAgent;
 use App\Modules\SUS\Services\BackupRestoreTestService;
 use App\Modules\SUS\Services\BackupService;
 use App\Modules\SUS\Services\CompanyAnonymizer;
@@ -407,8 +408,21 @@ Artisan::command('escudo:backup {--target=all : main, medical o all}', function 
 
 Artisan::command('escudo:backup:decrypt {input} {output} {--target=main}', function (BackupService $backups) {
     $backups->decrypt($this->argument('input'), $this->argument('output'), (string) $this->option('target'));
-    $this->info('Descifrado. Restaura con: pg_restore --clean --if-exists -d <base> '.$this->argument('output'));
+    $this->info('Descifrado en '.$this->argument('output').'. Para restaurar la base real usa ./deploy/escudo.sh restore (deploy/DESPLIEGUE.md «Restaurar de verdad»).');
 })->purpose('Descifra un archivo de copia de seguridad para restaurarlo');
+
+// Programa de copias (contenedor «copias»): atiende los botones del panel; lo corre docker/php/copias-loop.sh sin parar.
+Artisan::command('escudo:copias:atender {--segundos=300}', fn (BackupAgent $agent) => $agent->serve(max(1, (int) $this->option('segundos'))))
+    ->purpose('Atiende los pedidos de copia y de prueba de restauración del panel');
+
+Artisan::command('escudo:copias:check {--minutes=5}', function () {
+    $ok = BackupAgent::healthy((int) $this->option('minutes'));
+    $ok ? $this->info('Programa de copias activo') : $this->error('Programa de copias sin latido');
+
+    return $ok ? 0 : 1;
+})->purpose('Revisa que el programa de copias siga funcionando');
+
+Schedule::call(fn () => BackupAgent::beat())->everyMinute()->name('escudo:copias-latido');
 
 /*
 | Prueba de restauración (docs/15 §9 «Restauración probada»): restaura la última copia buena en una base temporal, revisa
@@ -880,3 +894,14 @@ Artisan::command('escudo:b2-cors {--disk=s3} {--origin=*} {--dry-run}', function
 
     return 0;
 })->purpose('Aplica o muestra las reglas CORS del bucket S3/Backblaze B2 para subida directa desde el navegador');
+
+/*
+| En producción las tareas se reparten: las que leen las bases completas o escriben copias corren en el programa «copias», que tiene sus
+| llaves; el resto, en el programador. En desarrollo (ESCUDO_PROGRAM vacío) las corre todas el mismo.
+*/
+if (config('escudo.program') !== '') {
+    $copies = ['escudo:copias-latido', 'escudo:backup', 'escudo:backup-catchup', 'escudo:backup:restore-test', 'escudo:audit-archive', 'escudo:watch'];
+    foreach (Schedule::events() as $event) {
+        $event->when(in_array($event->description, $copies, true) === (config('escudo.program') === 'copias'));
+    }
+}

@@ -131,6 +131,22 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        // Limpiezas automáticas (docs/10 §9): rol escudo_purge, que solo puede llamar a las funciones purge_* (no lee ni borra
+        // tablas). En producción su contraseña la tiene solo el programador.
+        'purge' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '5432'),
+            'database' => env('DB_DATABASE', 'escudo_main'),
+            'username' => env('DB_PURGE_USERNAME', 'escudo_purge_login'),
+            'password' => env('DB_PURGE_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
         // Base médica separada (docs/01-arquitectura.md §1.3). Solo la usa MedicalRepository.
         'medical' => [
             'driver' => 'pgsql',
@@ -140,6 +156,21 @@ return [
             'database' => env('DB_MEDICAL_DATABASE', 'escudo_medical'),
             'username' => env('DB_MEDICAL_USERNAME', 'escudo_med_api'),
             'password' => env('DB_MEDICAL_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_MEDICAL_SSLMODE', 'prefer'),
+        ],
+
+        // Base médica con el dueño de sus tablas: solo para migraciones (escudo:medical-migrate, programa de mantenimiento).
+        'medical_owner' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_MEDICAL_HOST', '127.0.0.1'),
+            'port' => env('DB_MEDICAL_PORT', '5432'),
+            'database' => env('DB_MEDICAL_DATABASE', 'escudo_medical'),
+            'username' => env('DB_MEDICAL_OWNER_USERNAME', 'escudo_med_owner_login'),
+            'password' => env('DB_MEDICAL_OWNER_PASSWORD', ''),
             'charset' => 'utf8',
             'prefix' => '',
             'prefix_indexes' => true,

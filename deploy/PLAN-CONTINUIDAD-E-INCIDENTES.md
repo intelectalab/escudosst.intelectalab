@@ -39,7 +39,7 @@ del estado del servicio reciben el aviso.
    `/login`. Cada línea dice OK o FALLA.
 3. `./deploy/escudo.sh logs <servicio>` — el error del contenedor que falla.
 4. El vigilante (`./deploy/escudo.sh watchdog`, cada 5 minutos por el cron) ya reinicia solo el programador si deja de
-   latir y la cola si Horizon se detiene; lo deja en `deploy/watchdog.log`.
+   latir, el de copias y la cola si Horizon se detiene; lo deja en `deploy/watchdog.log`.
 5. Si un contenedor se reinicia por memoria (`docker inspect` muestra `OOMKilled`), subir su límite con las variables
    `MEM_*` de `deploy/backend.env` (ver «Cuidados» en `deploy/DESPLIEGUE.md`).
 6. Revisar también **Panel de la plataforma › Salud del sistema**.
@@ -57,11 +57,12 @@ del estado del servicio reciben el aviso.
 Pérdida máxima de datos de la base principal: **5 minutos** (el WAL se guarda a los 5 minutos como máximo,
 `archive_timeout`). Tiempo máximo para volver a funcionar: a confirmar.
 
-1. Hacer primero una copia lógica: `./deploy/escudo.sh artisan escudo:backup --target=main`.
+1. Hacer primero una copia lógica: `./deploy/escudo.sh copias escudo:backup --target=main`.
 2. `./deploy/escudo.sh pitr-info` — comprobar que hay copia y WAL hasta la hora anterior al problema.
 3. Volver la base a ese minuto con los comandos de «Volver la base a un minuto dado» en `deploy/DESPLIEGUE.md`.
 4. `./deploy/escudo.sh smoke` y, enseguida, `./deploy/escudo.sh pitr-backup` (empieza una línea de tiempo nueva).
-5. La base médica se recupera de su copia diaria cifrada (`escudo:backup`); los archivos médicos, del respaldo del volumen `medical_files` (ver «Archivos médicos aparte» en `deploy/DESPLIEGUE.md`).
+5. La base médica se recupera de su copia diaria cifrada con `./deploy/escudo.sh restore medical`; los archivos, con
+   `./deploy/escudo.sh restore-files files` y `restore-files medical_files` («Restaurar de verdad» en `deploy/DESPLIEGUE.md`).
 
 ## 6. Pérdida del servidor (D)
 
@@ -74,8 +75,10 @@ Con la copia externa disponible:
 
 1. Contratar un VPS nuevo y endurecerlo con `deploy/ENDURECIMIENTO-VPS.md` (firewall, SSH con llave, LUKS).
 2. Instalar con «Primera vez» de `deploy/DESPLIEGUE.md` y poner `deploy/backend.env` con las llaves guardadas fuera
-   del servidor (`BACKUP_KEY`, `BACKUP_MEDICAL_KEY`, `FIELD_KEY`, `MEDICAL_FIELD_KEY`).
-3. Restaurar la base principal y la médica desde la copia externa y comprobar con `./deploy/escudo.sh smoke`.
+   del servidor (`APP_KEY`, `FIELD_KEY`, `MEDICAL_FIELD_KEY`, `BACKUP_KEY`, `BACKUP_MEDICAL_KEY`). Las contraseñas de las
+   bases se crean solas.
+3. Restaurar la base principal, la médica y los archivos desde la copia externa con «Restaurar de verdad» de
+   `deploy/DESPLIEGUE.md` y comprobar con `./deploy/escudo.sh smoke`.
 4. Cambiar el DNS de escudosst.com a la IP nueva.
 5. Correr la revisión acumulada y publicar el cierre en Estado del servicio.
 
@@ -84,7 +87,8 @@ Con la copia externa disponible:
 Pasos de docs/10 §1.5. EscudoSST es encargado del tratamiento: el responsable es la empresa cliente.
 
 1. **Detección:** alerta, aviso de un cliente o de un proveedor.
-2. **Contención y evaluación:** cerrar el acceso (cambiar llaves o contraseñas afectadas, revocar sesiones), ver qué
+2. **Contención y evaluación:** cerrar el acceso (cambiar llaves o contraseñas afectadas; las de las bases, todas a la vez
+   con `./deploy/escudo.sh db-rotate`; revocar sesiones), ver qué
    datos y qué empresas se afectaron y si incluye datos sensibles (salud). Los accesos a datos médicos quedan en el
    registro inalterable de accesos sensibles.
 3. **Aviso al cliente** sin demora indebida, con los datos que necesita para notificar.

@@ -12,7 +12,9 @@ beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
     Storage::fake('backups');
     // Usuario que puede crear bases en el servidor de desarrollo (compose.dev.yml).
-    config(['escudo.backups.restore.password' => env('BACKUP_RESTORE_DB_PASSWORD') ?: 'postgres_dev']);
+    $pass = env('BACKUP_RESTORE_DB_PASSWORD') ?: 'postgres_dev';
+    config(['escudo.backups.restore.username' => 'postgres', 'escudo.backups.restore.password' => $pass,
+        'escudo.backups.restore.medical_username' => 'postgres', 'escudo.backups.restore.medical_password' => $pass]);
     DB::connection('platform')->beginTransaction();
 });
 

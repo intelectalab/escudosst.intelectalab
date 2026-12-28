@@ -13,6 +13,7 @@ backend/storage/framework/sessions/*
 backend/storage/framework/views/*
 backend/bootstrap/cache/*.php
 deploy/*.env
+deploy/env
 *.local.md
 docs
 prototipo

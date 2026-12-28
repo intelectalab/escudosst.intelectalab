@@ -1,11 +1,11 @@
 #!/bin/sh
-# Arranque de la API en producción: prepara la configuración en caché con el .env montado y luego ejecuta el comando
+# Arranque de la API en producción: prepara la configuración en caché con las claves que recibe este programa y luego ejecuta el comando
 # del servicio (php-fpm, queue:work o schedule:work). No corre migraciones: eso se hace a mano en cada versión.
 set -e
 cd /var/www/backend
 
-if [ ! -f .env ]; then
-  echo "Falta /var/www/backend/.env (se monta desde deploy/backend.env en el servidor)." >&2
+if [ -z "$APP_KEY" ]; then
+  echo "Faltan las claves de este programa: las reparte ./deploy/escudo.sh (deploy/claves-por-programa.conf)." >&2
   exit 1
 fi
 

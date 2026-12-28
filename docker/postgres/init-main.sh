@@ -24,11 +24,13 @@ load_db() {
 
 load_db escudo_main
 
+# En producción no llega ninguna contraseña: quedan sin poder entrar hasta que «deploy/escudo.sh» se las pone (roles-main.sql).
 echo ">> Creando usuarios LOGIN"
 psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d escudo_main <<SQL
-CREATE ROLE escudo_api LOGIN PASSWORD '${ESCUDO_API_PASSWORD}' IN ROLE escudo_app;
-CREATE ROLE escudo_owner_login LOGIN PASSWORD '${ESCUDO_OWNER_PASSWORD}' IN ROLE escudo_owner;
-CREATE ROLE escudo_platform_login LOGIN PASSWORD '${ESCUDO_PLATFORM_PASSWORD}' IN ROLE escudo_platform;
+CREATE ROLE escudo_api LOGIN PASSWORD '${ESCUDO_API_PASSWORD:-}' IN ROLE escudo_app;
+CREATE ROLE escudo_owner_login LOGIN PASSWORD '${ESCUDO_OWNER_PASSWORD:-}' IN ROLE escudo_owner;
+CREATE ROLE escudo_platform_login LOGIN PASSWORD '${ESCUDO_PLATFORM_PASSWORD:-}' IN ROLE escudo_platform;
+CREATE ROLE escudo_purge_login LOGIN PASSWORD '${ESCUDO_PURGE_PASSWORD:-}' IN ROLE escudo_purge;
 SQL
 
 if [ "$DEV_DATA" = "true" ]; then

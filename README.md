@@ -120,7 +120,15 @@ docker compose -f compose.dev.yml exec api php artisan migrate --database=pgsql_
 | PostgreSQL médica `escudo_medical` | localhost:5441 |
 | Redis | localhost:6380 |
 
-Usuarios de base de datos en desarrollo (solo locales): `postgres` / `postgres_dev` (superusuario), `escudo_api` / `escudo_api_dev` (la app, con RLS), `escudo_owner_login` / `escudo_owner_dev` (migraciones), `escudo_med_api` / `escudo_med_api_dev` (base médica).
+Usuarios de base de datos en desarrollo (solo locales): `postgres` / `postgres_dev` (superusuario), `escudo_api` / `escudo_api_dev` (la app, con RLS), `escudo_owner_login` / `escudo_owner_dev` (migraciones), `escudo_purge_login` / `escudo_purge_dev` (limpiezas automáticas), `escudo_med_api` / `escudo_med_api_dev` (base médica).
+
+Si tu base local es anterior al 28/12/2026, la migración pide el rol de las limpiezas. Se crea una vez y se vuelve a migrar:
+
+```bash
+docker compose -f compose.dev.yml exec pg-main psql -U postgres -d escudo_main -c "CREATE ROLE escudo_purge NOLOGIN" -c "CREATE ROLE escudo_purge_login LOGIN PASSWORD 'escudo_purge_dev' IN ROLE escudo_purge"
+```
+
+y en `backend/.env`: `DB_PURGE_PASSWORD=escudo_purge_dev`.
 
 ## Velocidad
 
@@ -130,6 +138,10 @@ Para producción (además de lo de `docs/15`):
 
 - API: `php artisan optimize` (config, rutas y eventos en caché) en cada despliegue, y OPcache con `opcache.validate_timestamps=0`. No se cachea en desarrollo porque las pruebas usan otra base y la caché de configuración la ignoraría.
 - Frontend: `npm run build` y `npm run start` (las páginas ya van compiladas).
+
+## Producción
+
+`compose.prod.yml` y [`deploy/escudo.sh`](deploy/escudo.sh). Cada programa (API, cola, programador, copias) recibe solo sus claves, las bases están en redes a las que la web no llega y las migraciones corren en un programa que se apaga al terminar. La guía completa, con la restauración real de una copia, está en [`deploy/DESPLIEGUE.md`](deploy/DESPLIEGUE.md).
 
 ## Parar
 

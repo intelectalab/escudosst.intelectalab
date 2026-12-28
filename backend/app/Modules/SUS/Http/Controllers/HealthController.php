@@ -355,6 +355,9 @@ class HealthController extends Controller
         } catch (Throwable $e) {
             return $base + ['status' => 'error', 'detail' => 'No se pudo leer el estado de las copias.', 'fix' => 'Revisa «Copias de seguridad» en este panel o avisa al equipo técnico.'];
         }
+        if (! $status['config']['service_ok']) {
+            return $base + ['status' => 'error', 'detail' => 'El programa que hace las copias está detenido.', 'fix' => 'Avisa al equipo técnico: el vigilante del servidor lo reinicia solo en unos minutos; si sigue así, hay que revisar el contenedor «copias».'];
+        }
         $targets = collect($status['targets']);
         $failed = $targets->firstWhere('last_status', 'failed');
         $last = $targets->pluck('last_ok_at')->filter()->min();

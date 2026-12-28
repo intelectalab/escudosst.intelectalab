@@ -2,7 +2,6 @@
 
 // Abrir un paquete SCORM en su dominio (RN-AUL-46 a 50): aislamiento, permisos firmados, retomar, guardar, completar, rechazos y reinicio.
 
-use App\Core\Auth\Permissions;
 use App\Modules\AUL\AulaPlatform;
 use App\Modules\AUL\Scorm\ContentController;
 use App\Modules\AUL\Scorm\ContentDomain;
@@ -10,10 +9,8 @@ use App\Modules\AUL\Scorm\Runtime;
 use App\Modules\AUL\Scorm\RunToken;
 use App\Modules\AUL\Scorm\StatementRetention;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -321,7 +318,7 @@ it('LRS: envía con el mismo identificador, no duplica, y si falla seguido se de
 
 it('conservación: sin plazo no borra; vencido, borra solo las declaraciones y deja la nota y la constancia', function () {
     $sql = (string) file_get_contents(base_path('app/Modules/AUL/Scorm/StatementRetention.php'));
-    expect($sql)->toContain("'pgsql_owner'");
+    expect($sql)->toContain("'purge'")->not->toContain("'pgsql_owner'");   // usuario limitado, no el dueño de las tablas
     [$e, $l, $w] = runCourse($this, tincanZip());
     $q = runQuery(runLaunch($this, $e, $l, $w)->assertOk()->json('data'));
     say($this, $q, 'completed')->assertOk();

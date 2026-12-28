@@ -125,17 +125,10 @@ final class SstAlerts
         // M-ING RN-ING-05: los eventos de garita se conservan access_retention_days (0 = sin purga hasta que la empresa lo defina).
         $retention = (int) LegalParams::number('access_retention_days', 0);
         if ($retention > 0) {
-            // Son inalterables: borra solo la tarea de conservación con el rol dueño y la empresa fijada (migración 2026_12_02_001240).
+            // Son inalterables: solo los borra la tarea de conservación, con la función purge_access_events y la empresa fijada.
             $company = (string) $db->selectOne("select current_setting('app.company_id', true) as c")->c;
             if ($company !== '') {
-                $owner = DB::connection('pgsql_owner');
-                $owner->transaction(function () use ($owner, $company, $retention) {
-                    $owner->select("select set_config('app.company_id', ?, true), set_config('app.retention_purge', 'access', true)", [$company]);
-                    // La política rls_*_owner_purge (FORCE RLS) ya limita a la empresa fijada; el company_id explícito es defensa adicional.
-                    $owner->delete('delete from access_visits v using access_events e where v.company_id = ?::uuid and e.company_id = v.company_id and e.id = v.access_event_id
-                                     and e.occurred_at < now() - make_interval(days => ?::int)', [$company, $retention]);
-                    $owner->delete('delete from access_events where company_id = ?::uuid and occurred_at < now() - make_interval(days => ?::int)', [$company, $retention]);
-                });
+                DB::connection('purge')->select('select purge_access_events(?::uuid, ?::int)', [$company, $retention]);
             }
         }
         // M-INS §9: la inspección programada que pasó su fecha sin ejecutarse queda «vencida» (overdue); se puede ejecutar igual.

@@ -10,7 +10,7 @@ use Throwable;
 /**
  * RN-AUL-53: borra las declaraciones xAPI al pasar los meses fijados desde que se cerró la matrícula (P-118; sin valor no se borra nada) y las
  * del trabajador cuya solicitud de cancelación de datos se atendió. La constancia y la nota de la capacitación no dependen de ellas.
- * Son inalterables: solo esta tarea, con el rol dueño de las tablas y la empresa fijada, puede quitarlas.
+ * Son inalterables: solo esta tarea puede quitarlas, con la función purge_xapi_statements y la empresa fijada.
  */
 final class StatementRetention
 {
@@ -49,12 +49,7 @@ final class StatementRetention
         if (! $ids) {
             return 0;
         }
-        $owner = DB::connection('pgsql_owner');
-        $n = $owner->transaction(function () use ($owner, $company, $ids) {
-            $owner->select("select set_config('app.company_id', ?, true), set_config('app.retention_purge', 'xapi_statements', true)", [$company]);
-
-            return $owner->delete('delete from xapi_statements where company_id = ?::uuid and id = any(?::uuid[])', [$company, '{'.implode(',', $ids).'}']);
-        });
+        $n = (int) DB::connection('purge')->selectOne('select purge_xapi_statements(?::uuid, ?::uuid[]) as n', [$company, '{'.implode(',', $ids).'}'])->n;
         $this->accounts->withCompany($company, fn (ConnectionInterface $db) => $db->insert(
             "insert into audit_logs (company_id, actor_type, action, module_code, entity_type, changes) values (?, 'system', 'aul.xapi_retention', 'AUL', 'xapi_statements', ?::jsonb)", [$company, json_encode(['statements' => $n, 'months' => $months])]));
 

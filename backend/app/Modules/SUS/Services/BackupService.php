@@ -212,7 +212,9 @@ class BackupService
                 'retention_days' => (int) config('escudo.backups.retention_days'),
                 'daily_at' => config('escudo.backups.daily_at'),
                 'max_age_hours' => $maxAge,
-                'keys_ready' => $this->hasKey('main') && $this->hasKey('medical'),
+                // En producción las llaves las tiene solo el programa de copias: el resto pregunta por su estado.
+                'keys_ready' => BackupAgent::remote() ? BackupAgent::state()['keys_ready'] : $this->keysReady(),
+                'service_ok' => ! BackupAgent::remote() || BackupAgent::state()['alive'],
             ],
             'remote' => $this->remoteStatus(),
         ];
@@ -221,20 +223,28 @@ class BackupService
     /** Estado de la copia externa para el panel: si está configurada, destino, retención y última subida. */
     private function remoteStatus(): array
     {
-        $configured = $this->remote->configured();
+        // Si la copia externa se configuró en el servidor (BACKUP_S3_*), sus claves las tiene solo el programa de copias.
+        $r = BackupAgent::remote() && ! $this->remote->configured() ? BackupAgent::state()['remote'] : $this->remoteSummary();
+        $configured = $r['configured'];
         $lastOk = $this->db()->selectOne("select remote_uploaded_at from backup_runs where remote_status = 'ok' order by remote_uploaded_at desc limit 1");
         $last = $this->db()->selectOne("select remote_status, remote_error from backup_runs where remote_status in ('ok', 'failed') order by started_at desc limit 1");
 
         return [
             'configured' => $configured,
-            'destination' => $this->remote->describe(),
-            'retention_days' => $this->remote->retentionDays(),
+            'destination' => $r['destination'],
+            'retention_days' => $r['retention_days'],
             'last_upload_at' => $lastOk?->remote_uploaded_at,
             'last_status' => $configured ? $last?->remote_status : null,
             'last_error' => $configured && $last?->remote_status === 'failed' ? $last->remote_error : null,
-            'source' => $this->remote->source(),
+            'source' => $r['source'],
             'message' => $configured ? null : 'Copia externa sin configurar: las copias solo quedan en el servidor.',
         ];
+    }
+
+    /** @return array{configured: bool, destination: ?string, retention_days: int, source: ?string} sin claves */
+    public function remoteSummary(): array
+    {
+        return ['configured' => $this->remote->configured(), 'destination' => $this->remote->describe(), 'retention_days' => $this->remote->retentionDays(), 'source' => $this->remote->source()];
     }
 
     /** Descifra un archivo de copia (para restaurar). Lanza si la llave no corresponde o el archivo fue alterado. */
@@ -276,17 +286,38 @@ class BackupService
 
     // ---------------------------------------------------------------- Apoyo
 
+    /** @return array{username: string, password: string} usuario de solo lectura que ve todas las filas; cada base tiene el suyo */
+    public static function reader(string $target): array
+    {
+        $p = $target === 'medical' ? 'medical_' : '';
+
+        return ['username' => (string) config("escudo.backups.{$p}db_username"), 'password' => (string) config("escudo.backups.{$p}db_password")];
+    }
+
+    /** ¿Hay una copia o una prueba de restauración en marcha (menos de 3 horas)? */
+    public function running(): bool
+    {
+        return (bool) $this->db()->selectOne("select exists (select 1 from backup_runs where status = 'running' and started_at > now() - interval '3 hours')
+                                                  or exists (select 1 from backup_restore_tests where status = 'running' and started_at > now() - interval '3 hours') as r")->r;
+    }
+
+    /** Llaves de cifrado puestas y válidas en este programa. */
+    public function keysReady(): bool
+    {
+        return $this->hasKey('main') && $this->hasKey('medical');
+    }
+
     private function dump(string $target, string $file): void
     {
         $c = config('database.connections.'.($target === 'medical' ? 'medical' : 'pgsql'));
-        $user = (string) config('escudo.backups.db_username');
-        $pass = (string) config('escudo.backups.db_password');
+        ['username' => $user, 'password' => $pass] = self::reader($target);
         if ($pass === '') {
-            throw new RuntimeException('Falta DB_BACKUP_PASSWORD en el servidor.');
+            throw new RuntimeException('Falta '.($target === 'medical' ? 'DB_MEDICAL_BACKUP_PASSWORD' : 'DB_BACKUP_PASSWORD').' en el servidor.');
         }
         $result = Process::timeout((int) config('escudo.backups.timeout_seconds'))
             ->env(['PGPASSWORD' => $pass, 'PGSSLMODE' => $c['sslmode'] ?? 'prefer'])
-            ->run(['pg_dump', '--format=custom', '--compress=6', '--no-owner', '--no-privileges',
+            // Con dueños y permisos: la restauración real (./deploy/escudo.sh restore) deja la base igual, sin rehacerlos a mano.
+            ->run(['pg_dump', '--format=custom', '--compress=6',
                 '--host='.$c['host'], '--port='.$c['port'], '--username='.$user, '--dbname='.$c['database'], '--file='.$file]);
         if (! $result->successful()) {
             throw new RuntimeException('pg_dump falló: '.trim($result->errorOutput() ?: $result->output()));
@@ -363,7 +394,7 @@ class BackupService
     /** Quita contraseñas o cadenas de conexión de un mensaje de error antes de guardarlo. */
     private function clean(string $msg): string
     {
-        foreach ([(string) config('escudo.backups.db_password'), $this->remote->secretForRedaction()] as $secret) {
+        foreach ([(string) config('escudo.backups.db_password'), (string) config('escudo.backups.medical_db_password'), $this->remote->secretForRedaction()] as $secret) {
             if ($secret !== '') {
                 $msg = str_replace($secret, '***', $msg);
             }

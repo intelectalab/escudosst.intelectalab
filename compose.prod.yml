@@ -1,12 +1,14 @@
 # Producción de EscudoSST en el VPS (docs/15 §2.2), adaptado al servidor actual:
 #  - El HTTPS lo pone el nginx del servidor (certbot) y reenvía a 127.0.0.1:8096 → contenedor «proxy».
 #  - Ninguna base ni Redis expone puertos hacia afuera.
-#  - Los secretos están en deploy/backend.env (NO está en git; se arma desde deploy/backend.env.example).
+#  - Los secretos están en deploy/backend.env (NO está en git; se arma desde deploy/backend.env.example). Ningún programa recibe ese
+#    archivo entero: «escudo.sh» arma deploy/env/<programa>.env con solo sus claves (deploy/claves-por-programa.conf).
+#  - La clave maestra de cada base vive solo en el contenedor de esa base; las dos bases tienen la suya.
 #
 # Uso (siempre con el script, que pasa el archivo de secretos):
-#   ./deploy/escudo.sh build      construir las imágenes
-#   ./deploy/escudo.sh up         levantar o actualizar
-#   ./deploy/escudo.sh migrate    migraciones (rol dueño)
+#   ./deploy/escudo.sh update     instalar o actualizar todo
+#   ./deploy/escudo.sh up         levantar sin actualizar
+#   ./deploy/escudo.sh migrate    migraciones (programa de mantenimiento)
 #   ./deploy/escudo.sh logs api   ver registros
 # NUNCA usar «down -v»: borra las bases de datos.
 #
@@ -39,8 +41,7 @@ x-api: &api-base
   user: www-data
   cap_drop: [ALL]
   cap_add: [CHOWN, FOWNER]
-  env_file: deploy/backend.env
-  environment:
+  environment: &api-env
     TZ: America/Lima
     APP_ENV: production
     APP_DEBUG: "false"
@@ -48,17 +49,11 @@ x-api: &api-base
     PDF_DRIVER: ${PDF_DRIVER:-gotenberg}
     PDF_URL: http://pdf:3000
   volumes:
-    - ./deploy/backend.env:/var/www/backend/.env:ro
     - api_storage:/var/www/backend/storage
-    # Archivos médicos (resultados de EMO, certificados de descanso, copias de registros médicos), cifrados con su propia
-    # llave y en un almacenamiento aparte del resto de archivos (M-EMO): volumen propio, que se respalda por separado.
-    - medical_files:/var/www/backend/storage/app/private/medical
   restart: unless-stopped
-  networks: [interna, pdf_red]   # pdf_red: solo para hablar con el servicio de PDF
+  networks: [interna, datos, pdf_red]   # pdf_red: solo para hablar con el servicio de PDF
   depends_on:
     pg-main:
-      condition: service_healthy
-    pg-medical:
       condition: service_healthy
     redis:
       condition: service_started
@@ -75,10 +70,7 @@ services:
       POSTGRES_DB: escudo_main
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Falta POSTGRES_SUPERUSER_PASSWORD}
-      ESCUDO_API_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD}
-      ESCUDO_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?Falta DB_OWNER_PASSWORD}
-      ESCUDO_PLATFORM_PASSWORD: ${DB_PLATFORM_PASSWORD:?Falta DB_PLATFORM_PASSWORD}
-      ESCUDO_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?Falta DB_BACKUP_PASSWORD}
+      # Las contraseñas de los demás usuarios no pasan por aquí: las pone «escudo.sh» con docker/postgres/roles-main.sql.
       ESCUDO_LOAD_DEV_DATA: "false"
       TZ: America/Lima
       # Respaldo continuo (pgBackRest): cada segmento de WAL se guarda cifrado en el volumen pg_main_pitr apenas se llena
@@ -113,7 +105,7 @@ services:
     mem_limit: ${MEM_PG_MAIN:-2g}
     shm_size: 512m
     restart: unless-stopped
-    networks: [interna]
+    networks: [datos]
 
   # Base médica separada (por ahora en el mismo VPS; docs/15 §3 la lleva a DigitalOcean cuando exista el módulo).
   pg-medical:
@@ -122,9 +114,8 @@ services:
     environment:
       POSTGRES_DB: escudo_medical
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
-      ESCUDO_MED_API_PASSWORD: ${DB_MEDICAL_PASSWORD:?Falta DB_MEDICAL_PASSWORD}
-      ESCUDO_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD}
+      # Clave maestra propia, distinta de la principal. La crea «escudo.sh update»; hasta entonces sigue la de siempre.
+      POSTGRES_PASSWORD: ${POSTGRES_MEDICAL_SUPERUSER_PASSWORD:-${POSTGRES_SUPERUSER_PASSWORD}}
       TZ: America/Lima
     volumes:
       - pg_medical_data:/var/lib/postgresql/data
@@ -138,7 +129,7 @@ services:
     mem_limit: ${MEM_PG_MEDICAL:-1g}
     shm_size: 256m
     restart: unless-stopped
-    networks: [interna]
+    networks: [datos_medicos]
 
   redis:
     <<: *hardening
@@ -148,7 +139,7 @@ services:
       - redis_data:/data
     mem_limit: ${MEM_REDIS:-512m}
     restart: unless-stopped
-    networks: [interna]
+    networks: [datos]
 
   # Antivirus de las subidas (docs/10 §6, docs/15 §2.2). Opcional: necesita ~1,5 GB de memoria para sus firmas, así que
   # no arranca solo. Se enciende con COMPOSE_PROFILES=antivirus y CLAMAV_HOST=clamav en deploy/backend.env; sin él la API
@@ -195,6 +186,24 @@ services:
   api:
     <<: *api-base
     command: ["php-fpm"]
+    env_file: deploy/env/api.env
+    environment:
+      <<: *api-env
+      ESCUDO_PROGRAM: api
+    volumes:
+      - api_storage:/var/www/backend/storage
+      # Archivos médicos (resultados de EMO, certificados de descanso, copias de registros médicos), cifrados con su propia
+      # llave y en un almacenamiento aparte del resto de archivos (M-EMO): volumen propio, que se respalda por separado. Solo lo
+      # abren la API y, de solo lectura, el programa de copias.
+      - medical_files:/var/www/backend/storage/app/private/medical
+    networks: [interna, datos, datos_medicos, pdf_red]   # el único programa del sistema que habla con la base médica
+    depends_on:
+      pg-main:
+        condition: service_healthy
+      pg-medical:
+        condition: service_healthy
+      redis:
+        condition: service_started
     mem_limit: ${MEM_API:-1g}
 
   # Cola de trabajos en segundo plano con Horizon (docs/15 §2.2): colas separadas default, notifications, sync, pdf,
@@ -202,7 +211,12 @@ services:
   worker:
     <<: *api-base
     command: ["php", "artisan", "horizon"]
+    env_file: deploy/env/worker.env
+    environment:
+      <<: *api-env
+      ESCUDO_PROGRAM: worker
     mem_limit: ${MEM_WORKER:-768m}
+    stop_signal: SIGTERM     # la imagen de PHP trae SIGQUIT, que Horizon no atiende: esperaba los 60 s y se cortaba de golpe
     stop_grace_period: 60s   # Horizon termina el trabajo en curso antes de salir
     # «unhealthy» si Horizon no está corriendo o quedó en pausa; el vigilante (./deploy/escudo.sh watchdog) lo reinicia.
     healthcheck:
@@ -212,14 +226,18 @@ services:
       retries: 3
       start_period: 1m
 
-  # Programador: copias diarias, boletín, recordatorios de demos, CRM, métricas y vencimientos (zona America/Lima).
+  # Programador: limpiezas, boletín, recordatorios de demos, CRM, métricas y vencimientos (zona America/Lima).
   scheduler:
     <<: *api-base
     # Vuelta nueva cada minuto con tope de 5 minutos (docker/php/scheduler-loop.sh): no hay un proceso largo que se trabe.
     command: ["escudo-scheduler"]
+    env_file: deploy/env/scheduler.env
+    environment:
+      <<: *api-env
+      ESCUDO_PROGRAM: programador
     init: true   # recoge los procesos de las tareas en segundo plano que terminan
-    mem_limit: ${MEM_SCHEDULER:-768m}   # aquí corren la copia diaria y la prueba de restauración semanal (pg_dump / pg_restore)
-    restart: unless-stopped   # si el programador se cae, Docker lo vuelve a levantar (copias y avisos no se detienen)
+    mem_limit: ${MEM_SCHEDULER:-512m}
+    restart: unless-stopped   # si el programador se cae, Docker lo vuelve a levantar (avisos y limpiezas no se detienen)
     # Si el programador se traba sin caerse (pasó del 21 al 30/11/2026: sin copias ni avisos), el contenedor queda «unhealthy»
     # y el vigilante del servidor (./deploy/escudo.sh watchdog, en el cron) lo reinicia.
     healthcheck:
@@ -228,6 +246,57 @@ services:
       timeout: 30s
       retries: 3
       start_period: 3m
+
+  # Copias de seguridad: la diaria, la prueba de restauración semanal y los botones del panel (docker/php/copias-loop.sh). Es el
+  # único con las llaves de las copias y con los usuarios que leen las bases completas; no recibe la clave maestra, ni la de los
+  # dueños de las tablas, ni la llave de los datos médicos (los copia cifrados, como están). Nadie le habla: no abre ningún puerto.
+  copias:
+    <<: *api-base
+    command: ["escudo-copias"]
+    env_file: deploy/env/copias.env
+    environment:
+      <<: *api-env
+      ESCUDO_PROGRAM: copias
+    init: true
+    volumes:
+      - api_storage:/var/www/backend/storage
+      - medical_files:/var/www/backend/storage/app/private/medical:ro
+    networks: [interna, datos, datos_medicos]   # interna: salida para la copia externa y los avisos por correo
+    depends_on:
+      pg-main:
+        condition: service_healthy
+      pg-medical:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: ${MEM_COPIAS:-768m}   # aquí corren pg_dump y pg_restore
+    healthcheck:
+      test: ["CMD", "php", "artisan", "escudo:copias:check", "--minutes=5"]
+      interval: 2m
+      timeout: 30s
+      retries: 3
+      start_period: 3m
+
+  # Mantenimiento: el único con las claves de los dueños de las tablas. No queda encendido: «escudo.sh» lo levanta para las
+  # migraciones de cada actualización («run --rm») y se borra solo al terminar.
+  mantenimiento:
+    <<: *api-base
+    profiles: ["mantenimiento"]
+    command: ["php", "artisan", "about"]
+    env_file: deploy/env/mantenimiento.env
+    environment:
+      <<: *api-env
+      ESCUDO_PROGRAM: mantenimiento
+    restart: "no"
+    networks: [datos, datos_medicos]
+    depends_on:
+      pg-main:
+        condition: service_healthy
+      pg-medical:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: ${MEM_MANTENIMIENTO:-768m}
 
   web:
     <<: *hardening
@@ -264,14 +333,21 @@ services:
     volumes:
       - ./docker/nginx/escudo.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "127.0.0.1:8096:80"   # solo el nginx del servidor llega aquí
+      - "127.0.0.1:${PROXY_PORT:-8096}:80"   # solo el nginx del servidor llega aquí
     depends_on: [api, web]
     mem_limit: ${MEM_PROXY:-128m}
     restart: unless-stopped
     networks: [interna]
 
+# La web y el proxy (lo que da a internet) están en «interna» y no llegan a las bases ni a Redis.
 networks:
   interna:
+  # Base principal y Redis. Sin salida a internet.
+  datos:
+    internal: true
+  # Base médica: solo la API, las copias y el mantenimiento.
+  datos_medicos:
+    internal: true
   # Red sin salida a internet (internal: true) para el servicio de PDF.
   pdf_red:
     internal: true

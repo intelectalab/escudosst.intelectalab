@@ -22,7 +22,8 @@ use RuntimeException;
  * 5. Borra la base temporal y los archivos, y deja el resultado y la duración en backup_restore_tests.
  *
  * La base temporal vive en el mismo servidor de PostgreSQL de la copia (o en BACKUP_RESTORE_DB_HOST si se configura
- * un servidor aislado, que debe tener los mismos roles). Necesita un usuario con CREATEDB (escudo.backups.restore).
+ * un servidor aislado, que debe tener los mismos roles). Necesita un usuario con CREATEDB y BYPASSRLS (escudo.backups.restore),
+ * no el superusuario: es dueño solo de las bases temporales que crea.
  * Nunca lanza: el fallo queda registrado.
  */
 class BackupRestoreTestService
@@ -53,6 +54,7 @@ class BackupRestoreTestService
         $t0 = hrtime(true);
         $enc = tempnam(sys_get_temp_dir(), 'rt');
         $dump = $enc.'.dump';
+        $list = $enc.'.list';
         $temp = null;
         $admin = null;
         $checks = [];
@@ -88,9 +90,12 @@ class BackupRestoreTestService
             $admin->exec('CREATE DATABASE "'.$temp.'"');
             $this->db()->update('update backup_restore_tests set temp_database = ? where id = ?', [$temp, $id]);
 
+            // Las extensiones las pone el servidor (crearlas pide superusuario): se restaura todo lo demás.
+            $toc = Process::run(['pg_restore', '--list', $dump])->throw()->output();
+            file_put_contents($list, preg_replace('/^\d+;.* (EXTENSION|COMMENT - EXTENSION) .*$/m', '', $toc));
             $result = Process::timeout((int) config('escudo.backups.timeout_seconds'))
                 ->env(['PGPASSWORD' => $conn['password'], 'PGSSLMODE' => $conn['sslmode']])
-                ->run(['pg_restore', '--no-owner', '--no-privileges', '--exit-on-error',
+                ->run(['pg_restore', '--no-owner', '--no-privileges', '--exit-on-error', '--use-list='.$list,
                     '--host='.$conn['host'], '--port='.$conn['port'], '--username='.$conn['username'], '--dbname='.$temp, $dump]);
             if (! $result->successful()) {
                 throw new RuntimeException('pg_restore falló: '.trim($result->errorOutput() ?: $result->output()));
@@ -141,6 +146,7 @@ class BackupRestoreTestService
             $admin = null;
             @unlink($enc);
             @unlink($dump);
+            @unlink($list);
         }
 
         return $id;
@@ -189,26 +195,33 @@ class BackupRestoreTestService
             'config' => [
                 'weekly' => 'Cada '.($days[(int) config('escudo.backups.restore.weekly_day')] ?? 'domingo').' a las '.config('escudo.backups.restore.weekly_at'),
                 'max_age_days' => $maxAge,
-                'ready' => (string) config('escudo.backups.restore.password') !== '',
+                'ready' => BackupAgent::remote() ? BackupAgent::state()['restore_ready'] : self::ready(),
             ],
         ];
     }
 
     // ---------------------------------------------------------------- Apoyo
 
+    /** ¿Este programa tiene con qué crear las bases temporales? */
+    public static function ready(): bool
+    {
+        return (string) config('escudo.backups.restore.password') !== '' && (string) config('escudo.backups.restore.medical_password') !== '';
+    }
+
     /** Datos de conexión del servidor donde se crea la base temporal. */
     private function target(string $target): array
     {
         $c = config('database.connections.'.($target === 'medical' ? 'medical' : 'pgsql'));
-        $pass = (string) config('escudo.backups.restore.password');
+        $p = $target === 'medical' ? 'medical_' : '';
+        $pass = (string) config("escudo.backups.restore.{$p}password");
         if ($pass === '') {
-            throw new RuntimeException('Falta BACKUP_RESTORE_DB_PASSWORD (o POSTGRES_SUPERUSER_PASSWORD) en el servidor.');
+            throw new RuntimeException('Falta '.($target === 'medical' ? 'BACKUP_RESTORE_MEDICAL_DB_PASSWORD' : 'BACKUP_RESTORE_DB_PASSWORD').' en el servidor.');
         }
 
         return [
             'host' => (string) (config('escudo.backups.restore.host') ?: $c['host']),
             'port' => (string) (config('escudo.backups.restore.port') ?: $c['port']),
-            'username' => (string) config('escudo.backups.restore.username'),
+            'username' => (string) config("escudo.backups.restore.{$p}username"),
             'password' => $pass,
             'sslmode' => $c['sslmode'] ?? 'prefer',
         ];
@@ -226,10 +239,13 @@ class BackupRestoreTestService
     private function liveCounts(string $target): array
     {
         try {
-            $row = DB::connection($target === 'medical' ? 'medical' : 'platform')->selectOne(
+            // Con el usuario de copias de esa base: el programa de copias no tiene la clave de la aplicación para la médica.
+            $c = config('database.connections.'.($target === 'medical' ? 'medical' : 'pgsql'));
+            $reader = BackupService::reader($target);
+            $row = (object) $this->pdo(['sslmode' => $c['sslmode'] ?? 'prefer'] + $reader + $c, (string) $c['database'])->query(
                 "select count(*) as tables, count(*) filter (where c.relrowsecurity and c.relforcerowsecurity) as rls
                    from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition"
-            );
+            )->fetch(PDO::FETCH_ASSOC);
 
             return ['tables' => (int) $row->tables, 'rls' => (int) $row->rls];
         } catch (\Throwable) {
@@ -244,7 +260,9 @@ class BackupRestoreTestService
 
     private function clean(string $msg): string
     {
-        foreach ([(string) config('escudo.backups.restore.password'), (string) config('escudo.backups.db_password')] as $secret) {
+        $c = config('escudo.backups');
+        foreach ([$c['restore']['password'], $c['restore']['medical_password'], $c['db_password'], $c['medical_db_password']] as $secret) {
+            $secret = (string) $secret;
             if ($secret !== '') {
                 $msg = str_replace($secret, '***', $msg);
             }

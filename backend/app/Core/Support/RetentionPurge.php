@@ -27,7 +27,7 @@ final class RetentionPurge
     /** @return array<string, mixed> qué se borró */
     public function run(): array
     {
-        $owner = DB::connection('pgsql_owner');
+        $purge = DB::connection('purge');   // solo puede llamar a las funciones purge_* (migración 2026_12_31_000300)
         $platform = DB::connection('platform');
         $out = [];
 
@@ -37,40 +37,21 @@ final class RetentionPurge
         ];
         foreach ($months as $table => $keep) {
             // Meses con filas en la partición por defecto (desde el más antiguo) y los dos siguientes al actual, por adelantado.
-            $first = $owner->transaction(function () use ($owner, $table) {
-                $owner->statement("alter table {$table}_default no force row level security");
-                $min = $owner->selectOne("select min(occurred_at) as m from {$table}_default")->m;
-                $owner->statement("alter table {$table}_default force row level security");
-
-                return $min;
-            });
-            $from = $first ? \Carbon\Carbon::parse($first)->setTimezone('America/Lima')->startOfMonth() : now('America/Lima')->startOfMonth();
-            $to = now('America/Lima')->startOfMonth()->addMonths(2);
-            $created = [];
-            for ($m = $from->copy(); $m <= $to; $m->addMonth()) {
-                $created[] = $owner->transaction(fn () => $owner->selectOne('select web_partition_month(?, ?::date) as n', [$table, $m->toDateString()])->n);
-            }
-            $dropped = $keep >= 1
-                ? $owner->transaction(fn () => trim((string) $owner->selectOne('select web_drop_expired_partitions(?, ?)::text as d', [$table, $keep])->d, '{}'))
-                : '';
-            $out[$table] = ['retention_months' => $keep, 'partitions' => count($created), 'dropped' => $dropped === '' ? [] : explode(',', $dropped)];
+            $r = json_decode((string) $purge->selectOne('select purge_web_partitions(?, ?::int) as r', [$table, $keep])->r, true);
+            $out[$table] = ['retention_months' => $keep, 'partitions' => $r['partitions'], 'dropped' => $r['dropped']];
         }
 
         $chat = $months['chatbot_messages'];
         $out['chatbot_conversations'] = $chat >= 1 ? $platform->update(
-            "update chatbot_conversations set deleted_at = now(), path = null, updated_at = now()
-              where deleted_at is null and started_at < now() - make_interval(months => ?)", [$chat]) : 0;
+            'update chatbot_conversations set deleted_at = now(), path = null, updated_at = now()
+              where deleted_at is null and started_at < now() - make_interval(months => ?)', [$chat]) : 0;
 
         $events = $months['site_events'];
         $out['site_web_vitals'] = $events >= 1 ? $platform->delete('delete from site_web_vitals where occurred_at < now() - make_interval(months => ?)', [$events]) : 0;
 
         $validity = LegalParams::text('web.cookie_consent_validity', '');
         if (preg_match('/^\d+$/', $validity) && (int) $validity >= 1) {
-            $out['cookie_consents'] = $owner->transaction(function () use ($owner, $validity) {
-                $owner->select("select set_config('app.retention_purge', 'cookie_consents', true)");
-
-                return $owner->delete('delete from cookie_consents where consented_at < now() - make_interval(months => ?)', [(int) $validity]);
-            });
+            $out['cookie_consents'] = (int) $purge->selectOne('select purge_cookie_consents(?::int) as n', [(int) $validity])->n;
         } else {
             $out['cookie_consents'] = 'parámetro web.cookie_consent_validity por definir: no se borra';
         }

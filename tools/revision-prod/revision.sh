@@ -32,7 +32,7 @@ echo "== Paso 2 · despliegue: prueba rápida (bases, migraciones, Redis, archiv
 ./deploy/escudo.sh smoke </dev/null 2>&1 | sed -E 's/^  OK     /OK    P2 /; s/^  FALLA  /FALLA P2 /'
 echo
 echo "== Paso 3 · contenedores sin root"
-for c in api worker scheduler web proxy pg-main pg-medical redis; do
+for c in api worker scheduler copias web proxy pg-main pg-medical redis; do
   n=escudo-prod-\$c-1
   # La revisión de salud de Docker (pg_isready, un instante cada pocos segundos) no es un proceso del servicio.
   root=\$(docker top \$n -eo pid,uid,args 2>/dev/null | awk 'NR>1 && \$2==0' | grep -vc 'pg_isready')
@@ -41,14 +41,14 @@ for c in api worker scheduler web proxy pg-main pg-medical redis; do
   if docker inspect -f '{{.HostConfig.SecurityOpt}}' \$n | grep -q no-new-privileges; then echo "OK    P3 \$c: no-new-privileges"; else echo "FALLA P3 \$c: sin no-new-privileges"; fi
 done
 [ "\$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' escudo-prod-proxy-1)" = "true" ] && echo "OK    P3 proxy: sistema de archivos de solo lectura" || echo "FALLA P3 proxy: no está en solo lectura"
-for c in api worker scheduler; do
+for c in api worker scheduler copias; do
   caps=\$(docker inspect -f '{{.HostConfig.CapDrop}}' escudo-prod-\$c-1)
   case "\$caps" in *ALL*) echo "OK    P3 \$c: sin capacidades del núcleo (cap_drop ALL)";; *) echo "FALLA P3 \$c: conserva capacidades (\$caps)";; esac
 done
 echo
 echo "== Paso 4 · purgas por retención y registros técnicos"
 \$DC exec -T pg-main sh -c 'psql -X -q -U \$POSTGRES_USER -d \$POSTGRES_DB' < /tmp/paso4_retencion.sql
-for c in api worker scheduler web proxy pg-main pg-medical redis; do
+for c in api worker scheduler copias web proxy pg-main pg-medical redis; do
   cfg=\$(docker inspect -f '{{index .HostConfig.LogConfig.Config "max-size"}}/{{index .HostConfig.LogConfig.Config "max-file"}}' escudo-prod-\$c-1)
   case "\$cfg" in /*|*/) echo "FALLA P4 \$c: registros sin rotación";; *) echo "OK    P4 \$c: registros con rotación (\$cfg)";; esac
 done
@@ -83,7 +83,7 @@ crontab -l 2>/dev/null | grep -q 'escudo.sh pitr-backup' && echo "OK    P39 Copi
 docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan schedule:list </dev/null 2>/dev/null | grep -q 'escudo:files-retention' && echo "OK    P40 La conservación de archivos de registros obligatorios está programada" || echo "FALLA P40 Falta programar la conservación de archivos"
 r=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:files-retention --dry-run </dev/null 2>/dev/null | tail -1)
 echo "\$r" | grep -q '"errors":0' && echo "OK    P40 Conservación de archivos (simulada, sin cambiar nada): \$r" || echo "FALLA P40 Conservación de archivos: \$r"
-f=\$(docker exec -u www-data -w /var/www/backend escudo-prod-api-1 php artisan escudo:fields-reencrypt --dry-run </dev/null 2>&1)
+f=\$(docker exec -u www-data -w /var/www/backend escudo-prod-copias-1 php artisan escudo:fields-reencrypt --dry-run </dev/null 2>&1)
 if echo "\$f" | grep -q 'Falta FIELD_KEY'; then echo "FALLA P41 Falta la llave propia de los campos cifrados (FIELD_KEY)"; else echo "OK    P41 Campos cifrados con su llave propia (AES-256-GCM), distinta de la de sesiones"; fi
 echo "OK    P41 Valores aún con la llave anterior (filas inalterables o en la cola): \$(echo "\$f" | grep '^PENDIENTES' | cut -d' ' -f2)"
 grep -q '^  rollback)' deploy/escudo.sh && echo "OK    P42 Hay comando para volver a la versión anterior (rollback)" || echo "FALLA P42 Falta el comando de reversión"
@@ -134,6 +134,25 @@ for u in / /login /planes; do
   h=\$(curl -s -D - -o /dev/null "\$APPURL\$u" | tr -d '\r')
   if echo "\$h" | grep -qi '^content-security-policy:' && ! echo "\$h" | grep -qi '^content-security-policy-report-only:'; then echo "OK    P6 \$u: CSP obligatoria"; else echo "FALLA P6 \$u: la CSP no está en modo obligatorio"; fi
 done
+echo
+echo "== Paso 74 · cada programa con sus claves, bases separadas y copias aparte"
+# Las claves de cada programa las revisa «smoke» (keys-check): aquí, lo que se ve desde fuera de los programas.
+for c in api worker scheduler copias web proxy pdf redis; do
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' escudo-prod-\$c-1 2>/dev/null | cut -d= -f1 | grep -q '^POSTGRES_' && echo "FALLA P74 \$c: tiene la clave maestra de una base" || echo "OK    P74 \$c: sin la clave maestra"
+done
+[ -z "\$(docker ps -q --filter name=mantenimiento)" ] && echo "OK    P74 El programa de mantenimiento está apagado" || echo "FALLA P74 El programa de mantenimiento quedó encendido"
+for c in web proxy; do
+  \$DC exec -T \$c sh -c 'getent hosts pg-main || getent hosts pg-medical || getent hosts redis' </dev/null >/dev/null 2>&1 && echo "FALLA P74 \$c: llega a las bases o a Redis" || echo "OK    P74 \$c: no llega a las bases ni a Redis"
+done
+for c in worker scheduler; do
+  \$DC exec -T \$c getent hosts pg-medical </dev/null >/dev/null 2>&1 && echo "FALLA P74 \$c: llega a la base médica" || echo "OK    P74 \$c: no llega a la base médica"
+done
+\$DC exec -T pg-main psql -X -At -U postgres -d escudo_main < /dev/null -c "select case when count(*) = 0 then 'OK    P74 Base principal: ninguna tabla ni función propia es del superusuario' else 'FALLA P74 Base principal: ' || count(*) || ' objetos del superusuario' end from (select c.oid from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','S') and pg_get_userbyid(c.relowner) = 'postgres' and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e') union all select p.oid from pg_proc p where p.pronamespace = 'public'::regnamespace and pg_get_userbyid(p.proowner) = 'postgres' and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')) x"
+\$DC exec -T pg-medical psql -X -At -U postgres -d escudo_medical < /dev/null -c "select case when count(*) = 0 then 'OK    P74 Base médica: todas las tablas son de su propio dueño' else 'FALLA P74 Base médica: ' || count(*) || ' tablas del superusuario' end from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and pg_get_userbyid(c.relowner) = 'postgres'"
+for b in "pg-main escudo_main" "pg-medical escudo_medical"; do set -- \$b
+  \$DC exec -T \$1 psql -X -At -U postgres -d \$2 < /dev/null -c "select case when count(*) = 0 then 'OK    P74 \$1: solo la clave maestra es superusuario' else 'FALLA P74 \$1: otro usuario es superusuario' end from pg_roles where rolsuper and rolname <> 'postgres'"
+done
+\$DC exec -T pg-main psql -X -At -U postgres -d escudo_main < /dev/null -c "select case when not has_table_privilege('escudo_purge_login', 'workers', 'select') and not has_table_privilege('escudo_purge_login', 'xapi_statements', 'delete') and has_function_privilege('escudo_purge_login', 'purge_cookie_consents(integer)', 'execute') then 'OK    P74 El usuario de las limpiezas solo puede llamar a sus funciones' else 'FALLA P74 El usuario de las limpiezas tiene permisos de más' end"
 echo
 rm -f /tmp/revision.php /tmp/paso*_*.sql
 SH

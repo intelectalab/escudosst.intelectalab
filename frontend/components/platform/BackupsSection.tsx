@@ -19,7 +19,7 @@ type RestoreTarget = { target: string; label: string; last_ok_at: string | null;
 type RestoreCheck = { key: string; label: string; ok: boolean };
 type RestoreTest = { id: string; target: string; trigger: string; status: "running" | "ok" | "failed"; started_at: string; finished_at: string | null; duration_ms: number | null; tables_count: number | null; rls_tables_count: number | null; migrations_count: number | null; row_counts: Record<string, number>; checks: RestoreCheck[]; error: string | null; backup_started_at: string | null; requested_by: string | null };
 type Restore = { targets: RestoreTarget[]; tests: RestoreTest[]; config: { weekly: string; max_age_days: number; ready: boolean } };
-type Status = { targets: Target[]; runs: Run[]; config: { disk: string; retention_days: number; daily_at: string; max_age_hours: number; keys_ready: boolean }; remote?: Remote; restore?: Restore };
+type Status = { targets: Target[]; runs: Run[]; config: { disk: string; retention_days: number; daily_at: string; max_age_hours: number; keys_ready: boolean; service_ok?: boolean }; remote?: Remote; restore?: Restore };
 
 const size = (b: number | null) => (b == null ? "–" : b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${(b / 1024).toFixed(0)} KB`);
 const when = (d: string | null) => (d ? new Date(d).toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short" }) : "nunca");
@@ -80,6 +80,12 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
           </Button>
         )}
       </div>
+
+      {s.config.service_ok === false && (
+        <p role="alert" className="mx-4 mt-4 rounded-xl border border-bad/30 bg-bad-soft/50 p-3 text-sm text-bad">
+          El programa que hace las copias está detenido. Avisa al equipo técnico.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
         {s.targets.map((t) => {
@@ -188,7 +194,7 @@ export function BackupsSection({ onToast }: { onToast: (t: string) => void }) {
               </h3>
               <p className="text-xs text-muted">
                 La última copia buena se restaura en una base temporal, se revisa (tablas, RLS, migraciones y filas de tablas clave) y se borra. {s.restore.config.weekly} (hora de Lima).
-                {!s.restore.config.ready && " ⚠ Falta BACKUP_RESTORE_DB_PASSWORD en el servidor."}
+                {!s.restore.config.ready && " ⚠ Falta el usuario de las pruebas en el servidor."}
               </p>
             </div>
             {canManage(me, "health") && (

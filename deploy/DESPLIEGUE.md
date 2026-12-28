@@ -8,7 +8,8 @@ Guía paso a paso para subir y actualizar EscudoSST en `escudosst.intelectalab.c
 Internet ─HTTPS→ nginx del servidor (certbot) ─→ 127.0.0.1:8096 ─→ contenedor «proxy» (nginx interno)
                                                                    ├─ /api/…  → «api» (Laravel, php-fpm)
                                                                    └─ el resto → «web» (Next.js)
-Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, worker (cola), scheduler (tareas programadas)
+Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, worker (cola), scheduler (tareas programadas),
+copias (copias de seguridad). «mantenimiento» no queda encendido: se levanta solo para las migraciones y se borra.
 ```
 
 - Archivos: `compose.prod.yml`, `docker/php/Dockerfile.prod`, `frontend/Dockerfile`, `docker/nginx/escudo.conf`.
@@ -29,35 +30,26 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    cp deploy/backend.env.example deploy/backend.env
    chmod 600 deploy/backend.env
    ```
-   Completa cada valor vacío; el archivo explica cómo generar cada uno.
-   - Contraseñas **nuevas**, nunca las de desarrollo.
-   - `MAIL_PASSWORD`: la clave del correo escudosst@intelectalab.com.
-   - **Guarda `BACKUP_KEY` y `BACKUP_MEDICAL_KEY` también fuera del servidor**: sin ellas no se pueden restaurar las copias.
+   Completa `APP_URL`, `FRONTEND_URL` y `MAIL_PASSWORD` (la clave del correo escudosst@intelectalab.com). Las contraseñas de
+   las bases, de Redis y las llaves de cifrado déjalas vacías: las crea el paso siguiente, sin mostrarlas.
 
-3. **Construir y levantar.**
+3. **Construir, levantar y migrar.**
    ```
-   ./deploy/escudo.sh build
-   ./deploy/escudo.sh up
+   SKIP_BACKUP=1 ./deploy/escudo.sh update
    ```
-   La primera vez, PostgreSQL carga el esquema y las semillas **sin datos ficticios**. Tarda 1 o 2 minutos.
+   Crea las claves, carga el esquema y las semillas **sin datos ficticios**, corre las migraciones, enciende todo y termina
+   con la prueba rápida. Se puede repetir si algo se corta.
 
-4. **Llave de Laravel.** Si `APP_KEY` quedó vacía:
-   ```
-   ./deploy/escudo.sh artisan key:generate --show
-   ```
-   Pega el resultado en `deploy/backend.env` y vuelve a ejecutar `./deploy/escudo.sh up`.
+4. **Guarda fuera del servidor** `APP_KEY`, `FIELD_KEY`, `MEDICAL_FIELD_KEY`, `BACKUP_KEY` y `BACKUP_MEDICAL_KEY` (están en
+   `deploy/backend.env`): sin ellas no se leen los datos cifrados ni se restauran las copias. Las contraseñas de las bases
+   no hace falta guardarlas: se pueden crear otras (`./deploy/escudo.sh db-rotate`).
 
-5. **Migraciones.**
-   ```
-   ./deploy/escudo.sh migrate
-   ```
-
-6. **Primer Dueño de la plataforma.** Llega un correo para crear la contraseña:
+5. **Primer Dueño de la plataforma.** Llega un correo para crear la contraseña:
    ```
    ./deploy/escudo.sh artisan escudo:create-owner tu.correo@dominio.com "Tu nombre"
    ```
 
-7. **nginx del servidor y HTTPS.**
+6. **nginx del servidor y HTTPS.**
    ```
    sudo cp deploy/nginx-escudosst.intelectalab.com.conf /etc/nginx/sites-available/escudosst.intelectalab.com
    sudo ln -s /etc/nginx/sites-available/escudosst.intelectalab.com /etc/nginx/sites-enabled/
@@ -65,13 +57,13 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    sudo certbot --nginx -d escudosst.intelectalab.com --redirect
    ```
 
-8. **Comprobar.**
+7. **Comprobar.**
    - https://escudosst.intelectalab.com abre el sitio.
    - `/login` permite entrar con el Dueño.
    - `./deploy/escudo.sh ps` muestra todo «running».
    - `./deploy/escudo.sh logs api` no muestra errores.
 
-9. **En el panel** (Sitio web): revisa Contacto y WhatsApp, logo, políticas, y activa la agenda y el chatbot cuando quieras (arrancan apagados).
+8. **En el panel** (Sitio web): revisa Contacto y WhatsApp, logo, políticas, y activa la agenda y el chatbot cuando quieras (arrancan apagados).
 
 ## Actualizar a una versión nueva
 
@@ -84,8 +76,9 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
    ```
    Primero hace una **copia de seguridad cifrada** de la base principal y la médica (`escudo:backup`). Si la copia
    falla, **se detiene sin cambiar nada** y muestra el error (también queda en «Salud del sistema › Copias de seguridad»).
-   Con la copia lista hace `git pull`, construye, reinicia y corre las migraciones de las dos bases (la médica, desde
-   `backend/database/migrations/medical/*.sql`, cada una una sola vez y en una transacción).
+   Con la copia lista hace `git pull`, le pasa el mando al `escudo.sh` de la versión nueva, construye con el sistema en línea,
+   corre las migraciones de las dos bases en el programa de mantenimiento (la médica, desde
+   `backend/database/migrations/medical/*.sql`, cada una una sola vez y en una transacción) y recién ahí cambia los programas.
    Al final corre la **prueba rápida** (`./deploy/escudo.sh smoke`, también se puede correr sola): revisa las tres
    conexiones a las bases, que no queden migraciones pendientes, Redis, que se pueda escribir en los archivos y en las
    copias, las llaves, y pide `/up`, la portada y `/login`. Cada línea dice OK o FALLA; si algo falla, el comando
@@ -103,8 +96,34 @@ Contenedores internos, sin puertos hacia afuera: pg-main, pg-medical, redis, wor
   toca**: las migraciones se hacen compatibles con la versión anterior (docs/15 §8), y si alguna de la versión que se
   dejó queda aplicada, el comando la nombra. Si también hubiera que devolver los datos a un minuto anterior, se usa el
   respaldo continuo (sección de abajo) con la hora de la línea de `versiones.log`.
-- Tras una reversión el código queda en esa etiqueta; la próxima `./deploy/escudo.sh update` vuelve sola a `main` y a la
-  última versión.
+- Tras una reversión el código queda en esa etiqueta. Para volver a la última versión:
+  `git checkout main && git pull && ./deploy/escudo.sh update`.
+- Si se vuelve a una versión anterior a la separación de claves, el comando iguala antes las contraseñas de la base médica que
+  esa versión espera; la siguiente `update` las separa otra vez.
+
+## Claves: cada programa con las suyas
+
+`deploy/backend.env` es el único lugar donde se escriben las claves y ningún programa lo recibe entero. `escudo.sh` arma con él
+un archivo por programa en `deploy/env/` (solo los lee root; se rehacen solos) según la lista `deploy/claves-por-programa.conf`.
+
+| Programa | Qué puede hacer | Qué no tiene |
+|---|---|---|
+| api | Las pantallas: base principal, base médica y llave de los datos médicos | Dueños de las tablas, copias, clave maestra |
+| worker | La cola de trabajos, en la base principal | Base médica, dueños, copias, clave maestra |
+| scheduler | Las tareas programadas; para las limpiezas usa un usuario que solo puede borrar lo vencido | Base médica, dueños, copias, clave maestra |
+| copias | Leer las dos bases y los archivos para copiarlos, y probar que se restauran | Dueños, llave de los datos médicos, clave maestra |
+| mantenimiento | Las migraciones, como dueño de las tablas. Se borra al terminar | Copias, clave maestra |
+| pg-main y pg-medical | Cada una con su propia clave maestra | Las claves de los demás |
+
+- La web y el proxy están en otra red: no llegan a las bases ni a Redis. A la base médica solo llegan api, copias y
+  mantenimiento.
+- **Clave nueva:** al agregar a `backend.env` una clave que no esté en la lista, `./deploy/escudo.sh keys-check` (lo corre también
+  la prueba rápida) avisa que nadie la recibe. Se agrega su línea en `deploy/claves-por-programa.conf`.
+- **Cambiar un valor de `backend.env`:** `./deploy/escudo.sh up` lo reparte y reinicia solo los programas que lo usan. Las
+  contraseñas de las bases no se cambian a mano: `./deploy/escudo.sh db-rotate` las cambia todas a la vez, con una copia antes y
+  un corte de un minuto.
+- Las llaves que cifran datos y copias (`APP_KEY`, `FIELD_KEY`, `MEDICAL_FIELD_KEY`, `BACKUP_KEY`, `BACKUP_MEDICAL_KEY`) no se
+  cambian con ese comando.
 
 ## Contenedores sin root
 
@@ -134,10 +153,37 @@ Pruebas de restauración». Sale con error si alguna prueba falla.
 - Corre sola una vez por semana (domingo 04:00, hora de Lima): `BACKUP_RESTORE_TEST_DAY` (0 = domingo … 6 = sábado) y
   `BACKUP_RESTORE_TEST_AT` la cambian. Si no hay una prueba buena en `BACKUP_RESTORE_MAX_AGE_DAYS` días (8), el panel la
   marca «vencida»: sin prueba vigente no se publica una versión (docs/12 §9).
-- Necesita un usuario de PostgreSQL que pueda crear bases: por defecto `postgres` con `POSTGRES_SUPERUSER_PASSWORD`
-  (`BACKUP_RESTORE_DB_USERNAME` y `BACKUP_RESTORE_DB_PASSWORD` lo cambian). Para restaurar en un servidor aislado,
+- La corre el programa de copias con `escudo_restore`, un usuario de cada base que solo puede crear y borrar esas bases
+  temporales (no es superusuario ni puede leer la base real). Para restaurar en un servidor aislado,
   `BACKUP_RESTORE_DB_HOST` y `BACKUP_RESTORE_DB_PORT` (ese servidor debe tener los mismos roles `escudo_*`).
 - La restauración temporal ocupa disco y CPU unos minutos: el horario por defecto es de madrugada.
+
+## Restaurar de verdad
+
+La prueba de arriba no toca la base real. Esto sí: reemplaza la base en uso por la de una copia. Usarlo cuando la base se dañó
+o en un servidor nuevo. Si solo hay que volver unos minutos atrás en la base principal, conviene el respaldo continuo (más abajo).
+
+```bash
+./deploy/escudo.sh restore main                 # la última copia buena de la base principal
+./deploy/escudo.sh restore medical              # la última copia buena de la base médica
+./deploy/escudo.sh restore main main/2026/12/escudo-main-20261228-023001.dump.enc   # una copia concreta
+```
+
+1. Pide escribir `RESTAURAR` y hace una copia de la base actual.
+2. Descifra la copia y la carga en una base nueva **con el sistema en línea**. Si algo falla aquí, borra lo cargado y nada cambia.
+3. Detiene los programas, guarda la base actual con otro nombre (`escudo_main_antes_…`) y pone la restaurada.
+4. Pone los usuarios y dueños de las tablas, corre las migraciones que falten a esa copia, enciende todo y corre la prueba rápida.
+
+- **Arrepentirse:** `./deploy/escudo.sh restore-undo main escudo_main_antes_…` (el nombre exacto lo muestra al terminar).
+- La base guardada ocupa disco. Cuando ya no haga falta, se borra a mano:
+  `docker compose -f compose.prod.yml --env-file deploy/backend.env exec pg-main dropdb -U postgres escudo_main_antes_…`.
+- Después de restaurar la principal: `./deploy/escudo.sh pitr-backup`.
+- Las dos bases son independientes: si se vuelve una a un día anterior, conviene restaurar también la otra del mismo día.
+- **Archivos:** `./deploy/escudo.sh restore-files files` y `restore-files medical_files`. Reponen los de la copia; no borran ninguno.
+- **Servidor nuevo:** instalar con «Primera vez» poniendo antes en `backend.env` las cinco llaves guardadas, dejar los archivos de
+  la copia externa en la carpeta de copias (`docker compose … cp <archivo> copias:/var/www/backend/storage/app/private/backups/…`)
+  y correr `restore` con el nombre del archivo.
+- Las copias hechas antes de separar las claves no guardaban los permisos de las tablas: `restore` lo detecta y no las pone en uso.
 
 ## Llave de los campos cifrados
 
@@ -148,7 +194,7 @@ AES-256-GCM y una llave propia, `FIELD_KEY`, distinta de `APP_KEY` (docs/10 §2 
 - Si `FIELD_KEY` está vacía, `./deploy/escudo.sh update` la crea en `deploy/backend.env` y avisa. **Hay que guardarla
   fuera del servidor junto a `BACKUP_KEY`**: sin ella no se leen esos campos, tampoco en una copia restaurada.
 - Lo que estaba cifrado antes con `APP_KEY` se sigue leyendo; `update` lo pasa a `FIELD_KEY` por la cola
-  (`artisan escudo:fields-reencrypt`). `artisan escudo:fields-reencrypt --dry-run` muestra cada columna cifrada y cuántos
+  (`copias escudo:fields-reencrypt`). `./deploy/escudo.sh copias escudo:fields-reencrypt --dry-run` muestra cada columna cifrada y cuántos
   valores faltan. Las filas inalterables por diseño (por ejemplo, un consentimiento firmado) conservan su cifrado y se
   siguen leyendo.
 - **Rotar la llave:** `./deploy/escudo.sh field-key-rotate` hace una copia, pasa la llave actual a `FIELD_PREVIOUS_KEYS`,
@@ -177,14 +223,16 @@ dentro del contenedor `pg-main` (imagen `docker/postgres/Dockerfile.main`, la mi
   lógica (`BACKUP_S3_*`).
 
 **Volver la base a un minuto dado** (por ejemplo, antes de un borrado por error a las 10:15 del 20/12/2026). Detiene la
-aplicación unos minutos; hacer antes una copia lógica (`./deploy/escudo.sh artisan escudo:backup --target=main`):
+aplicación unos minutos; hacer antes una copia lógica (`./deploy/escudo.sh copias escudo:backup --target=main`):
 
 ```bash
 ./deploy/escudo.sh pitr-info                                   # comprobar que hay copia y WAL hasta esa hora
-docker compose -f compose.prod.yml --env-file deploy/backend.env stop api worker scheduler web pg-main
+docker compose -f compose.prod.yml --env-file deploy/backend.env stop api worker scheduler copias web pg-main
 docker compose -f compose.prod.yml --env-file deploy/backend.env run --rm --no-deps -u postgres pg-main \
   pgbackrest restore --delta --type=time "--target=2026-12-20 10:14:00-05" --target-action=promote
-docker compose -f compose.prod.yml --env-file deploy/backend.env up -d
+docker compose -f compose.prod.yml --env-file deploy/backend.env up -d --wait pg-main
+./deploy/escudo.sh db-roles     # la base volvió con las contraseñas de ese día: se ponen las de ahora
+./deploy/escudo.sh up
 ./deploy/escudo.sh smoke
 ```
 
@@ -195,7 +243,7 @@ Después de volver atrás, PostgreSQL empieza una línea de tiempo nueva: hacer 
 - **Nunca** `docker compose ... down -v`: borra las bases de datos.
 - Copia de seguridad cifrada diaria a las 02:30 en el volumen `api_storage`, y otra antes de cada `update`.
 - **Límites de memoria por contenedor** en `compose.prod.yml` (`mem_limit`): pg-main 2 GB, pg-medical 1 GB, redis 512 MB,
-  api 1 GB, worker 768 MB, scheduler 768 MB (la copia y la prueba de restauración corren ahí), web 768 MB, proxy 128 MB.
+  api 1 GB, worker 768 MB, scheduler 512 MB, copias 768 MB (la copia y la prueba de restauración corren ahí), web 768 MB, proxy 128 MB.
   Son valores de partida para un VPS de 8 GB: se ajustan con las variables `MEM_*` de `deploy/backend.env` (por ejemplo
   `MEM_PG_MAIN=3g`). Si un contenedor llega a su límite, Docker lo reinicia (`docker inspect` muestra `OOMKilled`).
 - **Dominios propios de consultoras (automático):** una sola vez, agrega al cron de root del servidor (`sudo crontab -e`) la línea `*/10 * * * * cd /var/www/escudosst && ./deploy/escudo.sh domains-sync >> /var/log/escudo-dominios.log 2>&1`. Desde ahí, cuando una consultora verifica su dominio en la página (y su CNAME apunta a este servidor), se publica solo con su certificado en unos 10 minutos. Sin esa línea, se publica a mano con `./deploy/escudo.sh domain <dominio>`. En un servidor donde el 443 lo reparte por dominio una «puerta» de nginx stream (`/etc/nginx/stream.d/puerta-443.conf`, como en el servidor compartido con ActivaCRM), el comando lo detecta solo: saca el certificado por webroot sin tocar el 443, crea el sitio en `127.0.0.1:8444` y suma el dominio a `/etc/nginx/stream.d/escudo-dominios.map`, que la puerta incluye (la línea `include` se agrega una vez, con copia `puerta-443.conf.antes-dominios`).

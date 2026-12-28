@@ -4,10 +4,13 @@ namespace App\Console\Commands;
 
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MedicalRepository;
+use App\Modules\SUS\Services\BackupAgent;
+use App\Modules\SUS\Services\BackupService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PDO;
 use Throwable;
 
 /**
@@ -25,11 +28,16 @@ class SmokeCheck extends Command
 
     public function handle(): int
     {
+        if (config('escudo.program') === 'copias') {
+            $this->copies();
+
+            return $this->finish();
+        }
         $this->check('Base principal (aplicación)', fn () => DB::connection('pgsql')->selectOne('select 1 as ok')->ok === 1);
         $this->check('Base principal (panel de la plataforma)', fn () => DB::connection('platform')->selectOne('select 1 as ok')->ok === 1);
         $this->check('Base médica separada', fn () => app(MedicalRepository::class)->db()->selectOne('select 1 as ok')->ok === 1);
         $this->check('Migraciones de la base principal al día', function () {
-            $pending = array_diff($this->files('main', '*.php'), $this->applied('pgsql_owner', 'migrations', 'migration'));
+            $pending = array_diff($this->files('main', '*.php'), $this->applied('platform', 'migrations', 'migration'));
 
             return $pending === [] ?: 'pendientes: '.implode(', ', $pending);
         });
@@ -60,15 +68,59 @@ class SmokeCheck extends Command
                 return $ok;
             });
         }
-        $this->check('Llaves configuradas (aplicación, campos, datos médicos y copias)', function () {
-            $missing = array_keys(array_filter([
-                'APP_KEY' => config('app.key'), 'FIELD_KEY' => config('escudo.fields.key'), 'MEDICAL_FIELD_KEY' => config('escudo.medical.field_key'),
-                'BACKUP_KEY' => config('escudo.backups.key'), 'BACKUP_MEDICAL_KEY' => config('escudo.backups.medical_key'),
-            ], fn ($v) => empty($v)));
+        $keys = ['APP_KEY' => config('app.key'), 'FIELD_KEY' => config('escudo.fields.key'), 'MEDICAL_FIELD_KEY' => config('escudo.medical.field_key')];
+        if (BackupAgent::remote()) {
+            // Las llaves de las copias no están aquí: las tiene y las revisa el programa de copias.
+            $this->check('Llaves configuradas (aplicación, campos y datos médicos)', fn () => $this->keys($keys));
+            $this->check('Programa de copias en marcha', fn () => BackupAgent::state()['alive'] ?: 'no responde');
+        } else {
+            $this->check('Llaves configuradas (aplicación, campos, datos médicos y copias)', fn () => $this->keys($keys + $this->backupKeys()));
+        }
 
-            return $missing === [] ?: 'faltan: '.implode(', ', $missing);
-        });
+        return $this->finish();
+    }
 
+    /** Lo que revisa el programa de copias: sus usuarios, sus llaves y que pueda crear las bases de la prueba de restauración. */
+    private function copies(): void
+    {
+        foreach (BackupService::TARGETS as $target => $label) {
+            $c = config('database.connections.'.($target === 'medical' ? 'medical' : 'pgsql'));
+            $this->check("Copias: lee la {$label}", fn () => $this->role($c, BackupService::reader($target), $c['database'], 'rolbypassrls'));
+            $p = $target === 'medical' ? 'medical_' : '';
+            $this->check("Prueba de restauración: puede crear bases temporales ({$label})", fn () => $this->role($c,
+                ['username' => config("escudo.backups.restore.{$p}username"), 'password' => config("escudo.backups.restore.{$p}password")], 'postgres', 'rolcreatedb'));
+        }
+        $this->check('Llaves de las copias', fn () => $this->keys($this->backupKeys()) === true && app(BackupService::class)->keysReady() ?: 'faltan o no son válidas');
+    }
+
+    /** Entra con ese usuario y comprueba que tiene el permiso y que no es superusuario. */
+    private function role(array $c, array $login, string $database, string $flag): bool|string
+    {
+        $pdo = new PDO("pgsql:host={$c['host']};port={$c['port']};dbname={$database}", (string) $login['username'], (string) $login['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $r = $pdo->query("select {$flag} as ok, rolsuper from pg_roles where rolname = current_user")->fetch(PDO::FETCH_ASSOC);
+        if ($r['rolsuper'] && config('escudo.program') !== '') {
+            return 'es superusuario';
+        }
+
+        return $r['ok'] || $r['rolsuper'] ?: 'le falta el permiso';
+    }
+
+    /** @return array<string, mixed> */
+    private function backupKeys(): array
+    {
+        return ['BACKUP_KEY' => config('escudo.backups.key'), 'BACKUP_MEDICAL_KEY' => config('escudo.backups.medical_key')];
+    }
+
+    /** @param array<string, mixed> $keys */
+    private function keys(array $keys): bool|string
+    {
+        $missing = array_keys(array_filter($keys, fn ($v) => empty($v)));
+
+        return $missing === [] ?: 'faltan: '.implode(', ', $missing);
+    }
+
+    private function finish(): int
+    {
         $this->newLine();
         if ($this->failed > 0) {
             $this->error("Prueba rápida: {$this->failed} con falla. Revisa arriba antes de dar por buena la versión.");

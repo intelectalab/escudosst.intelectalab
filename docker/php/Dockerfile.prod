@@ -1,4 +1,4 @@
-# API Laravel para producción (docs/15 §2.2: «api», «worker» y «scheduler» usan esta misma imagen).
+# API Laravel para producción (docs/15 §2.2: «api», «worker», «scheduler» y «copias» usan esta misma imagen).
 # PHP 8.4 FPM con opcache; el código va dentro de la imagen (no se monta la carpeta) y sin dependencias de desarrollo.
 # Se construye desde la raíz del repositorio:  docker compose -f compose.prod.yml build api
 
@@ -34,11 +34,12 @@ RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/private bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 
-# El .env real NO va en la imagen: se monta al arrancar (compose.prod.yml).
+# El .env real NO va en la imagen: cada programa recibe sus claves al arrancar (compose.prod.yml).
 RUN rm -f .env
 
 COPY docker/php/entrypoint.prod.sh /usr/local/bin/escudo-entrypoint
 COPY docker/php/scheduler-loop.sh /usr/local/bin/escudo-scheduler
-RUN chmod +x /usr/local/bin/escudo-entrypoint /usr/local/bin/escudo-scheduler
+COPY docker/php/copias-loop.sh /usr/local/bin/escudo-copias
+RUN chmod +x /usr/local/bin/escudo-entrypoint /usr/local/bin/escudo-scheduler /usr/local/bin/escudo-copias
 ENTRYPOINT ["escudo-entrypoint"]
 CMD ["php-fpm"]

@@ -99,6 +99,10 @@ return [
         'timeout' => (int) env('CLAMAV_TIMEOUT', 30),
     ],
 
+    // Qué programa es este contenedor (compose.prod.yml): api, worker, programador, copias o mantenimiento. Cada uno recibe solo sus
+    // claves (deploy/claves-por-programa.conf). Vacío = desarrollo: un solo programa hace todo.
+    'program' => env('ESCUDO_PROGRAM', ''),
+
     // Copias de seguridad lógicas cifradas (docs/15 §9). Las llaves y la contraseña viven solo en backend/.env.
     // docs/10 §2 y §3: llave propia de los campos cifrados de la base principal (AES-256-GCM), distinta de APP_KEY.
     // Rotación: la anterior va a FIELD_PREVIOUS_KEYS (coma) y «php artisan escudo:fields-reencrypt» re-cifra por la cola.
@@ -122,6 +126,9 @@ return [
         'timeout_seconds' => (int) env('BACKUP_TIMEOUT_SECONDS', 1800),
         'db_username' => env('DB_BACKUP_USERNAME', 'escudo_backup'),
         'db_password' => env('DB_BACKUP_PASSWORD', ''),
+        // La base médica tiene su propio usuario de copias. Sin él se usa el de la principal (desarrollo).
+        'medical_db_username' => env('DB_MEDICAL_BACKUP_USERNAME') ?: env('DB_BACKUP_USERNAME', 'escudo_backup'),
+        'medical_db_password' => env('DB_MEDICAL_BACKUP_PASSWORD') ?: env('DB_BACKUP_PASSWORD', ''),
         'key' => env('BACKUP_KEY'),
         'medical_key' => env('BACKUP_MEDICAL_KEY'),
         // Copia externa (fuera del servidor) en un almacenamiento compatible con S3 (Backblaze B2 u otro). Vacío = no se sube.
@@ -135,12 +142,14 @@ return [
         ],
         // Prueba de restauración (docs/15 §9): la última copia buena se restaura en una base temporal del mismo servidor
         // (o de BACKUP_RESTORE_DB_HOST si se indica un servidor aislado), se revisa y se borra. Necesita un usuario que
-        // pueda crear bases (CREATEDB); por defecto el superusuario del contenedor de PostgreSQL.
+        // pueda crear bases (CREATEDB); no hace falta que sea superusuario. En producción: escudo_restore, uno en cada base.
         'restore' => [
             'host' => env('BACKUP_RESTORE_DB_HOST', ''),
             'port' => env('BACKUP_RESTORE_DB_PORT', ''),
-            'username' => env('BACKUP_RESTORE_DB_USERNAME') ?: 'postgres',
-            'password' => env('BACKUP_RESTORE_DB_PASSWORD') ?: (string) env('POSTGRES_SUPERUSER_PASSWORD', ''),
+            'username' => env('BACKUP_RESTORE_DB_USERNAME') ?: 'escudo_restore',
+            'password' => (string) env('BACKUP_RESTORE_DB_PASSWORD', ''),
+            'medical_username' => env('BACKUP_RESTORE_MEDICAL_DB_USERNAME') ?: (env('BACKUP_RESTORE_DB_USERNAME') ?: 'escudo_restore'),
+            'medical_password' => env('BACKUP_RESTORE_MEDICAL_DB_PASSWORD') ?: (string) env('BACKUP_RESTORE_DB_PASSWORD', ''),
             // Semanal: día (0 = domingo … 6 = sábado) y hora de Lima. Ajustable.
             'weekly_day' => (int) env('BACKUP_RESTORE_TEST_DAY', 0),
             'weekly_at' => env('BACKUP_RESTORE_TEST_AT', '04:00'),
