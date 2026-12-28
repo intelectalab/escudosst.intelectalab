@@ -3,7 +3,10 @@
 namespace App\Modules\SUS\Services;
 
 use App\Core\Contracts\MailChannel;
+use App\Modules\REC\Sat\SatFormSet;
+use App\Modules\REC\SatFormsController;
 use App\Modules\WEB\Mail\SiteRequestMail;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -12,6 +15,7 @@ use Illuminate\Support\Facades\DB;
  *  - Si alguna base no tiene copia correcta en backups.max_age_hours (26 h), la hace en ese momento y avisa al equipo.
  *    Si vuelve a fallar, avisa con el error. No repite el intento si hay una copia corriendo (menos de 3 h).
  *  - Si el disco del servidor pasa disk_alert_pct (85 %), avisa una vez al día con cuánto queda.
+ *  - Si toca revisar la norma del formulario de accidentes del MTPE, lo recuerda una vez por semana.
  * Los avisos van al correo de contacto del sitio (Panel › Sitio web) y quedan en el panel de Salud.
  */
 final class SystemWatch
@@ -21,6 +25,8 @@ final class SystemWatch
     /** @return array{backup: string, disk_used_pct: int} */
     public function run(): array
     {
+        $this->satForm();
+
         return ['backup' => $this->backup(), 'disk_used_pct' => $this->disk()];
     }
 
@@ -70,16 +76,29 @@ final class SystemWatch
         return $used;
     }
 
-    private function notify(string $key, string $title, string $intro, array $rows): void
+    /** RN-ACC-17: toca revisar si salió una norma nueva del formulario de accidentes del Ministerio. Una vez por semana, de día, hasta que se anote la revisión. */
+    private function satForm(): void
     {
-        if (! Cache::add('system-watch:'.$key, 1, now()->addHours(20))) {
+        $hour = now('America/Lima')->hour;
+        if ($hour < 8 || $hour > 18 || ! ($r = SatFormsController::review())['due']) {
+            return;
+        }
+        $last = $r['last'] ? Carbon::parse($r['last']->reviewed_at)->timezone('America/Lima')->format('d/m/Y') : 'Nunca';
+        $this->notify('sat-form', 'Revisa si cambió el formulario de accidentes del Ministerio',
+            'Busca si salió una norma nueva para notificar accidentes. Anota el resultado en el panel para que el aviso no se repita.',
+            [['Última revisión', $last], ['Norma en uso', SatFormSet::at()->norm]], '/plataforma/catalogos?tab=satforms', 'Abrir los formularios', 24 * 7);
+    }
+
+    private function notify(string $key, string $title, string $intro, array $rows, string $path = '/plataforma/salud', string $button = 'Abrir el panel de Salud', int $hours = 20): void
+    {
+        if (! Cache::add('system-watch:'.$key, 1, now()->addHours($hours))) {
             return;
         }
         try {
             $s = json_decode(DB::connection('platform')->selectOne('select public_site_settings() as s')->s, true);
             $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
             if ($to) {
-                app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Abrir el panel de Salud', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/salud'));
+                app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, $button, rtrim((string) config('escudo.frontend_url'), '/').$path));
             }
         } catch (\Throwable) {
             // El aviso nunca detiene al vigilante.

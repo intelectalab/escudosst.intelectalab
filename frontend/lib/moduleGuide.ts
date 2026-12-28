@@ -204,7 +204,7 @@ export const MODULE_GUIDE: Record<string, ModuleGuide> = {
   },
   "ACC": {
     "what": "Registra lo que pasó. «Accidente» es cuando alguien se lastimó; «incidente» es cuando casi pasa. También vigila el plazo para avisar al Ministerio de Trabajo.",
-    "fill": "Qué pasó, cuándo, dónde, a quién, fotos, testigos y la constancia de la notificación. Si la notificación se registra con fecha pasada, pide explicar por qué.",
+    "fill": "Qué pasó, cuándo, dónde, a quién, fotos, testigos y la constancia de la notificación. Si la notificación se registra con fecha pasada, pide explicar por qué. El botón «Ficha para el Ministerio» ordena los datos como en el formulario oficial y dice cuáles faltan.",
     "example": "Rosa se corta la mano. Se registra desde el celular y el sistema dice hasta cuándo hay que notificar.",
     "connects": "Investigación, Acciones, Estadísticas, Descansos e IPERC."
   },

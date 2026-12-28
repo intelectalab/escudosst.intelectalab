@@ -762,7 +762,21 @@ try {
         check("P71 {$u} pide sesión", req('GET', "/api/v1/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P72...).
+    // ------------------------------------------------ P72 · Ficha de accidentes con el formulario del MTPE (ESC-ACC-05)
+    check('P72 La tabla de la ficha está aislada por empresa', (bool) $pdb->selectOne("select 1 as ok from pg_class where oid = to_regclass('public.event_sat_sheets') and relrowsecurity and relforcerowsecurity"));
+    check('P72 Las 22 tablas del decreto están completas', count(App\Modules\REC\Sat\SatTables::all()) === 23 && count(App\Modules\REC\Sat\SatTables::all()['15']) === 135);
+    check('P72 La norma está en el catálogo', (bool) $pdb->selectOne("select 1 as ok from legal_norms where company_id is null and number = '006-2022-TR'"));
+    check('P72 El artículo de ayuda está publicado', (bool) $pdb->selectOne("select 1 as ok from help_articles where slug = 'ficha-de-accidentes-para-el-ministerio' and status = 'published'"));
+    check('P72 Las empresas leen los formularios del MTPE y no los cambian', (bool) $pdb->selectOne("select 1 as ok where has_table_privilege('escudo_app', 'sat_form_versions', 'SELECT') and not has_table_privilege('escudo_app', 'sat_form_versions', 'INSERT, UPDATE, DELETE')"));
+    check('P72 La versión vigente del formulario se arma con sus cuatro formularios', count(array_filter([1, 2, 3, 4], fn ($n) => App\Modules\REC\Sat\SatFormSet::at()->sections($n) !== [])) === 4);
+    foreach (['', '/base', '/base/form.pdf?form=1'] as $u) {
+        check("P72 sat-forms{$u} pide sesión", req('GET', "/api/v1/internal/catalogs/sat-forms{$u}")[0] === 401);
+    }
+    foreach (['sat-sheet', 'sat-sheet.pdf'] as $u) {
+        check("P72 {$u} pide sesión", req('GET', "/api/v1/acc/events/{$u0}/{$u}")[0] === 401);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P73...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

@@ -67,6 +67,7 @@ Todas las tablas de empresa llevan las columnas estándar (`id` UUID v7, `compan
 | SCR-ACC-04 | Notificaciones obligatorias | Control de plazos | Para cada destinatario: plazo calculado, cuenta regresiva, registrar notificación con número de constancia y evidencia |
 | SCR-ACC-05 | Clasificación | Revisión SST | Confirmar tipo y gravedad con definiciones del reglamento a la vista |
 | SCR-ACC-06 | Registro (vista de libro) | Vista consolidada | Eventos del periodo con columnas del formato R.M. 050-2013-TR |
+| SCR-ACC-07 | Ficha para el Ministerio | Llenar el SAT del MTPE sin buscar datos | Campos del formulario oficial en su orden, copiar cada dato, lista de faltantes con enlace, registrar la notificación con fecha, hora y número o constancia, PDF |
 
 ## 7. Flujos principales
 
@@ -99,6 +100,12 @@ flowchart TD
 - **RN-ACC-09.** Los eventos de trabajadores de contratistas se registran con `contractor_id` y se reportan en las estadísticas según el parámetro `include_contractors_in_stats`.
 - **RN-ACC-10.** No se registran diagnósticos en `sst_events`; las enfermedades ocupacionales guardan el diagnóstico en la base médica ([EMO](M-EMO.md)/[VMD](M-VMD.md)) y aquí solo el tipo.
 - **RN-ACC-11.** El código del evento es correlativo por empresa y año.
+- **RN-ACC-12.** La ficha para el MTPE (ESC-ACC-05) usa los cuatro formularios de los Anexos del D.S. 006-2022-TR, con su orden, numeración y tablas de códigos: 1 accidente mortal, 2 incidente peligroso, 3 accidente no mortal, 4 enfermedad ocupacional. Un incidente común no tiene ficha. Hay una ficha por persona accidentada o enferma.
+- **RN-ACC-13.** Los datos que están en el sistema se leen al abrir la ficha y se corrigen donde viven. Lo deducido (turno, antigüedad, SCTR, respuestas de una ficha anterior de la misma empresa) se propone y se puede cambiar. Lo demás se completa en la ficha y se guarda cifrado en `event_sat_sheets`.
+- **RN-ACC-14.** La lista de faltantes cuenta todos los campos obligatorios que corresponden. El decreto solo marca como no obligatorio el N° de trabajadores. Las secciones condicionales (otra empresa, EPS, SCTR, nacionalidad de extranjeros) cuentan cuando corresponden. La parte del centro médico no cuenta.
+- **RN-ACC-15.** Diagnóstico, código CIE10, causa de la enfermedad, fecha de fallecimiento y datos del médico no se guardan en la ficha (RN-ACC-10): salen en blanco para el centro médico. La ficha la ve y la llena quien puede registrar notificaciones (`acc.event_notifications.update`).
+- **RN-ACC-16.** Los formularios y sus listas se guardan por versiones (`sat_form_versions`); la versión 1 es la del D.S. 006-2022-TR. El Dueño de la plataforma prepara un borrador en Catálogos globales › Formularios MTPE y lo publica desde una fecha igual o posterior a hoy. Una ficha sin notificar usa la versión vigente; una notificada, la que regía al notificar. La pantalla y el PDF salen siempre de esa versión y de los datos de ese momento. Lo publicado no se edita: una pregunta u opción se oculta y nunca se borra, y el código de una opción no cambia. Una pregunta agregada se llena a mano; si pide un dato de salud, solo la puede llenar el centro médico y no se guarda.
+- **RN-ACC-17.** El sistema no detecta solo una norma nueva. El Dueño registra cada revisión y en cuántos meses recordarla (propuesto: 3, de 1 a 24). Vencido el plazo, avisa en la campana del panel y por correo una vez por semana hasta que se registre la siguiente revisión.
 
 ## 9. Estados y transiciones
 
@@ -112,7 +119,7 @@ flowchart TD
 | Evento | Destinatario | Canal | Anticipación / momento (parámetro) |
 |---|---|---|---|
 | Accidente mortal o incidente peligroso registrado | Jefe SST, gerencia, comité | App, WhatsApp, correo | Inmediato (prioridad crítica) |
-| Notificación obligatoria por vencer | Responsable, Jefe SST | App, WhatsApp | `notify_warning_hours` antes de `deadline_at` (parámetro) |
+| Notificación obligatoria por vencer | Responsable, Jefe SST, gerencia | App, WhatsApp | `notify_warning_hours` antes de `deadline_at` (parámetro) |
 | Notificación vencida | Jefe SST, gerencia | App, correo | Al vencer |
 | Evento sin clasificar | Jefe SST | App | `event_triage_hours` después del reporte |
 
@@ -122,6 +129,7 @@ Los envíos se hacen mediante el módulo [NOT](M-NOT.md); cada regla es configur
 
 - Registro de accidentes de trabajo, de incidentes peligrosos e incidentes, y de enfermedades ocupacionales (formatos referenciales R.M. 050-2013-TR) en [REG](M-REG.md).
 - Constancias de notificación por evento.
+- Ficha para el MTPE por evento y persona, en pantalla y PDF (SCR-ACC-07).
 - Eventos por tipo, gravedad, sede, parte del cuerpo y agente.
 - Aporte al expediente [SUN](M-SUN.md): eventos del trabajador o periodo con notificación, investigación y acciones.
 

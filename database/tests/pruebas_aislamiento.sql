@@ -201,6 +201,10 @@ BEGIN
   PERFORM pg_temp.expect_error('DELETE FROM xapi_statements', '42501', 'xapi_statements rechaza DELETE (trigger)');
   PERFORM pg_temp.expect_error('TRUNCATE xapi_statements', NULL, 'xapi_statements rechaza TRUNCATE');
 END $$;
+SELECT pg_temp.expect((SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'event_sat_sheets'::regclass) AND NOT has_table_privilege('escudo_app', 'event_sat_sheets', 'DELETE'),
+                      'la ficha del MTPE está aislada por empresa y la aplicación no la borra');
+SELECT pg_temp.expect(has_table_privilege('escudo_app', 'sat_form_versions', 'SELECT') AND NOT has_table_privilege('escudo_app', 'sat_form_versions', 'INSERT, UPDATE, DELETE')
+                      AND NOT has_table_privilege('escudo_app', 'sat_form_reviews', 'SELECT, INSERT, UPDATE, DELETE'), 'una empresa lee los formularios del MTPE pero no los cambia');
 SELECT pg_temp.expect((SELECT count(*) FROM credential_verifications) = 2, 'cada verificación de fotocheck válida queda registrada (2)');
 
 -- Cadena de hash de audit_logs íntegra

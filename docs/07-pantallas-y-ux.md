@@ -267,7 +267,7 @@ Total: 347 pantallas en 61 módulos en este inventario resumido. El detalle de c
 | SCR-SUS-05 | Panel del dueño: suscripciones |
 | SCR-SUS-06 | Panel del dueño: facturación |
 | SCR-SUS-07 | Panel del dueño: planes, complementos y límites |
-| SCR-SUS-08 | Panel del dueño: catálogos globales y parámetros legales |
+| SCR-SUS-08 | Panel del dueño: catálogos globales, parámetros legales y formularios del MTPE por versión |
 | SCR-SUS-09 | Panel del dueño: métricas |
 | SCR-SUS-10 | Panel del dueño: accesos de soporte |
 | SCR-SUS-11 | Módulos opcionales por empresa: aula virtual (AUL) y venta de cursos (VTA) |

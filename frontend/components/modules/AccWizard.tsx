@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { records, recordsHref, toLocalInput, type RecordRow } from "@/lib/records";
+import { SAT_EVENTS } from "@/lib/satSheet";
 import { enqueue, uploadOrQueue } from "@/lib/offline";
 import { FormField } from "@/components/ui/Form";
 import { RefSelect } from "./RefSelect";
@@ -452,6 +453,7 @@ function AccResult({ id, notifyError }: { id: string; notifyError: string | null
       )}
       <div className="flex flex-wrap gap-2">
         <Link className={BTN_PRIMARY} href={recordsHref("ACC", "sst_events", { open: id })}>Abrir el evento</Link>
+        {pending && SAT_EVENTS.includes(String(ev?.event_type)) && <Link className={BTN} href={`/m/acc/ficha/${id}`}>Ficha para el Ministerio</Link>}
         {pending && note && <Link className={BTN} href={recordsHref("ACC", "event_notifications", { open: note.id })}>Registrar notificación</Link>}
       </div>
     </div>

@@ -416,10 +416,10 @@ final class SstAlerts
             ['ACR', "select id, code as ref, title as name, responsible_user_id as owner, due_on as due, 'soon' as kind from corrective_actions
                       where deleted_at is null and status in ('open','in_progress') and due_on between current_date and current_date + ".self::days('action_due_notice_days', 3),
                 'acr.due_soon', 'normal', 'Acción correctiva por vencer', fn ($r) => "{$r->ref} · {$r->name} vence el ".date('d/m/Y', strtotime($r->due)).'.', '/m/acr?t=corrective_actions&open=', [], false],
-            // M-ACC §10: notificación obligatoria por vencer (notify_warning_hours antes) → responsable del evento y Jefe SST.
+            // M-ACC §10: notificación obligatoria por vencer (notify_warning_hours antes) → responsable del evento, Jefe SST y gerencia (ESC-ACC-05).
             ['ACC', "select n.id, e.code as ref, e.description as name, coalesce(n.responsible_user_id, e.reporter_user_id) as owner, n.deadline_at as due, 'deadline' as kind from event_notifications n join sst_events e on e.id = n.event_id
                       where n.deleted_at is null and n.status = 'pending' and n.deadline_at between now() and now() + make_interval(hours => ".self::days('notify_warning_hours', 24).')',
-                'acc.notification', 'critical', 'Notificación obligatoria por vencer', fn ($r) => "El evento {$r->ref} debe notificarse antes del ".date('d/m/Y H:i', strtotime($r->due)).'.', '/m/acc?t=event_notifications&open=', ['sst_manager'], false],
+                'acc.notification', 'critical', 'Notificación obligatoria por vencer', fn ($r) => "El evento {$r->ref} debe notificarse antes del ".date('d/m/Y H:i', strtotime($r->due)).'.', '/m/acc?t=event_notifications&open=', ['sst_manager', 'management'], false],
             // M-ACC §10: notificación vencida → Jefe SST y gerencia, al vencer.
             ['ACC', "select n.id, e.code as ref, e.description as name, n.responsible_user_id as owner, n.deadline_at as due, 'overdue' as kind from event_notifications n join sst_events e on e.id = n.event_id
                       where n.deleted_at is null and n.status = 'overdue' and n.notified_at is null",

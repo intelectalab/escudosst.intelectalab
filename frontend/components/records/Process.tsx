@@ -49,6 +49,7 @@ import { submitInspectionAnswers } from "@/lib/offline";
 import { AtsSignRound } from "@/components/modules/FieldWork";
 import { fieldPlace } from "@/lib/geo";
 import { limaDay } from "@/lib/limaDay";
+import { SAT_EVENTS } from "@/lib/satSheet";
 
 /** Texto de un filtro que llegó por enlace (chips «Mostrando solo: …»). */
 export function describeFilter(res: RecordResource, key: string, value: string): string {
@@ -1114,15 +1115,36 @@ function EventDeadline({ row }: { row: RecordRow }) {
   );
 }
 
+/** M-ACC ESC-ACC-05: abre la ficha con los datos del formulario del Ministerio; la ve quien registra la notificación. */
+function SatSheetLink({ row }: { row: RecordRow }) {
+  const [can, setCan] = useState(false);
+  const shown = SAT_EVENTS.includes(String(row.event_type));
+  useEffect(() => {
+    if (!shown) return;
+    api<PermissionsResponse>("/me/permissions", { withCompany: true }).then((r) => setCan(r.data.includes("acc.event_notifications.update"))).catch(() => setCan(false));
+  }, [shown]);
+  if (!shown || !can) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-4 py-3 text-sm">
+      <span className="flex-1">Datos del evento en el orden del formulario del Ministerio de Trabajo, con la lista de lo que falta.</span>
+      <Link href={`/m/acc/ficha/${row.id}`} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-strong">Ficha para el Ministerio</Link>
+    </p>
+  );
+}
+
 function NotifyNow({ row, canEdit, onChanged }: { row: RecordRow; canEdit: boolean; onChanged: () => void }) {
   const [number, setNumber] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
-  if (row.status !== "pending" || !canEdit) {
+  // Una notificación vencida también se registra: queda marcada fuera de plazo.
+  if (!["pending", "overdue"].includes(String(row.status)) || !canEdit) {
+    if (row.status === "overdue") return <p className="rounded-xl bg-bad-soft px-4 py-3 text-sm text-bad">El plazo venció y aún no se registra la notificación.</p>;
     return row.notification_overdue ? <p className="rounded-xl bg-bad-soft px-4 py-3 text-sm text-bad">Notificada fuera de plazo.</p> : null;
   }
   return (
     <section className="flex flex-wrap items-center gap-2 rounded-xl border border-line px-4 py-3 text-sm">
-      <span className="flex-1">¿Ya la notificaste? Regístrala con su número de constancia; si es después del plazo quedará «fuera de plazo».</span>
+      <span className="flex-1">¿Ya la notificaste? Regístrala con su número de constancia; si es después del plazo quedará «fuera de plazo».
+        {row.authority === "mtpe_sat" && <> <Link className="font-semibold text-brand hover:underline" href={`/m/acc/ficha/${String(row.event_id)}`}>Abrir la ficha para el Ministerio</Link></>}
+      </span>
       <input className="input !w-48" placeholder="N.° de constancia" aria-label="Número de constancia" value={number} onChange={(e) => setNumber(e.target.value)} />
       <Button
         variant="primary"
@@ -1634,6 +1656,7 @@ function StepButtons({ code, table, row, canEdit, onChanged }: { code: string; t
   return (
     <>
       {table === "sst_events" && <EventDeadline row={row} />}
+      {table === "sst_events" && <SatSheetLink row={row} />}
       <section className="space-y-2 rounded-xl border border-line px-4 py-3 text-sm">
         <p className="text-muted">{cfg.help}</p>
         {table === "sst_events" && ["reported", "registered"].includes(String(row.status)) && (

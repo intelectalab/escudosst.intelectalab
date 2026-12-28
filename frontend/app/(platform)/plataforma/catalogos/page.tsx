@@ -10,6 +10,7 @@ import { ParametersTab } from "@/components/catalogs/ParametersTab";
 import { PictogramsTab } from "@/components/catalogs/PictogramsTab";
 import { ReferenceTab } from "@/components/catalogs/ReferenceTab";
 import { ScatTab } from "@/components/catalogs/ScatTab";
+import { SatFormsTab } from "@/components/catalogs/SatFormsTab";
 import { IsoKpiTab } from "@/components/catalogs/IsoKpiTab";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { PageHeader, StatCard } from "@/components/ui/Display";
@@ -18,7 +19,7 @@ import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import type { Hazard, Holiday, LegalNorm, LegalParameter, ScatItem, SectorPack } from "@/lib/catalogs";
 
-type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms" | "isokpi";
+type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms" | "isokpi" | "satforms";
 type Data = { parameters: LegalParameter[]; norms: LegalNorm[]; hazards: Hazard[]; scat: ScatItem[]; packs: SectorPack[]; holidays: Holiday[] };
 
 const TABS: [Tab, string, string][] = [
@@ -31,6 +32,7 @@ const TABS: [Tab, string, string][] = [
   ["reference", "Referencias", "file"],
   ["pictograms", "Pictogramas NTP", "map"],
   ["isokpi", "Normas ISO y KPI", "checklist"],
+  ["satforms", "Formularios MTPE", "clipboard"],
 ];
 
 export default function CatalogosPage() {
@@ -42,7 +44,12 @@ export default function CatalogosPage() {
   const [toast, setToast] = useState<string | null>(null);
   // Enlace directo a un parámetro (?param=clave), p. ej. desde el inicio del panel.
   const [paramKey, setParamKey] = useState("");
-  useEffect(() => setParamKey(new URLSearchParams(window.location.search).get("param") ?? ""), []);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setParamKey(q.get("param") ?? "");
+    const t = TABS.find(([k]) => k === q.get("tab"));
+    if (t) setTab(t[0]);
+  }, []);
   const closeToast = useCallback(() => setToast(null), []);
 
   const load = useCallback(() => {
@@ -116,6 +123,8 @@ export default function CatalogosPage() {
       {tab === "reference" && <ReferenceTab canEdit={owner} onChanged={changed} />}
       {tab === "pictograms" && <PictogramsTab canEdit={owner} onChanged={changed} />}
       {tab === "isokpi" && <IsoKpiTab canEdit={owner} onChanged={changed} />}
+
+      {tab === "satforms" && <SatFormsTab canEdit={owner} onChanged={setToast} />}
 
       {toast && <Toast message={toast} onClose={closeToast} />}
     </div>

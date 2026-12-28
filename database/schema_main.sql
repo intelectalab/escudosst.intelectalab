@@ -19229,6 +19229,82 @@ CREATE INDEX IF NOT EXISTS idx_psychosocial_surveys_fk_committee_meeting_id ON p
 COMMENT ON COLUMN psychosocial_surveys.committee_meeting_id IS 'sesión del Comité SST donde se presentaron los resultados (D.S. 007-2020-SA, art. 14.2)';
 COMMENT ON COLUMN psychosocial_surveys.reported_on IS 'cuándo se informaron los resultados: desde aquí corre la periodicidad del monitoreo';
 
+-- Ficha de notificación al MTPE (kit 1.10: ESC-ACC-05).
+CREATE TABLE IF NOT EXISTS sat_form_versions (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  version_no integer NOT NULL CHECK (version_no > 1),
+  norm text NOT NULL,
+  norm_published_on date,
+  valid_from date,
+  effective_at timestamptz,
+  note text,
+  content jsonb NOT NULL,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES users (id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users (id),
+  published_at timestamptz,
+  published_by uuid REFERENCES users (id),
+  PRIMARY KEY (id),
+  CONSTRAINT uq_sat_form_versions_version_no UNIQUE (version_no),
+  CONSTRAINT ck_sat_form_versions_1 CHECK (status = 'draft' OR (valid_from IS NOT NULL AND effective_at IS NOT NULL AND published_at IS NOT NULL))
+);
+ALTER TABLE sat_form_versions OWNER TO escudo_owner;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sat_form_versions_draft ON sat_form_versions (status) WHERE status = 'draft';
+CREATE TRIGGER trg_sat_form_versions_updated_at BEFORE UPDATE ON sat_form_versions FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+GRANT SELECT ON sat_form_versions TO escudo_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sat_form_versions TO escudo_platform;
+COMMENT ON TABLE sat_form_versions IS '[ACC] Versiones de los formularios de notificación al MTPE que publica el Dueño (la 1, del D.S. 006-2022-TR, está en el código); sin datos de empresas';
+COMMENT ON COLUMN sat_form_versions.effective_at IS 'momento desde el que rige; una ficha ya notificada usa la versión que regía al notificar';
+COMMENT ON COLUMN sat_form_versions.content IS 'formularios, secciones, preguntas y listas de códigos';
+CREATE TABLE IF NOT EXISTS sat_form_reviews (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  outcome text NOT NULL CHECK (outcome IN ('no_change', 'new_norm')),
+  note text,
+  next_review_on date NOT NULL,
+  reviewed_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_by uuid REFERENCES users (id),
+  PRIMARY KEY (id)
+);
+ALTER TABLE sat_form_reviews OWNER TO escudo_owner;
+CREATE INDEX IF NOT EXISTS idx_sat_form_reviews_1 ON sat_form_reviews (reviewed_at);
+GRANT SELECT, INSERT ON sat_form_reviews TO escudo_platform;
+COMMENT ON TABLE sat_form_reviews IS '[ACC] Cada vez que el Dueño revisó si salió una norma nueva del formulario del MTPE y cuándo se le recuerda otra vez';
+CREATE TABLE IF NOT EXISTS event_sat_sheets (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  company_id uuid NOT NULL,
+  event_id uuid NOT NULL,
+  event_person_id uuid,
+  form_number smallint NOT NULL CHECK (form_number BETWEEN 1 AND 4),
+  employer_ruc char(11),
+  data_enc text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid,
+  deleted_at timestamptz,
+  PRIMARY KEY (id),
+  CONSTRAINT uq_event_sat_sheets_company_id_id UNIQUE (company_id, id)
+);
+ALTER TABLE event_sat_sheets OWNER TO escudo_owner;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_event_sat_sheets_1 ON event_sat_sheets (company_id, event_id, coalesce(event_person_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_event_sat_sheets_1 ON event_sat_sheets (company_id, employer_ruc, updated_at);
+CREATE INDEX IF NOT EXISTS idx_event_sat_sheets_fk_event_person_id ON event_sat_sheets (company_id, event_person_id);
+ALTER TABLE event_sat_sheets ADD CONSTRAINT fk_event_sat_sheets_company_id FOREIGN KEY (company_id) REFERENCES companies (id);
+ALTER TABLE event_sat_sheets ADD CONSTRAINT fk_event_sat_sheets_event_id FOREIGN KEY (company_id, event_id) REFERENCES sst_events (company_id, id) ON DELETE CASCADE;
+ALTER TABLE event_sat_sheets ADD CONSTRAINT fk_event_sat_sheets_event_person_id FOREIGN KEY (company_id, event_person_id) REFERENCES event_people (company_id, id) ON DELETE CASCADE;
+ALTER TABLE event_sat_sheets ADD CONSTRAINT fk_event_sat_sheets_created_by FOREIGN KEY (created_by) REFERENCES users (id);
+ALTER TABLE event_sat_sheets ADD CONSTRAINT fk_event_sat_sheets_updated_by FOREIGN KEY (updated_by) REFERENCES users (id);
+CREATE TRIGGER trg_event_sat_sheets_updated_at BEFORE UPDATE ON event_sat_sheets FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+ALTER TABLE event_sat_sheets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE event_sat_sheets FORCE ROW LEVEL SECURITY;
+CREATE POLICY rls_event_sat_sheets_company ON event_sat_sheets TO escudo_app USING (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid) WITH CHECK (company_id = NULLIF(current_setting('app.company_id', true), '')::uuid);
+GRANT SELECT, INSERT, UPDATE ON event_sat_sheets TO escudo_app;
+COMMENT ON TABLE event_sat_sheets IS '[ACC] Lo completado a mano en la ficha de notificación al MTPE (D.S. 006-2022-TR); una por evento y persona accidentada';
+COMMENT ON COLUMN event_sat_sheets.employer_ruc IS 'empleador de la ficha: sus datos se proponen en la siguiente ficha del mismo RUC';
+COMMENT ON COLUMN event_sat_sheets.data_enc IS 'campos del formulario por clave, cifrados; sin diagnóstico ni datos del médico (RN-ACC-10)';
+
 -- Declaraciones xAPI y LRS de la empresa (kit 1.10: ESC-AUL-28, 31 y T06).
 CREATE TABLE IF NOT EXISTS xapi_statements (
   id uuid NOT NULL DEFAULT uuidv7(),

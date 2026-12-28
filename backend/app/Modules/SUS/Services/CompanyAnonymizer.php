@@ -41,6 +41,8 @@ final class CompanyAnonymizer
             'contractors' => ['company_id = ? and (contact_name is not null or contact_email is not null or contact_phone is not null)',
                 'contact_name = null, contact_email = null, contact_phone = null', []],
             'event_people' => ['company_id = ? and external_person_name is not null', "external_person_name = 'Persona anonimizada'", []],
+            // Lo escrito en la ficha del MTPE (documento, domicilio y teléfono de personas) se vacía.
+            'event_sat_sheets' => ['company_id = ? and deleted_at is null', 'data_enc = ?, deleted_at = now()', [FieldCipher::encrypt('{}')]],
             'dossier_share_links' => ['company_id = ? and (recipient_name is not null or recipient_email is not null)', 'recipient_name = null, recipient_email = null', []],
             'course_licenses' => ['company_id = ? and buyer_contact_email is not null', 'buyer_contact_email = null', []],
         ];

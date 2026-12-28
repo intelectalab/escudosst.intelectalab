@@ -33,6 +33,8 @@ use App\Modules\REC\RecurrentConditionsController;
 use App\Modules\REC\ReviewSummaryController;
 use App\Modules\REC\RiskMapContextController;
 use App\Modules\REC\RisstToolsController;
+use App\Modules\REC\SatFormsController;
+use App\Modules\REC\SatSheetController;
 use App\Modules\REC\SubstandardReportController;
 use App\Modules\REC\TalksController;
 use Illuminate\Support\Facades\Route;
@@ -178,6 +180,12 @@ Route::middleware(['auth:sanctum', 'company', 'module:PSI'])->post('psi/reba', R
 // Política SST (M-POL SCR-POL-01): resumen con % de cargos firmados y revisión pendiente; verificación pública del afiche (QR).
 // M-ACC §11: reporte de eventos agrupado (tipo, gravedad, sede, parte del cuerpo y agente).
 Route::middleware(['auth:sanctum', 'company', 'module:ACC'])->get('acc/report.xlsx', EventReportController::class);
+// M-ACC ESC-ACC-05: ficha de notificación al MTPE con los campos del D.S. 006-2022-TR en su orden.
+Route::middleware(['auth:sanctum', 'company', 'module:ACC'])->prefix('acc/events/{id}')->whereUuid('id')->controller(SatSheetController::class)->group(function () {
+    Route::get('sat-sheet', 'show');
+    Route::put('sat-sheet', 'save');
+    Route::get('sat-sheet.pdf', 'pdf')->middleware('throttle:30,1');
+});
 // M-ACT §11: reportes por área, tipo y canal con su tiempo de atención.
 Route::middleware(['auth:sanctum', 'company', 'module:ACT'])->get('act/report.xlsx', SubstandardReportController::class);
 // M-ACT §11: ranking de condiciones recurrentes (en pantalla y en Excel).
@@ -290,4 +298,20 @@ Route::middleware(['auth:sanctum', 'company', 'module:EPP'])->prefix('epp')->gro
     Route::post('replacement-requests/{id}/resolve', [PpeMatrixController::class, 'resolve'])->whereUuid('id');
     Route::get('quick/lookup', [PpeQuickController::class, 'lookup'])->middleware('throttle:60,1');
     Route::post('quick/deliver', [PpeQuickController::class, 'deliver'])->middleware('throttle:30,1');
+});
+
+// Formularios del MTPE por versión (RN-ACC-16): los ve el equipo de la plataforma y los cambia solo el Dueño.
+Route::middleware(['auth:sanctum', 'platform'])->prefix('internal/catalogs/sat-forms')->group(function () {
+    $v = 'base|[0-9a-f-]{36}';
+    Route::get('/', [SatFormsController::class, 'index']);
+    Route::get('{version}', [SatFormsController::class, 'show'])->where('version', $v);
+    Route::get('{version}/form.pdf', [SatFormsController::class, 'pdf'])->where('version', $v)->middleware('throttle:30,1');
+    Route::middleware('platform.owner')->group(function () {
+        Route::post('/', [SatFormsController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('reviews', [SatFormsController::class, 'addReview'])->middleware('throttle:10,1');
+        Route::put('{id}', [SatFormsController::class, 'update'])->whereUuid('id');
+        Route::delete('{id}', [SatFormsController::class, 'destroy'])->whereUuid('id');
+        Route::post('{id}/publish', [SatFormsController::class, 'publish'])->whereUuid('id');
+        Route::post('{id}/unpublish', [SatFormsController::class, 'unpublish'])->whereUuid('id');
+    });
 });

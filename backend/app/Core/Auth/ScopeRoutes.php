@@ -67,6 +67,7 @@ final class ScopeRoutes
         'reports/inspections/{id}' => ['id' => 'inspections'],
         'reports/ppe_deliveries/worker/{id}' => ['id' => 'workers'],
         'reports/signatures/{id}' => ['id' => 'subject:signatures'],
+        'acc/events/{id}' => ['id' => 'sst_events'],
         'reports/sst_events/{id}' => ['id' => 'sst_events'],
         'reports/work_permits/{id}' => ['id' => 'work_permits'],
         'sim/drills/{id}' => ['id' => 'drills'],

@@ -3,6 +3,7 @@
 namespace App\Modules\SUS\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\REC\SatFormsController;
 use App\Modules\SUS\Services\BackupRestoreTestService;
 use App\Modules\SUS\Services\BackupService;
 use App\Modules\WEB\Services\ComplaintsService;
@@ -144,6 +145,11 @@ class PlatformNotificationsController extends Controller
             $plural((int) $r->n, '1 calendario desconectado', "{$r->n} calendarios desconectados"), 'Google ya no acepta el permiso. Vuelve a conectar el calendario en la agenda.', '/plataforma/sitio/agenda');
 
         if ($isOwner) {
+            // RN-ACC-17: cada cierto tiempo hay que ver si salió una norma nueva del formulario de accidentes del Ministerio.
+            $review = SatFormsController::review();
+            $add('sat_form_review', 'Catálogos', 'file', 'amber', $review['due'] ? 1 : 0, $review['last']?->reviewed_at,
+                'Revisa si cambió el formulario del Ministerio', 'Busca si salió una norma nueva para notificar accidentes y anota el resultado.', '/plataforma/catalogos?tab=satforms');
+
             $r = $db->selectOne("select count(*) as n, max(updated_at) as at from review_sources where status = 'error' and deleted_at is null");
             $add('reviews_error', 'Sitio web', 'star', 'bad', (int) $r->n, $r->at,
                 'No se pudieron leer las reseñas de Google', 'Revisa el error en Reseñas. Mientras tanto se muestra la última copia.', '/plataforma/sitio/resenas');
