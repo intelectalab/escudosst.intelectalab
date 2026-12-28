@@ -202,7 +202,11 @@ it('recuerda revisar la norma en la campana y por correo hasta que el Dueño lo 
     $watch();
     $watch();
     $sent = json_decode(DB::connection('platform')->selectOne('select public_site_settings() as s')->s, true);
-    $mail->shouldHaveReceived('send')->times(($sent['contact_email'] ?? null) || ($sent['sales_email'] ?? null) ? 1 : 0);
+    if (($sent['contact_email'] ?? null) || ($sent['sales_email'] ?? null)) {
+        $mail->shouldHaveReceived('send')->once();
+    } else {
+        $mail->shouldNotHaveReceived('send');   // sin correo de contacto ni de ventas (base recién creada) no hay a quién escribir
+    }
 
     $this->postJson(SF.'/reviews', ['outcome' => 'no_change', 'months' => 40], sfOwner())->assertStatus(422);
     $this->postJson(SF.'/reviews', ['outcome' => 'no_change', 'months' => 3, 'note' => 'Buscado en El Peruano'], sfOwner())->assertCreated()
