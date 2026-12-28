@@ -84,6 +84,8 @@ class AuthController extends Controller
                 'mfa_required' => true,
                 'mfa_setup_required' => ! $mfaEnabled,
                 'mfa_challenge_id' => $challenge['id'],
+                // Al equipo de la plataforma con la app configurada no se le ofrece el código por correo (MfaController::verify).
+                'mfa_email_allowed' => ! ($mfaEnabled && $found->is_platform_staff),
                 'expires_in' => $challenge['expires_in'],
             ]);
         }

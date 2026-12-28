@@ -9,6 +9,7 @@ use App\Modules\USR\AccountNoticeMail;
 use App\Modules\USR\Http\Resources\UserResource;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Cierra un ingreso correcto: reinicia los intentos fallidos, registra el último acceso
@@ -62,8 +63,9 @@ class SessionIssuer
                 $known[] = $print;
                 Cache::put($key, array_slice($known, -20), now()->addYear());
             }
-        } catch (\Throwable) {
-            // El aviso nunca impide iniciar sesión.
+        } catch (\Throwable $e) {
+            // El aviso nunca impide iniciar sesión, pero queda registrado que no salió.
+            Log::warning('No se pudo avisar de un ingreso desde un equipo nuevo', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
     }
 }

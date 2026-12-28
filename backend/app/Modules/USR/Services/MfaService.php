@@ -11,6 +11,7 @@ use App\Modules\USR\Mail\MfaCodeMail;
 use Illuminate\Mail\Mailables\Address;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -74,16 +75,22 @@ class MfaService
     public function createChallenge(string $userId): array
     {
         $id = (string) Str::uuid7();
-        Cache::put($this->challengeKey($id), ['user_id' => $userId, 'attempts' => 0, 'pending_secret' => null],
+        Cache::put($this->challengeKey($id), ['user_id' => $userId, 'attempts' => 0, 'pending_secret' => null, 'password_at' => $this->passwordChangedAt($userId)],
             now()->addMinutes(self::CHALLENGE_TTL_MINUTES));
 
         return ['id' => $id, 'expires_in' => self::CHALLENGE_TTL_MINUTES * 60];
     }
 
-    /** @return array{user_id: string, attempts: int, pending_secret: ?string} */
+    /** @return array{user_id: string, attempts: int, pending_secret: ?string, password_at?: ?string, email_code_hash?: string, email_sent_at?: int} */
     public function challenge(?string $challengeId): array
     {
         $data = $challengeId && Str::isUuid($challengeId) ? Cache::get($this->challengeKey($challengeId)) : null;
+
+        // Un ingreso a medias deja de valer si entretanto cambió la contraseña (igual que las sesiones abiertas).
+        if ($data !== null && array_key_exists('password_at', $data) && $data['password_at'] !== $this->passwordChangedAt($data['user_id'])) {
+            $this->forgetChallenge($challengeId);
+            $data = null;
+        }
 
         if ($data === null) {
             throw new ApiProblem(401, 'mfa_challenge_expired', 'La verificación venció',
@@ -91,6 +98,13 @@ class MfaService
         }
 
         return $data;
+    }
+
+    private function passwordChangedAt(string $userId): ?string
+    {
+        DbContext::setUser($userId);
+
+        return DB::selectOne('select password_changed_at::text as at from users where id = ?', [$userId])?->at;
     }
 
     public function updateChallenge(string $challengeId, array $data): void
@@ -134,7 +148,16 @@ class MfaService
         $challenge['email_sent_at'] = now()->timestamp;
         $this->updateChallenge($challengeId, $challenge);
 
-        app(MailChannel::class)->send(new Address($user->email, $user->full_name), new MfaCodeMail($user->full_name, $code, self::CHALLENGE_TTL_MINUTES));
+        try {
+            app(MailChannel::class)->send(new Address($user->email, $user->full_name), new MfaCodeMail($user->full_name, $code, self::CHALLENGE_TTL_MINUTES));
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo enviar el código de verificación', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+            // No salió: se puede pedir otro de inmediato (se relee para no perder los intentos ya contados).
+            $current = $this->challenge($challengeId);
+            unset($current['email_code_hash'], $current['email_sent_at']);
+            $this->updateChallenge($challengeId, $current);
+            throw new ApiProblem(502, 'mail_failed', 'No se pudo enviar el correo', 'El código no salió. Prueba de nuevo en unos minutos.');
+        }
     }
 
     public function verifyEmailCode(string $challengeId, array $challenge, string $code): bool

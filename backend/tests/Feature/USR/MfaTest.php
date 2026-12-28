@@ -2,8 +2,10 @@
 
 // Verificación en dos pasos (docs/08-api.md §2, RN-USR-05, RN-USR-06).
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\USR\Mail\MfaCodeMail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 function challengeFor(string $email): array
@@ -186,4 +188,27 @@ it('el código por correo sirve solo para su propio desafío', function () {
     $c2 = challengeFor(ESENCIAL_EMAIL);
     $this->postJson('/api/v1/auth/mfa/verify', ['mfa_challenge_id' => $c2['mfa_challenge_id'], 'email_code' => $code])
         ->assertStatus(401);
+});
+
+it('si el código por correo no sale, lo dice, queda registrado y se puede pedir otro de inmediato', function () {
+    $c = challengeFor(ESENCIAL_EMAIL);
+    Log::spy();
+    app()->instance(MailChannel::class, brokenMail());
+    $this->postJson('/api/v1/auth/mfa/email', ['mfa_challenge_id' => $c['mfa_challenge_id']])->assertStatus(502)->assertJsonPath('type', 'mail_failed');
+    Log::shouldHaveReceived('warning')->once();
+
+    app()->forgetInstance(MailChannel::class);
+    Mail::fake();
+    $this->postJson('/api/v1/auth/mfa/email', ['mfa_challenge_id' => $c['mfa_challenge_id']])->assertStatus(202);
+    Mail::assertSentCount(1);
+});
+
+it('al superadmin con la app configurada no se le ofrece el código por correo; a la empresa sí', function () {
+    expect(challengeFor(ADMIN_EMAIL)['mfa_email_allowed'])->toBeTrue();   // aún sin app: el correo es parte del alta
+    loginAs(ADMIN_EMAIL);
+    loginAs(ESENCIAL_EMAIL);
+    app('auth')->forgetGuards();
+    $c = challengeFor(ADMIN_EMAIL);
+    expect($c['mfa_email_allowed'])->toBeFalse()->and(challengeFor(ESENCIAL_EMAIL)['mfa_email_allowed'])->toBeTrue();
+    $this->postJson('/api/v1/auth/mfa/email', ['mfa_challenge_id' => $c['mfa_challenge_id']])->assertStatus(409);
 });

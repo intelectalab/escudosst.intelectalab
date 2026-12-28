@@ -29,6 +29,8 @@ export type MfaChallenge = {
   mfa_required: true;
   mfa_setup_required: boolean;
   mfa_challenge_id: string;
+  /** Al equipo de la plataforma con la app configurada no se le ofrece el código por correo. */
+  mfa_email_allowed: boolean;
   expires_in: number;
 };
 

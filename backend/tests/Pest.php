@@ -1,6 +1,8 @@
 <?php
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\USR\Services\MfaService;
+use Illuminate\Contracts\Mail\Mailable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -87,6 +89,23 @@ function mfaEmailCodeForTests(string $challengeId): string
     $mfa->updateChallenge($challengeId, $c);
 
     return '123456';
+}
+
+/** Canal de correo que siempre falla (servidor de correo caído o que rechaza el remitente). */
+function brokenMail(): MailChannel
+{
+    return new class implements MailChannel
+    {
+        public function send(mixed $to, Mailable $mail): void
+        {
+            throw new RuntimeException('correo caído');
+        }
+
+        public function name(): string
+        {
+            return 'roto';
+        }
+    };
 }
 
 function loginAs(string $email): string

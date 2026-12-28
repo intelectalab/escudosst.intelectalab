@@ -7,6 +7,7 @@ use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\DbContext;
 use App\Modules\USR\AccountNoticeMail;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Intentos fallidos y bloqueo temporal (RN-USR-06). Cuentan tanto la contraseña
@@ -44,7 +45,8 @@ class LoginAttempts
             try {
                 app(MailChannel::class)->send($u->email, new AccountNoticeMail(explode(' ', (string) $u->full_name)[0], 'Tu cuenta se bloqueó por unos minutos',
                     'Hubo '.$max.' intentos fallidos de iniciar sesión con tu cuenta. Por seguridad la bloqueamos '.(int) config('escudo.auth.lock_minutes').' minutos.'));
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo avisar del bloqueo de la cuenta', ['user_id' => $userId, 'error' => $e->getMessage()]);
             }
         }
     }

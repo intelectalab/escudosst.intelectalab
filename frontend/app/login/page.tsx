@@ -34,6 +34,7 @@ export default function LoginPage() {
   const [method, setMethod] = useState<"app" | "email" | "recovery">("app");
   const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
   const [mfaEnabled, setMfaEnabled] = useState(true);
+  const [emailAllowed, setEmailAllowed] = useState(true);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [showPass, setShowPass] = useState(false);
 
@@ -116,6 +117,7 @@ export default function LoginPage() {
       setChallengeId(res.mfa_challenge_id);
       setPassword("");
       setMfaEnabled(!res.mfa_setup_required);
+      setEmailAllowed(res.mfa_email_allowed !== false);
       if (res.mfa_setup_required) {
         // Para activar el 2FA también se confirma el correo de la cuenta (código de 6 dígitos).
         const sent = await api<{ sent_to: string }>("/auth/mfa/email", { method: "POST", body: { mfa_challenge_id: res.mfa_challenge_id } });
@@ -234,8 +236,9 @@ export default function LoginPage() {
                 <CodeInput value={setupEmailCode} onChange={setSetupEmailCode} />
               </Field>
               <Submit loading={loading} label="Activar y continuar" busy="Verificando…" />
-              <button type="button" onClick={sendEmailCode} disabled={loading} className="w-full text-sm text-brand hover:underline">
-                ¿No tienes el celular a la mano? Recibe un código por correo esta vez
+              <p className="text-xs text-muted">¿No te llega el correo? Revisa también la carpeta de spam.</p>
+              <button type="button" onClick={() => (changeMethod("email"), setStep("verify"))} disabled={loading} className="w-full text-sm text-brand hover:underline">
+                ¿No tienes el celular a la mano? Usa solo el código que te llegó por correo esta vez
               </button>
               <Back onClick={resetToPassword} />
             </form>
@@ -275,7 +278,7 @@ export default function LoginPage() {
                   ["email", "2", "Código por correo", "Te enviamos 6 dígitos a tu correo.", sendEmailCode],
                   ["recovery", "3", "Código de recuperación", "Los que guardaste al activar la verificación. Cada uno sirve una sola vez.", () => changeMethod("recovery")],
                 ] as const)
-                  .filter(([k]) => k !== method && (mfaEnabled || k === "email"))
+                  .filter(([k]) => k !== method && (mfaEnabled || k === "email") && (k !== "email" || emailAllowed))
                   .map(([k, n, label, hint, go]) => (
                     <button key={k} type="button" onClick={go} disabled={loading}
                       className="flex w-full items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-left transition hover:border-brand/50 hover:bg-brand-soft/40 disabled:opacity-60">
