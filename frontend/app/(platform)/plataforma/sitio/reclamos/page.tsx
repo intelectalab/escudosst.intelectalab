@@ -5,6 +5,7 @@
 // empezar revisión, prorrogar con motivo (hasta el tope legal), responder (se envía por correo), cerrar y anotar.
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -135,7 +136,11 @@ export default function ReclamosPage() {
         </p>
       </section>
 
-      <ExportBar onError={(m) => setToast(m)} />
+      <Can section="site_care">
+
+        <ExportBar onError={(m) => setToast(m)} />
+
+      </Can>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Por atender" value={count.green + count.amber + count.red} icon="bell" tone="brand" active={filter === "open"} onClick={() => setFilter("open")} />
@@ -361,28 +366,38 @@ function ComplaintModal({ id, onClose, onDone }: { id: string; onClose: () => vo
           ) : (
             <div className="flex flex-wrap gap-2">
               {d.status === "received" && (
-                <Button icon="play" loading={saving} onClick={() => act("start", {}, "Revisión iniciada.")}>
-                  Empezar revisión
-                </Button>
+                <Can section="site_care">
+                  <Button icon="play" loading={saving} onClick={() => act("start", {}, "Revisión iniciada.")}>
+                    Empezar revisión
+                  </Button>
+                </Can>
               )}
               {open && (
-                <Button variant="primary" icon="mail" onClick={() => setMode("answer")}>
-                  Responder
-                </Button>
+                <Can section="site_care">
+                  <Button variant="primary" icon="mail" onClick={() => setMode("answer")}>
+                    Responder
+                  </Button>
+                </Can>
               )}
               {open && d.status !== "extended" && d.max_extension_on && (
-                <Button icon="clock" onClick={() => setMode("extend")}>
-                  Prorrogar
-                </Button>
+                <Can section="site_care">
+                  <Button icon="clock" onClick={() => setMode("extend")}>
+                    Prorrogar
+                  </Button>
+                </Can>
               )}
               {d.status === "answered" && (
-                <Button icon="check" loading={saving} onClick={() => act("close", {}, "Hoja cerrada.")}>
-                  Cerrar hoja
-                </Button>
+                <Can section="site_care">
+                  <Button icon="check" loading={saving} onClick={() => act("close", {}, "Hoja cerrada.")}>
+                    Cerrar hoja
+                  </Button>
+                </Can>
               )}
-              <Button variant="ghost" icon="pen" onClick={() => setMode("note")}>
-                Agregar nota
-              </Button>
+              <Can section="site_care" support>
+                <Button variant="ghost" icon="pen" onClick={() => setMode("note")}>
+                  Agregar nota
+                </Button>
+              </Can>
             </div>
           )}
 

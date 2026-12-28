@@ -87,6 +87,6 @@ it('programa, cancela y solo el Dueño envía', function () {
     DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
     DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
     app('auth')->forgetGuards();
-    $this->getJson('/api/v1/internal/site/newsletter', $h)->assertOk();
+    $this->getJson('/api/v1/internal/site/newsletter', $h)->assertForbidden();
     $this->postJson("/api/v1/internal/site/newsletter/issues/{$id}/send", [], $h)->assertForbidden();
 });

@@ -5,7 +5,9 @@ namespace App\Core\Auth;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Modules\REC\Registry;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Alcance de la membresía activa (docs/03 §3, docs/05 §2, M-USR RN-USR-02 y criterio 4, M-AUI RN-AUI-08).
@@ -43,18 +45,18 @@ final class Scope
         self::$cache = [];
     }
 
-    /** @return array{restricted: bool, sites: list<string>, areas: list<string>, area_mode: bool, modules: ?list<string>, period: ?array{0: string, 1: string}} */
+    /** @return array{support: bool, restricted: bool, sites: list<string>, areas: list<string>, area_mode: bool, modules: ?list<string>, period: ?array{0: string, 1: string}} */
     public static function current(): array
     {
         if (! app()->bound(CompanyContext::class)) {
-            return ['restricted' => false, 'sites' => [], 'areas' => [], 'area_mode' => false, 'modules' => null, 'period' => null];
+            return ['support' => false, 'restricted' => false, 'sites' => [], 'areas' => [], 'area_mode' => false, 'modules' => null, 'period' => null];
         }
         $ctx = app(CompanyContext::class);
 
         return self::$cache[$ctx->membershipId] ??= self::load(DB::connection(), $ctx->membershipId, $ctx->roleCode);
     }
 
-    private static function load(\Illuminate\Database\ConnectionInterface $db, string $membershipId, string $roleCode): array
+    private static function load(ConnectionInterface $db, string $membershipId, string $roleCode): array
     {
         $m = $db->selectOne('select is_support_session, allowed_modules::text as mods, audit_period_from::text as pf, audit_period_to::text as pt from memberships where id = ?', [$membershipId]);
         $rows = $db->select("select scope_type, site_id, area_id, trim(module_code) as module_code from membership_scopes
@@ -69,7 +71,7 @@ final class Scope
         // docs/05 §4.5: el auditor externo ve los registros del periodo de su auditoría (desde/hasta).
         $period = $roleCode === 'external_auditor' && ($m->pf ?? null) && ($m->pt ?? null) ? [(string) $m->pf, (string) $m->pt] : null;
 
-        $out = ['restricted' => false, 'sites' => [], 'areas' => [], 'area_mode' => false, 'modules' => $modules, 'period' => $period];
+        $out = ['support' => (bool) ($m->is_support_session ?? false), 'restricted' => false, 'sites' => [], 'areas' => [], 'area_mode' => false, 'modules' => $modules, 'period' => $period];
         if (($m->is_support_session ?? false) || in_array($roleCode, self::UNSCOPED_ROLES, true)) {
             return $out;
         }
@@ -88,6 +90,7 @@ final class Scope
         $siteAreas = $fullSites ? array_column($db->select('select id from areas where site_id = any(?::uuid[]) and deleted_at is null', [$arr($fullSites)]), 'id') : [];
 
         return [
+            'support' => false,
             'restricted' => true,
             'sites' => array_values(array_unique(array_merge($fullSites, $areaSites))) ?: [self::NONE],
             'areas' => array_values(array_unique(array_merge($subtree, $siteAreas))) ?: [self::NONE],
@@ -210,6 +213,11 @@ final class Scope
      */
     public static function condition(string $table, string $alias = 't', bool $strict = false): ?array
     {
+        // Un acceso de soporte no ve las enfermedades ocupacionales (docs/05 §4.6); por lo demás, no se recorta.
+        if ($hidden = SupportPrivacy::condition($table, $alias)) {
+            return ["({$hidden})", []];
+        }
+
         return self::conditionFor($table, $alias, $strict, true);
     }
 
@@ -306,7 +314,7 @@ final class Scope
             return true;
         }
         $pid = $row[$p[0]] ?? null;
-        if (! is_string($pid) || ! \Illuminate\Support\Str::isUuid($pid)) {
+        if (! is_string($pid) || ! Str::isUuid($pid)) {
             return true; // la validación del campo obligatorio responde
         }
         $c = self::condition($p[1], 'x', strict: true);
@@ -456,7 +464,7 @@ final class Scope
     /** Fila de una tabla del registro visible para el alcance (para endpoints propios que reciben un id). Si no, 404. */
     public static function assertRow(string $table, string $id): void
     {
-        if (! ($c = self::condition($table, 't')) || ! \Illuminate\Support\Str::isUuid($id)) {
+        if (! ($c = self::condition($table, 't')) || ! Str::isUuid($id)) {
             return;
         }
         if (! DB::selectOne("select 1 as ok from \"{$table}\" t where t.id = ? and {$c[0]}", array_merge([$id], $c[1]))) {
@@ -468,7 +476,7 @@ final class Scope
     public static function assertRowWritable(string $table, string $id): void
     {
         self::assertRow($table, $id);
-        if (($c = self::condition($table, 't', strict: true)) && \Illuminate\Support\Str::isUuid($id)
+        if (($c = self::condition($table, 't', strict: true)) && Str::isUuid($id)
             && ! DB::selectOne("select 1 as ok from \"{$table}\" t where t.id = ? and {$c[0]}", array_merge([$id], $c[1]))) {
             throw ApiProblem::forbidden('Este registro es de toda la empresa: tu acceso está limitado a algunas sedes o áreas.');
         }
@@ -485,10 +493,10 @@ final class Scope
      * @param  list<?string>  $users
      * @return list<string>
      */
-    public static function usersSeeing(array $users, string $table, ?string $id, ?\Illuminate\Database\ConnectionInterface $db = null): array
+    public static function usersSeeing(array $users, string $table, ?string $id, ?ConnectionInterface $db = null): array
     {
         $users = array_values(array_unique(array_filter($users)));
-        if ($users === [] || ! $id || ! \Illuminate\Support\Str::isUuid($id) || ! self::appliesTo($table)) {
+        if ($users === [] || ! $id || ! Str::isUuid($id) || ! self::appliesTo($table)) {
             return $users;
         }
         $db ??= DB::connection();
@@ -510,7 +518,7 @@ final class Scope
     }
 
     /** Sede y área de un registro (propias o de su registro padre). null si la tabla no tiene alcance o no existe. @return array{0: ?string, 1: ?string}|null */
-    private static function location(\Illuminate\Database\ConnectionInterface $db, string $table, string $id, int $depth = 0): ?array
+    private static function location(ConnectionInterface $db, string $table, string $id, int $depth = 0): ?array
     {
         if ($depth > 5) {
             return null;

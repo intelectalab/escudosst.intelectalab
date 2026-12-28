@@ -90,6 +90,52 @@ it('soporte pide acceso, el administrador lo autoriza y soporte entra solo en le
     expect(collect($this->getJson('/api/v1/me/companies', $staff())->json('data'))->pluck('company_id'))->not->toContain($companyId);
 });
 
+it('soporte ve el accidente para ayudar, pero no la lesión, las adecuaciones ni las enfermedades de nadie', function () {
+    [$companyId, $adminEmail] = companyWithAdmin();
+    $admin = authHeaders(tokenFor($adminEmail), $companyId);
+    $new = fn (string $table, array $data) => $this->postJson("/api/v1/records/{$table}", $data, $admin)->assertCreated()->json('data.id');
+    $site = $new('TEN/sites', ['code' => 'SOP-1', 'name' => 'Planta Soporte', 'address' => 'Av. Uno 1', 'department' => 'Lima', 'province' => 'Lima', 'district' => 'Ate']);
+    $worker = $new('TRB/workers', ['document_type' => 'DNI', 'document_number' => '60606077', 'first_name' => 'Rubén', 'paternal_last_name' => 'Reservado', 'maternal_last_name' => 'Soto',
+        'sex' => 'M', 'nationality' => 'PE', 'birth_on' => '1990-05-20', 'hire_on' => now('America/Lima')->subYears(2)->toDateString()]);
+    $event = fn (string $type, string $text, array $more = []) => $new('ACC/sst_events', $more + ['event_type' => $type, 'site_id' => $site, 'occurred_at' => now('America/Lima')->subHours(3)->toIso8601String(), 'description' => $text, 'exact_location' => 'Torre B']);
+    $accident = $event('minor_accident', 'Cayó desde el andamio del segundo nivel');
+    $disease = $event('occupational_disease', 'Pérdida de audición por ruido', ['diagnosed_on' => now('America/Lima')->toDateString()]);
+    $person = $new('ACC/event_people', ['event_id' => $accident, 'worker_id' => $worker, 'person_role' => 'injured', 'body_part' => 'Tobillo reservado', 'injury_type' => 'Esguince', 'injury_agent' => 'Andamio']);
+
+    $grantId = $this->postJson('/api/v1/internal/support-access', ['company_id' => $companyId, 'reason' => 'Revisar un error en accidentes', 'hours' => 2], authHeaders(tokenFor(ADMIN_EMAIL)))->assertCreated()->json('data.id');
+    app('auth')->forgetGuards();
+    $this->postJson("/api/v1/account/support-access/{$grantId}/approve", [], $admin)->assertNoContent();
+    $h = authHeaders(tokenFor(ADMIN_EMAIL), $companyId);
+
+    $perms = collect($this->getJson('/api/v1/me/permissions', $h)->assertOk()->json('data'));
+    expect($perms)->toContain('acc.sst_events.read')->not->toContain('acc.event_people.read')
+        ->and($perms->contains(fn ($p) => str_starts_with($p, 'vul.')))->toBeFalse();
+    $this->getJson("/api/v1/records/ACC/sst_events/{$accident}", $h)->assertOk()->assertJsonPath('data.disability_type', null);
+    $this->getJson('/api/v1/records/ACC/event_people', $h)->assertForbidden();
+    $this->getJson("/api/v1/records/ACC/event_people/{$person}", $h)->assertForbidden();
+    $this->getJson('/api/v1/records/VUL/work_adjustments', $h)->assertForbidden();
+    $this->getJson("/api/v1/records/ACC/sst_events/{$disease}", $h)->assertNotFound();
+    expect(collect($this->getJson('/api/v1/records/ACC/sst_events', $h)->assertOk()->json('data'))->pluck('id'))->toContain($accident)->not->toContain($disease);
+
+    // Registros obligatorios: el de accidentes sale sin la persona ni su lesión; los de aptitud y enfermedades no se abren.
+    $types = collect($this->getJson('/api/v1/reg/types', $h)->assertOk()->json('data'))->pluck('type');
+    expect($types)->toContain('accidents')->not->toContain('emo', 'occupational_diseases');
+    $range = '?from='.now()->subDays(5)->toDateString().'&to='.now()->addDay()->toDateString();
+    $support = json_encode($this->getJson("/api/v1/reg/accidents/preview{$range}", $h)->assertOk()->json('data'), JSON_UNESCAPED_UNICODE);
+    expect($support)->toContain('Cayó desde el andamio', 'No visible para soporte')->not->toContain('Tobillo reservado', 'Reservado, ');
+    $this->getJson("/api/v1/reg/emo/preview{$range}", $h)->assertNotFound();
+
+    // Bitácora de la empresa: sin los cambios de la persona lesionada.
+    $audit = json_encode($this->getJson('/api/v1/company/audit?per_page=100', $h)->assertOk()->json('data'), JSON_UNESCAPED_UNICODE);
+    expect($audit)->toContain('sst_events')->not->toContain('Tobillo reservado', 'event_people');
+
+    // La empresa lo sigue viendo todo.
+    app('auth')->forgetGuards();
+    $this->getJson("/api/v1/records/ACC/event_people/{$person}", $admin)->assertOk()->assertJsonPath('data.body_part', 'Tobillo reservado');
+    $this->getJson("/api/v1/records/ACC/sst_events/{$disease}", $admin)->assertOk();
+    expect(json_encode($this->getJson("/api/v1/reg/accidents/preview{$range}", $admin)->json('data'), JSON_UNESCAPED_UNICODE))->toContain('Tobillo reservado');
+});
+
 it('solo el administrador de cuenta decide; el Jefe SST solo mira', function () {
     $sst = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
     $this->getJson('/api/v1/account/support-access', $sst)->assertOk()->assertJsonPath('can_manage', false);

@@ -70,7 +70,7 @@ const when = (d: string) => new Intl.DateTimeFormat("es-PE", { dateStyle: "mediu
 
 export default function InteresadosPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_sales");
   const [rows, setRows] = useState<Lead[] | null>(null);
   const [team, setTeam] = useState<Member[]>([]);
   const [who, setWho] = useState("");

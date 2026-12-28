@@ -5,6 +5,7 @@ namespace App\Modules\REG;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
+use App\Core\Auth\SupportPrivacy;
 use App\Core\Contracts\FileStorage;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\LegalParams;
@@ -44,11 +45,19 @@ class RegistersController extends Controller
         'audits' => 'Registro de auditorías',
     ];
 
+    /** Los que la persona puede abrir: un acceso de soporte no ve los de aptitud ni enfermedades (SupportPrivacy). */
+    private static function types(): array
+    {
+        return SupportPrivacy::active() ? array_diff_key(self::TYPES, array_flip(SupportPrivacy::REGISTERS)) : self::TYPES;
+    }
+
     public function index(): JsonResponse
     {
         $this->can('reg.register_exports.read');
 
-        return response()->json(['data' => array_map(fn ($k, $v) => ['type' => $k, 'name' => $v], array_keys(self::TYPES), self::TYPES)]);
+        $types = self::types();
+
+        return response()->json(['data' => array_map(fn ($k, $v) => ['type' => $k, 'name' => $v], array_keys($types), $types)]);
     }
 
     /**
@@ -58,7 +67,7 @@ class RegistersController extends Controller
     public function preview(Request $request, string $type): JsonResponse
     {
         $this->can('reg.register_exports.read');
-        if (! isset(self::TYPES[$type])) {
+        if (! isset(self::types()[$type])) {
             throw ApiProblem::notFound('Ese registro no existe.');
         }
         $from = (string) $request->query('from', date('Y').'-01-01');
@@ -69,6 +78,7 @@ class RegistersController extends Controller
         $limit = max(1, min(500, (int) $request->query('limit', 10)));
         $site = $this->period($request, $type)[2];
         [$header, $rows] = $this->data($type, $from, $to, $site);
+        $rows = SupportPrivacy::maskRegister($header, $rows);
         $company = DB::selectOne('select legal_name, ruc, fiscal_address, economic_sector from companies where id = ?', [app(CompanyContext::class)->companyId]);
         $workers = (int) DB::selectOne("select count(*) as n from workers where deleted_at is null and status in ('active','on_leave')")->n;
 
@@ -87,7 +97,7 @@ class RegistersController extends Controller
     public function export(Request $request, string $type): Response
     {
         $this->can('reg.register_exports.export');
-        if (! isset(self::TYPES[$type])) {
+        if (! isset(self::types()[$type])) {
             throw ApiProblem::notFound('Ese registro no existe.');
         }
         $from = (string) $request->query('from', date('Y').'-01-01');
@@ -162,7 +172,7 @@ class RegistersController extends Controller
             MedicalAccess::log($db, 'medical_export', null, null, 'export', "Registro de EMO completo {$from} a {$to}");
 
             return $db->select("select worker_id, exam_on, exam_type, clinic_name, examining_doctor_name, examining_doctor_cmp, diagnoses, fitness_result, work_restrictions, recommendations, fitness_valid_until
-                                  from medical_exams where deleted_at is null and status <> 'annulled' and exam_on between ? and ?".\App\Core\Auth\Scope::andWorkers().' order by exam_on', [$from, $to]);
+                                  from medical_exams where deleted_at is null and status <> 'annulled' and exam_on between ? and ?".Scope::andWorkers().' order by exam_on', [$from, $to]);
         });
         $names = collect(DB::select('select w.id, w.full_name, w.document_last4, p.name as position from workers w left join positions p on p.id = w.current_position_id where w.id = any(?::uuid[])',
             ['{'.implode(',', array_unique(array_column($exams, 'worker_id'))).'}']))->keyBy('id');
@@ -378,6 +388,12 @@ class RegistersController extends Controller
         }
         $v = (array) $v;
         $v['snapshot'] = json_decode($v['snapshot'], true);
+        if (! isset(self::types()[$v['register_type']])) {
+            throw ApiProblem::notFound('Esa versión del registro no existe.');
+        }
+        if (isset($v['snapshot']['header'], $v['snapshot']['rows'])) {
+            $v['snapshot']['rows'] = SupportPrivacy::maskRegister($v['snapshot']['header'], $v['snapshot']['rows']);
+        }
         $v['signatures'] = array_map(function ($s) {
             $s->image = $s->image ? 'data:'.$s->mime_type.';base64,'.str_replace(["\n", "\r"], '', $s->image) : null;
             unset($s->mime_type);
@@ -512,7 +528,7 @@ class RegistersController extends Controller
     /** @return array{0: string, 1: string, 2: string|null} */
     private function period(Request $request, string $type): array
     {
-        if (! isset(self::TYPES[$type])) {
+        if (! isset(self::types()[$type])) {
             throw ApiProblem::notFound('Ese registro no existe.');
         }
         $from = (string) $request->input('from', date('Y').'-01-01');

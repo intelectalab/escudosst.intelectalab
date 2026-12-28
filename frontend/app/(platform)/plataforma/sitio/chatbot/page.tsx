@@ -36,7 +36,7 @@ export default function ChatbotPage() {
 
 function ChatbotPanel() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_care");
   const params = useSearchParams();
   const [data, setData] = useState<Data | null>(null);
   const [ctas, setCtas] = useState<Record<string, string>>({});

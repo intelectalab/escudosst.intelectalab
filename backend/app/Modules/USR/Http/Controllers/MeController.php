@@ -3,6 +3,8 @@
 namespace App\Modules\USR\Http\Controllers;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\Scope;
+use App\Core\Auth\SupportPrivacy;
 use App\Core\Http\ApiProblem;
 use App\Core\Tenancy\CompanyContext;
 use App\Http\Controllers\Controller;
@@ -113,7 +115,7 @@ class MeController extends Controller
      *  - mode: enabled / read_only / locked / disabled_by_company (feature_flags de la empresa)
      *  - required_plan: plan más bajo que hoy lo incluye (según plan_modules), o '+' si es complemento
      *  - role_can_use: el rol (base o personalizado) puede ver el módulo: tiene un permiso de lectura (si no, no se muestra)
- *    y el módulo está entre los permitidos a la membresía (allowed_modules, auditor externo)
+     *    y el módulo está entre los permitidos a la membresía (allowed_modules, auditor externo)
      */
     public function modules(): JsonResponse
     {
@@ -125,7 +127,7 @@ class MeController extends Controller
     {
         $context = app(CompanyContext::class);
         // M-AUI RN-AUI-08: con módulos permitidos en la membresía, los demás no se muestran (role_can_use = false).
-        $allowed = \App\Core\Auth\Scope::modules();
+        $allowed = Scope::modules();
 
         $rows = DB::select(
             "select trim(m.code) as code, m.number, m.name, m.solves, m.group_number, m.plan_code,
@@ -146,7 +148,7 @@ class MeController extends Controller
                left join feature_flags f on f.module_code = m.code and f.deleted_at is null
               where m.deleted_at is null and m.plan_code <> 'I'
               order by m.group_number, m.number",
-            [$context->membershipId, '{'.implode(',', Permissions::MEDICAL_MODULES).'}', $context->membershipId]
+            [$context->membershipId, '{'.implode(',', SupportPrivacy::MODULES).'}', $context->membershipId]
         );
         if ($allowed !== null) {
             foreach ($rows as $r) {

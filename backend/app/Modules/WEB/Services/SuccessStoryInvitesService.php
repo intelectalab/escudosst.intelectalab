@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
@@ -529,14 +530,12 @@ class SuccessStoryInvitesService
     private function mailTeam(string $title, string $intro, array $rows, string $path): void
     {
         $s = $this->settings();
-        $to = ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null);
-        if (! $to) {
-            return;   // sin correo del equipo: queda el aviso en la campana del panel
-        }
-        try {
-            app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver en el panel', $this->url($path)));
-        } catch (\Throwable $e) {
-            Log::warning('No se pudo avisar al equipo', ['error' => $e->getMessage()]);
+        foreach (PlatformAccess::mailTo([$s['sales_email'] ?? null, $s['contact_email'] ?? null], 'site_content') as $email) {
+            try {
+                app(MailChannel::class)->send($email, new SiteRequestMail('equipo', $title, $intro, $rows, null, 'Ver en el panel', $this->url($path)));
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo avisar al equipo', ['error' => $e->getMessage()]);
+            }
         }
     }
 

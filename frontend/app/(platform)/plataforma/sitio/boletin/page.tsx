@@ -47,7 +47,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function BoletinPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_content");
   const [data, setData] = useState<Data | null>(null);
   const [topics, setTopics] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<"issues" | "subs">("issues");

@@ -48,7 +48,7 @@ it('al cambiar la dirección de una página publicada, la anterior redirige a la
     expect($paths)->toContain('/sectores/mineria-y-energia')->not->toContain('/sectores/mineria');
 });
 
-it('Soporte no cambia redirecciones; el Dueño guarda los códigos de Google y el sitio los recibe', function () {
+it('Soporte no entra a las redirecciones; el Dueño guarda los códigos de Google y el sitio los recibe', function () {
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
     $this->patchJson('/api/v1/internal/site/seo', ['ga4' => 'UA-123'], $h)->assertStatus(422)->assertJsonValidationErrors('ga4');
     $this->patchJson('/api/v1/internal/site/seo', ['ga4' => 'G-ABC123XYZ', 'search_console_verification' => 'abc-123_XYZ'], $h)->assertNoContent();
@@ -58,6 +58,6 @@ it('Soporte no cambia redirecciones; el Dueño guarda los códigos de Google y e
     DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
     DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
     app('auth')->forgetGuards();
-    $this->getJson('/api/v1/internal/site/redirects', $h)->assertOk();
+    $this->getJson('/api/v1/internal/site/redirects', $h)->assertForbidden();
     $this->postJson('/api/v1/internal/site/redirects', ['source_path' => '/x', 'target_url' => '/planes', 'status_code' => 301], $h)->assertForbidden();
 });

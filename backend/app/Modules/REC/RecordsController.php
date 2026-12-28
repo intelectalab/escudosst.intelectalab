@@ -2,6 +2,7 @@
 
 namespace App\Modules\REC;
 
+use App\Core\Auth\SupportPrivacy;
 use App\Core\Http\ApiProblem;
 use App\Core\Http\Middleware\FeatureGate;
 use App\Core\Tenancy\CompanyContext;
@@ -192,7 +193,7 @@ class RecordsController extends Controller
     {
         $res = $this->resource($request, $module, $table, 'read');
         $this->records->find($res, $id);
-        $hidden = array_column(array_filter($res['fields'], fn ($f) => ! empty($f['encrypted'])), 'name');
+        $hidden = [...array_column(array_filter($res['fields'], fn ($f) => ! empty($f['encrypted'])), 'name'), ...SupportPrivacy::hiddenFields($table)];
         $fields = array_column($res['fields'], null, 'name');
         $show = function (string $k, mixed $v) use ($fields): mixed {
             if ($v === null || ! is_scalar($v)) {

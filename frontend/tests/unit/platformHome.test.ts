@@ -19,6 +19,12 @@ describe("inicio del panel", () => {
     expect(platformTasks(d, false, now).map((t) => t.title)).toEqual(["AgroExport envió su constancia de pago", "Clínica Santa Rosa quiere el plan Corporativo", "Imprenta Lux no entra hace 20 días"]);
     expect(platformHeadline("Marcela", d, false, now)).toEqual({ title: "Marcela, dos solicitudes esperan tu respuesta", text: "Una empresa dejó de entrar y podría irse." });
   });
+  it("a un rol que no atiende solicitudes solo lo saluda, y a quien no prepara cotizaciones lo lleva a la solicitud", () => {
+    expect(platformHeadline("Rosa", empty, false, now)).toEqual({ title: "Hola, Rosa", text: "Elige en el menú con qué quieres empezar." });
+    const d: PlatformHome = { ...empty, requests: list({ id: "1", type: "quote" as const, name: "Andes", plan: null, headcount: null, at: "2026-12-24T10:00:00Z" }) };
+    expect(platformTasks(d, false, now, false)[0].href).toBe("/plataforma/sitio/solicitudes");
+    expect(platformTasks(d, false, now, true)[0].href).toBe("/plataforma/sitio/cotizaciones/nueva?solicitud=1");
+  });
   it("a Soporte le dice quién espera más", () => {
     const d: PlatformHome = { ...empty, tickets: list({ id: "1", topic: "question", subject: "Excel", person: "Patricia", name: "Andes", at: "2026-12-24T10:00:00Z" }, { id: "2", topic: "problem", subject: "Logo", person: "Renzo", name: "Prevencia", at: "2026-12-24T11:20:00Z" }) };
     expect(platformHeadline("Iván", d, true, now)).toEqual({ title: "Iván, dos personas esperan ayuda", text: "La que más espera es Patricia, desde hace 2 horas." });

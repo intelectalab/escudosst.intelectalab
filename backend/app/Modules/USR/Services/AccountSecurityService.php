@@ -398,6 +398,9 @@ class AccountSecurityService
             if (! isset(PlatformAccess::SECTIONS[$section])) {
                 throw $this->field('permissions', 'Esa sección del panel no existe.');
             }
+            if (in_array($level, ['view', 'edit'], true) && in_array($section, PlatformAccess::OWNER_ONLY, true)) {
+                throw $this->field('permissions', 'Las claves y los ajustes del sitio web son solo del Dueño: no se dan a otro rol.');
+            }
             if (in_array($level, ['view', 'edit'], true)) {
                 $perms[$section] = $level;
             }

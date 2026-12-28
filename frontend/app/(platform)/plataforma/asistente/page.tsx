@@ -5,6 +5,7 @@
 // no supo responder aparecen abajo para enseñarle con un clic.
 
 import { useCallback, useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -47,7 +48,9 @@ export default function AsistentePage() {
               <button key={k} onClick={() => setFilter(k)} className={`rounded-full px-4 py-2 text-sm font-semibold ${filter === k ? "bg-brand text-white" : "border border-line hover:border-brand"}`}>{l}</button>
             ))}
           </div>
-          <Button variant="primary" icon="plus" onClick={() => setEdit(empty(filter))}>Nuevo tema</Button>
+          <Can section="assistant">
+            <Button variant="primary" icon="plus" onClick={() => setEdit(empty(filter))}>Nuevo tema</Button>
+          </Can>
         </div>
         <div className="flex flex-wrap items-end gap-2 rounded-xl bg-bg p-3 text-sm">
           <p className="w-full text-xs text-muted">Escribe lo que pondría una persona de la empresa en «{FEATURES[filter]}». El asistente busca sus palabras clave en los temas de abajo y le muestra las sugerencias del tema que coincide.</p>
@@ -91,8 +94,12 @@ export default function AsistentePage() {
             <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg px-3 py-2 text-sm">
               <span><b>«{m.question}»</b> <span className="text-xs text-muted">· {FEATURES[m.feature]} · {m.times} {m.times === 1 ? "vez" : "veces"}</span></span>
               <span className="flex gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setEdit({ ...empty(m.feature), title: m.question.slice(0, 60), keywords: m.question.split(/\s+/).filter((w) => w.length > 3).slice(0, 4), miss_id: m.id })}>Enseñar</Button>
-                <Button size="sm" variant="ghost" onClick={() => api(`/internal/assistant/misses/${m.id}`, { method: "POST", body: { status: "ignored" } }).then(load)}>Ignorar</Button>
+                <Can section="assistant">
+                  <Button size="sm" variant="secondary" onClick={() => setEdit({ ...empty(m.feature), title: m.question.slice(0, 60), keywords: m.question.split(/\s+/).filter((w) => w.length > 3).slice(0, 4), miss_id: m.id })}>Enseñar</Button>
+                </Can>
+                <Can section="assistant">
+                  <Button size="sm" variant="ghost" onClick={() => api(`/internal/assistant/misses/${m.id}`, { method: "POST", body: { status: "ignored" } }).then(load)}>Ignorar</Button>
+                </Can>
               </span>
             </li>
           ))}

@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -58,9 +59,11 @@ export default function PaginasPage() {
       {rows && <ComparisonCard rows={rows} />}
 
       <div className="flex justify-end">
-        <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
-          Nueva página
-        </Button>
+        <Can section="site_content">
+          <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+            Nueva página
+          </Button>
+        </Can>
       </div>
 
       {rows === null ? (
@@ -160,9 +163,11 @@ function ComparisonCard({ rows }: { rows: Row[] }) {
           <Icon name="pen" size={16} /> Completar y publicar
         </Link>
       ) : (
-        <Button variant="primary" icon="plus" loading={busy} onClick={create}>
-          Crear la comparativa
-        </Button>
+        <Can section="site_content">
+          <Button variant="primary" icon="plus" loading={busy} onClick={create}>
+            Crear la comparativa
+          </Button>
+        </Can>
       )}
     </section>
   );

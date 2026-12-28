@@ -35,7 +35,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function EstadoPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_care");
   const [data, setData] = useState<{ components: Comp[]; incidents: Incident[]; status_subscribers: number } | null>(null);
   const [labels, setLabels] = useState<Labels | null>(null);
   const [editComp, setEditComp] = useState<Comp | null>(null);

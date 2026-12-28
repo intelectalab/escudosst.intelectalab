@@ -19,8 +19,8 @@ class RequirePlatformOwner
     {
         $role = (string) $request->user()?->platform_role;
         // Un rol propio con «ver y cambiar» en la sección también puede (publicar, exportar o cambiar en esa sección);
-        // el equipo y sus roles quedan solo para el Dueño (esas rutas no son una sección: sectionOf devuelve null).
-        $custom = $role !== '' && ! PlatformAccess::isBase($role) && PlatformAccess::customAllows($role, PlatformAccess::sectionOf($request->path()), 'edit');
+        // el equipo y sus roles quedan solo para el Dueño (esas rutas no son una sección).
+        $custom = $role !== '' && ! PlatformAccess::isBase($role) && PlatformAccess::customAllows($role, PlatformAccess::sectionsOf($request->path(), $request->method()), 'edit');
         if ($role !== 'owner' && ! $custom) {
             self::logDenied($request, $role);
             throw ApiProblem::forbidden('Esta acción es solo para el Dueño de la plataforma. Pídesela a un Dueño.');

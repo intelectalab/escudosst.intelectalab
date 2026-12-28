@@ -61,7 +61,7 @@ it('el Dueño aprueba con código, el registro con ?ref= crea el referido y el m
     expect(DB::connection('platform')->selectOne('select converted_at from referrals where id = ?', [$refs[0]['id']])->converted_at)->not->toBeNull();
 });
 
-it('Soporte ve las solicitudes pero no las aprueba', function () {
+it('Soporte no ve las solicitudes de partners ni las aprueba', function () {
     partnerApply();
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
     $id = $this->getJson('/api/v1/internal/site/partners', $h)->json('data.applications.0.id');
@@ -69,6 +69,6 @@ it('Soporte ve las solicitudes pero no las aprueba', function () {
     DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
     DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
     app('auth')->forgetGuards();
-    $this->getJson('/api/v1/internal/site/partners', $h)->assertOk();
+    $this->getJson('/api/v1/internal/site/partners', $h)->assertForbidden();
     $this->postJson("/api/v1/internal/site/partners/{$id}/review", ['approve' => true], $h)->assertForbidden();
 });

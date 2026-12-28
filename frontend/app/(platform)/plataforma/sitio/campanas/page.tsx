@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { act, day, Guide, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader } from "@/components/ui/Display";
@@ -70,9 +71,11 @@ export default function CampanasPage() {
         title="Campañas"
         description="Para anuncios en Google, Meta, LinkedIn o correo: cada campaña tiene su página de llegada (landing), el formulario que se muestra y sus enlaces medibles."
         aside={
-          <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
-            Nueva campaña
-          </Button>
+          <Can section="site_content">
+            <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
+              Nueva campaña
+            </Button>
+          </Can>
         }
       />
       <Guide
@@ -128,23 +131,31 @@ export default function CampanasPage() {
                 )}
                 {c.landing_status && c.landing_status !== "published" && <p className="text-xs text-amber-ink">La landing «{c.landing_title}» aún no está publicada.</p>}
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" icon="pen" onClick={() => setEdit(c)}>
-                    Editar
-                  </Button>
-                  {c.status !== "active" && c.status !== "finished" && (
-                    <Button size="sm" variant="primary" icon="play" onClick={() => run(c, "activate", "Campaña activa.")}>
-                      Activar
+                  <Can section="site_content">
+                    <Button size="sm" icon="pen" onClick={() => setEdit(c)}>
+                      Editar
                     </Button>
+                  </Can>
+                  {c.status !== "active" && c.status !== "finished" && (
+                    <Can section="site_content">
+                      <Button size="sm" variant="primary" icon="play" onClick={() => run(c, "activate", "Campaña activa.")}>
+                        Activar
+                      </Button>
+                    </Can>
                   )}
                   {c.status === "active" && (
-                    <Button size="sm" icon="pause" onClick={() => run(c, "pause", "Campaña pausada.")}>
-                      Pausar
-                    </Button>
+                    <Can section="site_content">
+                      <Button size="sm" icon="pause" onClick={() => run(c, "pause", "Campaña pausada.")}>
+                        Pausar
+                      </Button>
+                    </Can>
                   )}
                   {c.status !== "finished" && (
-                    <Button size="sm" variant="ghost" onClick={() => run(c, "finish", "Campaña terminada.")}>
-                      Terminar
-                    </Button>
+                    <Can section="site_content">
+                      <Button size="sm" variant="ghost" onClick={() => run(c, "finish", "Campaña terminada.")}>
+                        Terminar
+                      </Button>
+                    </Can>
                   )}
                 </div>
               </li>

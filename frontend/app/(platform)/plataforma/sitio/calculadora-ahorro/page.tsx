@@ -4,6 +4,7 @@
 // hasta definirlos y publicarlos, la página pública dice que aún no está disponible.
 
 import { FormEvent, useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { dt, Guide, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader, StatCard } from "@/components/ui/Display";
@@ -118,17 +119,23 @@ export default function CalculadoraAhorroPage() {
             </FormField>
             <SwitchRow label="Supuestos «a validar»" hint="Se muestra el rótulo «supuestos a validar» junto al resultado hasta que los confirme un especialista." checked={f.to_validate} onChange={(v) => setF({ ...f, to_validate: v })} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" type="submit" icon="check" loading={saving}>
-                Guardar supuestos
-              </Button>
+              <Can section="site_content">
+                <Button variant="primary" type="submit" icon="check" loading={saving}>
+                  Guardar supuestos
+                </Button>
+              </Can>
               {d.status === "published" ? (
-                <Button onClick={() => publish(false)} disabled={saving}>
-                  Quitar del sitio
-                </Button>
+                <Can section="site_content">
+                  <Button onClick={() => publish(false)} disabled={saving}>
+                    Quitar del sitio
+                  </Button>
+                </Can>
               ) : (
-                <Button icon="globe" onClick={() => publish(true)} disabled={saving}>
-                  Publicar
-                </Button>
+                <Can section="site_content">
+                  <Button icon="globe" onClick={() => publish(true)} disabled={saving}>
+                    Publicar
+                  </Button>
+                </Can>
               )}
             </div>
             <p className="text-xs text-muted">Último cambio: {dt(d.updated_at)}. Guarda antes de publicar.</p>

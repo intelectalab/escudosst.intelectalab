@@ -4,6 +4,7 @@
 // firma la autorización en línea (queda la constancia). También se puede cargar uno a mano (con la autorización en
 // archivo) o un «Ejemplo». Se publica solo con autorización o la marca «Ejemplo» (RN-WEB-41).
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -78,15 +79,21 @@ export default function CasosPanelPage() {
         description="Historias de clientes que se muestran en /casos. El cliente las cuenta y autoriza en línea; tú las revisas y publicas."
         aside={
           <div className="flex flex-wrap gap-2">
-            <Button icon="file" onClick={() => setEditingText(true)}>
-              Texto de autorización
-            </Button>
-            <Link href="/plataforma/sitio/casos/nuevo" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold shadow-sm hover:border-brand hover:text-brand-strong">
-              <Icon name="pen" size={15} /> Cargar a mano
-            </Link>
-            <Button variant="primary" icon="mail" onClick={() => setInviting(true)}>
-              Invitar a un cliente
-            </Button>
+            <Can section="site_content">
+              <Button icon="file" onClick={() => setEditingText(true)}>
+                Texto de autorización
+              </Button>
+            </Can>
+            <Can section="site_content" support>
+              <Link href="/plataforma/sitio/casos/nuevo" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold shadow-sm hover:border-brand hover:text-brand-strong">
+                <Icon name="pen" size={15} /> Cargar a mano
+              </Link>
+            </Can>
+            <Can section="site_content">
+              <Button variant="primary" icon="mail" onClick={() => setInviting(true)}>
+                Invitar a un cliente
+              </Button>
+            </Can>
           </div>
         }
       />
@@ -203,12 +210,16 @@ export default function CasosPanelPage() {
                             {i.expired ? "Venció" : "Vence"} el {new Date(i.expires_at).toLocaleDateString("es-PE")}
                             {i.sent_count > 1 && ` · enviada ${i.sent_count} veces`}
                           </span>
-                          <button type="button" disabled={busy === i.id + "resend"} onClick={() => inviteAction(i.id, "resend")} className="font-semibold text-brand hover:underline disabled:opacity-50">
-                            Reenviar
-                          </button>
-                          <button type="button" disabled={busy === i.id + "cancel"} onClick={() => inviteAction(i.id, "cancel")} className="font-semibold text-bad hover:underline disabled:opacity-50">
-                            Cancelar
-                          </button>
+                          <Can section="site_content">
+                            <button type="button" disabled={busy === i.id + "resend"} onClick={() => inviteAction(i.id, "resend")} className="font-semibold text-brand hover:underline disabled:opacity-50">
+                              Reenviar
+                            </button>
+                          </Can>
+                          <Can section="site_content">
+                            <button type="button" disabled={busy === i.id + "cancel"} onClick={() => inviteAction(i.id, "cancel")} className="font-semibold text-bad hover:underline disabled:opacity-50">
+                              Cancelar
+                            </button>
+                          </Can>
                         </>
                       )}
                     </div>

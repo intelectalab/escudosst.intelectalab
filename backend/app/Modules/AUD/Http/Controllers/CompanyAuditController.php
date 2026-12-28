@@ -3,6 +3,7 @@
 namespace App\Modules\AUD\Http\Controllers;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\SupportPrivacy;
 use App\Core\Contracts\MedicalRepository;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Csv;
@@ -40,6 +41,9 @@ class CompanyAuditController extends Controller
     {
         $this->can('aud.audit_logs.read', 'Tu rol no ve la bitácora.');
         $where = ['a.company_id = (select nullif(current_setting(\'app.company_id\', true), \'\')::uuid)'];
+        if ($health = SupportPrivacy::auditCondition('a')) {
+            $where[] = $health;
+        }
         $bind = [];
         if ($m = $request->query('module')) {
             $where[] = 'a.module_code = ?';
@@ -68,6 +72,7 @@ class CompanyAuditController extends Controller
             'data' => array_map(function ($r) use ($resources) {
                 $res = $resources[$r->entity_type] ?? null;
                 $changes = json_decode((string) $r->changes, true);
+                $changes = is_array($changes) ? array_diff_key($changes, array_flip(SupportPrivacy::hiddenFields((string) $r->entity_type))) : $changes;
 
                 return [
                     ...(array) $r,

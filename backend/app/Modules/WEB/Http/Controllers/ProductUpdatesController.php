@@ -89,7 +89,7 @@ class ProductUpdatesController extends Controller
     {
         $current = $this->row('product_updates', $id, 'La novedad no existe.');
         // Lo publicado sale al público al guardar: cambiarlo es como publicar, y eso lo hace el Dueño (Soporte prepara borradores).
-        if ($current->status === 'published' && ! PlatformAccess::canManage($request->user(), 'site')) {
+        if ($current->status === 'published' && ! PlatformAccess::canManage($request->user(), 'site_content')) {
             throw ApiProblem::forbidden('Una novedad publicada la cambia el Dueño de la plataforma.');
         }
         $row = $this->validated($request, $current);
@@ -112,7 +112,7 @@ class ProductUpdatesController extends Controller
 
             return response()->noContent();
         }
-        if (! PlatformAccess::canManage($request->user(), 'site')) {
+        if (! PlatformAccess::canManage($request->user(), 'site_content')) {
             throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica novedades.');
         }
         $this->assertAllowedText('body', $u->title, $u->body);

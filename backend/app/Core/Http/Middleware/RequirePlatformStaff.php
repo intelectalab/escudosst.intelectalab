@@ -21,21 +21,24 @@ class RequirePlatformStaff
         if (! $request->user()?->is_platform_staff || $request->user()->status === 'disabled') {
             throw ApiProblem::forbidden('Esta sección es solo para el equipo de EscudoSST.');
         }
-        // Roles propios (Panel › Equipo › Roles): cada sección pide «ver» para consultar y «ver y cambiar» para lo demás.
         $role = (string) $request->user()->platform_role;
-        if ($role === 'support' && ! PlatformAccess::supportSiteAllows($request->method(), $request->path(), $request->input('action'))) {
-            RequirePlatformOwner::logDenied($request, $role);   // M-WEB criterios 39 y 49: el intento queda en auditoría
-            throw ApiProblem::forbidden('Soporte prepara: este cambio del sitio web lo hace el Dueño de la plataforma.');
+        if ($role === 'owner' || PlatformAccess::alwaysAllowed($request->path())) {
+            return $next($request);
         }
-        if (! PlatformAccess::isBase($role) && ! PlatformAccess::alwaysAllowed($request->path())) {
-            $section = PlatformAccess::sectionOf($request->path());
-            $level = in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) ? 'view' : 'edit';
-            if (! PlatformAccess::customAllows($role, $section, $level)) {
-                RequirePlatformOwner::logDenied($request, $role);
-                throw ApiProblem::forbidden($level === 'view' || $section === null
-                    ? 'Tu rol no tiene acceso a esta sección del panel. Pídeselo a un Dueño.'
-                    : 'Tu rol solo puede ver esta sección: no puede hacer cambios. Pídeselo a un Dueño.');
-            }
+        $read = PlatformAccess::isRead($request->method());
+        $sections = PlatformAccess::sectionsOf($request->path(), $request->method());
+        // Soporte: sus secciones y, del sitio web, lo que atiende o prepara. Roles propios: «ver» para consultar y «ver y cambiar» para lo demás.
+        $ok = $role === 'support'
+            ? PlatformAccess::supportAllows($request->method(), $request->path(), $request->input('action'))
+            : PlatformAccess::customAllows($role, $sections, $read ? 'view' : 'edit');
+        if (! $ok) {
+            RequirePlatformOwner::logDenied($request, $role);   // M-WEB criterios 39 y 49: el intento queda en auditoría
+            $sees = $role === 'support' ? PlatformAccess::supportAllows('GET', $request->path(), null) : PlatformAccess::customAllows($role, $sections, 'view');
+            throw ApiProblem::forbidden(match (true) {
+                $read || ! $sees => 'Esta sección no es parte de tu rol. Si la necesitas, pídesela a un Dueño.',
+                $role === 'support' => 'Soporte prepara: este cambio lo hace el Dueño de la plataforma.',
+                default => 'Tu rol solo puede ver esta sección: no puede hacer cambios. Pídeselo a un Dueño.',
+            });
         }
 
         return $next($request);

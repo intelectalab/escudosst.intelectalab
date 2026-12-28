@@ -4,6 +4,7 @@
 // complementos), se envía, y luego se sigue: aceptación del cliente, constancia de pago y confirmación del pago.
 // «nueva» abre el editor en blanco o con los datos de una solicitud (?solicitud=id).
 
+import { Can, canManage, usePlatformUser } from "@/components/PlatformContext";
 import { openPdfPreview } from "@/components/DocumentPreview";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -121,7 +122,8 @@ function Cotizacion() {
   }, []);
 
   const title = isNew ? "Nueva cotización" : (quote?.number ?? "Cotización");
-  const editable = isNew || !!quote?.editable;
+  const prepares = canManage(usePlatformUser(), "site_sales");   // Cobranzas ve la cotización y confirma el pago, pero no la arma
+  const editable = prepares && (isNew || !!quote?.editable);
 
   return (
     <div className="w-full space-y-6">
@@ -147,7 +149,9 @@ function Cotizacion() {
         }
       />
       {error && <p className="rounded-lg bg-bad-soft px-4 py-3 text-sm font-semibold text-bad">{error}</p>}
-      {!form ? (
+      {isNew && !prepares ? (
+        <p className="rounded-xl border border-line bg-surface p-6 text-center text-sm text-muted">Preparar cotizaciones no es parte de tu rol. Pídeselo a Ventas o a un Dueño.</p>
+      ) : !form ? (
         !error && <p className="text-sm text-muted">Cargando…</p>
       ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -465,9 +469,11 @@ function Editor({
             <span className="text-muted">Completa los datos para ver el total.</span>
           )}
         </div>
-        <Button variant="primary" type="submit" icon="check" loading={saving}>
-          {quote ? "Guardar cambios" : "Guardar borrador"}
-        </Button>
+        <Can section="site_sales">
+          <Button variant="primary" type="submit" icon="check" loading={saving}>
+            {quote ? "Guardar cambios" : "Guardar borrador"}
+          </Button>
+        </Can>
       </div>
     </form>
   );
@@ -585,9 +591,11 @@ function Actions({ quote, onDone }: { quote: QuoteDetail; onDone: (msg: string) 
               {s === "sent" && `Enviada ${quote.sent_count} ${quote.sent_count === 1 ? "vez" : "veces"}. Esperando que el cliente responda. Si la reenvías, el enlace anterior deja de servir.`}
               {s === "rejected" && `El cliente no la aceptó${quote.reject_reason ? `: «${quote.reject_reason}»` : "."} Puedes ajustarla y enviarla otra vez.`}
             </p>
-            <Button full variant="primary" icon="mail" loading={busy === "send"} onClick={() => act("send", undefined, `Cotización enviada a ${quote.contact_email}.`).catch(() => undefined)}>
-              {s === "draft" ? "Enviar al cliente" : "Enviar otra vez"}
-            </Button>
+            <Can section="site_sales">
+              <Button full variant="primary" icon="mail" loading={busy === "send"} onClick={() => act("send", undefined, `Cotización enviada a ${quote.contact_email}.`).catch(() => undefined)}>
+                {s === "draft" ? "Enviar al cliente" : "Enviar otra vez"}
+              </Button>
+            </Can>
           </>
         )}
 
@@ -598,9 +606,11 @@ function Actions({ quote, onDone }: { quote: QuoteDetail; onDone: (msg: string) 
               {quote.evidence_rejected_reason && ` Devolviste su constancia anterior: «${quote.evidence_rejected_reason}».`}
             </p>
             <p className="text-xs text-muted">Si el pago te llegó por otra vía (p. ej. lo viste en el banco), puedes confirmarlo sin constancia.</p>
-            <Button full variant="primary" icon="check" onClick={() => setModal("confirm")}>
-              Confirmar pago y crear la cuenta
-            </Button>
+            <Can section="billing">
+              <Button full variant="primary" icon="check" onClick={() => setModal("confirm")}>
+                Confirmar pago y crear la cuenta
+              </Button>
+            </Can>
           </>
         )}
 
@@ -626,12 +636,16 @@ function Actions({ quote, onDone }: { quote: QuoteDetail; onDone: (msg: string) 
             <Button full icon="eye" onClick={() => openFile(quote.id, "evidence")}>
               Ver la constancia
             </Button>
-            <Button full variant="primary" icon="check" onClick={() => setModal("confirm")}>
-              Confirmar pago y crear la cuenta
-            </Button>
-            <Button full variant="danger-ghost" icon="close" onClick={() => setModal("return")}>
-              Devolver constancia
-            </Button>
+            <Can section="billing">
+              <Button full variant="primary" icon="check" onClick={() => setModal("confirm")}>
+                Confirmar pago y crear la cuenta
+              </Button>
+            </Can>
+            <Can section="billing">
+              <Button full variant="danger-ghost" icon="close" onClick={() => setModal("return")}>
+                Devolver constancia
+              </Button>
+            </Can>
           </>
         )}
 
@@ -656,9 +670,11 @@ function Actions({ quote, onDone }: { quote: QuoteDetail; onDone: (msg: string) 
           </Button>
         )}
         {!["paid", "cancelled"].includes(s) && (
-          <Button full variant="ghost" icon="close" onClick={() => setModal("cancel")}>
-            Anular cotización
-          </Button>
+          <Can section="site_sales">
+            <Button full variant="ghost" icon="close" onClick={() => setModal("cancel")}>
+              Anular cotización
+            </Button>
+          </Can>
         )}
         {quote.demo_request_id && (
           <Link href="/plataforma/sitio/solicitudes" className="block text-center text-xs text-brand-strong hover:underline">

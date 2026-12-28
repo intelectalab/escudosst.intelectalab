@@ -204,7 +204,7 @@ export default function MediosPage() {
         <MediaDetail
           m={open}
           folders={folders}
-          canDelete={canManage(me, "site")}
+          canDelete={canManage(me, ["site_content", "site_care"])}
           onClose={() => setOpen(null)}
           onChanged={(t, closeIt) => {
             setToast({ text: t, tone: "ok" });

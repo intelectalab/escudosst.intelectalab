@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useHashScroll } from "@/lib/useHashScroll";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, EmptyState, PageHeader, StatCard } from "@/components/ui/Display";
 import { FormField } from "@/components/ui/Form";
@@ -72,9 +73,11 @@ export default function CotizacionesPage() {
         title="Cotizaciones"
         description="Envía el precio formal (plan y complementos de cada empresa), recibe la aceptación y la constancia de pago, y al confirmar el pago se crea la cuenta del cliente."
         aside={
-          <Link href="/plataforma/sitio/cotizaciones/nueva" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-strong">
-            <Icon name="plus" size={17} /> Nueva cotización
-          </Link>
+          <Can section="site_sales">
+            <Link href="/plataforma/sitio/cotizaciones/nueva" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-strong">
+              <Icon name="plus" size={17} /> Nueva cotización
+            </Link>
+          </Can>
         }
       />
 
@@ -84,7 +87,7 @@ export default function CotizacionesPage() {
             ["pen", "1. Arma y envía", "Desde una solicitud o en blanco. Le llega al cliente con el PDF y un enlace personal."],
             ["check", "2. El cliente acepta", "En el enlace dice si acepta. Al aceptar ve los datos para pagar. Te avisamos."],
             ["file", "3. Envía su constancia", "Sube la constancia de pago desde el mismo enlace. Te avisamos para que la revises."],
-            ["building", "4. Confirmas el pago", "Se crea su cuenta (o se activa su prueba) y le llega el correo para crear su contraseña."],
+            ["building", "4. Se confirma el pago", "Se crea su cuenta (o se activa su prueba) y le llega el correo para crear su contraseña."],
           ] as const
         ).map(([icon, title, text]) => (
           <li key={title} className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm">
@@ -113,9 +116,11 @@ export default function CotizacionesPage() {
             )}
             <p className="mt-0.5 text-xs text-muted">Vigencia de cada cotización: {settings.quote_validity_days} días.</p>
           </div>
-          <Button icon="pen" onClick={() => setEditSettings(true)}>
-            {settings.payment_instructions ? "Editar" : "Escribir datos"}
-          </Button>
+          <Can section="site_settings">
+            <Button icon="pen" onClick={() => setEditSettings(true)}>
+              {settings.payment_instructions ? "Editar" : "Escribir datos"}
+            </Button>
+          </Can>
         </section>
       )}
 

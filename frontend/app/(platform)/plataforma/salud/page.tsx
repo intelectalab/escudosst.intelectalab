@@ -4,6 +4,7 @@
 // Se actualiza sola cada 30 segundos.
 
 import { useCallback, useEffect, useState } from "react";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { BackupsSection } from "@/components/platform/BackupsSection";
 import { Button } from "@/components/ui/Button";
 import { ColumnChart, SERIES_COLORS } from "@/components/ui/Charts";
@@ -59,6 +60,7 @@ const GROUPS: [Check["group"], string][] = [
 const dayLabel = (d: string) => new Intl.DateTimeFormat("es-PE", { weekday: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 
 export default function SaludPage() {
+  const me = usePlatformUser();
   const [h, setH] = useState<Health | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Status | null>(null);
@@ -189,7 +191,7 @@ export default function SaludPage() {
                       {c.latency_ms != null && <span>Responde en {c.latency_ms} ms</span>}
                       {c.at && <span>Última vez: {formatDate(c.at, true)}</span>}
                     </p>
-                    {c.action === "run_daily" && (
+                    {c.action === "run_daily" && canManage(me, "health") && (
                       <Button variant="soft" size="sm" icon="refresh" className="mt-1" onClick={() => setConfirm(true)}>
                         Revisar vencimientos ahora
                       </Button>

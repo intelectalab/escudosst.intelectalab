@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\Providers;
@@ -139,7 +140,7 @@ class GoogleCalendarService
         try {
             $h = $this->db()->selectOne('select display_name, email from demo_hosts where id = ?', [$hostId]);
             $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
-            $to = array_filter(array_unique([$h?->email, ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null)]));
+            $to = array_filter(array_unique([$h?->email, ...PlatformAccess::mailTo([$s['sales_email'] ?? null, $s['contact_email'] ?? null], 'site_sales')]));
             $site = rtrim((string) config('escudo.frontend_url'), '/');
             foreach ($to as $email) {
                 app(MailChannel::class)->send($email, new SiteRequestMail(

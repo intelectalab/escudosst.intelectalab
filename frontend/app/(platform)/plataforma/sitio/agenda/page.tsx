@@ -91,7 +91,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function AgendaPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_sales");
   const [month, setMonth] = useState(() => new Date());
   const [view, setView] = useState<"month" | "week" | "day" | "list">("month");
   const [dragId, setDragId] = useState<string | null>(null);

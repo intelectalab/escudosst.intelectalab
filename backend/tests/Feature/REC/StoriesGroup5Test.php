@@ -108,7 +108,7 @@ it('Soporte prepara en el sitio web, pero no publica, no responde reclamos ni ca
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
     $any = '00000000-0000-0000-0000-000000000001';
 
-    $this->getJson('/api/v1/internal/site/settings', $h)->assertOk();
+    $this->getJson('/api/v1/internal/site/settings', $h)->assertForbidden();
     $this->patchJson('/api/v1/internal/site/settings', ['company_name' => 'Cambio de soporte'], $h)->assertForbidden();
     $this->putJson('/api/v1/internal/site/menu', [], $h)->assertForbidden();
     $this->postJson('/api/v1/internal/site/pages', [], $h)->assertForbidden();

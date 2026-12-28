@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MailChannel;
 use App\Core\Contracts\PdfRenderer;
@@ -476,7 +477,7 @@ class SalesQuotesService
         $this->notifyTeam($q, "Constancia de pago recibida: {$q->number}", 'El cliente envió su constancia de pago. Revísala y confirma el pago para crear su cuenta.', [
             ['Monto declarado', $this->money((float) $d['amount'])], ['Total de la cotización', $this->money((float) $q->total)],
             ['Medio', self::METHODS[$d['method']] ?? $d['method']], ['Fecha de pago', $this->date($d['paid_on'])],
-        ]);
+        ], payment: true);
     }
 
     // ------------------------------------------------------------------ Reglas
@@ -744,14 +745,13 @@ class SalesQuotesService
         }
     }
 
-    /** Aviso al equipo: correo de ventas (o contacto) y, si no hay, a los Dueños de la plataforma. También sale en la campana. */
-    private function notifyTeam(object $q, string $title, string $intro, array $rows = []): void
+    /** Aviso al equipo: correo de ventas (o contacto) y, si no hay, a quien atiende las cotizaciones. También sale en la campana. */
+    private function notifyTeam(object $q, string $title, string $intro, array $rows = [], bool $payment = false): void
     {
         $s = $this->db()->selectOne('select sales_email, contact_email from site_settings where singleton');
-        $to = array_filter([$s->sales_email ?: $s->contact_email]);
-        if (! $to) {
-            $to = array_column($this->db()->select("select email from users where platform_role = 'owner' and status = 'active' and deleted_at is null"), 'email');
-        }
+        // La constancia la revisa quien confirma los pagos; lo demás, quien vende.
+        $to = $payment ? array_values(array_unique([...PlatformAccess::mailTo([$s->sales_email, $s->contact_email], 'billing'), ...array_column(array_filter(PlatformAccess::attending('billing'), fn ($u) => $u->platform_role !== 'owner'), 'email')]))
+            : PlatformAccess::mailTo([$s->sales_email, $s->contact_email], 'site_sales');
         $rows = array_merge([['Cliente', $q->contact_name.' · '.$q->contact_email], ['Total', $this->money((float) $q->total)]], $rows);
         foreach ($to as $email) {
             try {

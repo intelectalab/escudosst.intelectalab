@@ -23,8 +23,8 @@ type Role = { code: string; name: string; description: string | null; permission
 type Section = { code: string; name: string };
 
 const BASE_INFO: Record<string, { label: string; tone: string; can: string[] }> = {
-  owner: { label: "Dueño", tone: "bg-side text-white", can: ["Todo lo de Soporte", "Aprueba y publica (casos, páginas, políticas)", "Exporta (interesados, reclamos)", "Administra el equipo y sus roles"] },
-  support: { label: "Soporte", tone: "bg-brand-soft text-brand-strong", can: ["Atiende solicitudes, interesados y reclamos", "Prepara casos, páginas y testimonios", "Ve cuentas, métricas y bitácora", "No publica, no exporta, no administra el equipo"] },
+  owner: { label: "Dueño", tone: "bg-side text-white", can: ["Ve y cambia todo el panel", "Aprueba, publica y exporta", "Solo el Dueño: el equipo, las claves, los textos legales, el logo y los ajustes del sitio"] },
+  support: { label: "Soporte", tone: "bg-brand-soft text-brand-strong", can: ["Responde las consultas de las empresas y pide accesos de soporte", "Atiende las solicitudes, demos e interesados que le asignan, y anota reclamos", "Prepara casos, testimonios, ayuda y novedades para que el Dueño los apruebe", "Ve las cuentas y la salud del sistema", "No ve facturación, planes ni métricas; no publica ni exporta"] },
 };
 
 const LEVELS: [Level | "none", string][] = [
@@ -243,7 +243,7 @@ export default function EquipoPage() {
                       .map((s) => (
                         <li key={s.code}>
                           <Chip tone={r.permissions[s.code] === "edit" ? "brand" : "na"}>
-                            {s.name} · {r.permissions[s.code] === "edit" ? "ver y cambiar" : "ver"}
+                            {s.name.replace(/ \(.*\)$/, "")} · {r.permissions[s.code] === "edit" ? "ver y cambiar" : "ver"}
                           </Chip>
                         </li>
                       ))}
@@ -336,7 +336,7 @@ function InviteMember({ roles, onClose, onDone }: { roles: Role[]; onClose: () =
                 className={`rounded-xl border p-3 text-left text-sm transition-colors ${f.platform_role === r.code ? "border-brand bg-brand-soft/60 ring-1 ring-brand" : "border-line hover:border-brand/50"}`}
               >
                 <b className="block">{BASE_INFO[r.code]?.label ?? r.name}</b>
-                <span className="text-xs text-muted">{BASE_INFO[r.code] ? BASE_INFO[r.code].can[r.code === "owner" ? 1 : 0] : (r.description ?? "Rol propio")}</span>
+                <span className="text-xs text-muted">{BASE_INFO[r.code] ? BASE_INFO[r.code].can[0] : (r.description ?? "Rol propio")}</span>
               </button>
             ))}
           </div>
@@ -394,7 +394,7 @@ function RoleEditor({ role, sections, onClose, onDone }: { role: Role | null; se
         </div>
         <div>
           <p className="text-sm font-semibold">Qué puede hacer en cada sección del panel</p>
-          <p className="mb-2 text-xs text-muted">«Ver» deja consultar. «Ver y cambiar» deja además crear, editar, publicar y exportar en esa sección. El equipo y sus roles los administra solo el Dueño.</p>
+          <p className="mb-2 text-xs text-muted">«Ver» deja consultar. «Ver y cambiar» deja además crear, editar, publicar y exportar en esa sección. El equipo, las claves y los ajustes del sitio (contacto, logo, textos legales, SEO y CRM) son solo del Dueño.</p>
           {errors.permissions && <p className="mb-2 text-sm text-bad">{errors.permissions[0]}</p>}
           <ul className="divide-y divide-line rounded-xl border border-line">
             {sections.map((s) => (

@@ -27,7 +27,7 @@ const LEVEL = { low: ["Bajo", "bad"], medium: ["Medio", "amber"], high: ["Alto",
 
 export default function AutodiagnosticoPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_content");
   const [d, setD] = useState<Data | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);

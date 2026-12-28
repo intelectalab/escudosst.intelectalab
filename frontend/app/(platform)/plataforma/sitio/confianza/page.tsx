@@ -21,7 +21,7 @@ type Sub = { id: string; name: string; purpose: string; country: string; data_ca
 
 export default function SubencargadosPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_settings");
   const [rows, setRows] = useState<Sub[] | null>(null);
   const [editing, setEditing] = useState<Sub | "new" | null>(null);
   const [notify, setNotify] = useState(false);

@@ -29,14 +29,14 @@ export function waiting(at: string, now: number): string {
 }
 
 /** Primero quien quiere pagar o contratar, luego quien se atrasó o podría irse. */
-export function platformTasks(d: PlatformHome, support: boolean, now: number): PlatformTask[] {
+export function platformTasks(d: PlatformHome, support: boolean, now: number, quotes = !support): PlatformTask[] {
   const out: PlatformTask[] = [];
   for (const p of d.payments?.items ?? []) out.push({ key: `p-${p.id}`, when: waiting(p.at, now), title: `${p.name} envió su constancia de pago`, text: "Confírmalo para que reciba su acceso.", action: "Revisar el pago", href: `/plataforma/sitio/cotizaciones/${p.id}` });
   for (const r of d.requests?.items ?? []) {
     const size = r.headcount ? `Tiene ${r.headcount} trabajadores.` : null;
     out.push({ key: `r-${r.id}`, when: waiting(r.at, now), text: size,
       title: r.type === "quote" ? (r.plan ? `${r.name} quiere el plan ${r.plan}` : `${r.name} pidió una cotización`) : r.type === "demo" ? `${r.name} quiere ver una demostración` : `${r.name} escribió desde el sitio web`,
-      action: r.type === "quote" && !support ? "Preparar cotización" : "Ver la solicitud", href: r.type === "quote" && !support ? `/plataforma/sitio/cotizaciones/nueva?solicitud=${r.id}` : "/plataforma/sitio/solicitudes" });
+      action: r.type === "quote" && quotes ? "Preparar cotización" : "Ver la solicitud", href: r.type === "quote" && quotes ? `/plataforma/sitio/cotizaciones/nueva?solicitud=${r.id}` : "/plataforma/sitio/solicitudes" });
   }
   if (support) return out;
   if (d.tickets && d.tickets.total > 0) out.push({ key: "tickets", when: waiting(d.tickets.items[0].at, now), title: d.tickets.total === 1 ? "Una empresa espera respuesta a su consulta" : `${d.tickets.total} consultas de empresas esperan respuesta`, text: `La que más espera: ${d.tickets.items[0].name}.`, action: "Ver las consultas", href: "/plataforma/consultas" });
@@ -53,6 +53,8 @@ export function platformHeadline(first: string, d: PlatformHome | null, support:
     const p = t.items[0];
     return { title: `${first}, ${t.total === 1 ? "una persona espera" : `${inWords(t.total)} personas esperan`} ayuda`, text: `${t.total === 1 ? "Es" : "La que más espera es"} ${p.person}, desde ${waiting(p.at, now).toLowerCase().replace("ahora mismo", "ahora")}.` };
   }
+  // Un rol que no atiende solicitudes ni pagos (Contenido web, por ejemplo): solo el saludo.
+  if (!d.requests && !d.payments) return { title: `Hola, ${first}`, text: d.tickets || d.late || d.idle ? null : "Elige en el menú con qué quieres empezar." };
   const n = (d.requests?.total ?? 0) + (d.payments?.total ?? 0);
   const idle = d.idle?.total ?? 0;
   const text = idle === 0 ? null : idle === 1 ? "Una empresa dejó de entrar y podría irse." : `${idle} empresas no entran hace días y podrían irse.`;

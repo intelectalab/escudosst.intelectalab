@@ -3,6 +3,7 @@
 // Editor de un caso de éxito (SCR-WEB-44). «nuevo» crea uno. Aprobar exige la autorización escrita del cliente o la
 // marca «Ejemplo»; retirar la autorización lo oculta al momento (RN-WEB-41). La autorización solo se descarga aquí.
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -251,22 +252,30 @@ export default function EditStoryPage() {
             </a>
           )}
           {(s.status === "approved" || s.status === "published") && (
-            <Button variant="ghost" loading={busy === "hide"} onClick={() => act("hide")}>
-              Ocultar del sitio
-            </Button>
+            <Can section="site_content">
+              <Button variant="ghost" loading={busy === "hide"} onClick={() => act("hide")}>
+                Ocultar del sitio
+              </Button>
+            </Can>
           )}
-          <Button variant="secondary" icon="check" loading={busy === "save"} disabled={!dirty && !isNew} onClick={save}>
-            {isNew ? "Crear caso" : "Guardar"}
-          </Button>
-          {!isNew && (s.status === "draft" || (s.status === "hidden" && !s.approved_at)) && (
-            <Button variant="primary" icon="check" loading={busy === "approve"} disabled={!backed} title={backed ? undefined : "Adjunta la autorización o márcalo como «Ejemplo»"} onClick={() => act("approve")}>
-              Aprobar
+          <Can section="site_content" support={isNew}>
+            <Button variant="secondary" icon="check" loading={busy === "save"} disabled={!dirty && !isNew} onClick={save}>
+              {isNew ? "Crear caso" : "Guardar"}
             </Button>
+          </Can>
+          {!isNew && (s.status === "draft" || (s.status === "hidden" && !s.approved_at)) && (
+            <Can section="site_content">
+              <Button variant="primary" icon="check" loading={busy === "approve"} disabled={!backed} title={backed ? undefined : "Adjunta la autorización o márcalo como «Ejemplo»"} onClick={() => act("approve")}>
+                Aprobar
+              </Button>
+            </Can>
           )}
           {!isNew && (s.status === "approved" || (s.status === "hidden" && !!s.approved_at)) && (
-            <Button variant="primary" icon="globe" loading={busy === "publish"} onClick={() => act("publish")}>
-              Publicar
-            </Button>
+            <Can section="site_content">
+              <Button variant="primary" icon="globe" loading={busy === "publish"} onClick={() => act("publish")}>
+                Publicar
+              </Button>
+            </Can>
           )}
         </div>
       </div>
@@ -435,13 +444,17 @@ export default function EditStoryPage() {
                       Descargar
                     </Button>
                   )}
-                  <Button size="sm" variant="danger-ghost" loading={busy === "withdraw_consent"} onClick={() => act("withdraw_consent")}>
-                    El cliente la retiró
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" variant="danger-ghost" loading={busy === "withdraw_consent"} onClick={() => act("withdraw_consent")}>
+                      El cliente la retiró
+                    </Button>
+                  </Can>
                 </div>
               </div>
             ) : (
-              <FilePick label="Adjuntar autorización (PDF o foto)" accept="application/pdf,image/png,image/jpeg" busy={busy === "consent"} onPick={(f) => upload("consent", f)} />
+              <Can section="site_content">
+                <FilePick label="Adjuntar autorización (PDF o foto)" accept="application/pdf,image/png,image/jpeg" busy={busy === "consent"} onPick={(f) => upload("consent", f)} />
+              </Can>
             )}
             <SwitchRow label="Es un ejemplo" hint="Caso de muestra, no de un cliente real. En el sitio lleva el rótulo «Ejemplo»." checked={s.is_example} onChange={(v) => set("is_example", v)} />
             {err("is_example") && <p className="text-xs font-medium text-bad">● {err("is_example")}</p>}
@@ -462,16 +475,20 @@ export default function EditStoryPage() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={assetUrl(s.logo_file_id) ?? ""} alt="Logo actual" className="h-14 w-auto rounded-lg border border-line bg-white object-contain p-2" />
                 )}
-                <FilePick label={s.logo_file_id ? "Cambiar logo" : "Subir logo (PNG, JPG, WEBP)"} accept="image/png,image/jpeg,image/webp,image/avif" busy={busy === "logo"} onPick={(f) => upload("logo", f)} />
+                <Can section="site_content">
+                  <FilePick label={s.logo_file_id ? "Cambiar logo" : "Subir logo (PNG, JPG, WEBP)"} accept="image/png,image/jpeg,image/webp,image/avif" busy={busy === "logo"} onPick={(f) => upload("logo", f)} />
+                </Can>
                 <p className="text-xs text-muted">Opcional. Es el logo de la empresa del cliente: sale en la tarjeta y la ficha del caso en /casos. Si no hay, se muestra su inicial. Sin fotos de personas.</p>
               </>
             )}
           </section>
 
           {!isNew && (
-            <Button variant="danger-ghost" icon="close" onClick={remove}>
-              Eliminar caso
-            </Button>
+            <Can section="site_content">
+              <Button variant="danger-ghost" icon="close" onClick={remove}>
+                Eliminar caso
+              </Button>
+            </Can>
           )}
         </aside>
       </div>
@@ -578,13 +595,17 @@ function GallerySection({ storyId, onToast }: { storyId: string; onToast: (t: st
       )}
       <div className="flex flex-wrap gap-2">
         {(items?.length ?? 0) < 12 && (
-          <Button size="sm" variant="soft" icon="plus" onClick={() => setPicking(true)}>
-            Agregar imágenes
-          </Button>
+          <Can section="site_content">
+            <Button size="sm" variant="soft" icon="plus" onClick={() => setPicking(true)}>
+              Agregar imágenes
+            </Button>
+          </Can>
         )}
-        <Button size="sm" variant="primary" icon="check" loading={saving} disabled={!dirty} onClick={save}>
-          Guardar galería
-        </Button>
+        <Can section="site_content">
+          <Button size="sm" variant="primary" icon="check" loading={saving} disabled={!dirty} onClick={save}>
+            Guardar galería
+          </Button>
+        </Can>
       </div>
       {picking && (
         <MediaPicker

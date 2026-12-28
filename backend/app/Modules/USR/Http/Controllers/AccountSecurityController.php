@@ -132,7 +132,7 @@ class AccountSecurityController extends Controller
 
     public function roles(): JsonResponse
     {
-        $sections = collect(PlatformAccess::SECTIONS)->map(fn ($s, $code) => ['code' => $code, 'name' => $s[0]])->values();
+        $sections = collect(PlatformAccess::SECTIONS)->except(PlatformAccess::OWNER_ONLY)->map(fn ($s, $code) => ['code' => $code, 'name' => $s[0]])->values();
 
         return response()->json(['data' => $this->svc->roles(), 'sections' => $sections]);
     }

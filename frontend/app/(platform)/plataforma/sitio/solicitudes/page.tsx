@@ -172,7 +172,7 @@ export default function SolicitudesPage() {
 
 function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[]; onClose: () => void; onSaved: (msg: string) => void }) {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_sales");
   const [assignee, setAssignee] = useState(req.assigned_to ?? "");
   const [conv, setConv] = useState<{ ruc: string; legal_name: string; headcount: string; admin_name: string; admin_email: string } | null>(null);
   const [converting, setConverting] = useState(false);
@@ -275,7 +275,7 @@ function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[
               ))}
           </dl>
           {req.message && <p className="mt-4 whitespace-pre-line rounded-xl bg-bg px-4 py-3 text-sm">«{req.message}»</p>}
-          {req.status !== "converted" && req.status !== "discarded" && req.status !== "spam" && (
+          {req.status !== "converted" && req.status !== "discarded" && req.status !== "spam" && owner && (
             <Link
               href={`/plataforma/sitio/cotizaciones/nueva?solicitud=${req.id}`}
               className="mt-4 flex items-center gap-3 rounded-xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm transition hover:border-brand"
@@ -299,7 +299,7 @@ function RequestModal({ req, team, onClose, onSaved }: { req: Req; team: Member[
           </FormField>
           {req.converted_account_id ? (
             <p className="rounded-lg bg-ok-soft px-3 py-2 text-sm">Convertida en la cuenta <Link className="font-semibold text-brand-strong hover:underline" href={`/plataforma/cuentas/${req.converted_account_id}`}>{req.converted_account ?? "ver cuenta"}</Link>.</p>
-          ) : owner && req.status !== "discarded" && (
+          ) : canManage(me, "accounts") && req.status !== "discarded" && (
             conv ? (
               <div className="space-y-2 rounded-xl border border-line p-3">
                 <p className="text-sm font-semibold">Convertir en cuenta de prueba (plan Profesional, sin complementos)</p>

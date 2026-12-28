@@ -44,7 +44,7 @@ const STATUS = { draft: ["Borrador", "amber"], published: ["Publicado", "ok"], a
 
 export default function RecursosPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_content");
   const [rows, setRows] = useState<Item[] | null>(null);
   const [types, setTypes] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Item | "new" | null>(null);

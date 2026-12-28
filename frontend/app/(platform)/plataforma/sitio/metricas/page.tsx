@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { canManage, usePlatformUser } from "@/components/PlatformContext";
+import { Can, canManage, usePlatformUser } from "@/components/PlatformContext";
 import { BarList, ColumnChart, SERIES_COLORS } from "@/components/ui/Charts";
 import { PageHeader, StatCard } from "@/components/ui/Display";
 import { Icon } from "@/components/ui/Icon";
@@ -54,7 +54,7 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-P
 
 export default function MetricasSitioPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_content");
   const [days, setDays] = useState(30);
   const [device, setDevice] = useState("");
   const [d, setD] = useState<Data | null>(null);
@@ -284,15 +284,19 @@ export default function MetricasSitioPage() {
                   </li>
                 ))}
               </ul>
-              <Link href="/plataforma/sitio/seo" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">
-                Configurar en SEO y redirecciones →
-              </Link>
+              <Can section="site_settings">
+                <Link href="/plataforma/sitio/seo" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">
+                  Configurar en SEO y redirecciones →
+                </Link>
+              </Can>
             </Panel>
           </div>
 
           {/* M-WEB §11 y RN-WEB-10: consentimientos de cookies por categoría y rendimiento medido en el navegador. */}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            <CookieConsentReport days={days} />
+            <Can section="site_settings">
+              <CookieConsentReport days={days} />
+            </Can>
             <WebVitalsReport />
           </div>
         </>

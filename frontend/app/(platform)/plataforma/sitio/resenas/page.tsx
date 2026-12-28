@@ -4,6 +4,7 @@
 // (sin editar ni elegir cuáles). Solo se filtra por calificación mínima y cantidad.
 
 import { FormEvent, useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { dt, Guide, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
@@ -101,13 +102,17 @@ export default function ResenasPage() {
             <SwitchRow label="Mostrar en el sitio" hint="Aparecen en la portada y en Casos de éxito. Si no hay reseñas vigentes, el bloque no se muestra." checked={f.active} onChange={(v) => setF({ ...f, active: v })} />
             {err("active") && <p className="text-xs font-medium text-bad">● {err("active")}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" type="submit" icon="check" loading={saving}>
-                Guardar
-              </Button>
-              {s && res.data.key_ready && (
-                <Button icon="refresh" onClick={refresh} disabled={saving}>
-                  Leer ahora
+              <Can section="site_content">
+                <Button variant="primary" type="submit" icon="check" loading={saving}>
+                  Guardar
                 </Button>
+              </Can>
+              {s && res.data.key_ready && (
+                <Can section="site_content">
+                  <Button icon="refresh" onClick={refresh} disabled={saving}>
+                    Leer ahora
+                  </Button>
+                </Can>
               )}
             </div>
             <p className="text-xs text-muted">Última lectura: {s?.last_fetched_at ? dt(s.last_fetched_at) : "nunca"}. Solo el Dueño puede cambiar esta conexión.</p>

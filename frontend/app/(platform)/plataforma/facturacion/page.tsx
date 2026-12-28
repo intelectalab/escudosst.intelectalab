@@ -66,7 +66,8 @@ const monthLabel = (k: string) => new Intl.DateTimeFormat("es-PE", { month: "lon
 
 export default function FacturacionPage() {
   const me = usePlatformUser();
-  const isOwner = canManage(me, "providers");
+  const hasKeys = canManage(me, "providers");   // solo el Dueño entra a Proveedores y claves
+  const bills = canManage(me, "billing");
   const [data, setData] = useState<{ payments: BillingPayment[]; debtors: Debtor[]; einvoice_live?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -201,7 +202,7 @@ export default function FacturacionPage() {
       {!data.einvoice_live && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/40 bg-amber-soft/60 px-4 py-3 text-sm text-amber-ink">
           <span>La facturación electrónica OSE está en <b>modo manual (apagada)</b>. Los comprobantes quedan pendientes hasta conectar Nubefact.</span>
-          {isOwner && (
+          {hasKeys && (
             <Link href="/plataforma/proveedores" className="font-semibold underline">
               Configurar en Proveedores y claves →
             </Link>
@@ -307,7 +308,7 @@ export default function FacturacionPage() {
                     </div>
                     <span className="font-display text-lg font-bold tabular-nums xl:text-right">{formatMoney(p.amount, p.currency)}</span>
                   </div>
-                  {isOwner && p.invoice_id && p.invoice_status !== "voided" && (
+                  {bills && p.invoice_id && p.invoice_status !== "voided" && (
                     <div className="mt-2 flex flex-wrap justify-end gap-2">
                       {data.einvoice_live && (p.sunat_status === "pending" || p.sunat_status === "rejected") && (
                         <Button size="sm" variant="primary" loading={busyId === p.invoice_id} onClick={() => invoiceAction(p.invoice_id, "emit")}>

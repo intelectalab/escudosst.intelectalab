@@ -3,6 +3,7 @@
 // Sitio web › Webinars (SCR-WEB-79): charlas en vivo con inscripción. A los inscritos les llega el enlace de la reunión
 // (con .ics) y recordatorios un día y una hora antes. Después se marca la asistencia y, si se avisó, se publica la grabación.
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useEffect, useState } from "react";
 import { act, dt, fromLocalInput, Guide, MediaField, toLocalInput, usePanelList, useSave } from "@/components/platform/SitePanelKit";
@@ -70,9 +71,11 @@ export default function WebinarsPage() {
         title="Webinars"
         description="Charlas en vivo con inscripción desde /webinars. Quien se inscribe entra a «Interesados» y recibe el enlace de la reunión y los recordatorios por correo."
         aside={
-          <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
-            Nuevo webinar
-          </Button>
+          <Can section="site_content" support>
+            <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
+              Nuevo webinar
+            </Button>
+          </Can>
         }
       />
       <Guide
@@ -116,31 +119,41 @@ export default function WebinarsPage() {
               </dl>
               {!w.meeting_url && ["draft", "published"].includes(w.status) && <p className="text-xs text-amber-ink">Falta el enlace de la reunión: los inscritos lo reciben en su correo.</p>}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" icon="pen" onClick={() => setEdit(w)}>
-                  Editar
-                </Button>
+                <Can section="site_content" support>
+                  <Button size="sm" icon="pen" onClick={() => setEdit(w)}>
+                    Editar
+                  </Button>
+                </Can>
                 <Button size="sm" icon="people" onClick={() => setPeople(w)}>
                   Inscritos
                 </Button>
                 {w.status === "draft" && (
-                  <Button size="sm" variant="primary" onClick={() => run(w, "publish", "Webinar publicado: inscripciones abiertas.")}>
-                    Publicar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" variant="primary" onClick={() => run(w, "publish", "Webinar publicado: inscripciones abiertas.")}>
+                      Publicar
+                    </Button>
+                  </Can>
                 )}
                 {w.status === "published" && (
-                  <Button size="sm" onClick={() => run(w, "live", "Webinar en vivo.")}>
-                    Marcar en vivo
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" onClick={() => run(w, "live", "Webinar en vivo.")}>
+                      Marcar en vivo
+                    </Button>
+                  </Can>
                 )}
                 {["published", "live"].includes(w.status) && (
-                  <Button size="sm" onClick={() => run(w, "finish", "Webinar terminado.")}>
-                    Terminar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" onClick={() => run(w, "finish", "Webinar terminado.")}>
+                      Terminar
+                    </Button>
+                  </Can>
                 )}
                 {["draft", "published"].includes(w.status) && (
-                  <Button size="sm" variant="danger-ghost" onClick={() => run(w, "cancel", "Webinar cancelado.")}>
-                    Cancelar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" variant="danger-ghost" onClick={() => run(w, "cancel", "Webinar cancelado.")}>
+                      Cancelar
+                    </Button>
+                  </Can>
                 )}
               </div>
             </li>
@@ -304,12 +317,16 @@ function PeopleModal({ w, onClose }: { w: Webinar; onClose: () => void }) {
               <Chip tone={REG[r.status][1]}>{REG[r.status][0]}</Chip>
               {done && r.status !== "cancelled" && (
                 <span className="flex gap-1">
-                  <Button size="sm" variant={r.status === "attended" ? "primary" : "secondary"} onClick={() => mark(r, "attended")}>
-                    Asistió
-                  </Button>
-                  <Button size="sm" variant={r.status === "no_show" ? "primary" : "secondary"} onClick={() => mark(r, "no_show")}>
-                    No asistió
-                  </Button>
+                  <Can section="site_content" support>
+                    <Button size="sm" variant={r.status === "attended" ? "primary" : "secondary"} onClick={() => mark(r, "attended")}>
+                      Asistió
+                    </Button>
+                  </Can>
+                  <Can section="site_content" support>
+                    <Button size="sm" variant={r.status === "no_show" ? "primary" : "secondary"} onClick={() => mark(r, "no_show")}>
+                      No asistió
+                    </Button>
+                  </Can>
                 </span>
               )}
             </li>

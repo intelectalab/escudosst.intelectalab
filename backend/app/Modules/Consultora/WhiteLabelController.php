@@ -3,6 +3,7 @@
 namespace App\Modules\Consultora;
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\PlatformAccess;
 use App\Core\Auth\RoleHint;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MailChannel;
@@ -122,8 +123,7 @@ class WhiteLabelController extends Controller
         // Aviso al equipo de EscudoSST: publicar el dominio en el servidor (un comando, ~1 minuto).
         try {
             $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
-            $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
-            if ($to) {
+            foreach (PlatformAccess::mailTo([$s['contact_email'] ?? null, $s['sales_email'] ?? null], 'health') as $to) {
                 app(MailChannel::class)->send($to, new SiteRequestMail('equipo',
                     'Dominio de consultora verificado: '.$w->custom_domain, 'Una consultora verificó su dominio propio. El publicador automático del servidor lo publica en unos 10 minutos; si no está activo, publícalo con el comando de abajo.',
                     [['Dominio', $w->custom_domain], ['Comando', './deploy/escudo.sh domain '.$w->custom_domain]], null, null, null));

@@ -158,8 +158,24 @@ Notas de la matriz:
 ### 4.6 Soporte de plataforma
 - Sin acceso por defecto.
 - Acceso solo con autorización del administrador de cuenta: membresía temporal, solo lectura por defecto, alcance a una empresa, vencimiento obligatorio.
-- Sin datos médicos, nunca.
+- Sin datos médicos, nunca. Tampoco la salud de una persona en otros módulos: las lesiones de los accidentados, las adecuaciones de puesto, las enfermedades ocupacionales y la aptitud. Del accidente ve la fecha, el lugar, la descripción y las medidas.
 - Cada acción queda en `audit_logs` con marca `support_session`. El cliente ve en su bitácora quién entró y qué hizo.
+
+#### Roles del panel de la plataforma (aprobado el 27/12/2026)
+
+El menú, el servidor, el buscador, la campana y los correos usan los mismos permisos (`App\Core\Auth\PlatformAccess`). El Dueño puede cambiar los tres roles creados a mano y crear otros en Equipo de la plataforma › Roles propios.
+
+| Rol | Secciones del panel | Sitio web |
+|---|---|---|
+| Dueño | Todas. Solo él: Proveedores y claves, y Equipo | Todo. Solo él: contacto, logo y menú, textos legales, subencargados, SEO y conexión con el CRM |
+| Soporte | Cuentas (ver), Consultas, Accesos de soporte, Salud (ver) | Las solicitudes, demos e interesados que le asignan; anota reclamos; prepara ayuda, chatbot, estado del servicio, casos, testimonios, novedades y webinars |
+| Cobranzas | Cuentas, Facturación, Métricas (ver), Planes (ver) | Cotizaciones: las ve y confirma o devuelve el pago |
+| Ventas | Cuentas (ver), Planes (ver) | Solicitudes, Cotizaciones (las prepara y envía), Agenda, Interesados, Partners |
+| Contenido web | — | Portada, video, páginas, preguntas y testimonios, casos, recursos, calculadoras, ayuda, novedades, campañas, ventanas, webinars, boletín, reseñas, medios y métricas del sitio |
+
+- Los Catálogos globales, el Asistente IA y la Bitácora son del Dueño, y se pueden dar a un rol creado a mano. Las claves y los ajustes del sitio, no.
+- Todos conservan Inicio, Avisos y Mi cuenta. Si alguien abre una pantalla que no es de su rol, el servidor la cierra y el panel se lo explica con un botón para volver al inicio.
+- Los correos van a la dirección de Sitio web › Contacto; si no hay, a los Dueños y a quien tenga «Ver y cambiar» en esa sección.
 
 ### 4.7 Consultor
 - Accede solo a las empresas de sus `consultant_assignments`.

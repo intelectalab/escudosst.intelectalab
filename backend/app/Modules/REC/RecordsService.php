@@ -5,6 +5,7 @@ namespace App\Modules\REC;
 use App\Core\Auth\Permissions;
 use App\Core\Auth\RoleHint;
 use App\Core\Auth\Scope;
+use App\Core\Auth\SupportPrivacy;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\FieldCipher;
 use App\Core\Support\RichText;
@@ -165,6 +166,9 @@ final class RecordsService
     /** Campos de la tabla que el rol activo no puede ver (ni filtrar ni cambiar). */
     public static function reservedFields(string $table): array
     {
+        if ($health = SupportPrivacy::hiddenFields($table)) {
+            return $health;
+        }
         $fields = self::RESERVED_FIELDS[$table] ?? [];
         if ($fields === [] || in_array(app(CompanyContext::class)->roleCode, self::SST_ROLES, true)) {
             return [];

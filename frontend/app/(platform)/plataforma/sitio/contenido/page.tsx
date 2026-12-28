@@ -5,6 +5,7 @@
 // publicado → retirado; por aprobar → rechazado. Por aprobar exige el consentimiento adjunto (salvo «ejemplo») y, si lleva el
 // logo de la empresa, también el consentimiento de la empresa (RN-WEB-12).
 
+import { Can, usePlatformUser } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -61,7 +62,10 @@ const T_LABEL: Record<string, [string, string]> = {
 const short = (t: string) => (t.length > 110 ? `${t.slice(0, 110)}…` : t);
 
 export default function ContenidoPage() {
-  const [kind, setKind] = useState<Kind>("faqs");
+  // Soporte solo prepara testimonios: las preguntas y los productos no son parte de su trabajo.
+  const support = usePlatformUser().platform_role === "support";
+  const tabs = support ? TABS.filter(([k]) => k === "testimonials") : TABS;
+  const [kind, setKind] = useState<Kind>(support ? "testimonials" : "faqs");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -69,8 +73,8 @@ export default function ContenidoPage() {
   // Enlace directo a una pestaña (?tab=testimonials), p. ej. desde el inicio del panel.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (TABS.some(([k]) => k === t)) setKind(t as Kind);
-  }, []);
+    if (TABS.some(([k]) => k === t && (!support || k === "testimonials"))) setKind(t as Kind);
+  }, [support]);
 
   const load = useCallback(() => {
     setRows(null);
@@ -88,7 +92,7 @@ export default function ContenidoPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" className="flex flex-wrap gap-1 rounded-xl bg-surface p-1 shadow-sm ring-1 ring-line">
-          {TABS.map(([k, label, icon]) => (
+          {tabs.map(([k, label, icon]) => (
             <button
               key={k}
               role="tab"
@@ -100,9 +104,11 @@ export default function ContenidoPage() {
             </button>
           ))}
         </div>
-        <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
-          {kind === "faqs" ? "Nueva pregunta" : kind === "testimonials" ? "Nuevo testimonio" : "Nuevo producto"}
-        </Button>
+        <Can section="site_content" support>
+          <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
+            {kind === "faqs" ? "Nueva pregunta" : kind === "testimonials" ? "Nuevo testimonio" : "Nuevo producto"}
+          </Button>
+        </Can>
       </div>
       <p className="-mt-2 text-sm text-muted">{tab[3]}</p>
 
@@ -211,14 +217,18 @@ function EditModal({ kind, row, onClose, onSaved }: { kind: Kind; row: Row | nul
       footer={
         <>
           {row && (
-            <Button variant="danger-ghost" icon="close" onClick={remove} className="sm:mr-auto">
-              Eliminar
-            </Button>
+            <Can section="site_content">
+              <Button variant="danger-ghost" icon="close" onClick={remove} className="sm:mr-auto">
+                Eliminar
+              </Button>
+            </Can>
           )}
           <Button onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" type="submit" form="content-form" icon="check" loading={saving}>
-            Guardar
-          </Button>
+          <Can section="site_content" support={!row}>
+            <Button variant="primary" type="submit" form="content-form" icon="check" loading={saving}>
+              Guardar
+            </Button>
+          </Can>
         </>
       }
     >
@@ -384,7 +394,9 @@ function TestimonialFiles({ row, onError }: { row: Row; onError: (m: string | nu
         </span>
         <span className="flex gap-2">
           {!!r.consent_file_id && <Button size="sm" variant="ghost" icon="download" onClick={() => downloadFile(`/internal/site/testimonials/${row.id}/consent`, "consentimiento-autor")}>Descargar</Button>}
-          <FilePick label={r.consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "consent"} onPick={(f) => upload("consent", f)} />
+          <Can section="site_content">
+            <FilePick label={r.consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "consent"} onPick={(f) => upload("consent", f)} />
+          </Can>
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -399,8 +411,10 @@ function TestimonialFiles({ row, onError }: { row: Row; onError: (m: string | nu
           </span>
         </span>
         <span className="flex gap-2">
-          {!!r.company_logo_file_id && <Button size="sm" variant="ghost" loading={busy === "logo"} onClick={removeLogo}>Quitar</Button>}
-          <FilePick label={r.company_logo_file_id ? "Cambiar" : "Subir logo"} accept="image/png,image/jpeg,image/webp" busy={busy === "logo"} onPick={(f) => upload("logo", f)} />
+          {!!r.company_logo_file_id && <Can section="site_content"><Button size="sm" variant="ghost" loading={busy === "logo"} onClick={removeLogo}>Quitar</Button></Can>}
+          <Can section="site_content">
+            <FilePick label={r.company_logo_file_id ? "Cambiar" : "Subir logo"} accept="image/png,image/jpeg,image/webp" busy={busy === "logo"} onPick={(f) => upload("logo", f)} />
+          </Can>
         </span>
       </div>
       {!!r.company_logo_file_id && (
@@ -411,7 +425,9 @@ function TestimonialFiles({ row, onError }: { row: Row; onError: (m: string | nu
           </span>
           <span className="flex gap-2">
             {!!r.company_consent_file_id && <Button size="sm" variant="ghost" icon="download" onClick={() => downloadFile(`/internal/site/testimonials/${row.id}/company_consent`, "consentimiento-empresa")}>Descargar</Button>}
-            <FilePick label={r.company_consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "company_consent"} onPick={(f) => upload("company_consent", f)} />
+            <Can section="site_content">
+              <FilePick label={r.company_consent_file_id ? "Reemplazar" : "Adjuntar"} accept="application/pdf,image/png,image/jpeg" busy={busy === "company_consent"} onPick={(f) => upload("company_consent", f)} />
+            </Can>
           </span>
         </div>
       )}

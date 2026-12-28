@@ -5,6 +5,7 @@
 // en revisión → programada → publicada → quitada; «Programar» publica sola a la hora elegida. Historial de versiones con
 // «Restaurar» (copia esa versión al borrador).
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -184,33 +185,45 @@ export default function EditPage() {
               <a href={`/${p.slug}`} target="_blank" rel="noopener" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:border-brand">
                 <Icon name="globe" size={15} /> Ver en el sitio
               </a>
-              <Button variant="ghost" loading={busy === "archive"} onClick={() => act("archive")}>
-                Quitar del sitio
-              </Button>
+              <Can section="site_content">
+                <Button variant="ghost" loading={busy === "archive"} onClick={() => act("archive")}>
+                  Quitar del sitio
+                </Button>
+              </Can>
             </>
           )}
-          <Button variant="secondary" icon="check" loading={busy === "save"} disabled={!dirty} onClick={save}>
-            Guardar borrador
-          </Button>
-          {(p.status === "draft" || p.status === "archived") && (
-            <Button variant="secondary" loading={busy === "review"} onClick={() => act("review")}>
-              Enviar a revisión
+          <Can section="site_content">
+            <Button variant="secondary" icon="check" loading={busy === "save"} disabled={!dirty} onClick={save}>
+              Guardar borrador
             </Button>
+          </Can>
+          {(p.status === "draft" || p.status === "archived") && (
+            <Can section="site_content">
+              <Button variant="secondary" loading={busy === "review"} onClick={() => act("review")}>
+                Enviar a revisión
+              </Button>
+            </Can>
           )}
           {p.scheduled_at ? (
-            <Button variant="ghost" loading={busy === "unschedule"} onClick={() => act("unschedule")}>
-              Quitar programación
-            </Button>
+            <Can section="site_content">
+              <Button variant="ghost" loading={busy === "unschedule"} onClick={() => act("unschedule")}>
+                Quitar programación
+              </Button>
+            </Can>
           ) : (
             p.status !== "archived" && (
-              <Button variant="secondary" icon="clock" onClick={() => setScheduling(true)}>
-                Programar
-              </Button>
+              <Can section="site_content">
+                <Button variant="secondary" icon="clock" onClick={() => setScheduling(true)}>
+                  Programar
+                </Button>
+              </Can>
             )
           )}
-          <Button variant="primary" icon="globe" loading={busy === "publish"} onClick={() => act("publish")}>
-            {p.status === "published" ? "Publicar cambios" : "Publicar"}
-          </Button>
+          <Can section="site_content">
+            <Button variant="primary" icon="globe" loading={busy === "publish"} onClick={() => act("publish")}>
+              {p.status === "published" ? "Publicar cambios" : "Publicar"}
+            </Button>
+          </Can>
         </div>
       </div>
       {err("blocks") && <p className="rounded-lg bg-bad-soft px-4 py-3 text-sm font-semibold text-bad">{err("blocks")}</p>}
@@ -311,7 +324,9 @@ export default function EditPage() {
                         <b>Versión {v.version_number}</b>
                         <span className="block truncate text-xs text-muted">{fmtDT(v.published_at)}{v.published_by ? ` · ${v.published_by}` : " · programada"} · {v.blocks} bloque(s)</span>
                       </span>
-                      <Button size="sm" variant="ghost" loading={busy === `restore-${v.version_number}`} onClick={() => restore(v.version_number)}>Restaurar</Button>
+                      <Can section="site_content">
+                        <Button size="sm" variant="ghost" loading={busy === `restore-${v.version_number}`} onClick={() => restore(v.version_number)}>Restaurar</Button>
+                      </Can>
                     </li>
                   ))}
                 </ul>

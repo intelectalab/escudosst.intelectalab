@@ -44,7 +44,7 @@ const rowsOf = (p: Param) => {
 
 export default function CalculadoraPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_content");
   const [d, setD] = useState<Data | null>(null);
   const [editing, setEditing] = useState<keyof Data["params"] | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);

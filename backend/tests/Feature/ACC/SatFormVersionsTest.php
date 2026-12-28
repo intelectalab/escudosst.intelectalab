@@ -4,6 +4,7 @@
 // Las escrituras de la plataforma van por su conexión (fuera de la transacción de la prueba): se limpian siempre.
 
 use App\Core\Auth\Permissions;
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Contracts\PdfRenderer;
 use App\Modules\SUS\Services\SystemWatch;
@@ -163,9 +164,15 @@ it('una versión programada no rige hasta su fecha, se puede retirar antes, y se
         ->and($try($add(['key' => 'inventada'])))->toContain('no se reconoce')
         ->and($try($add(['key' => 'description'])))->toContain('repetida')
         ->and($try($add(['key' => 'x_lista', 'type' => 'code', 'table' => '99'])))->toContain('elige la lista')
-        ->and($try(function (array &$c) { sfField($c, 1, 'description', ['label' => '  ']); }))->toContain('escribe el texto')
-        ->and($try(function (array &$c) { array_pop($c['tables']['5']['rows']); }))->toContain('se ocultan')
-        ->and($try(function (array &$c) { $c['tables']['5']['rows'][] = ['c' => '1', 'l' => 'Otro']; }))->toContain('repetido');
+        ->and($try(function (array &$c) {
+            sfField($c, 1, 'description', ['label' => '  ']);
+        }))->toContain('escribe el texto')
+        ->and($try(function (array &$c) {
+            array_pop($c['tables']['5']['rows']);
+        }))->toContain('se ocultan')
+        ->and($try(function (array &$c) {
+            $c['tables']['5']['rows'][] = ['c' => '1', 'l' => 'Otro'];
+        }))->toContain('repetido');
     // El tipo y el enlace de una pregunta del decreto no cambian aunque se envíen.
     $c = $d['content'];
     sfField($c, 1, 'occurred_on', ['type' => 'text', 'label' => 'Día del accidente']);
@@ -202,11 +209,10 @@ it('recuerda revisar la norma en la campana y por correo hasta que el Dueño lo 
     $watch();
     $watch();
     $sent = json_decode(DB::connection('platform')->selectOne('select public_site_settings() as s')->s, true);
-    if (($sent['contact_email'] ?? null) || ($sent['sales_email'] ?? null)) {
-        $mail->shouldHaveReceived('send')->once();
-    } else {
-        $mail->shouldNotHaveReceived('send');   // sin correo de contacto ni de ventas (base recién creada) no hay a quién escribir
-    }
+    // Al correo de contacto (o de ventas); sin ninguno, a quienes atienden los catálogos: los Dueños activos.
+    $to = ($sent['contact_email'] ?? null) || ($sent['sales_email'] ?? null) ? 1 : count(PlatformAccess::attending('catalogs'));
+    expect($to)->toBeGreaterThan(0);
+    $mail->shouldHaveReceived('send')->times($to);
 
     $this->postJson(SF.'/reviews', ['outcome' => 'no_change', 'months' => 40], sfOwner())->assertStatus(422);
     $this->postJson(SF.'/reviews', ['outcome' => 'no_change', 'months' => 3, 'note' => 'Buscado en El Peruano'], sfOwner())->assertCreated()

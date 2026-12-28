@@ -2,12 +2,12 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Support\SystemPulse;
 use App\Modules\SUS\Mail\SubscriptionNoticeMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -81,7 +81,7 @@ class SubscriptionNotifier
             }
         }
 
-        // M-SUS §10: «Pago vencido» también al dueño de la plataforma, por correo. Sale una sola vez: al pasar a past_due.
+        // M-SUS §10: «Pago vencido» también a quien atiende los cobros (Dueños y roles con Facturación), por correo. Sale una sola vez: al pasar a past_due.
         if ($kind === 'past_due') {
             $this->notifyOwners($sub, $data['end'] ?? null);
         }
@@ -91,9 +91,7 @@ class SubscriptionNotifier
 
     private function notifyOwners(object $sub, ?string $end): void
     {
-        $owners = DB::connection('platform')->select(
-            "select email, full_name from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null"
-        );
+        $owners = PlatformAccess::attending('billing');
         $url = rtrim(config('escudo.frontend_url'), '/').'/plataforma/cuentas/'.$sub->company_id;
         $title = "Pago vencido: {$sub->company_name}";
         $body = "El periodo del plan {$sub->plan_name} de {$sub->company_name}".($end ? ' terminó el '.$this->date($end) : ' terminó')
@@ -102,7 +100,7 @@ class SubscriptionNotifier
             try {
                 app(MailChannel::class)->send($o->email, new SubscriptionNoticeMail(explode(' ', (string) $o->full_name)[0], $title, $body, 'warning', $url));
             } catch (Throwable $e) {
-                Log::warning('No se pudo avisar al dueño el pago vencido', ['to' => $o->email, 'error' => $e->getMessage()]);
+                Log::warning('No se pudo avisar al equipo el pago vencido', ['to' => $o->email, 'error' => $e->getMessage()]);
                 SystemPulse::mailFailed($e->getMessage());
             }
         }

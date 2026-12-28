@@ -46,7 +46,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function AyudaPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, ["site_care", "site_content"]);
   const [data, setData] = useState<{ categories: Category[]; articles: Article[]; search_misses?: Miss[] } | null>(null);
   const [icons, setIcons] = useState<string[]>([]);
   const [cat, setCat] = useState<string>("all");

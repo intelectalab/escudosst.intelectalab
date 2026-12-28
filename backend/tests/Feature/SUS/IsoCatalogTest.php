@@ -49,14 +49,15 @@ it('el Dueño edita la norma y agrega y edita cláusulas sin repetir números', 
     }
 });
 
-it('Soporte ve el catálogo ISO pero no lo cambia', function () {
+it('Soporte no entra al catálogo ISO: es solo del Dueño', function () {
+    $std = collect($this->getJson('/api/v1/internal/catalogs/iso', authHeaders(tokenFor(ADMIN_EMAIL)))->assertOk()->json('data'))->firstWhere('code', 'ISO9001');
     $admin = DB::selectOne('select id from app_auth_lookup_user(?)', [ADMIN_EMAIL])->id;
     DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$admin]);
     DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$admin]);
     app('auth')->forgetGuards();
     $h = authHeaders(tokenFor(ADMIN_EMAIL)) + ['Accept' => 'application/json'];
 
-    $std = collect($this->getJson('/api/v1/internal/catalogs/iso', $h)->assertOk()->json('data'))->firstWhere('code', 'ISO9001');
+    $this->getJson('/api/v1/internal/catalogs/iso', $h)->assertForbidden();
     $this->patchJson("/api/v1/internal/catalogs/iso-standards/{$std['id']}", ['name' => 'Cambio de Soporte'], $h)->assertForbidden();
     $this->postJson('/api/v1/internal/catalogs/iso-clauses', ['iso_standard_id' => $std['id'], 'clause_code' => '99', 'title' => 'De soporte'], $h)->assertForbidden();
 });

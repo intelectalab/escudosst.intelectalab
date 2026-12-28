@@ -3,6 +3,7 @@
 // Sitio web › Integraciones (SCR-WEB-74): lo que muestra la página pública /integraciones. El estado debe ser veraz:
 // «Disponible» solo si ya funciona en EscudoSST; si se está probando, «Beta»; si aún no existe, «Planificada».
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useState } from "react";
 import { act, Guide, MediaField, usePanelList, useSave } from "@/components/platform/SitePanelKit";
@@ -62,9 +63,11 @@ export default function IntegracionesPage() {
         title="Integraciones"
         description="Con qué se conecta EscudoSST (correo, calendario, pagos, CRM…). Se muestran en la página pública /integraciones con su estado real."
         aside={
-          <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
-            Nueva integración
-          </Button>
+          <Can section="site_content">
+            <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
+              Nueva integración
+            </Button>
+          </Can>
         }
       />
       <Guide
@@ -103,21 +106,29 @@ export default function IntegracionesPage() {
                 <Chip tone={AV_TONE[i.availability]}>{res.availability[i.availability]}</Chip>
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" icon="pen" onClick={() => setEdit(i)}>
-                  Editar
-                </Button>
+                <Can section="site_content">
+                  <Button size="sm" icon="pen" onClick={() => setEdit(i)}>
+                    Editar
+                  </Button>
+                </Can>
                 {i.status !== "published" ? (
-                  <Button size="sm" variant="primary" onClick={() => run(i, "publish", "Integración publicada.")}>
-                    Publicar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" variant="primary" onClick={() => run(i, "publish", "Integración publicada.")}>
+                      Publicar
+                    </Button>
+                  </Can>
                 ) : (
-                  <Button size="sm" onClick={() => run(i, "hide", "Integración oculta.")}>
-                    Ocultar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" onClick={() => run(i, "hide", "Integración oculta.")}>
+                      Ocultar
+                    </Button>
+                  </Can>
                 )}
-                <Button size="sm" variant="danger-ghost" onClick={() => remove(i)}>
-                  Eliminar
-                </Button>
+                <Can section="site_content">
+                  <Button size="sm" variant="danger-ghost" onClick={() => remove(i)}>
+                    Eliminar
+                  </Button>
+                </Can>
               </div>
             </li>
           ))}

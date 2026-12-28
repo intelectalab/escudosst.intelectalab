@@ -12,14 +12,15 @@ import { useEffect, useState } from "react";
 import { AppBrand } from "@/components/AppBrand";
 import { NotificationsBell } from "@/components/platform/NotificationsBell";
 import { UserMenu } from "@/components/platform/UserMenu";
-import { canView, type PlatformSection, PlatformUserContext, roleLabel } from "@/components/PlatformContext";
+import { canManage, canView, type PlatformSection, PlatformUserContext, roleLabel } from "@/components/PlatformContext";
 import { PlatformSearch } from "@/components/platform/PlatformSearch";
 import { Icon } from "@/components/ui/Icon";
 import { api, ApiError } from "@/lib/api";
 import { session } from "@/lib/session";
+import { canOpenScreen, SITE, siteEntry, siteScreenOf } from "@/lib/siteScreens";
 import type { User } from "@/lib/types";
 
-type Item = { href: string; label: string; icon: string; ready: boolean; section: PlatformSection };
+type Item = { href: string; label: string; icon: string; ready: boolean; section: PlatformSection | null };
 
 const HOME = "/plataforma";
 
@@ -44,7 +45,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { href: "/plataforma/roles-empresas", label: "Roles de las empresas", icon: "shield", ready: true, section: "catalogs" },
       { href: "/plataforma/proveedores", label: "Proveedores y claves", icon: "plug", ready: true, section: "providers" },
       { href: "/plataforma/asistente", label: "Asistente IA", icon: "sparkle", ready: true, section: "assistant" },
-      { href: "/plataforma/sitio", label: "Sitio web", icon: "globe", ready: true, section: "site" },
+      { href: SITE, label: "Sitio web", icon: "globe", ready: true, section: null },
     ],
   },
   {
@@ -71,6 +72,24 @@ function current(pathname: string): [string, string] | null {
   return i ? [i.label, i.icon] : (EXTRA[pathname] ?? null);
 }
 
+/**
+ * El menú de cada rol: solo sus secciones. «Sitio web» abre su primera pantalla del sitio y, si solo tiene una (Cobranzas:
+ * Cotizaciones), lleva el nombre de esa pantalla.
+ */
+function menuFor(user: User): typeof SECTIONS {
+  const site = siteEntry(user);
+  return SECTIONS.map((s) => ({
+    ...s,
+    items: s.items.flatMap((i) => {
+      if (i.section) return canView(user, i.section) ? [i] : [];
+      return site ? [{ ...i, href: site.href, ...(site.only ? { label: site.label, icon: site.icon } : {}) }] : [];
+    }),
+  })).filter((s) => s.items.length > 0);
+}
+
+/** Secciones donde solo se mira: no hace falta avisar que no hay botones para cambiar. */
+const ONLY_READ: PlatformSection[] = ["metrics", "audit"];
+
 function itemOf(pathname: string): Item | null {
   for (const s of SECTIONS) for (const i of s.items) if (pathname === i.href || pathname.startsWith(i.href + "/")) return i;
   return null;
@@ -95,11 +114,11 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   }, [router]);
 
   useEffect(() => setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "collapsed"), []);
-  // Un rol propio sin «Cuentas» entra directo a la primera sección que tiene.
+  // «Sitio web» en las migas lleva a Contacto, que es solo del Dueño: los demás van a su primera pantalla del sitio.
   useEffect(() => {
-    if (!user || pathname !== "/plataforma/cuentas" || canView(user, "accounts")) return;
-    const first = SECTIONS.flatMap((s) => s.items).find((i) => canView(user, i.section));
-    if (first) router.replace(first.href);
+    if (!user || pathname !== SITE || canView(user, "site_settings")) return;
+    const mine = siteEntry(user);
+    if (mine) router.replace(mine.href);
   }, [user, pathname, router]);
   useEffect(() => setDrawer(false), [pathname]);
 
@@ -119,8 +138,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   if (error) return <p className="p-8 text-bad">{error}</p>;
   if (!user) return <p className="p-8 text-muted">Cargando…</p>;
 
-  // Menú según el rol: Dueño y Soporte como siempre (Soporte no ve el equipo); un rol propio, solo sus secciones.
-  const visible = SECTIONS.map((sec) => ({ ...sec, items: sec.items.filter((i) => canView(user, i.section)) })).filter((sec) => sec.items.length > 0);
+  const visible = menuFor(user);
+  const moving = pathname === SITE && !canView(user, "site_settings") && siteEntry(user) !== null; // va camino a su primera pantalla
 
   // Con el menú contraído, los textos se ocultan y aparecen al pasar el mouse (el menú se despliega encima).
   const fade = (mini: boolean) => (mini ? "opacity-0 transition-opacity duration-150 group-hover/side:opacity-100" : "");
@@ -144,7 +163,8 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
           </div>
           <ul className="space-y-0.5">
             {s.items.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(item.href + "/");
+              const base = item.section ? item.href : SITE;
+              const active = pathname === base || pathname.startsWith(base + "/");
               const tile = `grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${active ? "bg-gradient-to-br from-brand to-[#3a9bea] text-white shadow-md shadow-brand/40" : "bg-white/[0.06] text-white/75 group-hover/item:bg-white/15 group-hover/item:text-white"}`;
               return (
                 <li key={item.href}>
@@ -199,7 +219,10 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
 
   const here = current(pathname);
   const hereItem = itemOf(pathname);
-  const blocked = hereItem !== null && !canView(user, hereItem.section);
+  const siteScreen = siteScreenOf(pathname);
+  const mine: PlatformSection[] = siteScreen?.sections ?? (hereItem?.section ? [hereItem.section] : []);
+  const blocked = siteScreen ? !canOpenScreen(user, siteScreen) : mine.length > 0 && !canView(user, mine);
+  const onlyLooks = !blocked && mine.length > 0 && user.platform_role !== "support" && !canManage(user, mine) && !mine.some((s) => ONLY_READ.includes(s));
   const toggleLabel = collapsed ? "Fijar el menú abierto" : "Contraer el menú";
 
   return (
@@ -252,7 +275,7 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
                 </p>
               )}
             </div>
-            <PlatformSearch user={user} sections={SECTIONS.flatMap((sec) => sec.items.map((i) => ({ href: i.href, label: i.label, icon: i.icon, section: i.section, group: sec.title })))} />
+            <PlatformSearch user={user} sections={visible.flatMap((sec) => sec.items.map((i) => ({ href: i.href, label: i.label, icon: i.icon, group: sec.title })))} />
             <div className="flex shrink-0 items-center gap-1.5">
               <NotificationsBell />
               <span className="mx-1 hidden h-8 w-px bg-line sm:block" aria-hidden="true" />
@@ -260,14 +283,26 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
             </div>
           </header>
           <main className="flex-1 p-3 sm:p-4 xl:p-5">
-            {blocked ? (
+            {moving ? (
+              <p className="text-muted">Cargando…</p>
+            ) : blocked ? (
               <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-line bg-surface p-8 text-center shadow-sm">
                 <Icon name="lock" size={24} className="mx-auto text-muted" />
-                <p className="mt-2 font-semibold">Tu rol no tiene acceso a esta sección.</p>
-                <p className="mt-1 text-sm text-muted">Si la necesitas, pídele a un Dueño de la plataforma que la agregue a tu rol en Equipo de la plataforma › Roles.</p>
+                <p className="mt-2 font-semibold">«{siteScreen?.label ?? hereItem?.label}» no es parte de tu rol</p>
+                <p className="mt-1 text-sm text-muted">Tu rol es {roleLabel(user)}. Si necesitas entrar aquí, pídeselo a un Dueño de la plataforma.</p>
+                <Link href={HOME} className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-strong">
+                  <Icon name="back" size={16} /> Volver al inicio
+                </Link>
               </div>
             ) : (
-              children
+              <>
+                {onlyLooks && (
+                  <p className="mb-4 flex items-start gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-muted">
+                    <Icon name="eye" size={16} className="mt-0.5 shrink-0" /> Tu rol puede ver esta sección, pero no hacer cambios.
+                  </p>
+                )}
+                {children}
+              </>
             )}
           </main>
         </div>

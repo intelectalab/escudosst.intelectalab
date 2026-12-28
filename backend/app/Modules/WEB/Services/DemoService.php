@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
@@ -136,7 +137,7 @@ class DemoService
             return;
         }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
-        $to = array_filter(array_unique([$m->host_email ?? null, ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null)]));
+        $to = array_filter(array_unique([$m->host_email ?? null, ...PlatformAccess::mailTo([$s['sales_email'] ?? null, $s['contact_email'] ?? null], 'site_sales')]));
         foreach ($to as $email) {
             $this->send($email, new SiteRequestMail(
                 'equipo', "{$title}: {$m->company_name}", 'Revisa la agenda de demos en el panel.',

@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
 use App\Http\Controllers\Controller;
@@ -215,18 +216,16 @@ class ChatbotController extends Controller
             return;
         }
         $s = json_decode($this->db()->selectOne('select public_site_settings() as s')->s, true);
-        $to = ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null);
-        if (! $to) {
-            return;
-        }
-        try {
-            app(MailChannel::class)->send($to, new SiteRequestMail(
-                'equipo', 'Nuevo contacto desde el chatbot: '.($d['company_name'] ?? $d['full_name']), 'Dejó sus datos en el chatbot del sitio. Ya está en Interesados.',
-                array_values(array_filter([['Contacto', $d['full_name']], ['Correo', $d['email']], ! empty($d['phone']) ? ['Celular', $d['phone']] : null])),
-                null, 'Ver la conversación', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/sitio/chatbot?c='.$conversationId
-            ));
-        } catch (\Throwable $e) {
-            Log::warning('No se pudo avisar el contacto del chatbot', ['error' => $e->getMessage()]);
+        foreach (PlatformAccess::mailTo([$s['sales_email'] ?? null, $s['contact_email'] ?? null], 'site_sales') as $email) {
+            try {
+                app(MailChannel::class)->send($email, new SiteRequestMail(
+                    'equipo', 'Nuevo contacto desde el chatbot: '.($d['company_name'] ?? $d['full_name']), 'Dejó sus datos en el chatbot del sitio. Ya está en Interesados.',
+                    array_values(array_filter([['Contacto', $d['full_name']], ['Correo', $d['email']], ! empty($d['phone']) ? ['Celular', $d['phone']] : null])),
+                    null, 'Ver en Interesados', rtrim((string) config('escudo.frontend_url'), '/').'/plataforma/sitio/interesados'
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo avisar el contacto del chatbot', ['error' => $e->getMessage()]);
+            }
         }
     }
 

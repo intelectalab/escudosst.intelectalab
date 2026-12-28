@@ -168,7 +168,7 @@ it('el catálogo SCAT se edita en la plataforma y lo usa el asistente de investi
         ->assertOk();
 });
 
-it('Soporte solo lee; una empresa no entra; los cambios son solo del Dueño', function () {
+it('Soporte y las empresas no entran a los catálogos: son solo del Dueño', function () {
     $p = collect(specCat('GET', '/legal-parameters')->json('data'))->firstWhere('key', 'minor_forbidden_hazard_families');
     $norm = collect(specCat('GET', '/legal-norms')->json('data'))->firstWhere('number', '29783');
     $item = collect(specCat('GET', '/scat')->json('data'))->firstWhere('code', 'A01');
@@ -181,8 +181,8 @@ it('Soporte solo lee; una empresa no entra; los cambios son solo del Dueño', fu
 
     specAsSupport();
     $h = authHeaders(tokenFor(ADMIN_EMAIL));
-    $this->getJson('/api/v1/internal/catalogs/scat', $h)->assertOk();
-    $this->getJson("/api/v1/internal/catalogs/legal-norms/{$norm['id']}/requirements", $h)->assertOk();
+    $this->getJson('/api/v1/internal/catalogs/scat', $h)->assertForbidden();
+    $this->getJson("/api/v1/internal/catalogs/legal-norms/{$norm['id']}/requirements", $h)->assertForbidden();
     $this->patchJson("/api/v1/internal/catalogs/scat/{$item['id']}", ['label' => 'Cambio de soporte'], $h)->assertForbidden();
     $this->postJson("/api/v1/internal/catalogs/legal-norms/{$norm['id']}/requirements", ['requirement' => 'Requisito que no debe crearse'], $h)->assertForbidden();
     $this->postJson("/api/v1/internal/catalogs/legal-parameters/{$p['id']}/confirm", ['confirmed_by' => 'Soporte'], $h)->assertForbidden();

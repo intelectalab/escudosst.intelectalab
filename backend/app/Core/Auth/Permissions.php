@@ -42,11 +42,11 @@ final class Permissions
     /** @return list<string> */
     private static function load(string $membershipId): array
     {
-        // Sesión de soporte (docs/05 §4.6): solo lectura de los módulos que la empresa tiene, nunca datos médicos
-        // ni permisos sensibles, sin importar los permisos del rol platform_support.
+        // Sesión de soporte (docs/05 §4.6): solo lectura de los módulos que la empresa tiene, nunca datos médicos ni la
+        // salud de una persona en otros módulos (SupportPrivacy) ni permisos sensibles, sin importar los permisos del rol platform_support.
         $support = (bool) DB::selectOne('select is_support_session as s from memberships where id = ?', [$membershipId])?->s;
         if ($support) {
-            return array_map(fn ($row) => $row->code, DB::select(
+            return array_values(array_filter(array_map(fn ($row) => $row->code, DB::select(
                 "select p.code
                    from permissions p
                    join feature_flags f on f.module_code = p.module_code and f.deleted_at is null
@@ -54,8 +54,8 @@ final class Permissions
                   where p.deleted_at is null and p.action = 'read' and not p.is_sensitive
                     and p.module_code <> all(?::text[]) and f.mode in ('enabled', 'read_only')
                   order by p.code",
-                [$membershipId, '{'.implode(',', self::MEDICAL_MODULES).'}']
-            ));
+                [$membershipId, '{'.implode(',', SupportPrivacy::MODULES).'}']
+            )), fn (string $code) => ! SupportPrivacy::blocks($code)));
         }
 
         return array_map(

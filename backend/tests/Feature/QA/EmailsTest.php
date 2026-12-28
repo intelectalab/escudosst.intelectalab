@@ -677,7 +677,7 @@ it('chatbot: aviso a ventas cuando el visitante deja sus datos', function () {
         'company_name' => 'Chat Prueba QA', 'phone' => '987654321', 'privacy_consent' => true])->assertCreated();
 
     $mail = qaMailSent(SiteRequestMail::class, 'ventas@correo-qa.test');
-    qaMailCheck($mail, 'ventas@correo-qa.test', ['Nuevo contacto desde el chatbot: Chat Prueba QA'], ['Hola, equipo:', 'Ana Chat', 'ana.chat.qa@correo-qa.test', '987654321', '/plataforma/sitio/chatbot?c='.$conv]);
+    qaMailCheck($mail, 'ventas@correo-qa.test', ['Nuevo contacto desde el chatbot: Chat Prueba QA'], ['Hola, equipo:', 'Ana Chat', 'ana.chat.qa@correo-qa.test', '987654321', '/plataforma/sitio/interesados']);
 });
 
 it('casos de éxito: invitación, copia de la autorización, aviso al equipo y retiro', function () {

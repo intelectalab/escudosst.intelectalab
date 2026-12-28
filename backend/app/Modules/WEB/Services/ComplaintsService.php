@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\FileStorage;
 use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
@@ -285,7 +286,7 @@ class ComplaintsService
         if (! $rows) {
             return 0;
         }
-        $owners = array_column($this->db()->select("select email from users where is_platform_staff and platform_role = 'owner' and status = 'active' and deleted_at is null"), 'email');
+        $owners = array_column(PlatformAccess::attending('site_care'), 'email');
         $officer = $this->db()->selectOne('select complaints_officer_email from site_settings where singleton and deleted_at is null')?->complaints_officer_email;
         $site = rtrim(config('escudo.frontend_url'), '/');
         $sent = 0;

@@ -17725,13 +17725,13 @@ CREATE POLICY rls_platform_roles_platform ON platform_roles TO escudo_platform U
 GRANT SELECT, INSERT, UPDATE, DELETE ON platform_roles TO escudo_platform;
 INSERT INTO platform_roles (code, name, description, permissions, is_system) VALUES
   ('owner', 'Dueño de la plataforma', 'Todo el panel: aprueba, publica, exporta, cambia claves y administra el equipo.', '{}', true),
-  ('support', 'Soporte de la plataforma', 'Atiende consultas, solicitudes y reclamos; prepara contenido. Ve cuentas, métricas y bitácora. No publica, no exporta ni cambia planes, cobros o claves.', '{}', true),
-  ('billing', 'Cobranzas', 'Registra pagos, cambia planes y complementos y ve la facturación y las métricas.',
-    '{"accounts": "edit", "billing": "edit", "metrics": "view", "plans": "view", "audit": "view"}', false),
-  ('web_content', 'Contenido web', 'Redacta y publica el contenido del sitio web y atiende sus bandejas.',
-    '{"site": "edit", "assistant": "view"}', false),
-  ('sales', 'Ventas', 'Atiende solicitudes, demos y cotizaciones del sitio; ve cuentas, planes y métricas.',
-    '{"site": "edit", "accounts": "view", "plans": "view", "metrics": "view", "tickets": "view"}', false)
+  ('support', 'Soporte de la plataforma', 'Atiende consultas y lo que tiene asignado del sitio; anota reclamos y prepara contenido. Ve cuentas y salud del sistema. No publica, no exporta ni cambia planes, cobros o claves.', '{}', true),
+  ('billing', 'Cobranzas', 'Registra pagos, confirma los de las cotizaciones y cambia el plan de las empresas; ve métricas y planes.',
+    '{"accounts": "edit", "billing": "edit", "metrics": "view", "plans": "view"}', false),
+  ('web_content', 'Contenido web', 'Redacta y publica el contenido del sitio web: portada, páginas, casos, recursos, ayuda, campañas y boletín.',
+    '{"site_content": "edit"}', false),
+  ('sales', 'Ventas', 'Atiende solicitudes, demos, interesados y partners y prepara cotizaciones; ve cuentas y planes.',
+    '{"accounts": "view", "plans": "view", "site_sales": "edit"}', false)
 ON CONFLICT (code) DO NOTHING;
 
 -- FOT · credential_types.use_position_matrix (added): RN-FOT-10, requisitos de capacitación desde la matriz del cargo

@@ -114,7 +114,7 @@ class WebinarsController extends Controller
     {
         $current = $this->row('webinars', $id, 'El webinar no existe.');
         // Fuera del borrador los cambios salen al público (y la grabación avisa a los inscritos): los hace el Dueño, como publicar.
-        if ($current->status !== 'draft' && ! PlatformAccess::canManage($request->user(), 'site')) {
+        if ($current->status !== 'draft' && ! PlatformAccess::canManage($request->user(), 'site_content')) {
             throw ApiProblem::forbidden('Un webinar publicado lo cambia el Dueño de la plataforma.');
         }
         $row = $this->validated($request, $current);
@@ -132,7 +132,7 @@ class WebinarsController extends Controller
         $w = $this->row('webinars', $id, 'El webinar no existe.');
         $status = ['publish' => 'published', 'live' => 'live', 'finish' => 'finished', 'cancel' => 'cancelled'][$action];
         if ($action === 'publish') {
-            if (! PlatformAccess::canManage($request->user(), 'site')) {
+            if (! PlatformAccess::canManage($request->user(), 'site_content')) {
                 throw ApiProblem::forbidden('Solo el Dueño de la plataforma publica webinars.');
             }
             if (strtotime($w->starts_at) <= time()) {

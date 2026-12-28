@@ -24,7 +24,7 @@ type SitePage = { path: string; title: string; group: string; in_google: boolean
 
 export default function SeoPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_settings");
   const [rows, setRows] = useState<Redirect[] | null>(null);
   const [seo, setSeo] = useState<Seo | null>(null);
   const [pages, setPages] = useState<SitePage[] | null>(null);

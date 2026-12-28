@@ -6,6 +6,7 @@ use App\Core\Auth\PlatformAccess;
 use App\Http\Controllers\Controller;
 use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\SetupSteps;
+use App\Modules\WEB\Http\Controllers\LeadsController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,28 +26,32 @@ class PlatformHomeController extends Controller
 
     public function __invoke(Request $request, AccountsService $accounts): JsonResponse
     {
-        $sees = array_keys(PlatformAccess::permissionsFor($request->user()));
-        $on = fn (string $section, callable $fn) => in_array($section, $sees, true) ? $fn() : null;
+        $user = $request->user();
+        $on = fn (bool $can, callable $fn) => $can ? $fn() : null;
+        $does = fn (string $section) => PlatformAccess::canManage($user, $section);
+        $sells = $does('site_sales') && PlatformAccess::canView($user, 'accounts');
 
         return response()->json(['data' => [
             // Primeros pasos: solo el Dueño, que es quien cambia los ajustes de la plataforma.
-            'setup' => $request->user()?->platform_role === 'owner' ? app(SetupSteps::class)->list() : null,
-            'requests' => $on('site', fn () => $this->requests()),
-            'payments' => $on('site', fn () => $this->payments()),
-            'late' => $on('accounts', fn () => $this->late()),
-            'idle' => $on('accounts', fn () => $this->idle($accounts)),
-            'trials' => $on('accounts', fn () => $this->trials()),
-            'month' => $on('metrics', fn () => $this->month()),
-            'tickets' => $on('tickets', fn () => $this->tickets()),
-            'topics' => $on('tickets', fn () => $this->topics()),
+            'setup' => $user?->platform_role === 'owner' ? app(SetupSteps::class)->list() : null,
+            'requests' => $on(PlatformAccess::canView($user, 'site_sales'), fn () => $this->requests($request)),
+            'payments' => $on($does('billing'), fn () => $this->payments()),
+            'late' => $on($does('accounts'), fn () => $this->late()),
+            'idle' => $on($does('accounts') || $sells, fn () => $this->idle($accounts)),
+            'trials' => $on($does('accounts') || $sells, fn () => $this->trials()),
+            'month' => $on(PlatformAccess::canView($user, 'metrics'), fn () => $this->month()),
+            'tickets' => $on(PlatformAccess::canView($user, 'tickets'), fn () => $this->tickets()),
+            'topics' => $on(PlatformAccess::canView($user, 'tickets'), fn () => $this->topics()),
         ]])->header('Cache-Control', 'no-store, private');
     }
 
     /** Solicitudes nuevas del sitio (cotización, demostración o consulta), la que más espera primero. */
-    private function requests(): array
+    private function requests(Request $request): array
     {
+        [$mine, $bind] = LeadsController::onlyAssigned($request, 'r');   // Soporte, solo las suyas
+
         return $this->list("select r.id, r.request_type as type, coalesce(nullif(trim(r.company_name), ''), r.full_name) as name, p.name as plan, r.headcount, r.created_at as at from demo_requests r left join plans p on p.code = r.interest_plan_code
-                             where r.status = 'new' and r.deleted_at is null order by (r.request_type = 'quote') desc, r.created_at");
+                             where r.status = 'new' and r.deleted_at is null{$mine} order by (r.request_type = 'quote') desc, r.created_at", $bind);
     }
 
     /** Clientes que ya enviaron su constancia y esperan que se confirme el pago. */
@@ -113,9 +118,9 @@ class PlatformHomeController extends Controller
         return ['total' => array_sum(array_map(fn ($r) => (int) $r->n, $rows)), 'top' => $rows ? ['topic' => $rows[0]->topic, 'count' => (int) $rows[0]->n] : null];
     }
 
-    private function list(string $sql): array
+    private function list(string $sql, array $bind = []): array
     {
-        $rows = $this->db()->select("select q.*, count(*) over () as total from ({$sql}) q limit ".self::LIMIT);
+        $rows = $this->db()->select("select q.*, count(*) over () as total from ({$sql}) q limit ".self::LIMIT, $bind);
 
         return ['total' => (int) ($rows[0]->total ?? 0), 'items' => array_map(fn ($r) => array_diff_key((array) $r, ['total' => 1]), $rows)];
     }

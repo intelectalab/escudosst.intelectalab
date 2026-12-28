@@ -49,7 +49,7 @@ const errText = (e: unknown) => (e instanceof ApiError ? (Object.values(e.errors
 
 export default function PartnersPanelPage() {
   const me = usePlatformUser();
-  const owner = canManage(me, "site");
+  const owner = canManage(me, "site_sales");
   const [data, setData] = useState<{ applications: App[]; referrals: Ref[] } | null>(null);
   const [types, setTypes] = useState<Record<string, string>>({});
   const [rewards, setRewards] = useState<Record<string, string>>({});

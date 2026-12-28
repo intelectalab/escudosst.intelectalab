@@ -2,6 +2,7 @@
 
 namespace App\Modules\SUS\Services;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Modules\REC\Sat\SatFormSet;
 use App\Modules\REC\SatFormsController;
@@ -86,18 +87,17 @@ final class SystemWatch
         $last = $r['last'] ? Carbon::parse($r['last']->reviewed_at)->timezone('America/Lima')->format('d/m/Y') : 'Nunca';
         $this->notify('sat-form', 'Revisa si cambió el formulario de accidentes del Ministerio',
             'Busca si salió una norma nueva para notificar accidentes. Anota el resultado en el panel para que el aviso no se repita.',
-            [['Última revisión', $last], ['Norma en uso', SatFormSet::at()->norm]], '/plataforma/catalogos?tab=satforms', 'Abrir los formularios', 24 * 7);
+            [['Última revisión', $last], ['Norma en uso', SatFormSet::at()->norm]], '/plataforma/catalogos?tab=satforms', 'Abrir los formularios', 24 * 7, 'catalogs');
     }
 
-    private function notify(string $key, string $title, string $intro, array $rows, string $path = '/plataforma/salud', string $button = 'Abrir el panel de Salud', int $hours = 20): void
+    private function notify(string $key, string $title, string $intro, array $rows, string $path = '/plataforma/salud', string $button = 'Abrir el panel de Salud', int $hours = 20, string $section = 'health'): void
     {
         if (! Cache::add('system-watch:'.$key, 1, now()->addHours($hours))) {
             return;
         }
         try {
             $s = json_decode(DB::connection('platform')->selectOne('select public_site_settings() as s')->s, true);
-            $to = ($s['contact_email'] ?? null) ?: ($s['sales_email'] ?? null);
-            if ($to) {
+            foreach (PlatformAccess::mailTo([$s['contact_email'] ?? null, $s['sales_email'] ?? null], $section) as $to) {
                 app(MailChannel::class)->send($to, new SiteRequestMail('equipo', $title, $intro, $rows, null, $button, rtrim((string) config('escudo.frontend_url'), '/').$path));
             }
         } catch (\Throwable) {

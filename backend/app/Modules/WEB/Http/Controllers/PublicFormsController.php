@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Support\Sectors;
 use App\Core\Support\Soles;
@@ -264,10 +265,6 @@ class PublicFormsController extends Controller
             return;
         }
         $s = json_decode(DB::selectOne('select public_site_settings() as s')->s, true);
-        $to = ($s['sales_email'] ?? null) ?: ($s['contact_email'] ?? null);
-        if (! $to) {
-            return;
-        }
         $kind = ['demo' => 'Nueva solicitud de demo', 'contact' => 'Nueva consulta', 'quote' => 'Nuevo pedido de cotización'][$d['request_type']];
         $plans = ['E' => 'Esencial', 'P' => 'Profesional', 'C' => 'Corporativo', 'K' => 'Consultora'];
         $rows = array_values(array_filter([
@@ -278,13 +275,15 @@ class PublicFormsController extends Controller
             ! empty($d['headcount']) ? ['Trabajadores', (string) $d['headcount']] : null,
             ! empty($d['interest_plan_code']) ? ['Plan de interés', $plans[$d['interest_plan_code']]] : null,
         ]));
-        try {
-            app(MailChannel::class)->send($to, new SiteRequestMail(
-                'equipo', "{$kind}: {$d['company_name']}", 'Llegó desde el sitio web. Ya le enviamos una respuesta automática; falta contactarla.',
-                $rows, $d['message'] ?? null, 'Ver en el panel', rtrim(config('escudo.frontend_url'), '/').'/plataforma/sitio/solicitudes'
-            ));
-        } catch (\Throwable $e) {
-            Log::warning('No se pudo avisar la solicitud del sitio', ['error' => $e->getMessage()]);
+        foreach (PlatformAccess::mailTo([$s['sales_email'] ?? null, $s['contact_email'] ?? null], 'site_sales') as $email) {
+            try {
+                app(MailChannel::class)->send($email, new SiteRequestMail(
+                    'equipo', "{$kind}: {$d['company_name']}", 'Llegó desde el sitio web. Ya le enviamos una respuesta automática; falta contactarla.',
+                    $rows, $d['message'] ?? null, 'Ver en el panel', rtrim(config('escudo.frontend_url'), '/').'/plataforma/sitio/solicitudes'
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo avisar la solicitud del sitio', ['error' => $e->getMessage()]);
+            }
         }
     }
 

@@ -6,6 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
 import { FormField, SwitchRow } from "@/components/ui/Form";
@@ -197,9 +198,11 @@ export default function PortadaEditorPage() {
             <Button variant="secondary" onClick={() => { load(); setError(null); }} disabled={busy}>
               Descartar
             </Button>
-            <Button variant="primary" icon="check" onClick={save} loading={busy} disabled={!dirty}>
-              Guardar
-            </Button>
+            <Can section="site_content">
+              <Button variant="primary" icon="check" onClick={save} loading={busy} disabled={!dirty}>
+                Guardar
+              </Button>
+            </Can>
           </span>
         </div>
       </div>

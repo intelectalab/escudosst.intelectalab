@@ -4,6 +4,7 @@
 // la aplicación (con contador de no leídas) y, al publicarse por primera vez, avisarse a los suscriptores del boletín.
 
 import { FormEvent, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { act, day, Guide, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone, EmptyState, PageHeader } from "@/components/ui/Display";
@@ -53,9 +54,11 @@ export default function NovedadesPage() {
         title="Novedades del producto"
         description="Cuenta qué hay de nuevo en EscudoSST: se publica en /novedades y, si quieres, en la campana de novedades dentro de la aplicación y por correo a los suscriptores del boletín."
         aside={
-          <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
-            Nueva novedad
-          </Button>
+          <Can section="site_content" support>
+            <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
+              Nueva novedad
+            </Button>
+          </Can>
         }
       />
       <Guide
@@ -86,18 +89,24 @@ export default function NovedadesPage() {
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
-                <Button size="sm" icon="pen" onClick={() => setEdit(u)}>
-                  Editar
-                </Button>
-                {u.status !== "published" && (
-                  <Button size="sm" variant="primary" onClick={() => run(u, "publish", u.notify_subscribers && !u.published_at ? "Novedad publicada. El aviso al boletín sale en un minuto." : "Novedad publicada.")}>
-                    Publicar
+                <Can section="site_content" support>
+                  <Button size="sm" icon="pen" onClick={() => setEdit(u)}>
+                    Editar
                   </Button>
+                </Can>
+                {u.status !== "published" && (
+                  <Can section="site_content">
+                    <Button size="sm" variant="primary" onClick={() => run(u, "publish", u.notify_subscribers && !u.published_at ? "Novedad publicada. El aviso al boletín sale en un minuto." : "Novedad publicada.")}>
+                      Publicar
+                    </Button>
+                  </Can>
                 )}
                 {u.status === "published" && (
-                  <Button size="sm" onClick={() => run(u, "archive", "Novedad archivada.")}>
-                    Archivar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" onClick={() => run(u, "archive", "Novedad archivada.")}>
+                      Archivar
+                    </Button>
+                  </Can>
                 )}
               </div>
             </li>

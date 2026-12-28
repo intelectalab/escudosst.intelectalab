@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { dt, Guide, usePanelList, useSave } from "@/components/platform/SitePanelKit";
 import { Button } from "@/components/ui/Button";
 import { Chip, PageHeader } from "@/components/ui/Display";
@@ -116,9 +117,11 @@ export default function LineamientosPage() {
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="primary" icon="check" loading={saving} onClick={save}>
-                Guardar
-              </Button>
+              <Can section="site_content">
+                <Button variant="primary" icon="check" loading={saving} onClick={save}>
+                  Guardar
+                </Button>
+              </Can>
               <span className="text-xs text-muted">Solo el Dueño puede cambiar las listas.</span>
             </div>
           </section>

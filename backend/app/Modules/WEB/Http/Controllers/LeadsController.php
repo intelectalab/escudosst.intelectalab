@@ -2,6 +2,7 @@
 
 namespace App\Modules\WEB\Http\Controllers;
 
+use App\Core\Auth\PlatformAccess;
 use App\Core\Http\ApiProblem;
 use App\Core\Support\Csv;
 use App\Http\Controllers\Controller;
@@ -46,10 +47,10 @@ class LeadsController extends Controller
         return $request->user()?->platform_role === 'support' ? [" and {$alias}.assigned_to = ?", [$request->user()->id]] : ['', []];
     }
 
-    /** Equipo de la plataforma activo, para elegir responsable. */
+    /** Equipo activo que atiende ventas, para elegir responsable. */
     public static function team(): array
     {
-        return DB::connection('platform')->select("select id, full_name, platform_role from users where is_platform_staff and status = 'active' and deleted_at is null order by full_name");
+        return array_map(fn ($u) => ['id' => $u->id, 'full_name' => $u->full_name, 'platform_role' => $u->platform_role], PlatformAccess::staffWith('site_sales'));
     }
 
     public function assign(Request $request, AccountsService $accounts): JsonResponse

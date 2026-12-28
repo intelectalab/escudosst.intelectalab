@@ -6,13 +6,13 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { canView, type PlatformSection } from "@/components/PlatformContext";
+import { canView } from "@/components/PlatformContext";
 import type { User as PlatformUser } from "@/lib/types";
-import { SITE_GROUPS } from "@/components/site/SitePanelTabs";
 import { Icon } from "@/components/ui/Icon";
 import { api } from "@/lib/api";
+import { siteScreenOf, visibleSiteGroups } from "@/lib/siteScreens";
 
-export type SearchSection = { href: string; label: string; icon: string; section: PlatformSection; group: string };
+export type SearchSection = { href: string; label: string; icon: string; group: string };
 
 type Results = {
   companies: { id: string; account_id: string; name: string; legal_name: string; ruc: string; account_name: string }[];
@@ -46,11 +46,9 @@ export function PlatformSearch({ user, sections }: { user: PlatformUser; section
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
 
-  const site = canView(user, "site")
-    ? SITE_GROUPS.flatMap((g) => g.items.map(([href, label, icon]) => ({ href, label, icon, section: "site" as PlatformSection, group: `Sitio web · ${g.title}` })))
-    : [];
+  const site = visibleSiteGroups(user).flatMap((g) => g.items.map(({ href, label, icon }) => ({ href, label, icon, group: `Sitio web · ${g.title}` })));
   const term = norm(q.trim());
-  const local: Item[] = term.length < 2 ? [] : [...sections.filter((s) => canView(user, s.section)), ...site]
+  const local: Item[] = term.length < 2 ? [] : [...sections.filter((s) => !siteScreenOf(s.href)), ...site]
     .filter((s) => norm(`${s.label} ${s.group} ${ALIASES[s.href] ?? ""}`).split(/\s+/).some((w) => term.split(/\s+/).every((t) => w.startsWith(t) || norm(s.label).includes(t))))
     .slice(0, 8)
     .map((s) => ({ key: `s-${s.href}`, group: "Secciones", href: s.href, icon: s.icon, title: s.label, detail: s.group }));
@@ -72,7 +70,7 @@ export function PlatformSearch({ user, sections }: { user: PlatformUser; section
           setRemote([
             ...(canView(user, "accounts") ? r.companies.map((c) => ({ key: `c-${c.id}`, group: "Empresas", href: `/plataforma/cuentas/${c.account_id}`, icon: "building", title: c.name, detail: `RUC ${c.ruc} · cuenta ${c.account_name}` })) : []),
             ...(canView(user, "tickets") ? r.tickets.map((x) => ({ key: `t-${x.id}`, group: "Consultas de empresas", href: `/plataforma/consultas?open=${x.id}`, icon: "chat", title: `${x.code} · ${x.subject}`, detail: `${x.company} · ${TICKET[x.status] ?? x.status}` })) : []),
-            ...(canView(user, "site") ? r.leads.map((l) => ({ key: `l-${l.id}`, group: "Interesados", href: `/plataforma/sitio/interesados?open=${l.id}`, icon: "people", title: l.full_name || l.email, detail: [l.company_name, l.email].filter(Boolean).join(" · ") })) : []),
+            ...(canView(user, "site_sales") ? r.leads.map((l) => ({ key: `l-${l.id}`, group: "Interesados", href: `/plataforma/sitio/interesados?open=${l.id}`, icon: "people", title: l.full_name || l.email, detail: [l.company_name, l.email].filter(Boolean).join(" · ") })) : []),
           ]);
           setActive(0);
         })

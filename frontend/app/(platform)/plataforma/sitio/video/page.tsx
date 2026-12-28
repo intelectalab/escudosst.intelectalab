@@ -5,6 +5,7 @@
 // reproductor de muestra, que no hace nada al tocarlo.
 
 import { useCallback, useEffect, useState } from "react";
+import { Can } from "@/components/PlatformContext";
 import { type Media, MediaPicker } from "@/components/platform/MediaKit";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/Display";
@@ -99,14 +100,16 @@ export default function VideoPortadaPage() {
           </div>
 
           <div className="space-y-2">
-            <Button
-              variant="secondary"
-              icon="image"
-              onClick={() => setPicking(true)}
-              disabled={busy}
-            >
-              Elegir de la Biblioteca de medios
-            </Button>
+            <Can section="site_content">
+              <Button
+                variant="secondary"
+                icon="image"
+                onClick={() => setPicking(true)}
+                disabled={busy}
+              >
+                Elegir de la Biblioteca de medios
+              </Button>
+            </Can>
             {draft && "media" in draft && (
               <p className="flex items-center gap-2 text-sm">
                 <Icon name="video" size={15} /> <b className="truncate">{draft.media.title}</b>
@@ -140,9 +143,11 @@ export default function VideoPortadaPage() {
           {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm font-medium text-bad">{error}</p>}
 
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon="check" onClick={save} disabled={!canSave} loading={busy && pending}>
-              Guardar
-            </Button>
+            <Can section="site_content">
+              <Button variant="primary" icon="check" onClick={save} disabled={!canSave} loading={busy && pending}>
+                Guardar
+              </Button>
+            </Can>
             {pending && (
               <Button variant="ghost" onClick={() => { setDraft(null); setUrl(""); setError(null); }}>
                 Descartar
@@ -168,9 +173,11 @@ export default function VideoPortadaPage() {
               </p>
             </div>
             {saved && !pending && !confirmRemove && (
-              <Button variant="danger-ghost" icon="trash" onClick={() => setConfirmRemove(true)} disabled={busy}>
-                Quitar video
-              </Button>
+              <Can section="site_content">
+                <Button variant="danger-ghost" icon="trash" onClick={() => setConfirmRemove(true)} disabled={busy}>
+                  Quitar video
+                </Button>
+              </Can>
             )}
           </div>
 

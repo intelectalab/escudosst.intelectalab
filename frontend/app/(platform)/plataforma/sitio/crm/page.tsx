@@ -53,7 +53,7 @@ export default function CrmPage() {
     }
   }
 
-  if (!canManage(me, "site") || denied) {
+  if (!canManage(me, "site_settings") || denied) {
     return (
       <div className="w-full space-y-5">
         <PageHeader crumbs={[["Panel de la plataforma"], ["Sitio web", "/plataforma/sitio"], ["Conexión con el CRM"]]} icon="refresh" title="Conexión con el CRM" description="Solo el Dueño de la plataforma gestiona la conexión con el CRM." />

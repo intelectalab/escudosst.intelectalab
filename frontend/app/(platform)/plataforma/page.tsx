@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SetupSteps } from "@/components/platform/SetupSteps";
-import { usePlatformUser } from "@/components/PlatformContext";
+import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Block, button, LINK, none, Panel, Row, Task } from "@/components/dsh/RoleHomeParts";
 import { api, ApiError } from "@/lib/api";
 import { platformHeadline, platformTasks, waiting, type PlatformHome } from "@/lib/platformHome";
@@ -34,7 +34,8 @@ export default function PlataformaInicio() {
   const support = user.platform_role === "support";
   const now = Date.now();
   const head = platformHeadline(firstName(user.full_name), d, support, now);
-  const tasks = d ? platformTasks(d, support, now) : [];
+  const tasks = d ? platformTasks(d, support, now, canManage(user, "site_sales")) : [];
+  const awaits = !!(d?.requests || d?.payments || d?.tickets || d?.late || d?.idle);   // su rol atiende algo de esta lista
   const bad = checks?.filter((c) => c.status === "error") ?? [];
   const backup = checks?.find((c) => c.key === "backups")?.at;
   const tickets = d?.tickets;
@@ -61,7 +62,7 @@ export default function PlataformaInicio() {
                 {tickets.total > tickets.items.length && <Link href="/plataforma/consultas" className={LINK}>Ver las {tickets.total}</Link>}
               </Block>
             )}
-            {(!support || tasks.length > 0) && (
+            {(support ? tasks.length > 0 : awaits) && (
               <Block id="depende" title={support ? "También te puede tocar" : "Lo que depende de ti"}>
                 {tasks.length === 0 ? none("No hay nada esperando tu respuesta.") : (
                   <ul className="border-b border-line">
@@ -69,7 +70,7 @@ export default function PlataformaInicio() {
                   </ul>
                 )}
                 {tasks.length > FIRST && <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className={LINK}>{all ? "Ver solo lo primero" : `Ver ${tasks.length - FIRST} más`}</button>}
-                {!support && d.idle && sees("catalogs") && (
+                {!support && d.idle && canManage(user, "catalogs") && (
                   <p className="pt-2 text-sm text-muted">
                     Te avisamos cuando una empresa no entra hace {d.idle.after_days} {d.idle.after_days === 1 ? "día" : "días"}.{" "}
                     <Link href="/plataforma/catalogos?param=sus.idle_company_days" className="font-semibold text-brand underline underline-offset-4">Cambiar los días</Link>

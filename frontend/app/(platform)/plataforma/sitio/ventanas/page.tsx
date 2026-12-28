@@ -3,6 +3,7 @@
 // Sitio web › Ventanas emergentes (SCR-WEB-72): una oferta útil (calculadora, autodiagnóstico, demo…) que aparece
 // al intentar salir, al bajar un % de la página o tras unos segundos. Nunca en el Libro de Reclamaciones, políticas ni formularios.
 
+import { Can } from "@/components/PlatformContext";
 import { confirmDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useState } from "react";
 import { act, day, Guide, MediaField, usePanelList, useSave } from "@/components/platform/SitePanelKit";
@@ -67,9 +68,11 @@ export default function VentanasPage() {
         title="Ventanas emergentes"
         description="Una invitación útil que aparece en el sitio sin interrumpir: se cierra con un clic, se muestra como máximo una por visita y no vuelve a salir hasta pasados los días que elijas."
         aside={
-          <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
-            Nueva ventana
-          </Button>
+          <Can section="site_content">
+            <Button variant="primary" icon="plus" onClick={() => setEdit("new")}>
+              Nueva ventana
+            </Button>
+          </Can>
         }
       />
       <Guide
@@ -122,21 +125,29 @@ export default function VentanasPage() {
                 ))}
               </dl>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" icon="pen" onClick={() => setEdit(p)}>
-                  Editar
-                </Button>
+                <Can section="site_content">
+                  <Button size="sm" icon="pen" onClick={() => setEdit(p)}>
+                    Editar
+                  </Button>
+                </Can>
                 {p.status !== "active" ? (
-                  <Button size="sm" variant="primary" icon="play" onClick={() => run(p, "activate", "Ventana activa.")}>
-                    Activar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" variant="primary" icon="play" onClick={() => run(p, "activate", "Ventana activa.")}>
+                      Activar
+                    </Button>
+                  </Can>
                 ) : (
-                  <Button size="sm" icon="pause" onClick={() => run(p, "pause", "Ventana pausada.")}>
-                    Pausar
-                  </Button>
+                  <Can section="site_content">
+                    <Button size="sm" icon="pause" onClick={() => run(p, "pause", "Ventana pausada.")}>
+                      Pausar
+                    </Button>
+                  </Can>
                 )}
-                <Button size="sm" variant="danger-ghost" onClick={() => remove(p)}>
-                  Eliminar
-                </Button>
+                <Can section="site_content">
+                  <Button size="sm" variant="danger-ghost" onClick={() => remove(p)}>
+                    Eliminar
+                  </Button>
+                </Can>
               </div>
             </li>
           ))}
