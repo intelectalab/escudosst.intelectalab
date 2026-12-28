@@ -57,16 +57,25 @@ async function apiCacheName(request) {
   return API_PREFIX + hex;
 }
 
+/** Guarda una copia. Si no se puede (disco lleno), no importa: la respuesta que llegó de la red se entrega igual. */
+async function keep(cacheName, request, res) {
+  try {
+    await (await caches.open(cacheName)).put(request, res);
+  } catch {
+    // Sin espacio: la copia anterior es de otra versión y ya no sirve de respaldo.
+    await caches.open(cacheName).then((c) => c.delete(request)).catch(() => undefined);
+  }
+}
+
 /** Red primero; sin señal, la última copia. Una sesión nueva descarta las copias de las anteriores. */
 async function apiNetworkFirst(request) {
   const name = await apiCacheName(request);
   try {
     const res = await fetch(request);
     if (name && res.ok) {
-      const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k.startsWith(API_PREFIX) && k !== name).map((k) => caches.delete(k)));
-      const c = await caches.open(name);
-      await c.put(request, res.clone());
+      const copy = res.clone();
+      await caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(API_PREFIX) && k !== name).map((k) => caches.delete(k)))).catch(() => undefined);
+      await keep(name, request, copy);
     }
     return res;
   } catch (err) {
@@ -82,7 +91,7 @@ async function pageNetworkFirst(request) {
   const c = await caches.open(SHELL);
   try {
     const res = await fetch(request);
-    if (res.ok && res.type === "basic") await c.put(request, res.clone());
+    if (res.ok && res.type === "basic") await keep(SHELL, request, res.clone());
     return res;
   } catch (err) {
     const hit = (await c.match(request)) || (await c.match(request, { ignoreSearch: true }));
@@ -100,7 +109,7 @@ async function staticCacheFirst(request) {
   const hit = await c.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res.ok) await c.put(request, res.clone());
+  if (res.ok) await keep(STATIC, request, res.clone());
   return res;
 }
 
