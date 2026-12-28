@@ -1103,7 +1103,17 @@ function ReissueCertificate({ row, onChanged }: { row: RecordRow; onChanged: () 
 
 function EventDeadline({ row }: { row: RecordRow }) {
   const deadline = row.notification_deadline_at ? new Date(String(row.notification_deadline_at)) : null;
+  // Con todas sus notificaciones registradas el plazo ya no corre (ESC-ACC-05). Sin permiso para verlas, queda el plazo del evento.
+  const [done, setDone] = useState(false);
+  const has = !!deadline;
+  useEffect(() => {
+    if (!has) return;
+    records.list("ACC", "event_notifications", { filters: { event_id: String(row.id) } })
+      .then((r) => { const due = r.data.filter((n) => n.status !== "not_required"); setDone(due.length > 0 && due.every((n) => ["sent", "acknowledged"].includes(String(n.status)))); })
+      .catch(() => setDone(false));
+  }, [has, row.id]);
   if (!deadline || ["closed", "discarded"].includes(String(row.status))) return null;
+  if (done) return <p className="rounded-xl bg-ok-soft px-4 py-3 text-sm text-ok" role="status"><b>Notificación registrada.</b> El plazo ya no corre.</p>;
   const hours = Math.round((deadline.getTime() - Date.now()) / 3600000);
   const late = hours < 0;
   return (

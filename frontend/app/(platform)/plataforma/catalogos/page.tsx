@@ -19,6 +19,12 @@ import { Toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import type { Hazard, Holiday, LegalNorm, LegalParameter, ScatItem, SectorPack } from "@/lib/catalogs";
 
+/** La pestaña abierta queda a la vista aunque la fila se desplace. */
+const showTab = (el: HTMLButtonElement | null) => {
+  const row = el?.parentElement;
+  if (el && row) row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.clientWidth) / 2;
+};
+
 type Tab = "parameters" | "norms" | "hazards" | "scat" | "packs" | "holidays" | "reference" | "pictograms" | "isokpi" | "satforms";
 type Data = { parameters: LegalParameter[]; norms: LegalNorm[]; hazards: Hazard[]; scat: ScatItem[]; packs: SectorPack[]; holidays: Holiday[] };
 
@@ -102,6 +108,7 @@ export default function CatalogosPage() {
           <button
             key={k}
             role="tab"
+            ref={tab === k ? showTab : undefined}
             aria-selected={tab === k}
             onClick={() => go(k)}
             className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${tab === k ? "bg-brand text-white shadow-sm" : "text-muted hover:text-fg"}`}

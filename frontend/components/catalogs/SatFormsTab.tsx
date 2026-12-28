@@ -249,7 +249,7 @@ function VersionEditor({ id, canEdit, onChanged, onBack }: { id: string; canEdit
 
       {(edit || error) && (
         <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
-          <p role="status" className={`min-w-0 flex-1 text-sm ${error ? "text-bad" : "text-muted"}`}>{error ?? (dirty ? "Hay cambios sin guardar." : "Borrador guardado. Las empresas no lo ven hasta que lo publiques.")}</p>
+          <p role="status" className={`min-w-0 basis-full text-sm sm:flex-1 sm:basis-0 ${error ? "text-bad" : "text-muted"}`}>{error ?? (dirty ? "Hay cambios sin guardar." : "Borrador guardado. Las empresas no lo ven hasta que lo publiques.")}</p>
           {edit && <Button loading={busy} disabled={!dirty} onClick={() => run(async () => { await save(); onChanged("Borrador guardado."); })}>Guardar borrador</Button>}
           {edit && <Button variant="primary" loading={busy} onClick={publish}>Publicar</Button>}
         </div>
