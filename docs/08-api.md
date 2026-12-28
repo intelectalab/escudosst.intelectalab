@@ -28,7 +28,9 @@ El contrato completo está en [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI
 | Trabajador | `POST /auth/worker/activate`, `POST /auth/worker/pin-login` | DNI + código de activación (con captcha), luego PIN de 6 dígitos ligado al dispositivo |
 | Re-autenticación médica | `POST /auth/reauth` | Ver §9 |
 | Salida | `POST /auth/logout` | Revoca el token y cualquier token médico |
-| Recuperación | `POST /auth/password/forgot`, `POST /auth/password/reset` | Respuesta idéntica exista o no el correo |
+| Recuperación | `POST /auth/password/forgot`, `POST /auth/links/{token}/password` | Respuesta idéntica exista o no el correo. El enlace vence en 60 minutos y sirve una vez; al usarlo se cierran las sesiones, se anulan los pedidos pendientes y se avisa por correo |
+| Cambio de correo | `POST /me/email` → `POST /me/email/confirm` | Pide la contraseña actual; el código de 6 dígitos llega al correo nuevo (10 minutos, 5 intentos, una vez) |
+| Reinicio de MFA | `POST /internal/team/{id}/mfa-reset`, `POST /internal/accounts/{id}/companies/{id}/mfa-reset` | Solo `platform_owner`, con motivo; cierra las sesiones, avisa a la persona y queda en la bitácora |
 
 - Esquema `bearerAuth`: token de **Laravel Sanctum** en `Authorization: Bearer <token>`. La web de primera parte puede usar la cookie de sesión de Sanctum con token CSRF; la PWA y las integraciones usan Bearer.
 - MFA obligatorio para `platform_owner`, `platform_support`, `account_admin`, `consultant`, `occupational_doctor` y `health_staff`.

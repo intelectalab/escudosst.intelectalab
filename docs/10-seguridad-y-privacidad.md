@@ -132,7 +132,9 @@ EscudoSST (GRUPO DE SOLUCIONES CREATIVAS SAC) es **titular** del banco de datos 
 | Contraseñas | Mínimo 12 caracteres; verificación contra listas de contraseñas filtradas; sin reglas de composición forzadas; Argon2id |
 | Trabajador | DNI + código de activación de un solo uso; luego PIN de 6 dígitos ligado al dispositivo + sesión larga renovable (detalle en §5.1) |
 | Bloqueo | Por intentos fallidos con espera creciente (por cuenta y por IP) |
-| Recuperación | Enlace de un solo uso con vencimiento; avisa al usuario por correo |
+| Recuperación | Enlace de un solo uso con vencimiento; avisa al usuario por correo. No salta el MFA |
+| Celular perdido | Código de recuperación o, en las empresas, código por correo. Si no, el Dueño de la plataforma reinicia el MFA con motivo, después de comprobar quién lo pide |
+| Cambio de correo | Contraseña actual y código enviado al correo nuevo, antes del cambio; aviso al correo anterior |
 | Sesiones | Cookies `HttpOnly`, `Secure`, `SameSite=Lax`. Inactividad: parámetro (más corto para roles médicos). Lista de sesiones activas con cierre remoto |
 | Dispositivos offline | Registrados en `devices`; revocables (ver `16`) |
 | SSO | No en V1 |

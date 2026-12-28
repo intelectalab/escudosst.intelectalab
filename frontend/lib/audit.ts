@@ -27,6 +27,11 @@ export const AUDIT_ACTIONS: Record<string, { label: string; icon: string; tone: 
   account_updated: { label: "Datos de la cuenta corregidos", icon: "pen", tone: "brand" },
   company_updated: { label: "Datos de la empresa corregidos", icon: "pen", tone: "brand" },
   admin_corrected: { label: "Administrador invitado corregido", icon: "pen", tone: "amber" },
+  email_change_requested: { label: "Pidió cambiar su correo", icon: "mail", tone: "na" },
+  email_changed: { label: "Correo de ingreso cambiado", icon: "mail", tone: "amber" },
+  password_changed: { label: "Contraseña cambiada", icon: "lock", tone: "brand" },
+  password_reset_requested: { label: "Pidió recuperar su contraseña", icon: "mail", tone: "na" },
+  password_reset: { label: "Contraseña recuperada", icon: "lock", tone: "amber" },
   retention_purged: { label: "Purga diaria de datos vencidos", icon: "history", tone: "na" },
   lead_retention_anonymized: { label: "Contactos de la web anonimizados por plazo", icon: "history", tone: "na" },
   files_retention: { label: "Conservación de archivos de registros (diaria)", icon: "history", tone: "na" },
@@ -195,6 +200,12 @@ export function describe(e: AuditEvent): string {
       return String(c.name ?? c.plan ?? c.addon ?? c.code ?? "");
     case "invitation_resent":
       return String(c.admin ?? "");
+    case "mfa_reset":
+      return String(c.email ?? "");
+    case "email_changed":
+      return `${String(c.from ?? "")} → ${String(c.to ?? "")}`;
+    case "email_change_requested":
+      return String(c.new_email ?? "");
     case "account_updated":
     case "company_updated":
     case "admin_corrected": {

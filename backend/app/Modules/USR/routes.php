@@ -98,6 +98,9 @@ Route::middleware(['auth:sanctum', 'platform', 'platform.owner'])->prefix('inter
     Route::get('team', [AccountSecurityController::class, 'team']);
     Route::post('team', [AccountSecurityController::class, 'invite']);
     Route::patch('team/{id}', [AccountSecurityController::class, 'update'])->whereUuid('id');
+    // Verificación en dos pasos de quien perdió el celular (equipo o persona de una empresa).
+    Route::post('team/{id}/mfa-reset', [AccountSecurityController::class, 'resetTeamMfa'])->whereUuid('id');
+    Route::post('accounts/{account}/companies/{company}/mfa-reset', [AccountSecurityController::class, 'resetCompanyMfa'])->whereUuid(['account', 'company']);
     Route::post('team/{id}/{action}', [AccountSecurityController::class, 'action'])->whereUuid('id')->whereIn('action', ['resend', 'disable', 'enable']);
     // Roles del equipo: Dueño y Soporte (base) y roles propios con permisos por sección del panel.
     Route::get('platform-roles', [AccountSecurityController::class, 'roles']);

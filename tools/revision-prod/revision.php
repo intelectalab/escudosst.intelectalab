@@ -793,7 +793,27 @@ try {
         check("P73 {$u} pide sesión", req('GET', "/api/v1/internal/{$u}")[0] === 401);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P74...).
+    // P74 (contenedores) está en revision.sh.
+    // ------------------------------------------------ P75 · Cuentas: correo con código, dos pasos y recuperación
+    foreach (['me/email', 'me/email/confirm', "internal/team/{$u0}/mfa-reset", "internal/accounts/{$u0}/companies/{$u0}/mfa-reset"] as $u) {
+        check("P75 {$u} pide sesión", req('POST', "/api/v1/{$u}")[0] === 401);
+    }
+    check('P75 El enlace antiguo para confirmar un correo ya no existe', req('POST', '/api/v1/auth/email/confirm/'.str_repeat('a', 48))[0] === 404);
+    $forgot = fn (string $mail) => json_encode(req('POST', '/api/v1/auth/password/forgot', ['email' => $mail]));
+    check('P75 Recuperar la contraseña responde igual con un correo que no existe', $forgot('nadie.revision@example.com') === $forgot('otro.revision@example.com') && str_contains($forgot('nadie.revision@example.com'), '202'));
+    // El servidor de correo deja entrar y acepta el remitente (saluda y se retira: no envía ningún mensaje).
+    try {
+        $smtp = (new Illuminate\Mail\MailManager(app()))->mailer(config('mail.mailers.panel_smtp') ? 'panel_smtp' : 'smtp')->getSymfonyTransport();
+        $smtp->start();
+        $smtp->executeCommand('MAIL FROM:<'.config('mail.from.address').">\r\n", [250]);
+        $smtp->executeCommand("RSET\r\n", [250]);
+        $smtp->stop();
+        check('P75 El servidor de correo acepta el remitente', true);
+    } catch (Throwable $e) {
+        check('P75 El servidor de correo acepta el remitente', false, get_class($e));
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P76...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

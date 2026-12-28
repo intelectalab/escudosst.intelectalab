@@ -5,6 +5,7 @@ namespace App\Modules\USR\Services;
 use App\Core\Auth\PlatformAccess;
 use App\Core\Contracts\MailChannel;
 use App\Core\Http\ApiProblem;
+use App\Modules\SUS\Services\AccountsService;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Cache;
@@ -318,6 +319,49 @@ class AccountSecurityService
             Cache::forget(self::PREFIX.'user:team:'.$id);
         }
         $this->audit($actor, $active ? 'team_member_enabled' : 'team_member_disabled', $id, []);
+    }
+
+    // ------------------------------------------------------------ Verificación en dos pasos de quien perdió el celular
+
+    /** Reinicia los dos pasos de alguien del equipo (solo el Dueño, nunca los suyos). */
+    public function resetTeamMfa(string $actor, string $id, string $reason): void
+    {
+        $this->resetMfa($actor, $this->member($id), $reason, []);
+    }
+
+    /** Reinicia los dos pasos de una persona con acceso a esa empresa, indicada por su correo exacto (solo el Dueño). */
+    public function resetCompanyMfa(string $actor, string $accountId, string $companyId, string $email, string $reason): void
+    {
+        if (! $this->db()->selectOne('select 1 from companies where id = ? and account_id = ? and deleted_at is null', [$companyId, $accountId])) {
+            throw ApiProblem::notFound('La empresa no pertenece a esta cuenta.');
+        }
+        // Los accesos de una empresa solo se leen con esa empresa activa (la conexión del panel no los ve).
+        $found = app(AccountsService::class)->withCompany($companyId, fn (ConnectionInterface $db) => $db->selectOne(
+            'select u.id from memberships m join users u on u.id = m.user_id
+              where m.company_id = ? and lower(u.email) = ? and m.deleted_at is null and u.deleted_at is null and not u.is_platform_staff limit 1',
+            [$companyId, Str::lower(trim($email))]
+        )) ?? throw $this->field('email', 'Nadie de esta empresa usa ese correo.');
+        $row = $this->user($found->id);
+        $this->resetMfa($actor, $row, $reason, ['account_id' => $accountId, 'company_id' => $companyId, 'admin' => $row->email]);
+    }
+
+    private function resetMfa(string $actor, object $row, string $reason, array $changes): void
+    {
+        if ($row->id === $actor) {
+            throw $this->field('action', 'No puedes reiniciar tu propia verificación: usa un código de recuperación o pídelo a otro Dueño.');
+        }
+        if ($row->status === 'disabled') {
+            throw $this->field('action', 'Esta cuenta está desactivada.');
+        }
+        if (! $row->mfa_enabled) {
+            throw $this->field('action', 'Esta persona no tiene activa la verificación en dos pasos.');
+        }
+        $this->updateOwn($row->id, "update users set mfa_secret = null, mfa_recovery_codes = null, mfa_enabled = false, failed_login_count = 0,
+            locked_until = null, status = case when status = 'locked' then 'active' else status end, updated_at = now(), updated_by = ? where id = ?", [$actor, $row->id]);
+        $this->revokeTokens($row->id, null);
+        $this->audit($actor, 'mfa_reset', $row->id, $changes + ['email' => $row->email], 'user', $reason);
+        $this->mail($row->email, $row->full_name, 'Reiniciamos tu verificación en dos pasos',
+            'El equipo de EscudoSST quitó la app de autenticación y los códigos de recuperación de tu cuenta y cerró tus sesiones. Ingresa con tu correo y contraseña y vuelve a activarla en tu celular nuevo. Si no lo pediste, cambia tu contraseña y avísanos de inmediato.');
     }
 
     // ------------------------------------------------------------ Apoyo

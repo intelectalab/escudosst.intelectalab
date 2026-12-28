@@ -5,7 +5,7 @@
 // Roles: Dueño y Soporte son los roles base (fijos); el Dueño puede crear roles propios eligiendo, por cada sección del
 // panel, «Sin acceso», «Ver» o «Ver y cambiar». El servidor aplica esos permisos en cada sección.
 
-import { confirmDialog } from "@/components/ui/Dialogs";
+import { confirmDialog, promptDialog } from "@/components/ui/Dialogs";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -177,6 +177,24 @@ export default function EquipoPage() {
                     {m.status === "invited" && (
                       <Button size="sm" variant="ghost" loading={busy === m.id + "resend"} onClick={() => run(m.id + "resend", () => api(`/internal/team/${m.id}/resend`, { method: "POST" }), "Invitación reenviada.")}>
                         Reenviar
+                      </Button>
+                    )}
+                    {m.id !== me.id && m.mfa_enabled && m.status !== "disabled" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="shield"
+                        loading={busy === m.id + "mfa"}
+                        onClick={async () => {
+                          const reason = await promptDialog(`¿Reiniciar los dos pasos de ${m.full_name}? Motivo:`, {
+                            detail: "Úsalo solo si perdió el celular y ya comprobaste que es esa persona, por ejemplo llamándola. Se cierran sus sesiones y tendrá que activar los dos pasos otra vez al ingresar, con un código que llega a su correo.",
+                            minLength: 5,
+                            confirmLabel: "Reiniciar",
+                          });
+                          if (reason) await run(m.id + "mfa", () => api(`/internal/team/${m.id}/mfa-reset`, { method: "POST", body: { reason } }), "Verificación reiniciada. Le avisamos por correo.");
+                        }}
+                      >
+                        Reiniciar dos pasos
                       </Button>
                     )}
                     {m.id !== me.id &&

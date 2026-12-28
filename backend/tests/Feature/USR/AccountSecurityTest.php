@@ -3,6 +3,7 @@
 // Mi cuenta (nombre, contraseña, correo con confirmación), «Olvidé mi contraseña» y equipo de la plataforma.
 
 use App\Core\Contracts\MailChannel;
+use App\Models\User;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -203,6 +204,52 @@ it('el enlace de recuperar vence a los 60 minutos', function () {
     $token = linkTokenFor(ADMIN_EMAIL);
     $this->travel(61)->minutes();
     $this->postJson("/api/v1/auth/links/{$token}/password", ['password' => 'OtraClave2026', 'password_confirmation' => 'OtraClave2026'])->assertStatus(410);
+});
+
+it('el Dueño reinicia los dos pasos de alguien de una empresa que perdió el celular', function () {
+    // La plataforma lee por otra conexión: los dos pasos se dejan activos de verdad y se restauran al final.
+    $p = DB::connection('platform');
+    $p->rollBack(0);
+    $id = userRow(ESENCIAL_EMAIL)->id;
+    $p->update("update users set mfa_enabled = true, mfa_secret = 'x', mfa_recovery_codes = 'y' where id = ?", [$id]);
+    try {
+        $p->beginTransaction();
+        DB::table('personal_access_tokens')->insert(['id' => (string) Str::uuid7(), 'tokenable_type' => User::class, 'tokenable_id' => $id, 'name' => 'web', 'token' => str_repeat('a', 64), 'abilities' => '["*"]']);
+        $account = $p->selectOne('select account_id from companies where id = ?', [AGRO_ID])->account_id;
+        $h = authHeaders(tokenFor(ADMIN_EMAIL));
+        $uri = "/api/v1/internal/accounts/{$account}/companies/".AGRO_ID.'/mfa-reset';
+        $this->postJson($uri, ['email' => ESENCIAL_EMAIL], $h)->assertStatus(422)->assertJsonValidationErrors('reason');
+        $this->postJson($uri, ['email' => PROFESIONAL_EMAIL, 'reason' => 'Perdió el celular'], $h)->assertStatus(422)->assertJsonValidationErrors('email');   // es de otra empresa
+        $this->postJson($uri, ['email' => strtoupper(ESENCIAL_EMAIL), 'reason' => 'Perdió el celular'], $h)->assertNoContent();
+
+        $u = userById($id);
+        expect($u->mfa_enabled)->toBeFalse()->and($u->mfa_secret)->toBeNull()->and($u->mfa_recovery_codes)->toBeNull()
+            ->and(DB::table('personal_access_tokens')->where('tokenable_id', $id)->count())->toBe(0);
+        Mail::assertSent(SiteRequestMail::class, fn ($m) => $m->hasTo(ESENCIAL_EMAIL) && $m->title === 'Reiniciamos tu verificación en dos pasos');
+        $log = $p->selectOne("select reason, changes from audit_logs where action = 'mfa_reset' and entity_id = ?", [$id]);
+        expect($log->reason)->toBe('Perdió el celular')->and(json_decode($log->changes, true)['account_id'])->toBe($account);
+        expect(passwordLogin(ESENCIAL_EMAIL)->assertOk()->json('mfa_setup_required'))->toBeTrue();   // su rol la exige: la activa de nuevo
+    } finally {
+        DB::connection('pgsql')->rollBack(0);
+        $p->rollBack(0);
+        $p->update('update users set mfa_enabled = false, mfa_secret = null, mfa_recovery_codes = null where id = ?', [$id]);
+    }
+});
+
+it('el Dueño reinicia los dos pasos de alguien del equipo, pero no los suyos; Soporte no puede', function () {
+    $h = authHeaders(tokenFor(ADMIN_EMAIL));
+    $me = userRow(ADMIN_EMAIL)->id;
+    $this->postJson("/api/v1/internal/team/{$me}/mfa-reset", ['reason' => 'Perdí el celular'], $h)->assertStatus(422)->assertJsonValidationErrors('action');
+    $id = DB::connection('platform')->selectOne("insert into users (email, full_name, status, is_platform_staff, platform_role, mfa_enabled, mfa_secret)
+        values ('beto@escudo.test', 'Beto Soporte', 'active', true, 'support', true, 'x') returning id")->id;
+    $this->postJson("/api/v1/internal/team/{$id}/mfa-reset", ['reason' => 'Perdió el celular'], $h)->assertNoContent();
+    expect(userById($id)->mfa_enabled)->toBeFalse();
+    $this->postJson("/api/v1/internal/team/{$id}/mfa-reset", ['reason' => 'Perdió el celular'], $h)->assertStatus(422);   // ya no la tiene
+
+    DB::connection('pgsql')->select("select set_config('app.user_id', ?, false)", [$me]);
+    DB::connection('pgsql')->update("update users set platform_role = 'support' where id = ?", [$me]);
+    app('auth')->forgetGuards();
+    $this->postJson("/api/v1/internal/team/{$id}/mfa-reset", ['reason' => 'Perdió el celular'], $h)->assertForbidden();
 });
 
 it('«Olvidé mi contraseña» no revela si el correo existe y el enlace sirve una vez', function () {

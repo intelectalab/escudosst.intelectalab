@@ -7,7 +7,7 @@ import { promptDialog } from "@/components/ui/Dialogs";
 import { AUDIT_ACTIONS } from "@/lib/audit";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { CorrectAdminModal, EditAccountModal, EditCompanyModal } from "@/components/sus/EditAccountModals";
+import { CorrectAdminModal, EditAccountModal, EditCompanyModal, ResetMfaModal } from "@/components/sus/EditAccountModals";
 import { AddAddonModal, ChangePlanModal, ReactivateModal, RegisterPaymentModal, RemoveAddonModal, SuspendModal } from "@/components/sus/SubscriptionActions";
 import { canManage, usePlatformUser } from "@/components/PlatformContext";
 import { Button } from "@/components/ui/Button";
@@ -40,6 +40,7 @@ import { PLAN_ACCENT } from "@/lib/plans";
 type Action =
   | { kind: "plan" | "suspend" | "reactivate" | "addon" | "payment" | "edit-company"; company: CompanyDetail }
   | { kind: "edit-account" }
+  | { kind: "reset-mfa"; company: CompanyDetail; email: string }
   | { kind: "correct-admin"; company: CompanyDetail; admin: CompanyDetail["admins"][number] }
   | { kind: "remove"; company: CompanyDetail; addon: CompanyDetail["addons"][number] };
 
@@ -142,6 +143,7 @@ export default function CuentaDetallePage() {
       {action?.kind === "edit-account" && <EditAccountModal account={account} onClose={() => setAction(null)} onDone={saved} />}
       {action?.kind === "edit-company" && <EditCompanyModal accountId={account.id} company={action.company} onClose={() => setAction(null)} onDone={saved} />}
       {action?.kind === "correct-admin" && <CorrectAdminModal accountId={account.id} company={action.company} admin={action.admin} onClose={() => setAction(null)} onDone={saved} />}
+      {action?.kind === "reset-mfa" && <ResetMfaModal accountId={account.id} company={action.company} email={action.email} onClose={() => setAction(null)} onDone={done} />}
       {action?.kind === "remove" && <RemoveAddonModal company={action.company} addon={action.addon} onClose={() => setAction(null)} onDone={done} />}
       {toast && <Toast message={toast.text} tone={toast.tone} onClose={closeToast} />}
     </div>
@@ -471,11 +473,21 @@ function CompanyCard({
                         <Chip tone={u.mfa_enabled ? "ok" : "amber"}>{u.mfa_enabled ? "Verificación en 2 pasos activa" : "Verificación en 2 pasos pendiente"}</Chip>
                       </span>
                       <span className="text-xs text-muted">{u.last_login_at ? `Último ingreso: ${formatDate(u.last_login_at)}` : "Aún no ingresa"}</span>
+                      {owner && u.mfa_enabled && (
+                        <Button variant="ghost" size="sm" icon="shield" onClick={() => onAction({ kind: "reset-mfa", company: c, email: u.email })}>
+                          Reiniciar dos pasos
+                        </Button>
+                      )}
                     </span>
                   )}
                 </li>
               ))}
             </ul>
+          )}
+          {owner && (
+            <Button variant="ghost" size="sm" icon="shield" onClick={() => onAction({ kind: "reset-mfa", company: c, email: "" })}>
+              Otra persona de la empresa perdió el celular
+            </Button>
           )}
         </Block>
       </div>
@@ -538,6 +550,7 @@ function eventDetail(e: TimelineEvent): string {
     case "subscription_past_due":
       return `${c.company as string}: plazo de gracia hasta ${formatDate((c.after as Record<string, string> | undefined)?.grace_until)}`;
     case "invitation_resent":
+    case "mfa_reset":
       return c.admin as string;
     case "account_updated":
     case "company_updated":

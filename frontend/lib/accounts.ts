@@ -141,6 +141,7 @@ export const ACTION: Record<string, { label: string; icon: string }> = {
   subscription_addon_added: { label: "Complemento agregado", icon: "box" },
   subscription_addon_removed: { label: "Complemento quitado", icon: "close" },
   invitation_resent: { label: "Invitación reenviada", icon: "mail" },
+  mfa_reset: { label: "Verificación en dos pasos reiniciada", icon: "shield" },
   payment_registered: { label: "Pago registrado", icon: "check" },
   subscription_reminder: { label: "Aviso de vencimiento enviado", icon: "mail" },
   subscription_past_due: { label: "Venció: pago pendiente", icon: "clock" },

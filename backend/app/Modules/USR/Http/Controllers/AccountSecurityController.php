@@ -158,6 +158,28 @@ class AccountSecurityController extends Controller
         return response()->noContent();
     }
 
+    private const REASON = [
+        'reason.required' => 'Escribe el motivo.',
+        'reason.min' => 'Cuenta un poco más el motivo (mínimo 5 caracteres).',
+    ];
+
+    public function resetTeamMfa(Request $request, string $id): Response
+    {
+        $d = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:300']], self::REASON + self::MESSAGES);
+        $this->svc->resetTeamMfa($request->user()->id, $id, trim($d['reason']));
+
+        return response()->noContent();
+    }
+
+    /** POST /internal/accounts/{account}/companies/{company}/mfa-reset · persona de una empresa que perdió el celular. */
+    public function resetCompanyMfa(Request $request, string $account, string $company): Response
+    {
+        $d = $request->validate(['email' => ['required', 'email:existing', 'max:160'], 'reason' => ['required', 'string', 'min:5', 'max:300']], self::REASON + self::MESSAGES);
+        $this->svc->resetCompanyMfa($request->user()->id, $account, $company, $d['email'], trim($d['reason']));
+
+        return response()->noContent();
+    }
+
     public function action(Request $request, string $id, string $action): Response
     {
         match ($action) {
