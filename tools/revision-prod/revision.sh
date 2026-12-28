@@ -116,6 +116,7 @@ h=\$(curl -s -D - -o /dev/null https://escudosst.com/api/v1/public/site 2>/dev/n
 echo "\$h" | grep -qi "^content-security-policy: default-src 'none'" && echo "OK    P55 La API responde con su propia CSP estricta" || echo "FALLA P55 La API no tiene la CSP estricta"
 h=\$(curl -s -D - -o /dev/null https://escudosst.com/ 2>/dev/null | tr -d '\r')
 echo "\$h" | grep -qi '^strict-transport-security: max-age=31536000' && echo "OK    P55 HSTS activo en escudosst.com" || echo "FALLA P55 Falta HSTS en escudosst.com (nginx del servidor)"
+curl -fsS --max-time 15 https://escudosst.com/sw.js | grep "async function keep" >/dev/null && echo "OK    P76 La página nueva se entrega aunque no se pueda guardar su copia" || echo "FALLA P76 El programa de páginas sin conexión es el anterior"
 echo "\$h" | grep -qi '^server: nginx/' && echo "FALLA P55 nginx muestra su versión" || echo "OK    P55 nginx no muestra su versión"
 grep -q 'antivirus_sync' deploy/escudo.sh && crontab -l 2>/dev/null | grep -q 'escudo.sh watchdog' && echo "OK    P56 El vigilante (cada 5 min) enciende o apaga el antivirus según el panel" || echo "FALLA P56 El vigilante no enciende el antivirus desde el panel"
 for f in marca/logo-escudosst.png sitio/portada.jpg sitio/app-inicio.jpg; do

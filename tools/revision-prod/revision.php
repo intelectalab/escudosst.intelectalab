@@ -820,7 +820,13 @@ try {
         check('P75 El servidor de correo acepta el remitente', false, get_class($e));
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P76...).
+    // ------------------------------------------------ P76 · Librerías con aviso de seguridad del 28/12/2026
+    foreach (['egulias/email-validator' => '4.0.6', 'masterminds/html5' => '2.14.0', 'nette/utils' => '4.1.7'] as $lib => $min) {
+        $v = ltrim((string) \Composer\InstalledVersions::getPrettyVersion($lib), 'v');
+        check("P76 {$lib} sin el aviso de seguridad", version_compare($v, $min, '>='), $v);
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P77...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {
