@@ -6,6 +6,7 @@
 // y feature flags demo antes de cada prueba y se restaura después; las cuentas creadas se dan de baja lógica.
 
 use App\Modules\SUS\Mail\SubscriptionNoticeMail;
+use App\Modules\SUS\Services\AccountsService;
 use App\Modules\SUS\Services\RenewalService;
 use App\Modules\USR\Mail\AccountInvitationMail;
 use Illuminate\Support\Facades\DB;
@@ -514,4 +515,22 @@ it('al iniciar sesión o recuperar la contraseña se acepta un correo antiguo fu
         ->and(validator(['e' => 'no-es-correo'], ['e' => 'email:existing'])->fails())->toBeTrue();
     $this->postJson('/api/v1/auth/login', ['email' => 'josé@empresa.com', 'password' => 'x'])->assertStatus(401);
     $this->postJson('/api/v1/auth/password/forgot', ['email' => 'josé@empresa.com'])->assertSuccessful();
+});
+
+it('avisa por correo al administrador cuando la cuenta llega al límite de empresas de su plan', function () {
+    Mail::fake();
+    $payload = newAccountPayload(['start' => 'active', 'plan' => 'E']);
+    $accountId = internal('POST', 'accounts', $payload)->assertCreated()->json('data.account_id');
+    $p = DB::connection('platform');
+    $companyId = $p->selectOne('select id from companies where account_id = ?', [$accountId])->id;
+    app(AccountsService::class)->withCompany($companyId, fn ($db) => $db->update("update memberships set status = 'active' where company_id = ?", [$companyId]));
+    $before = $p->selectOne("select max_companies from plans where code = 'E'")->max_companies;
+    $p->update("update plans set max_companies = 2 where code = 'E'");
+    try {
+        app(AccountsService::class)->addCompany($accountId, ['ruc' => randomRuc(), 'legal_name' => 'Segunda S.A.C.', 'headcount' => 10, 'plan' => 'E', 'billing_period' => 'monthly'],
+            [], DB::selectOne('select id from app_auth_lookup_user(?)', [ADMIN_EMAIL])->id);
+    } finally {
+        $p->update("update plans set max_companies = ? where code = 'E'", [$before]);
+    }
+    Mail::assertSent(SubscriptionNoticeMail::class, fn ($m) => $m->hasTo($payload['admin_email']) && str_contains($m->envelope()->subject, 'límite de empresas'));
 });

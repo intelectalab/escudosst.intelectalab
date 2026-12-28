@@ -14,6 +14,7 @@ use App\Modules\USR\Services\InvitationService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -299,13 +300,20 @@ class AccountsService
             $pct = (int) LegalParams::number('companies_limit_alert_pct', 90);
             if (($active + 1) * 100 >= $pct * (int) $limit->m) {
                 try {
-                    $admins = $this->db()->select("select distinct u.email, u.full_name from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
-                                                     join companies c on c.id = m.company_id where c.account_id = ? and coalesce(r.base_role_code, r.code) = 'account_admin' and m.status = 'active' and m.deleted_at is null", [$accountId]);
+                    // Los accesos se leen empresa por empresa (la conexión del panel no los ve); cada persona recibe un solo aviso.
+                    $admins = [];
+                    foreach ($this->db()->select("select id from companies where account_id = ? and deleted_at is null and status = 'active'", [$accountId]) as $c) {
+                        foreach ($this->withCompany($c->id, fn (ConnectionInterface $db) => $db->select("select u.email, u.full_name from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
+                                 where m.company_id = ? and coalesce(r.base_role_code, r.code) = 'account_admin' and m.status = 'active' and m.deleted_at is null and u.deleted_at is null", [$c->id])) as $a) {
+                            $admins[Str::lower($a->email)] = $a;
+                        }
+                    }
                     foreach ($admins as $a) {
                         app(MailChannel::class)->send($a->email, new SubscriptionNoticeMail($a->full_name, 'Llegas al límite de empresas de tu plan',
                             'Con esta empresa tu cuenta usa '.($active + 1)." de {$limit->m} empresas que permite el plan.", 'info', rtrim((string) config('escudo.frontend_url'), '/').'/cuenta'));
                     }
-                } catch (\Throwable) {
+                } catch (\Throwable $e) {
+                    Log::warning('No se pudo avisar del límite de empresas del plan', ['account_id' => $accountId, 'error' => $e->getMessage()]);
                 }
             }
         }
