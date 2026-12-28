@@ -407,8 +407,15 @@ try {
 
     // ------------------------------------------------ P32: cuentas de prueba sin verificación en dos pasos (16/12/2026).
     $exentas = DB::connection('platform')->select('select lower(email) as email from users where mfa_exempt and deleted_at is null order by 1');
-    check('P32 Solo las cuentas de prueba @example.com están sin verificación en dos pasos',
-        $hasCol('users', 'mfa_exempt') && count($exentas) <= 2 && collect($exentas)->every(fn ($u) => str_ends_with($u->email, '@example.com')),
+    // Más las 3 cuentas que la dueña pidió dejar sin dos pasos el 28/12/2026 (aquí solo la huella del correo).
+    $autorizadas = [
+        '800838018701d2caf0e74fd230b97befb3ea349a89e1050c2c44ff2a477e1400',
+        'c72b23577ddcf2bcd9bcbdddb681fa8685caa76a3813d59dd8df023f013bdb63',
+        '429bc80148fed1ee95fce3d27eab485cb77d020e81130607f05e98cbfbb8ada6',
+    ];
+    $deMas = collect($exentas)->reject(fn ($u) => in_array(hash('sha256', $u->email), $autorizadas, true));
+    check('P32 Sin verificación en dos pasos solo están las cuentas de prueba y las 3 autorizadas por la dueña',
+        $hasCol('users', 'mfa_exempt') && $deMas->count() <= 2 && $deMas->every(fn ($u) => str_ends_with($u->email, '@example.com')),
         implode(', ', array_map(fn ($u) => $u->email, $exentas)));
     check('P32 El resto del equipo de la plataforma sigue con verificación obligatoria',
         (int) DB::connection('platform')->selectOne('select count(*) n from users where is_platform_staff and not mfa_exempt and deleted_at is null')->n >= 1
