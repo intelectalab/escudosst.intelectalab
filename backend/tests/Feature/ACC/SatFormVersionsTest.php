@@ -195,6 +195,8 @@ it('una versión programada no rige hasta su fecha, se puede retirar antes, y se
 });
 
 it('recuerda revisar la norma en la campana y por correo hasta que el Dueño lo anota; las empresas no entran', function () {
+    // El aviso sale en horario de oficina. La hora se fija antes de entrar: si se adelanta después, de madrugada la sesión ya venció.
+    $this->travelTo(now('America/Lima')->setTime(10, 0));
     $this->getJson(SF, sfCompany())->assertForbidden();
     $this->postJson(SF, [], sfCompany())->assertForbidden();
     $this->postJson(SF.'/reviews', ['outcome' => 'no_change', 'months' => 3], sfCompany())->assertForbidden();
@@ -204,7 +206,6 @@ it('recuerda revisar la norma en la campana y por correo hasta que el Dueño lo 
     $mail = Mockery::spy(MailChannel::class);
     app()->instance(MailChannel::class, $mail);
     Cache::forget('system-watch:sat-form');
-    $this->travelTo(now('America/Lima')->setTime(10, 0));
     $watch = fn () => (new ReflectionMethod(SystemWatch::class, 'satForm'))->invoke(app(SystemWatch::class));
     $watch();
     $watch();
