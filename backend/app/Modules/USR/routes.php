@@ -9,6 +9,7 @@ use App\Modules\USR\Http\Controllers\MeController;
 use App\Modules\USR\Http\Controllers\MfaController;
 use App\Modules\USR\Http\Controllers\RolesMatrixController;
 use App\Modules\USR\Http\Controllers\SearchController;
+use App\Modules\USR\Http\Controllers\SessionsController;
 use App\Modules\USR\Http\Controllers\SupportAccessController;
 use App\Modules\USR\Http\Controllers\TableExportController;
 use Illuminate\Support\Facades\Route;
@@ -19,12 +20,11 @@ Route::middleware('throttle:login')->group(function () {
     Route::get('auth/invitations/{token}', [InvitationController::class, 'show']);
     Route::post('auth/invitations/{token}/accept', [InvitationController::class, 'accept']);
 });
-// Olvidé mi contraseña, invitación al equipo y confirmación de correo (enlaces con token, sin sesión)
+// Olvidé mi contraseña e invitación al equipo (enlaces con token, sin sesión)
 Route::middleware('throttle:login')->group(function () {
     Route::post('auth/password/forgot', [AccountSecurityController::class, 'forgot']);
     Route::get('auth/links/{token}', [AccountSecurityController::class, 'link'])->where('token', '[A-Za-z0-9]{48}');
     Route::post('auth/links/{token}/password', [AccountSecurityController::class, 'setPassword'])->where('token', '[A-Za-z0-9]{48}');
-    Route::post('auth/email/confirm/{token}', [AccountSecurityController::class, 'confirmEmail'])->where('token', '[A-Za-z0-9]{48}');
 });
 Route::middleware('throttle:mfa')->group(function () {
     Route::post('auth/mfa/setup', [MfaController::class, 'setup']);
@@ -36,9 +36,9 @@ Route::middleware('throttle:mfa')->group(function () {
 // Con sesión, sin empresa activa
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout']);
-    Route::get('auth/sessions', [\App\Modules\USR\Http\Controllers\SessionsController::class, 'index']);
-    Route::delete('auth/sessions/{id}', [\App\Modules\USR\Http\Controllers\SessionsController::class, 'destroy'])->whereUuid('id');
-    Route::post('auth/sessions/close-others', [\App\Modules\USR\Http\Controllers\SessionsController::class, 'closeOthers']);
+    Route::get('auth/sessions', [SessionsController::class, 'index']);
+    Route::delete('auth/sessions/{id}', [SessionsController::class, 'destroy'])->whereUuid('id');
+    Route::post('auth/sessions/close-others', [SessionsController::class, 'closeOthers']);
     Route::get('auth/mfa', [MfaController::class, 'status']);
     Route::post('auth/mfa/recovery-codes', [MfaController::class, 'regenerateRecoveryCodes'])->middleware('throttle:mfa');
     Route::post('auth/mfa/disable', [MfaController::class, 'disable'])->middleware('throttle:mfa');
@@ -46,6 +46,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('me/profile', [AccountSecurityController::class, 'profile']);
     Route::post('me/password', [AccountSecurityController::class, 'password'])->middleware('throttle:login');
     Route::post('me/email', [AccountSecurityController::class, 'email'])->middleware('throttle:login');
+    Route::post('me/email/confirm', [AccountSecurityController::class, 'confirmEmail'])->middleware('throttle:login');
     Route::get('me/companies', [MeController::class, 'companies']);
     Route::post('me/switch-company', [MeController::class, 'switchCompany']);
 });

@@ -19,7 +19,6 @@ export const PRIVATE_PATHS = [
   "/invitacion",
   "/recuperar",
   "/restablecer",
-  "/confirmar-correo",
   "/casos/compartir/",
   "/casos/retirar/",
   "/libro-de-reclamaciones/seguimiento",

@@ -2,10 +2,14 @@
 
 // Mi cuenta (nombre, contraseña, correo con confirmación), «Olvidé mi contraseña» y equipo de la plataforma.
 
+use App\Core\Contracts\MailChannel;
 use App\Modules\WEB\Mail\SiteRequestMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $GLOBALS['sus_tokens'] = [];
@@ -80,17 +84,125 @@ it('una contraseña guardada con bcrypt sigue sirviendo y pasa a Argon2id al ing
     loginAs(ESENCIAL_EMAIL);   // y sigue ingresando
 });
 
-it('el correo nuevo solo se usa al confirmarlo', function () {
-    $h = authHeaders(tokenFor(ESENCIAL_EMAIL));
-    $id = userRow(ESENCIAL_EMAIL)->id;
-    $this->postJson('/api/v1/me/email', ['email' => PROFESIONAL_EMAIL, 'current_password' => DEMO_PASSWORD], $h)->assertStatus(422)->assertJsonValidationErrors('email');
-    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertNoContent();
-    expect(userRow(ESENCIAL_EMAIL))->not->toBeNull();   // aún el anterior
+/** Código del último «Confirma tu correo nuevo» enviado a $email. */
+function emailChangeCode(string $email): string
+{
+    $code = null;
+    Mail::assertSent(SiteRequestMail::class, function ($m) use ($email, &$code) {
+        if ($m->hasTo($email) && $m->title === 'Confirma tu correo nuevo') {
+            $code = $m->rows[0][1];
+        }
 
-    $token = linkTokenFor('nuevo@escudo.test');
-    $this->postJson("/api/v1/auth/email/confirm/{$token}")->assertOk()->assertJsonPath('data.email', 'nuevo@escudo.test');
+        return true;
+    });
+
+    return (string) $code;
+}
+
+/** Ingreso con contraseña: solo importa si la acepta (200) o no (401). */
+function passwordLogin(string $email, string $password = DEMO_PASSWORD): TestResponse
+{
+    app('auth')->forgetGuards();
+
+    return test()->postJson('/api/v1/auth/login', ['email' => $email, 'password' => $password]);
+}
+
+it('el correo nuevo se confirma con el código que llega a ese correo (empresa y superadmin)', function (string $actual) {
+    $h = authHeaders(tokenFor($actual));
+    $id = userRow($actual)->id;
+    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => 'mala'], $h)->assertStatus(422)->assertJsonValidationErrors('current_password');
+    $this->postJson('/api/v1/me/email', ['email' => strtoupper(PROFESIONAL_EMAIL), 'current_password' => DEMO_PASSWORD], $h)->assertStatus(422)->assertJsonValidationErrors('email');
+    $this->postJson('/api/v1/me/email/confirm', ['code' => '123456'], $h)->assertStatus(422);   // sin pedido no hay qué confirmar
+    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertNoContent();
+    expect(userById($id)->email)->toBe($actual);   // aún el anterior
+
+    $code = emailChangeCode('nuevo@escudo.test');
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code === '000000' ? '111111' : '000000'], $h)->assertStatus(422)->assertJsonPath('errors.code.0', 'El código no es correcto.');
+    expect(userById($id)->email)->toBe($actual);
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], $h)->assertOk()->assertJsonPath('data.email', 'nuevo@escudo.test');
     expect(userById($id)->email)->toBe('nuevo@escudo.test');
-    $this->postJson("/api/v1/auth/email/confirm/{$token}")->assertStatus(410);   // un solo uso
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], $h)->assertStatus(422);   // un solo uso
+
+    passwordLogin($actual)->assertStatus(401);
+    passwordLogin('nuevo@escudo.test')->assertOk();
+    $log = DB::connection('platform')->selectOne("select changes from audit_logs where action = 'email_changed' and entity_id = ? order by occurred_at desc limit 1", [$id]);
+    expect(json_decode($log->changes, true))->toBe(['to' => 'nuevo@escudo.test', 'from' => $actual]);
+})->with([ESENCIAL_EMAIL, ADMIN_EMAIL]);
+
+it('el código del correo nuevo vence, admite 5 intentos y no se reenvía antes de un minuto', function () {
+    $h = authHeaders(tokenFor(ESENCIAL_EMAIL));
+    $pide = fn () => $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h);
+    $pide()->assertNoContent();
+    $pide()->assertStatus(422)->assertJsonPath('errors.email.0', 'Ya te enviamos un código. Puedes pedir otro en un minuto.');
+    $code = emailChangeCode('nuevo@escudo.test');
+    for ($i = 0; $i < 5; $i++) {
+        $this->postJson('/api/v1/me/email/confirm', ['code' => $code === '000000' ? '111111' : '000000'], $h)->assertStatus(422);
+    }
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], $h)->assertStatus(422)->assertJsonPath('errors.code.0', 'Hubo demasiados intentos. Pide el cambio de nuevo.');
+
+    $pide()->assertNoContent();
+    $code = emailChangeCode('nuevo@escudo.test');
+    $this->travel(11)->minutes();
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], $h)->assertStatus(422)->assertJsonPath('errors.code.0', 'El código venció o ya se usó. Pide el cambio de nuevo.');
+    expect(userRow(ESENCIAL_EMAIL))->not->toBeNull();
+});
+
+it('si el correo con el código no sale, lo dice y se puede pedir otro', function () {
+    $h = authHeaders(tokenFor(ESENCIAL_EMAIL));
+    Log::spy();
+    app()->instance(MailChannel::class, brokenMail());
+    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertStatus(502)->assertJsonPath('type', 'mail_failed');
+    Log::shouldHaveReceived('warning')->once();
+    app()->forgetInstance(MailChannel::class);
+    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertNoContent();
+});
+
+it('al cambiar la contraseña o el correo se anulan los pedidos pendientes', function () {
+    $h = authHeaders(tokenFor(ESENCIAL_EMAIL));
+    // Quien tuvo la contraseña pidió cambiar el correo; la dueña de la cuenta la recupera y ese pedido ya no sirve.
+    $this->postJson('/api/v1/me/email', ['email' => 'intruso@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertNoContent();
+    $code = emailChangeCode('intruso@escudo.test');
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => ESENCIAL_EMAIL])->assertStatus(202);
+    $token = linkTokenFor(ESENCIAL_EMAIL);
+    $this->postJson('/api/v1/me/password', ['current_password' => DEMO_PASSWORD, 'password' => 'NuevaClave2026', 'password_confirmation' => 'NuevaClave2026'], $h)->assertNoContent();
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], $h)->assertStatus(422);
+    $this->getJson("/api/v1/auth/links/{$token}")->assertStatus(410);
+});
+
+it('un enlace de recuperar enviado al correo anterior deja de servir al cambiar de correo', function () {
+    $h = authHeaders(tokenFor(ESENCIAL_EMAIL));
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => ESENCIAL_EMAIL])->assertStatus(202);
+    $token = linkTokenFor(ESENCIAL_EMAIL);
+    $this->postJson('/api/v1/me/email', ['email' => 'nuevo@escudo.test', 'current_password' => DEMO_PASSWORD], $h)->assertNoContent();
+    $this->postJson('/api/v1/me/email/confirm', ['code' => emailChangeCode('nuevo@escudo.test')], $h)->assertOk();
+    $this->getJson("/api/v1/auth/links/{$token}")->assertStatus(410);
+});
+
+it('recuperar la contraseña cierra las sesiones, avisa por correo y no salta los dos pasos (empresa y superadmin)', function (string $email) {
+    $h = authHeaders(tokenFor($email));
+    $id = userRow($email)->id;
+    $medias = passwordLogin($email)->assertOk()->json('mfa_challenge_id');   // ingreso a medias con la contraseña anterior
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => $email])->assertStatus(202);
+    $token = linkTokenFor($email);
+    $this->travel(1)->minutes();
+    $this->postJson("/api/v1/auth/links/{$token}/password", ['password' => 'OtraClave2026', 'password_confirmation' => 'OtraClave2026'])->assertOk();
+
+    Mail::assertSent(SiteRequestMail::class, fn ($m) => $m->hasTo($email) && $m->title === 'Cambiaste tu contraseña');
+    expect(DB::table('personal_access_tokens')->where('tokenable_id', $id)->count())->toBe(0);
+    app('auth')->forgetGuards();
+    $this->getJson('/api/v1/me', $h)->assertUnauthorized();
+    DB::connection('pgsql')->update("update users set password_changed_at = now() + interval '1 second' where id = ?", [$id]);   // now() no avanza dentro de la transacción de la prueba
+    $this->postJson('/api/v1/auth/mfa/verify', ['mfa_challenge_id' => $medias, 'code' => '123456'])->assertStatus(401)->assertJsonPath('type', 'mfa_challenge_expired');
+    passwordLogin($email)->assertStatus(401);
+    $r = passwordLogin($email, 'OtraClave2026')->assertOk();
+    expect($r->json('mfa_required'))->toBeTrue()->and($r->json('mfa_setup_required'))->toBeFalse()->and($r->json('token'))->toBeNull();
+})->with([ESENCIAL_EMAIL, ADMIN_EMAIL]);
+
+it('el enlace de recuperar vence a los 60 minutos', function () {
+    $this->postJson('/api/v1/auth/password/forgot', ['email' => ADMIN_EMAIL])->assertStatus(202);
+    $token = linkTokenFor(ADMIN_EMAIL);
+    $this->travel(61)->minutes();
+    $this->postJson("/api/v1/auth/links/{$token}/password", ['password' => 'OtraClave2026', 'password_confirmation' => 'OtraClave2026'])->assertStatus(410);
 });
 
 it('«Olvidé mi contraseña» no revela si el correo existe y el enlace sirve una vez', function () {

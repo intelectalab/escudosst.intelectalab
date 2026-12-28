@@ -13,10 +13,9 @@ use Illuminate\Validation\Rules\Password;
 
 /**
  * Mi cuenta (cualquier usuario), «Olvidé mi contraseña» y equipo de la plataforma.
- *  Con sesión:  PATCH /me/profile, POST /me/password, POST /me/email
- *  Sin sesión:  POST /auth/password/forgot, GET /auth/links/{token}, POST /auth/links/{token}/password,
- *               POST /auth/email/confirm/{token}
- *  Dueño:       GET/POST /internal/team, PATCH /internal/team/{id}, POST /internal/team/{id}/{resend|disable|enable}
+ *  Con sesión:  PATCH /me/profile, POST /me/password, POST /me/email, POST /me/email/confirm
+ *  Sin sesión:  POST /auth/password/forgot, GET /auth/links/{token}, POST /auth/links/{token}/password
+ *  Dueño:       GET/POST /internal/team, PATCH /internal/team/{id}, POST /internal/team/{id}/{resend|disable|enable|mfa-reset}
  */
 class AccountSecurityController extends Controller
 {
@@ -73,6 +72,13 @@ class AccountSecurityController extends Controller
         return response()->noContent();
     }
 
+    public function confirmEmail(Request $request): JsonResponse
+    {
+        $d = $request->validate(['code' => ['required', 'string', 'regex:/^\s*\d{3}\s?\d{3}\s*$/']], self::MESSAGES + ['code.regex' => 'Escribe el código de 6 dígitos.']);
+
+        return response()->json(['data' => ['email' => $this->svc->confirmEmail($request->user(), preg_replace('/\D/', '', $d['code']))]]);
+    }
+
     // ---------------------------------------------------------------- Sin sesión
 
     public function forgot(Request $request): JsonResponse
@@ -94,11 +100,6 @@ class AccountSecurityController extends Controller
         $d = $request->validate(['password' => $this->passwordRule()], self::MESSAGES);
 
         return response()->json(['data' => ['email' => $this->svc->setPassword($token, $d['password'])]]);
-    }
-
-    public function confirmEmail(string $token): JsonResponse
-    {
-        return response()->json(['data' => ['email' => $this->svc->confirmEmail($token)]]);
     }
 
     // ---------------------------------------------------------------- Equipo (solo Dueño)

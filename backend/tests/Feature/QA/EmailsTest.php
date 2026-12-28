@@ -254,10 +254,11 @@ it('cambio de correo: confirmación al correo nuevo y aviso al anterior', functi
     $this->postJson('/api/v1/me/email', ['email' => $nuevo, 'current_password' => DEMO_PASSWORD], authHeaders(tokenFor(ESENCIAL_EMAIL)))->assertNoContent();
 
     $confirm = qaMailSent(SiteRequestMail::class, $nuevo);
-    expect($confirm->buttonUrl)->toContain('/confirmar-correo/');
-    qaMailCheck($confirm, $nuevo, ['Confirma tu correo nuevo'], [$confirm->buttonUrl, 'Confirmar mi correo', ESENCIAL_EMAIL]);
+    $code = $confirm->rows[0][1];
+    expect($code)->toMatch('/^\d{6}$/')->and($confirm->buttonUrl)->toBeNull();
+    qaMailCheck($confirm, $nuevo, ['Confirma tu correo nuevo'], [$code, '10 minutos', ESENCIAL_EMAIL]);
 
-    $this->postJson('/api/v1/auth/email/confirm/'.basename($confirm->buttonUrl))->assertOk();
+    $this->postJson('/api/v1/me/email/confirm', ['code' => $code], authHeaders(tokenFor(ESENCIAL_EMAIL)))->assertOk();
     $aviso = qaMailSent(SiteRequestMail::class, ESENCIAL_EMAIL, fn ($m) => $m->title === 'Tu correo de ingreso cambió');
     qaMailCheck($aviso, ESENCIAL_EMAIL, ['correo de ingreso cambió'], [$nuevo]);
 });

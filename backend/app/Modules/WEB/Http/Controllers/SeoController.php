@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\DB;
 class SeoController extends Controller
 {
     /** Rutas que nunca se redirigen: panel, aplicación, acceso y archivos internos. */
-    private const PROTECTED = ['/plataforma', '/api', '/_next', '/login', '/invitacion', '/recuperar', '/restablecer', '/confirmar-correo', '/inicio', '/m/', '/cuenta', '/soporte', '/select-company'];
+    private const PROTECTED = ['/plataforma', '/api', '/_next', '/login', '/invitacion', '/recuperar', '/restablecer', '/inicio', '/m/', '/cuenta', '/soporte', '/select-company'];
 
     private const MESSAGES = [
         'required' => 'Completa este campo.',

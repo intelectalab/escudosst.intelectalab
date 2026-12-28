@@ -20,15 +20,23 @@ use Illuminate\Support\Str;
  * invalida el anterior. Tipos:
  *  - reset:  «Olvidé mi contraseña» (60 min). Al usarlo se cierran todas las sesiones.
  *  - team:   invitación al equipo de la plataforma: crea su contraseña (72 h).
- *  - email:  confirmar el correo nuevo (24 h). Hasta confirmarlo, se sigue usando el anterior; al anterior le
- *            llega un aviso del cambio.
+ * El correo nuevo se confirma con un código de 6 dígitos que llega a ese correo y se escribe en «Mi cuenta» (10 min,
+ * una vez, 5 intentos). Hasta confirmarlo se sigue usando el anterior; al anterior le llega un aviso del cambio.
+ * Al cambiar la contraseña o el correo se anulan los pedidos pendientes de la cuenta: un enlace o código pedido por
+ * otra persona ya no sirve.
  * El MFA sigue igual: el personal de la plataforma lo configura en su primer ingreso.
  */
 class AccountSecurityService
 {
     private const PREFIX = 'acctlink:';
 
-    private const TTL_MINUTES = ['reset' => 60, 'team' => 72 * 60, 'email' => 24 * 60, 'learner' => 72 * 60];
+    private const TTL_MINUTES = ['reset' => 60, 'team' => 72 * 60, 'learner' => 72 * 60];
+
+    private const EMAIL_CHANGE = 'email-change:';
+
+    private const EMAIL_CODE_MINUTES = 10;
+
+    private const EMAIL_CODE_ATTEMPTS = 5;
 
     public const ROLES = ['owner' => 'Dueño de la plataforma', 'support' => 'Soporte de la plataforma'];
 
@@ -88,6 +96,7 @@ class AccountSecurityService
         }
         $this->updateOwn($user->id, 'update users set password_hash = ?, password_changed_at = now(), updated_at = now() where id = ?', [Hash::make($new), $user->id]);
         $this->revokeTokens($user->id, $keepTokenId);   // las demás sesiones se cierran
+        $this->cancelPending($user->id);
         $this->audit($user->id, 'password_changed', $user->id, []);
         $this->mail($row->email, $row->full_name, 'Cambiaste tu contraseña', 'Tu contraseña de EscudoSST se cambió y cerramos tus otras sesiones. Si no fuiste tú, usa «¿Olvidaste tu contraseña?» en la pantalla de ingreso y avísanos.');
     }
@@ -105,21 +114,45 @@ class AccountSecurityService
         if ($this->db()->selectOne('select 1 from users where lower(email) = ? and id <> ?', [$email, $user->id])) {
             throw $this->field('email', 'Ese correo ya está en uso por otra cuenta.');
         }
-        $token = $this->issue('email', $user->id, ['new_email' => $email]);
+        $key = self::EMAIL_CHANGE.$user->id;
+        $previous = Cache::get($key);
+        if ($previous && now()->timestamp - $previous['sent_at'] < MfaService::EMAIL_RESEND_SECONDS) {
+            throw $this->field('email', 'Ya te enviamos un código. Puedes pedir otro en un minuto.');
+        }
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $id = Str::random(20);
         $this->mail($email, $row->full_name, 'Confirma tu correo nuevo',
-            "Pediste usar este correo para ingresar a EscudoSST en lugar de {$row->email}. Confirma con el botón. Si no fuiste tú, ignora este mensaje.",
-            'Confirmar mi correo', $this->url("/confirmar-correo/{$token}"));
+            "Pediste usar este correo para ingresar a EscudoSST en lugar de {$row->email}. Escribe este código en «Mi cuenta»: vence en ".self::EMAIL_CODE_MINUTES.' minutos y sirve una sola vez. Si no fuiste tú, ignora este mensaje.',
+            rows: [['Código', $code]], required: true);
+        Cache::put($key, ['id' => $id, 'new_email' => $email, 'code_hash' => hash('sha256', $id.'|'.$code), 'sent_at' => now()->timestamp],
+            now()->addMinutes(self::EMAIL_CODE_MINUTES));
         $this->audit($user->id, 'email_change_requested', $user->id, ['new_email' => $email]);
     }
 
-    public function confirmEmail(string $token): string
+    /** Confirma el correo nuevo con el código que llegó a ese correo. Devuelve el correo con que se ingresa desde ahora. */
+    public function confirmEmail(object $user, string $code): string
     {
-        $data = $this->consume($token, 'email');
-        $row = $this->user($data['user_id']);
+        $key = self::EMAIL_CHANGE.$user->id;
+        $data = Cache::get($key) ?? throw $this->field('code', 'El código venció o ya se usó. Pide el cambio de nuevo.');
+        // Contador atómico: varios intentos a la vez también cuentan.
+        Cache::add($key.':tries:'.$data['id'], 0, now()->addMinutes(self::EMAIL_CODE_MINUTES + 1));
+        if (Cache::increment($key.':tries:'.$data['id']) > self::EMAIL_CODE_ATTEMPTS) {
+            Cache::forget($key);
+            throw $this->field('code', 'Hubo demasiados intentos. Pide el cambio de nuevo.');
+        }
+        if (! hash_equals($data['code_hash'], hash('sha256', $data['id'].'|'.$code))) {
+            throw $this->field('code', 'El código no es correcto.');
+        }
+        if (! Cache::add($key.':used:'.$data['id'], 1, now()->addDay())) {
+            throw $this->field('code', 'El código venció o ya se usó. Pide el cambio de nuevo.');
+        }
+        Cache::forget($key);
+        $row = $this->user($user->id);
         if ($this->db()->selectOne('select 1 from users where lower(email) = ? and id <> ?', [$data['new_email'], $row->id])) {
             throw new ApiProblem(409, 'email_taken', 'Correo en uso', 'Ese correo ya lo usa otra cuenta.');
         }
         $this->updateOwn($row->id, 'update users set email = ?, email_verified_at = now(), updated_at = now() where id = ?', [$data['new_email'], $row->id]);
+        $this->cancelPending($row->id);
         $this->audit($row->id, 'email_changed', $row->id, ['from' => $row->email, 'to' => $data['new_email']]);
         $this->mail($row->email, $row->full_name, 'Tu correo de ingreso cambió',
             "Desde ahora ingresas a EscudoSST con {$data['new_email']}. Si no fuiste tú, escríbenos de inmediato.");
@@ -183,7 +216,12 @@ class AccountSecurityService
             [Hash::make($password), $row->id]
         );
         $this->revokeTokens($row->id, null);
+        $this->cancelPending($row->id);
         $this->audit($row->id, $data['purpose'] === 'team' ? 'team_invitation_accepted' : 'password_reset', $row->id, [], 'public');
+        if ($data['purpose'] === 'reset') {
+            // docs/10 §5: la recuperación avisa a la persona por correo.
+            $this->mail($row->email, $row->full_name, 'Cambiaste tu contraseña', 'Creaste una contraseña nueva de EscudoSST con el enlace de recuperación y cerramos todas tus sesiones. Si no fuiste tú, usa «¿Olvidaste tu contraseña?» en la pantalla de ingreso y avísanos.');
+        }
 
         return $row->email;
     }
@@ -283,6 +321,15 @@ class AccountSecurityService
     }
 
     // ------------------------------------------------------------ Apoyo
+
+    /** Anula lo que quedó pedido y sin usar: el cambio de correo y el enlace de «Olvidé mi contraseña». */
+    private function cancelPending(string $userId): void
+    {
+        Cache::forget(self::EMAIL_CHANGE.$userId);
+        if ($hash = Cache::pull(self::PREFIX.'user:reset:'.$userId)) {
+            Cache::forget(self::PREFIX.$hash);
+        }
+    }
 
     /** Enlace para crear la contraseña de alguien del equipo, sin enviar correo (cuentas de prueba desde la consola). */
     public function teamInviteLink(string $id): string
@@ -472,25 +519,25 @@ class AccountSecurityService
         return rtrim((string) config('escudo.frontend_url'), '/').$path;
     }
 
-    private function mail(string $to, string $name, string $title, string $intro, ?string $button = null, ?string $url = null): void
+    private function mail(string $to, string $name, string $title, string $intro, ?string $button = null, ?string $url = null, array $rows = [], bool $required = false): void
     {
         try {
-            app(MailChannel::class)->send($to, new SiteRequestMail($name, $title, $intro, [], null, $button, $url));
+            app(MailChannel::class)->send($to, new SiteRequestMail($name, $title, $intro, $rows, null, $button, $url));
         } catch (\Throwable $e) {
             Log::warning('No se pudo enviar un correo de la cuenta', ['title' => $title, 'error' => $e->getMessage()]);
-            if ($button) {
+            if ($button || $required) {
                 throw new ApiProblem(502, 'mail_failed', 'No se pudo enviar el correo', 'El correo no salió. Prueba de nuevo en unos minutos.');
             }
         }
     }
 
-    private function audit(?string $actor, string $action, string $userId, array $changes, string $type = 'user'): void
+    private function audit(?string $actor, string $action, string $userId, array $changes, string $type = 'user', ?string $reason = null): void
     {
         $role = $actor ? $this->db()->selectOne('select platform_role from users where id = ?', [$actor])?->platform_role : null;
         $this->db()->insert(
-            "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes)
-             values (null, ?, ?, ?, ?, 'USR', 'users', ?, ?::jsonb)",
-            [$type === 'public' ? null : $actor, $role ? "platform_{$role}" : null, $type, $action, $userId, json_encode($changes, JSON_UNESCAPED_UNICODE)]
+            "insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes, reason)
+             values (null, ?, ?, ?, ?, 'USR', 'users', ?, ?::jsonb, ?)",
+            [$type === 'public' ? null : $actor, $role ? "platform_{$role}" : null, $type, $action, $userId, json_encode($changes, JSON_UNESCAPED_UNICODE), $reason]
         );
     }
 

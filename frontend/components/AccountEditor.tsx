@@ -1,9 +1,10 @@
 "use client";
 
-// «Mi cuenta» › tus datos: nombre, correo (con confirmación al correo nuevo), contraseña (pide la actual) e idioma (SCR-USR-05).
+// «Mi cuenta» › tus datos: nombre, correo (se confirma con un código que llega al correo nuevo), contraseña (pide la actual) e idioma (SCR-USR-05).
 // Sirve igual para el equipo de la plataforma y para los usuarios de las empresas.
 
 import { FormEvent, useEffect, useState } from "react";
+import { CodeInput } from "@/components/mfa/CodeInput";
 import { PASSWORD_RULES, PasswordRules } from "@/components/auth/AuthCard";
 import { useI18n } from "@/components/I18nProvider";
 import { Button } from "@/components/ui/Button";
@@ -14,9 +15,10 @@ import { LOCALE_OPTIONS, normalizeLocale } from "@/lib/i18n";
 
 type Mode = "idle" | "name" | "email" | "password";
 
-export function AccountEditor({ name, email, roleLabel, roleValue, platform, locale = "es-PE" }: { name: string; email: string; roleLabel: string; roleValue: string; platform: boolean; locale?: string }) {
+export function AccountEditor({ name, email: initialEmail, roleLabel, roleValue, platform, locale = "es-PE" }: { name: string; email: string; roleLabel: string; roleValue: string; platform: boolean; locale?: string }) {
   const { locale: activeLocale, setLocale, t } = useI18n();
   const [mode, setMode] = useState<Mode>("idle");
+  const [email, setEmail] = useState(initialEmail);
   const [notice, setNotice] = useState<string | null>(null);
   const [lang, setLang] = useState(() => normalizeLocale(locale || activeLocale));
   const [langError, setLangError] = useState<string | null>(null);
@@ -70,7 +72,8 @@ export function AccountEditor({ name, email, roleLabel, roleValue, platform, loc
           current={email}
           onDone={(to) => {
             setMode("idle");
-            setNotice(`Te enviamos un enlace a ${to}. Tu correo cambia cuando lo confirmes; mientras tanto sigues ingresando con ${email}.`);
+            setEmail(to);
+            setNotice(`Correo cambiado. Desde ahora ingresas con ${to}.`);
           }}
           onCancel={() => setMode("idle")}
         />
@@ -153,6 +156,8 @@ function NameForm({ initial, onDone, onCancel }: { initial: string; onDone: () =
 function EmailForm({ current, onDone, onCancel }: { current: string; onDone: (to: string) => void; onCancel: () => void }) {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saving, setSaving] = useState(false);
   async function submit(e: FormEvent) {
@@ -160,23 +165,46 @@ function EmailForm({ current, onDone, onCancel }: { current: string; onDone: (to
     setSaving(true);
     setErrors({});
     try {
+      if (sentTo) {
+        const r = await api<{ data: { email: string } }>("/me/email/confirm", { method: "POST", body: { code } });
+        onDone(r.data.email);
+        return;
+      }
       await api("/me/email", { method: "POST", body: { email, current_password: pass } });
-      onDone(email);
+      setSentTo(email.trim());
+      setPass("");
     } catch (x) {
-      setErrors(x instanceof ApiError ? (x.errors ?? { email: [x.message] }) : { email: ["No se pudo enviar."] });
-      setSaving(false);
+      const field = sentTo ? "code" : "email";
+      setErrors(x instanceof ApiError ? (x.errors ?? { [field]: [x.message] }) : { [field]: ["No se pudo enviar."] });
     }
+    setSaving(false);
   }
+  if (sentTo)
+    return (
+      <form onSubmit={submit} className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3.5" noValidate>
+        <p className="text-sm">
+          Te enviamos un código de 6 dígitos a <b>{sentTo}</b>. Vence en 10 minutos. Si no lo ves, revisa la carpeta de spam.
+        </p>
+        <p className="text-xs text-muted">Hasta que lo confirmes sigues ingresando con {current}.</p>
+        <FormField label="Código de 6 dígitos" error={errors.code?.[0]}>
+          <CodeInput value={code} onChange={setCode} />
+        </FormField>
+        <Actions saving={saving} onCancel={onCancel} label="Confirmar correo" />
+        <button type="button" onClick={() => (setSentTo(null), setCode(""), setErrors({}))} className="text-sm font-semibold text-brand hover:underline">
+          Escribí mal el correo o quiero otro código
+        </button>
+      </form>
+    );
   return (
     <form onSubmit={submit} className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3.5" noValidate>
-      <p className="text-xs text-muted">Hoy ingresas con {current}. Te enviaremos un enlace al correo nuevo para confirmarlo.</p>
+      <p className="text-xs text-muted">Hoy ingresas con {current}. Te enviaremos un código al correo nuevo para confirmarlo.</p>
       <FormField label="Correo nuevo" error={errors.email?.[0]}>
         <input className="input" type="email" maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
       </FormField>
       <FormField label="Tu contraseña actual" error={errors.current_password?.[0]}>
         <input className="input" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
       </FormField>
-      <Actions saving={saving} onCancel={onCancel} label="Enviar enlace" />
+      <Actions saving={saving} onCancel={onCancel} label="Enviar código" />
     </form>
   );
 }
