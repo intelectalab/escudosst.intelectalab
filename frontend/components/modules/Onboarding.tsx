@@ -1,7 +1,7 @@
 "use client";
 
-// Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN y M-USR): lista numerada con progreso que
-// se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
+// Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN y M-USR): barra de pasos numerados con
+// progreso, un paso a la vez, que se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
 // 1 Datos de la empresa · 2 Sedes · 3 Áreas y puestos · 4 Trabajadores (Excel) · 5 Invitar usuarios · 6 Línea base.
 // Cada paso se completa aquí mismo o enlaza a su módulo. Avance: GET /ten/onboarding.
 
@@ -66,6 +66,7 @@ export function Onboarding() {
   const key = `escudo.onboarding.${user.id}.${company.company_id}`;
   const [s, setS] = useState<State | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string[]>([]);   // pasos ya abiertos: conservan lo escrito al ir y volver
   const [hidden, setHidden] = useState(false);
   const [wizard, setWizard] = useState<"trb" | "lba" | null>(null);
 
@@ -94,6 +95,12 @@ export function Onboarding() {
 
   const done = s.steps.filter((x) => x.done).length;
   const pct = Math.round((done / s.steps.length) * 100);
+  const at = Math.max(0, s.steps.findIndex((x) => x.code === open));
+  const current = s.steps[at].code;
+  const go = (code: string) => {
+    setSeen((x) => [...new Set([...x, current, code])]);
+    setOpen(code);
+  };
   const dismiss = async () => {
     storage()?.setItem(key, "dismissed");
     setHidden(true);
@@ -102,7 +109,7 @@ export function Onboarding() {
 
   return (
     <div className="space-y-8">
-    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { setOpen(c); document.getElementById("primeros-pasos")?.scrollIntoView({ behavior: "smooth" }); }} onSaved={load} />}
+    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { go(c); document.getElementById("primeros-pasos")?.scrollIntoView({ behavior: "smooth" }); }} onSaved={load} />}
     <section id="primeros-pasos" className="scroll-mt-20 rounded-xl border border-line bg-surface" aria-label="Primeros pasos">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
         <div>
@@ -117,52 +124,60 @@ export function Onboarding() {
         </div>
         <p className="mt-1 text-xs text-muted">{done} de {s.steps.length} pasos listos</p>
       </div>
-      <ol className="divide-y divide-line px-2 pb-2 sm:px-3">
-        {s.steps.map((st, i) => {
+      <ol className="grid grid-cols-2 gap-2 px-4 pt-3 sm:grid-cols-3 sm:px-5 xl:grid-cols-6">
+        {s.steps.map((st, i) => (
+          <li key={st.code}>
+            <button type="button" aria-current={st.code === current ? "step" : undefined} onClick={() => go(st.code)}
+              className={`flex h-full min-h-11 w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left ${st.code === current ? "border-brand bg-brand-soft" : "border-line hover:bg-bg"}`}>
+              <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${st.done ? "bg-ok-soft text-ok" : st.code === current ? "bg-brand text-white" : "bg-brand-soft text-brand-strong"}`}>{st.done ? "✓" : i + 1}</span>
+              <span className="min-w-0 text-[13px] font-semibold leading-tight">{TITLES[st.code][0]}<span className="sr-only">{st.done ? " (listo)" : " (falta)"}</span></span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="px-4 py-4 sm:px-5">
+        {s.steps.map((st) => {
           const [title, hint] = TITLES[st.code];
-          const isOpen = open === st.code;
+          if (st.code !== current && !seen.includes(st.code)) return null;
           return (
-            <li key={st.code}>
-              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : st.code)} className="flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-bg">
-                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${st.done ? "bg-ok-soft text-ok" : "bg-brand-soft text-brand-strong"}`}>{st.done ? "✓" : i + 1}</span>
-                <span className="min-w-0 flex-1">
-                  <b className={`block text-sm ${st.done ? "text-muted line-through decoration-1" : ""}`}>{title}</b>
-                  <span className="block text-xs text-muted">{hint}</span>
-                </span>
-                <Icon name="chevron" size={16} />
-              </button>
-              {isOpen && (
-                <div className="space-y-3 px-2 pb-4 sm:pl-12">
-                  {st.code === "company" && <CompanyStep s={s} onSaved={load} />}
-                  {st.code === "sites" && <SiteStep s={s} onSaved={load} />}
-                  {st.code === "positions" && <PositionStep s={s} onSaved={load} />}
-                  {st.code === "workers" && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-muted">{s.counts.workers} trabajador(es) registrados.</span>
-                      {s.can.workers && <Button variant="primary" icon="download" disabled={!s.counts.sites || !s.counts.positions} onClick={() => setWizard("trb")}>Importar desde Excel</Button>}
-                      <Link className={BTN} href="/m/trb">Ver trabajadores</Link>
-                      {(!s.counts.sites || !s.counts.positions) && <p className="w-full text-xs text-amber-ink">Primero crea al menos una sede y un puesto.</p>}
-                    </div>
-                  )}
-                  {st.code === "users" && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-muted">{s.counts.users} usuario(s) con acceso o invitados.</span>
-                      <Link className={BTN} href="/m/usr">{s.can.users ? "Invitar usuarios" : "Ver usuarios"}</Link>
-                    </div>
-                  )}
-                  {st.code === "baseline" && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-muted">{s.counts.assessments ? `${s.counts.assessments} diagnóstico(s).` : "Aún no hay diagnóstico."}</span>
-                      {s.can.baseline && <Button variant="primary" icon="checklist" onClick={() => setWizard("lba")}>Nuevo diagnóstico</Button>}
-                      <Link className={BTN} href="/m/lba">Ir a línea base</Link>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
+            <div key={st.code} hidden={st.code !== current}>
+              <h3 className="font-semibold">{title}</h3>
+              <p className="mb-3 text-sm text-muted">{hint}</p>
+              <div className="space-y-3">
+                {st.code === "company" && <CompanyStep s={s} onSaved={load} />}
+                {st.code === "sites" && <SiteStep s={s} onSaved={load} />}
+                {st.code === "positions" && <PositionStep s={s} onSaved={load} />}
+                {st.code === "workers" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-muted">{s.counts.workers} trabajador(es) registrados.</span>
+                    {s.can.workers && <Button variant="primary" icon="download" disabled={!s.counts.sites || !s.counts.positions} onClick={() => setWizard("trb")}>Importar desde Excel</Button>}
+                    <Link className={BTN} href="/m/trb">Ver trabajadores</Link>
+                    {(!s.counts.sites || !s.counts.positions) && <p className="w-full text-xs text-amber-ink">Primero crea al menos una sede y un puesto.</p>}
+                  </div>
+                )}
+                {st.code === "users" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-muted">{s.counts.users} usuario(s) con acceso o invitados.</span>
+                    <Link className={BTN} href="/m/usr">{s.can.users ? "Invitar usuarios" : "Ver usuarios"}</Link>
+                  </div>
+                )}
+                {st.code === "baseline" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-muted">{s.counts.assessments ? `${s.counts.assessments} diagnóstico(s).` : "Aún no hay diagnóstico."}</span>
+                    {s.can.baseline && <Button variant="primary" icon="checklist" onClick={() => setWizard("lba")}>Nuevo diagnóstico</Button>}
+                    <Link className={BTN} href="/m/lba">Ir a línea base</Link>
+                  </div>
+                )}
+              </div>
+            </div>
           );
         })}
-      </ol>
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
+          <Button disabled={at === 0} onClick={() => go(s.steps[at - 1].code)}>Anterior</Button>
+          <span className="text-sm text-muted">Paso {at + 1} de {s.steps.length}</span>
+          <Button disabled={at === s.steps.length - 1} onClick={() => go(s.steps[at + 1].code)}>Siguiente</Button>
+        </div>
+      </div>
       {wizard === "trb" && <TrbImport onClose={() => setWizard(null)} onDone={load} />}
       {wizard === "lba" && <LbaWizard onClose={() => setWizard(null)} onDone={load} />}
     </section>
@@ -274,7 +289,7 @@ function CompanyStep({ s, onSaved }: { s: State; onSaved: () => void }) {
   return (
     <div className="space-y-3">
       <p className="text-sm"><b>{c.legal_name}</b> · RUC {c.ruc}</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <FormField label="Nombre comercial"><input className="input" value={f.trade_name} maxLength={200} onChange={put("trade_name")} /></FormField>
         <FormField label="Código CIIU"><input className="input" value={f.ciiu_code} maxLength={5} inputMode="numeric" onChange={put("ciiu_code")} /></FormField>
         <FormField label="Sector">
