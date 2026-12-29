@@ -1,12 +1,12 @@
 "use client";
 
-// Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN y M-USR): barra de pasos numerados con
-// progreso, un paso a la vez, que se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
+// Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN y M-USR): tarjetas con el avance, como en el panel
+// de la plataforma. «Ir ahora» abre el paso debajo; «Ya lo hice» lo marca a mano. Se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
 // 1 Datos de la empresa · 2 Sedes · 3 Áreas y puestos · 4 Trabajadores (Excel) · 5 Invitar usuarios · 6 Línea base.
 // Cada paso se completa aquí mismo o enlaza a su módulo. Avance: GET /ten/onboarding.
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { api } from "@/lib/api";
 import { records, recordsHref, uploadFile } from "@/lib/records";
@@ -14,6 +14,7 @@ import { clearBrandCache } from "@/components/addons/WhiteLabel";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
+import { STEP_GRID, StepCard } from "@/components/ui/StepCard";
 import { LbaWizard } from "./LbaWizard";
 import { RefSelect } from "./RefSelect";
 import { TrbImport } from "./TrbImport";
@@ -31,7 +32,7 @@ type Company = {
 type State = {
   company: Company;
   counts: Record<"sites" | "areas" | "positions" | "workers" | "users" | "assessments", number>;
-  steps: { code: string; done: boolean }[];
+  steps: { code: string; done: boolean; auto: boolean }[];
   completed: boolean;
   dismissed_at: string | null;
   is_new: boolean;
@@ -69,13 +70,14 @@ export function Onboarding() {
   const [seen, setSeen] = useState<string[]>([]);   // pasos ya abiertos: conservan lo escrito al ir y volver
   const [hidden, setHidden] = useState(false);
   const [wizard, setWizard] = useState<"trb" | "lba" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) panel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [open]);
 
   const load = useCallback(() => {
     api<{ data: State }>("/ten/onboarding", { withCompany: true })
-      .then((r) => {
-        setS(r.data);
-        setOpen((o) => o ?? r.data.steps.find((x) => !x.done)?.code ?? null);
-      })
+      .then((r) => setS(r.data))
       .catch(() => setS(null));
   }, []);
   useEffect(() => {
@@ -95,11 +97,21 @@ export function Onboarding() {
 
   const done = s.steps.filter((x) => x.done).length;
   const pct = Math.round((done / s.steps.length) * 100);
-  const at = Math.max(0, s.steps.findIndex((x) => x.code === open));
-  const current = s.steps[at].code;
   const go = (code: string) => {
-    setSeen((x) => [...new Set([...x, current, code])]);
-    setOpen(code);
+    setSeen((x) => [...new Set([...x, code])]);
+    setOpen(code === open ? null : code);
+  };
+  const mark = async (code: string, on: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setS((await api<{ data: State }>(`/ten/onboarding/steps/${code}`, { method: on ? "PUT" : "DELETE", withCompany: true })).data);
+      if (on && open === code) setOpen(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
   };
   const dismiss = async () => {
     storage()?.setItem(key, "dismissed");
@@ -109,39 +121,36 @@ export function Onboarding() {
 
   return (
     <div className="space-y-4">
-    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { go(c); document.getElementById("primeros-pasos")?.scrollIntoView({ behavior: "smooth" }); }} onSaved={load} />}
-    <section id="primeros-pasos" className="scroll-mt-20 rounded-xl border border-line bg-surface" aria-label="Primeros pasos">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { if (open !== c) go(c); }} onSaved={load} />}
+    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-label="Primeros pasos">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-semibold">Primeros pasos</h2>
-          <p className="text-sm text-muted">Configura {company.name} en seis pasos. Puedes hacerlos en el orden que quieras.</p>
+          <h2 className="font-display text-lg font-semibold">Primeros pasos para dejar lista tu empresa</h2>
+          <p className="text-sm text-muted">{done} de {s.steps.length} listos. Se marcan solos cuando el sistema los detecta.</p>
         </div>
         <button type="button" className="text-sm font-semibold text-muted hover:text-fg" onClick={dismiss}>Ocultar</button>
       </div>
-      <div className="px-4 pt-3 sm:px-5">
-        <div className="h-1.5 overflow-hidden rounded-full bg-bg" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avance de los primeros pasos">
-          <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
-        </div>
-        <p className="mt-1 text-xs text-muted">{done} de {s.steps.length} pasos listos</p>
+      <div className="h-2 overflow-hidden rounded-full bg-bg" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avance de los primeros pasos">
+        <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <ol className="grid grid-cols-2 gap-2 px-4 pt-3 sm:grid-cols-3 sm:px-5 xl:grid-cols-6">
-        {s.steps.map((st, i) => (
-          <li key={st.code}>
-            <button type="button" aria-current={st.code === current ? "step" : undefined} onClick={() => go(st.code)}
-              className={`flex h-full min-h-11 w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left ${st.code === current ? "border-brand bg-brand-soft" : "border-line hover:bg-bg"}`}>
-              <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${st.done ? "bg-ok-soft text-ok" : st.code === current ? "bg-brand text-white" : "bg-brand-soft text-brand-strong"}`}>{st.done ? "✓" : i + 1}</span>
-              <span className="min-w-0 text-[13px] font-semibold leading-tight">{TITLES[st.code][0]}<span className="sr-only">{st.done ? " (listo)" : " (falta)"}</span></span>
-            </button>
-          </li>
+      {error && <p role="alert" className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
+      <ul className={STEP_GRID}>
+        {s.steps.map((st) => (
+          <StepCard key={st.code} title={TITLES[st.code][0]} text={TITLES[st.code][1]} done={st.done} go={() => go(st.code)} open={st.code === open} busy={busy}
+            note={st.done && !st.auto ? "Marcado a mano. El sistema aún no lo detecta." : null}
+            onMark={s.can.company ? () => mark(st.code, true) : undefined} onUnmark={s.can.company && st.done && !st.auto ? () => mark(st.code, false) : undefined} />
         ))}
-      </ol>
-      <div className="px-4 py-4 sm:px-5">
+      </ul>
+      <div ref={panel} hidden={!open} className="scroll-mt-20 rounded-xl border border-brand/40 p-4">
         {s.steps.map((st) => {
           const [title, hint] = TITLES[st.code];
-          if (st.code !== current && !seen.includes(st.code)) return null;
+          if (!seen.includes(st.code)) return null;
           return (
-            <div key={st.code} hidden={st.code !== current}>
-              <h3 className="font-semibold">{title}</h3>
+            <div key={st.code} hidden={st.code !== open}>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="font-semibold">{title}</h3>
+                <button type="button" className="text-sm font-semibold text-muted hover:text-fg" onClick={() => setOpen(null)}>Cerrar</button>
+              </div>
               <p className="mb-3 text-sm text-muted">{hint}</p>
               <div className="space-y-3">
                 {st.code === "company" && <CompanyStep s={s} onSaved={load} />}
@@ -172,11 +181,6 @@ export function Onboarding() {
             </div>
           );
         })}
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
-          <Button disabled={at === 0} onClick={() => go(s.steps[at - 1].code)}>Anterior</Button>
-          <span className="text-sm text-muted">Paso {at + 1} de {s.steps.length}</span>
-          <Button disabled={at === s.steps.length - 1} onClick={() => go(s.steps[at + 1].code)}>Siguiente</Button>
-        </div>
       </div>
       {wizard === "trb" && <TrbImport onClose={() => setWizard(null)} onDone={load} />}
       {wizard === "lba" && <LbaWizard onClose={() => setWizard(null)} onDone={load} />}

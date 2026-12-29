@@ -43,8 +43,7 @@ export function setupView(steps: SetupStep[]) {
   return {
     total: main.length,
     done: main.filter((s) => s.done).length,
-    pending: main.filter((s) => !s.done),
-    ready: main.filter((s) => s.done),
+    main,
     optional: [...all.filter((s) => s.optional && !s.done), ...all.filter((s) => s.optional && s.done)],
   };
 }

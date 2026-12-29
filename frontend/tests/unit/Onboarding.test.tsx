@@ -1,4 +1,4 @@
-// Primeros pasos de la empresa: un paso a la vez, con Anterior y Siguiente, sin perder lo escrito.
+// Primeros pasos de la empresa: tarjetas con «Ir ahora» y «Ya lo hice»; cada paso se abre debajo sin perder lo escrito.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,11 +15,11 @@ const codes = ["company", "sites", "positions", "workers", "users", "baseline"];
 const state = {
   company: { ruc: "20000000001", legal_name: "Empresa S.A.C.", trade_name: "Empresa", ciiu_code: null, economic_sector: null, risk_level: null, headcount_declared: 5, fiscal_address: null, phone: null, email: null },
   counts: { sites: 1, areas: 1, positions: 0, workers: 0, users: 1, assessments: 0 },
-  steps: codes.map((code) => ({ code, done: code === "sites" })),
+  steps: codes.map((code) => ({ code, done: code === "sites", auto: code === "sites" })),
   completed: false, dismissed_at: null, is_new: true,
   can: { company: true, sites: true, positions: true, workers: true, users: true, baseline: true },
 };
-const step = (name: RegExp) => screen.getByRole("button", { name });
+const step = (name: RegExp) => screen.findByRole("button", { name });
 
 describe("primeros pasos de la empresa", () => {
   beforeEach(() => {
@@ -28,37 +28,45 @@ describe("primeros pasos de la empresa", () => {
     api.mockReset().mockResolvedValue({ data: state });
   });
 
-  it("abre el primero que falta y muestra solo ese", async () => {
+  it("muestra los seis pasos en tarjetas, con el avance y el hecho sin «Ir ahora»", async () => {
     render(<Onboarding />);
-    expect(await screen.findByText("Paso 1 de 6")).toBeInTheDocument();
-    expect(screen.getByLabelText("Código CIIU")).toBeVisible();
-    expect(screen.queryByText("Agregar sede")).toBeNull();
-    expect(step(/^Anterior$/)).toBeDisabled();
-    expect(step(/Sedes\s*\(listo\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 de 6 listos/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Ir ahora/ })).toHaveLength(5);
+    expect(await step(/^Abrir: Sedes \(hecho\)/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Código CIIU")).toBeNull();
   });
 
-  it("va y vuelve sin perder lo escrito", async () => {
+  it("abre un paso, pasa a otro y vuelve sin perder lo escrito", async () => {
     render(<Onboarding />);
-    fireEvent.change(await screen.findByLabelText("Código CIIU"), { target: { value: "0141" } });
-    fireEvent.click(step(/^Siguiente$/));
-    expect(screen.getByText("Paso 2 de 6")).toBeInTheDocument();
+    fireEvent.click(await step(/^Ir ahora: Datos de la empresa/));
+    fireEvent.change(screen.getByLabelText("Código CIIU"), { target: { value: "0141" } });
+    fireEvent.click(await step(/^Abrir: Sedes/));
     expect(screen.getByText("Agregar sede")).toBeVisible();
     expect(screen.getByLabelText("Código CIIU")).not.toBeVisible();
-    fireEvent.click(step(/Datos de la empresa/));
+    fireEvent.click(await step(/^Ir ahora: Datos de la empresa/));
     expect(screen.getByLabelText("Código CIIU")).toHaveValue("0141");
+    fireEvent.click(screen.getAllByRole("button", { name: "Cerrar" })[0]);
+    expect(screen.getByLabelText("Código CIIU")).not.toBeVisible();
   });
 
-  it("en el último paso no hay siguiente", async () => {
+  it("marca y desmarca a mano", async () => {
+    const marked = { ...state, steps: state.steps.map((x) => (x.code === "users" ? { ...x, done: true } : x)) };
     render(<Onboarding />);
-    fireEvent.click(await screen.findByRole("button", { name: /Diagnóstico de línea base/ }));
-    expect(screen.getByText("Paso 6 de 6")).toBeInTheDocument();
-    expect(step(/^Siguiente$/)).toBeDisabled();
+    fireEvent.click(await step(/^Ya lo hice: Invitar usuarios/));   // la primera respuesta es la del avance
+    expect(api).toHaveBeenLastCalledWith("/ten/onboarding/steps/users", { method: "PUT", withCompany: true });
+    api.mockResolvedValueOnce({ data: marked });
+    fireEvent.click(await step(/^Ya lo hice: Trabajadores/));
+    expect(await screen.findByText(/2 de 6 listos/)).toBeInTheDocument();
+    expect(screen.getByText(/Marcado a mano/)).toBeInTheDocument();
+    fireEvent.click(await step(/^Desmarcar: Invitar usuarios/));
+    expect(await screen.findByText(/1 de 6 listos/)).toBeInTheDocument();
+    expect(api).toHaveBeenLastCalledWith("/ten/onboarding/steps/users", { method: "DELETE", withCompany: true });
   });
 
   it("ofrece tres formas de registrar a la gente y envía el enlace a Recursos Humanos", async () => {
     render(<Onboarding />);
     fireEvent.click(await screen.findByRole("button", { name: "Crear un puesto" }));
-    expect(screen.getByText("Paso 3 de 6")).toBeInTheDocument();
+    expect(screen.getByText("Áreas y puestos", { selector: "h3" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Agregar a una persona" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
     fireEvent.change(screen.getByLabelText("Nombre completo"), { target: { value: "Ana Ruiz" } });

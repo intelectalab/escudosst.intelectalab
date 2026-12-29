@@ -826,7 +826,12 @@ try {
         check("P76 {$lib} sin el aviso de seguridad", version_compare($v, $min, '>='), $v);
     }
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P77...).
+    // ------------------------------------------------ P77 · «Ya lo hice» en los primeros pasos de la empresa
+    check('P77 La empresa guarda los pasos marcados a mano', (bool) DB::selectOne("select 1 as ok from information_schema.columns where table_name = 'companies' and column_name = 'onboarding_marks'"));
+    $mark = collect(app('router')->getRoutes()->getRoutes())->first(fn ($r) => $r->uri() === 'api/v1/ten/onboarding/steps/{step}');
+    check('P77 Marcar un paso pide permiso para cambiar la empresa', $mark !== null && in_array('permission:ten.companies.update', $mark->gatherMiddleware(), true));
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P78...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

@@ -59,3 +59,20 @@ it('permite subir y quitar el logo de la empresa y lo expone en /brand para todo
         ->and($cleared->json('data.company.logo_url'))->toBeNull();
     expect($this->getJson('/api/v1/brand', $h)->assertOk()->json('data'))->toBeNull();
 });
+
+it('marca y desmarca un paso a mano, una sola vez en la bitácora, y solo en su empresa', function () {
+    $h = authHeaders(tokenFor(PROFESIONAL_EMAIL), ANDINAS_ID);
+    DB::table('baseline_assessments')->where('company_id', ANDINAS_ID)->update(['deleted_at' => now()]);
+    $step = fn ($r) => collect($r->json('data.steps'))->firstWhere('code', 'baseline');
+    $logs = fn () => (int) DB::selectOne("select count(*) as n from audit_logs where entity_id = ? and jsonb_exists(changes, 'onboarding_step')", [ANDINAS_ID])->n;
+    $n = $logs();
+    expect($step($this->getJson('/api/v1/ten/onboarding', $h)->assertOk()))->toMatchArray(['done' => false, 'auto' => false]);
+
+    expect($step($this->putJson('/api/v1/ten/onboarding/steps/baseline', [], $h)->assertOk()))->toMatchArray(['done' => true, 'auto' => false]);
+    $this->putJson('/api/v1/ten/onboarding/steps/baseline', [], $h)->assertOk();
+    expect($logs())->toBe($n + 1)
+        ->and(DB::selectOne("select count(*) as n from companies where id <> ? and onboarding_marks <> '{}'::jsonb", [ANDINAS_ID])->n)->toBe(0);
+
+    expect($step($this->deleteJson('/api/v1/ten/onboarding/steps/baseline', [], $h)->assertOk()))->toMatchArray(['done' => false, 'auto' => false]);
+    $this->putJson('/api/v1/ten/onboarding/steps/otro', [], $h)->assertNotFound();
+});

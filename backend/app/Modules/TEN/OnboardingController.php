@@ -17,18 +17,21 @@ use Illuminate\Support\Facades\DB;
  * Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN, M-USR):
  *  GET   /ten/onboarding           avance: datos de la empresa, sedes, áreas y puestos, trabajadores, usuarios, línea base
  *  PATCH /ten/company              datos generales de la empresa activa (SCR-TEN-02; el RUC y la razón social no cambian aquí)
+ *  PUT y DELETE /ten/onboarding/steps/{paso}   «Ya lo hice» y «Desmarcar» (companies.onboarding_marks)
  *  POST  /ten/onboarding/dismiss   da por terminados los primeros pasos (companies.onboarding_completed_at)
  */
 class OnboardingController extends Controller
 {
     private const SECTORS = Sectors::LABELS;
 
+    public const STEPS = ['company', 'sites', 'positions', 'workers', 'users', 'baseline'];
+
     public function show(): JsonResponse
     {
         $id = app(CompanyContext::class)->companyId;
         $c = DB::selectOne(
             'select id, ruc, legal_name, trade_name, ciiu_code, economic_sector, risk_level, headcount_declared, fiscal_address, district, province, department,
-                    phone, email, onboarding_completed_at, legal_rep_name, legal_rep_document, sst_model, logo_file_id from companies where id = ?', [$id]);
+                    phone, email, onboarding_completed_at, legal_rep_name, legal_rep_document, sst_model, logo_file_id, onboarding_marks from companies where id = ?', [$id]);
         if (! $c) {
             throw ApiProblem::notFound('La empresa no existe.');
         }
@@ -55,6 +58,10 @@ class OnboardingController extends Controller
             ['code' => 'users', 'done' => $counts['users'] > 1],
             ['code' => 'baseline', 'done' => $counts['assessments'] > 0],
         ];
+        // Lo que el sistema detecta manda; lo demás puede estar marcado a mano («Ya lo hice»).
+        $marks = json_decode($c->onboarding_marks, true) ?: [];
+        unset($c->onboarding_marks);
+        $steps = array_map(fn ($s) => ['code' => $s['code'], 'done' => $s['done'] || isset($marks[$s['code']]), 'auto' => $s['done']], $steps);
         $perms = Permissions::effective();
 
         return response()->json(['data' => [
@@ -139,6 +146,26 @@ class OnboardingController extends Controller
                  values (?, ?, ?, 'user', 'update', 'TEN', 'companies', ?, ?::jsonb)",
                 [$id, (string) auth()->id(), $ctx->roleCode, $id, json_encode($changes, JSON_UNESCAPED_UNICODE)]
             );
+        }
+
+        return $this->show();
+    }
+
+    /** «Ya lo hice» (PUT) o «Desmarcar» (DELETE). Repetirlo no cambia nada ni deja otra línea en la bitácora. */
+    public function mark(Request $request, string $step): JsonResponse
+    {
+        $ctx = app(CompanyContext::class);
+        $actor = (string) auth()->id();
+        $done = $request->isMethod('put');
+        $changed = $done
+            ? DB::update("update companies set onboarding_marks = onboarding_marks || jsonb_build_object(?::text, jsonb_build_object('by', ?::text, 'at', now())), updated_at = now(), updated_by = ?
+                 where id = ? and not jsonb_exists(onboarding_marks, ?)", [$step, $actor, $actor, $ctx->companyId, $step])
+            : DB::update('update companies set onboarding_marks = onboarding_marks - ?::text, updated_at = now(), updated_by = ? where id = ? and jsonb_exists(onboarding_marks, ?)',
+                [$step, $actor, $ctx->companyId, $step]);
+        if ($changed) {
+            DB::insert("insert into audit_logs (company_id, actor_user_id, actor_role, actor_type, action, module_code, entity_type, entity_id, changes)
+                 values (?, ?, ?, 'user', 'update', 'TEN', 'companies', ?, ?::jsonb)",
+                [$ctx->companyId, $actor, $ctx->roleCode, $ctx->companyId, json_encode(['onboarding_step' => ['step' => $step, 'done' => $done]])]);
         }
 
         return $this->show();

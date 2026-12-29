@@ -1,7 +1,7 @@
 "use client";
 
 // Inicio de la empresa (M-DSH, SCR-DSH-01). Primero, lo que depende de la persona y lo que más hace según su rol (HomeToday);
-// debajo, a un toque y completos, los indicadores con semáforo, los tableros, el mapa de calor, la historia y la actividad.
+// debajo, siempre a la vista, los indicadores con semáforo, los tableros, el mapa de calor, la historia y la actividad.
 // Cada tarjeta explica de dónde sale su valor (numerador / denominador) y lleva al módulo de sus registros.
 
 import { BoardEditorModal, useBoards } from "./Boards";
@@ -149,24 +149,6 @@ export function Dashboard() {
       .catch((e: ApiError) => setError(e.detail ?? e.title));
   }, [ownRole]);
 
-  // Los indicadores se abren a pedido y se recuerda la elección.
-  const [showAll, setShowAll] = useState(false);
-  useEffect(() => {
-    try {
-      setShowAll(localStorage.getItem("escudo.home.indicators") === "1");
-    } catch {
-      /* sin almacenamiento */
-    }
-  }, []);
-  function toggleAll() {
-    try {
-      localStorage.setItem("escudo.home.indicators", showAll ? "0" : "1");
-    } catch {
-      /* sin almacenamiento */
-    }
-    setShowAll(!showAll);
-  }
-
   const first = firstName(user.full_name);
   const active = data?.kpis.filter((k) => !k.locked) ?? [];
   const alerts = data?.alerts.filter((a) => canOpen(a.link)) ?? [];
@@ -210,7 +192,7 @@ export function Dashboard() {
             {companiesCount > 1 && (
               <Link href="/grupo" className="inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:bg-bg">Tablero del grupo ({companiesCount})</Link>
             )}
-            <div className={`${showAll ? "flex" : "hidden sm:flex"} flex-wrap items-center gap-2`}>
+            <div className={`flex flex-wrap items-center gap-2`}>
             <ScrollSelect
               id="dsh-site"
               ariaLabel="Sede"
@@ -251,18 +233,16 @@ export function Dashboard() {
               className="w-24"
               align="right"
             />
-            {showAll && (
-              <ScrollSelect
-                id="dsh-population"
-                ariaLabel="Población"
-                value={population}
-                onChange={(v) => setPopulation(v as Population)}
-                options={POPULATIONS}
-                searchable={false}
-                className="min-w-[13rem]"
-                align="right"
-              />
-            )}
+            <ScrollSelect
+              id="dsh-population"
+              ariaLabel="Población"
+              value={population}
+              onChange={(v) => setPopulation(v as Population)}
+              options={POPULATIONS}
+              searchable={false}
+              className="min-w-[13rem]"
+              align="right"
+            />
             </div>
           </div>
         )}
@@ -280,21 +260,11 @@ export function Dashboard() {
       {data && <HomeToday tasks={year === now ? tasks : null} home={home} year={data.year} empty={empty} site={site} />}
 
       {data && (
-        <div className="border-t border-line pt-6">
-          <button type="button" onClick={toggleAll} aria-expanded={showAll} aria-controls="indicadores"
-            className="inline-flex min-h-12 items-center gap-2 rounded border border-line bg-surface px-5 font-semibold hover:border-brand hover:text-brand">
-            <Icon name="chart" size={18} /> {showAll ? "Ocultar los indicadores" : "Ver todos los indicadores"}
-          </button>
-          {!showAll && <p className="mt-2 text-muted">Semáforos, tableros, mapa de calor, historia del año y actividad reciente.</p>}
-        </div>
-      )}
-
-      {showAll && (
-      <div id="indicadores" className="space-y-4">
-      {data && data.period_status === "closed" && (
+      <div id="indicadores" className="space-y-4 border-t border-line pt-6">
+      {data.period_status === "closed" && (
         <p className="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">Año {year} cerrado: los indicadores muestran los valores guardados al 31 de diciembre y no cambian aunque se edite un registro de ese año.</p>
       )}
-      {data && isManagement && home?.management && <ManagementPanel data={home} />}
+      {isManagement && home?.management && <ManagementPanel data={home} />}
 
       {data && (
         <>

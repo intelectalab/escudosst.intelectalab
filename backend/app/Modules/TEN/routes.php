@@ -8,6 +8,7 @@ Route::middleware(['auth:sanctum', 'company'])->prefix('ten')->group(function ()
     Route::get('onboarding', [OnboardingController::class, 'show'])->middleware('permission:ten.companies.read');
     Route::middleware('permission:ten.companies.update')->group(function () {
         Route::patch('company', [OnboardingController::class, 'update']);
+        Route::match(['put', 'delete'], 'onboarding/steps/{step}', [OnboardingController::class, 'mark'])->whereIn('step', OnboardingController::STEPS);
         Route::post('onboarding/dismiss', [OnboardingController::class, 'dismiss']);
     });
     Route::match(['get', 'post'], 'sst-model', [\App\Modules\TEN\TenToolsController::class, 'sstModel']);

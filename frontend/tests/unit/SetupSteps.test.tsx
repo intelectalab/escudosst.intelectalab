@@ -20,7 +20,7 @@ describe("primeros pasos", () => {
   it("cuenta solo los obligatorios y lleva a la primera casilla que falta", () => {
     const v = setupView(base);
     expect([v.done, v.total, v.optional.length]).toEqual([1, 3, 1]);
-    expect(v.pending[0].href).toBe("/plataforma/sitio#sales_email");
+    expect(v.main[0].href).toBe("/plataforma/sitio#sales_email");
     expect(missingText(["a", "b", "c"])).toBe("Falta: a, b y c.");
     expect(missingText([])).toBeNull();
   });
@@ -29,13 +29,13 @@ describe("primeros pasos", () => {
     const marked = base.map((s) => (s.key === "mfa" ? { ...s, done: true, marked_by: "Rosa" } : s));
     api.mockResolvedValueOnce({ data: marked }).mockResolvedValueOnce({ data: base });
     render(<SetupSteps initial={base} />);
-    expect(screen.getByText("1 de 3")).toBeInTheDocument();
+    expect(screen.getByText(/1 de 3 listos/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Ya lo hice: Activa la verificación/ }));
-    await waitFor(() => expect(screen.getByText("2 de 3")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/2 de 3 listos/)).toBeInTheDocument());
     expect(api).toHaveBeenLastCalledWith("/internal/setup/mfa", { method: "PUT" });
     expect(screen.getByText(/Marcado a mano por Rosa/)).toBeInTheDocument();
     fireEvent.click(screen.getByText(/Desmarcar/));
-    await waitFor(() => expect(screen.getByText("1 de 3")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/1 de 3 listos/)).toBeInTheDocument());
     expect(api).toHaveBeenLastCalledWith("/internal/setup/mfa", { method: "DELETE" });
   });
 
