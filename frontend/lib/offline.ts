@@ -991,6 +991,10 @@ export type OfflinePackageInfo = { prepared_at: string; size_bytes: number; coun
 
 /** Descarga el paquete para trabajar sin conexión y lo guarda cifrado en el equipo. Sin datos médicos (RN-OFF-05). */
 export async function preparePackage(): Promise<OfflinePackageInfo> {
+  // Primero el PIN y los cambios acumulados, y al final el paquete: así las listas quedan completas y en el orden en que las da
+  // el servidor. Al revés, la primera descarga de cambios las volvería a armar en el orden en que se fueron modificando.
+  await key();
+  await pullChanges().catch(() => undefined);
   const r = await api<{ data: Record<string, unknown>; meta: { size_bytes: number; counts: Record<string, number>; scoped: boolean } }>("/sync/package", { withCompany: true });
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key(), new TextEncoder().encode(JSON.stringify(r.data)));
@@ -1120,7 +1124,16 @@ export function pullChanges(): Promise<number> {
   return pulling;
 }
 
+/**
+ * ¿La persona ya creó su PIN en este equipo? Lo crea al preparar el paquete o al guardar algo sin señal. Hasta entonces no se
+ * descarga nada por detrás: si no, entrar al sistema con internet pediría crear un PIN a quien no va a trabajar sin señal.
+ */
+async function hasPin(): Promise<boolean> {
+  return !!(await tx<unknown>("sync_state", "readonly", (s) => s.get("pin_check")).catch(() => undefined));
+}
+
 async function doPull(): Promise<number> {
+  if (!(await hasPin())) return 0;
   const saved = await tx<{ id: string; since?: string } | undefined>("sync_state", "readonly", (s) => s.get("changes")).catch(() => undefined);
   let since = saved?.since ?? null;
   let applied = 0;

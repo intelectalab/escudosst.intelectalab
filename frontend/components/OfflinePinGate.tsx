@@ -1,6 +1,7 @@
 "use client";
 
-// PIN de la app sin señal (docs/16 §8): se crea la primera vez que la app guarda algo en el equipo y se pide para leerlo
+// PIN de la app sin señal (docs/16 §8): se crea al preparar el equipo o la primera vez que se guarda algo sin
+// señal (no al entrar al sistema), y se pide para leerlo
 // cuando se abre la app o tras los minutos sin uso que fija la empresa (Usuarios › Ajustes). El PIN no se guarda: con él y
 // la sesión se arma la llave que cifra lo guardado en el equipo.
 

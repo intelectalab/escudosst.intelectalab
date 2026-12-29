@@ -34,7 +34,7 @@ export function OffDevices({ readOnly }: { readOnly: boolean }) {
   const prepare = async () => {
     setPreparing(true);
     try { setPkg(await preparePackage()); setMsg({ ok: true, text: "Paquete guardado en este equipo." }); }
-    catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.detail ?? e.title : "No se pudo preparar el paquete (¿estás con conexión?)." }); }
+    catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.detail ?? e.title : e instanceof Error && e.message.includes("PIN") ? "Para preparar este equipo crea o escribe tu PIN: con él se protege lo que se guarda." : "No se pudo preparar el paquete (¿estás con conexión?)." }); }
     finally { setPreparing(false); }
   };
   if (rows === null) return null;
@@ -65,7 +65,7 @@ export function OffDevices({ readOnly }: { readOnly: boolean }) {
             <b>Paquete sin conexión de este equipo</b>
             <span className="block text-xs text-muted">
               {pkg ? `Preparado ${dt(pkg.prepared_at)} · ${kb(pkg.size_bytes)} · ${pkg.counts.workers ?? 0} trabajadores, ${pkg.counts.inspection_templates ?? 0} plantillas, ${pkg.counts.iperc_rows ?? 0} filas IPERC, ${pkg.counts.ppe_items ?? 0} EPP, ${pkg.counts.credentials ?? 0} fotochecks${pkg.scoped ? " (de tu sede o área)" : ""}. Sin datos médicos.`
-                : "Descarga trabajadores, plantillas, IPERC, EPP y estado de fotochecks para trabajar sin señal. Sin datos médicos."}
+                : "Descarga trabajadores, plantillas, IPERC, EPP y estado de fotochecks para trabajar sin señal. Te pedirá crear un PIN para protegerlos. Sin datos médicos."}
             </span>
           </span>
           <button type="button" disabled={preparing} className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold hover:border-brand disabled:opacity-50" onClick={() => void prepare()}>

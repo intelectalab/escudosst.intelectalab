@@ -128,8 +128,7 @@ export async function settle(page: Page, timeout = 120_000) {
   // Esqueletos de carga (bloques que «laten»): se espera a que desaparezcan, sin fallar si alguno queda (p. ej. un
   // indicador «en vivo» que late siempre).
   await expect(page.locator("main .animate-pulse").first()).toBeHidden({ timeout: Math.min(timeout, 45_000) }).catch(() => undefined);
-  // Con el módulo sin señal, al cargar la página la app guarda datos cifrados en el equipo y pide el PIN (crearlo o
-  // escribirlo tras recargar). Se responde aquí, antes de tocar la pantalla, para que no aparezca a mitad de una acción.
+  // Con el módulo sin señal y el PIN ya creado en el equipo, al recargar la página la app lo pide para leer lo guardado. Se responde aquí, antes de tocar la pantalla, para que no aparezca a mitad de una acción.
   const pin = pinDialog(page);
   if (await pin.waitFor({ state: "visible", timeout: 2_500 }).then(() => true, () => false)) await fillOfflinePin(pin);
 }

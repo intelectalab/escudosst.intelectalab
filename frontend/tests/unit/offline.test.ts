@@ -11,8 +11,9 @@ vi.mock("@/lib/api", () => {
   return { ApiError, api: vi.fn(() => Promise.reject(new ApiError(0, "network_error", "Sin conexión"))) };
 });
 
+import { api } from "@/lib/api";
 import {
-  captureBlockedDays, checkIdleLock, enqueue, listOutbox, pinProblem, setOfflineContext, subscribePin, submitPin, uuidv7,
+  captureBlockedDays, checkIdleLock, enqueue, listOutbox, pinProblem, preparePackage, pullChanges, readPackage, setOfflineContext, subscribePin, submitPin, uuidv7,
   type PinRequest,
 } from "@/lib/offline";
 
@@ -54,6 +55,53 @@ describe("PIN de la app sin señal", () => {
     expect(pinProblem("123456")).toMatch(/repetidos ni seguidos/);
     expect(pinProblem("654321")).toMatch(/repetidos ni seguidos/);
     expect(pinProblem(PIN)).toBeNull();
+  });
+});
+
+describe("entrar al sistema con internet", () => {
+  const cambios = { data: { changes: [{ entity: "sites", id: "s1", op: "upsert", ts: "2026-12-28T10:00:00Z", data: { id: "s1", name: "Planta" } }], next_since: "m1", has_more: false } };
+
+  it("sin PIN en el equipo no descarga listas ni pide crear uno; con el PIN creado sí las trae", async () => {
+    sessionStorage.setItem("escudo.off_key.escudo_u2_c1", sessionStorage.getItem("escudo.off_key.escudo_u1_c1")!);
+    setOfflineContext({ userId: "u2", companyId: "c1", enabled: true });
+    vi.mocked(api).mockClear();
+    requests.length = 0;
+    expect(await pullChanges()).toBe(0);
+    expect(api).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+
+    answers.push(PIN);
+    await enqueue({ entity: "substandard_reports", payload: { description: "Piso mojado" } });
+    expect(requests.map((r) => r.mode)).toEqual(["create"]);
+    vi.mocked(api).mockResolvedValueOnce(cambios);
+    expect(await pullChanges()).toBe(1);
+    expect(requests).toHaveLength(1);
+    requests.length = 0;
+  });
+});
+
+describe("preparar el equipo", () => {
+  it("pide el PIN antes de descargar, y las listas quedan en el orden del servidor", async () => {
+    sessionStorage.setItem("escudo.off_key.escudo_u3_c1", sessionStorage.getItem("escudo.off_key.escudo_u1_c1")!);
+    setOfflineContext({ userId: "u3", companyId: "c1", enabled: true });
+    const a = { id: "e1", name: "Arnés" }, b = { id: "e2", name: "Botas" };
+    const up = (d: typeof a) => ({ entity: "ppe_items", id: d.id, op: "upsert", ts: "2026-12-28T10:00:00Z", data: d });
+    requests.length = 0;
+    answers.push(PIN);
+    // La primera descarga trae todo en el orden en que se modificó (Botas antes que Arnés); las siguientes, nada nuevo.
+    let first = true;
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path.startsWith("/sync/package")) return { data: { ppe_items: [a, b] }, meta: { size_bytes: 1, counts: {}, scoped: false } };
+      const changes = first ? [up(b), up(a)] : [];
+      first = false;
+      return { data: { changes, next_since: "m1", has_more: false } };
+    });
+    await preparePackage();
+    await pullChanges();
+    expect(requests.map((r) => r.mode)).toEqual(["create"]);
+    expect((await readPackage<{ ppe_items: { name: string }[] }>())?.ppe_items.map((x) => x.name)).toEqual(["Arnés", "Botas"]);
+    vi.mocked(api).mockImplementation(() => Promise.reject(new Error("Sin conexión")));
+    requests.length = 0;
   });
 });
 

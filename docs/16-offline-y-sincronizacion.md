@@ -118,6 +118,7 @@ flowchart TD
 - **Registro de dispositivo** (`devices`): al activar OFF, el dispositivo se registra con nombre, usuario, empresa, fecha. El JS o AC lo ve y puede revocarlo.
 - **Revocación:** el siguiente contacto con el servidor rechaza los lotes y ordena borrar la base local. Si el dispositivo se pierde, la sesión se invalida en el servidor.
 - **Cifrado local:** los registros y archivos en IndexedDB se cifran con una llave derivada del PIN del usuario (WebCrypto, AES-GCM). La llave no se guarda en claro. Sin PIN no se lee la base local.
+- **Creación del PIN (28/12/2026):** se pide al preparar el paquete sin conexión o la primera vez que se guarda algo sin señal, no al entrar al sistema. Hasta entonces el equipo no descarga listas.
 - **Bloqueo:** PIN al abrir la app tras inactividad (parámetro).
 - **Datos mínimos:** solo los catálogos del alcance del usuario. Nunca datos médicos (solo `fitness_status` para validar participantes de PETAR, como habilitado/no habilitado).
 - **Caducidad:** si el dispositivo no sincroniza en un periodo (parámetro), exige conexión antes de seguir capturando.
