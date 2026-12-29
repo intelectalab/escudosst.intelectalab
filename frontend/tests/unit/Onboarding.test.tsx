@@ -1,4 +1,4 @@
-// Primeros pasos de la empresa: tarjetas con «Ir ahora» y «Ya lo hice»; cada paso se abre debajo sin perder lo escrito.
+// Primeros pasos de la empresa: tarjetas que mandan a su módulo, con «Ya lo hice».
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,8 +6,6 @@ const api = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...a: unknown[]) => api(...a), ApiError: class extends Error {} }));
 vi.mock("@/components/AppContext", () => ({ useApp: () => ({ user: { id: "u" }, company: { company_id: "c", name: "Don Guando" } }) }));
 vi.mock("@/components/modules/TrbImport", () => ({ TrbImport: () => <p>Asistente de Excel</p> }));
-vi.mock("@/components/modules/LbaWizard", () => ({ LbaWizard: () => <p>Asistente de diagnóstico</p> }));
-vi.mock("@/components/modules/RefSelect", () => ({ RefSelect: () => null }));
 
 import { Onboarding } from "@/components/modules/Onboarding";
 
@@ -24,7 +22,6 @@ const step = (name: RegExp) => screen.findByRole("button", { name });
 describe("primeros pasos de la empresa", () => {
   beforeEach(() => {
     window.localStorage.clear();
-    Element.prototype.scrollIntoView = vi.fn();   // jsdom no la trae
     api.mockReset().mockResolvedValue({ data: state });
   });
 
@@ -32,41 +29,19 @@ describe("primeros pasos de la empresa", () => {
     render(<Onboarding />);
     expect(await screen.findByText(/1 de 6 listos/)).toBeInTheDocument();
     expect(screen.getAllByText("Ir ahora")).toHaveLength(5);
-    expect(await step(/^Abrir: Sedes \(hecho\)/)).toBeInTheDocument();
-    expect(screen.queryByLabelText("Código CIIU")).toBeNull();
+    expect(await screen.findByRole("link", { name: /^Abrir: Sedes \(hecho\)/ })).toBeInTheDocument();
   });
 
-  it("abre un paso, pasa a otro y vuelve sin perder lo escrito", async () => {
+  it("cada tarjeta manda a su módulo y en el inicio no se abre ningún formulario", async () => {
     render(<Onboarding />);
-    fireEvent.click(await step(/^Ir ahora: Datos de la empresa/));
-    fireEvent.change(screen.getByLabelText("Código CIIU"), { target: { value: "0141" } });
-    fireEvent.click(await step(/^Abrir: Sedes/));
-    expect(screen.getByText("Agregar sede")).toBeVisible();
-    expect(screen.getByLabelText("Código CIIU")).not.toBeVisible();
-    fireEvent.click(await step(/^Ir ahora: Datos de la empresa/));
-    expect(screen.getByLabelText("Código CIIU")).toHaveValue("0141");
-    fireEvent.click(screen.getAllByRole("button", { name: "Cerrar" })[0]);
-    expect(screen.getByLabelText("Código CIIU")).not.toBeVisible();
-  });
-
-  it("cada tarjeta lleva a su módulo o a su formulario", async () => {
-    render(<Onboarding />);
-    expect(await screen.findByRole("link", { name: /^Ir ahora: Invitar usuarios/ })).toHaveAttribute("href", "/m/usr");
-    fireEvent.click(await step(/^Ir ahora: Trabajadores/));   // sin puestos: dice qué falta y lleva a crearlo
-    expect(screen.getByText(/Primero crea al menos una sede y un puesto/)).toBeVisible();
-    fireEvent.click(await step(/^Ir ahora: Diagnóstico/));
-    expect(screen.getByText("Asistente de diagnóstico")).toBeInTheDocument();
-  });
-
-  it("con sedes y puestos, Trabajadores abre la carga de Excel; si ya hay, va a su módulo", async () => {
-    api.mockResolvedValue({ data: { ...state, counts: { ...state.counts, positions: 1 } } });
-    const { unmount } = render(<Onboarding />);
-    fireEvent.click(await step(/^Ir ahora: Trabajadores/));
-    expect(screen.getByText("Asistente de Excel")).toBeInTheDocument();
-    unmount();
-    api.mockResolvedValue({ data: { ...state, counts: { ...state.counts, workers: 3 }, steps: state.steps.map((x) => (x.code === "workers" ? { ...x, done: true, auto: true } : x)) } });
-    render(<Onboarding />);
-    expect(await screen.findByRole("link", { name: /^Abrir: Trabajadores/ })).toHaveAttribute("href", "/m/trb");
+    const href = async (name: RegExp) => (await screen.findByRole("link", { name })).getAttribute("href");
+    expect(await href(/^Ir ahora: Datos de la empresa/)).toBe("/m/ten");
+    expect(await href(/^Abrir: Sedes/)).toBe("/m/ten?t=sites#registros");
+    expect(await href(/^Ir ahora: Áreas y puestos/)).toBe("/m/ten?t=positions#registros");
+    expect(await href(/^Ir ahora: Trabajadores/)).toBe("/m/trb?t=workers");
+    expect(await href(/^Ir ahora: Invitar usuarios/)).toBe("/m/usr");
+    expect(await href(/^Ir ahora: Diagnóstico/)).toBe("/m/lba");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("marca y desmarca a mano", async () => {
@@ -85,8 +60,7 @@ describe("primeros pasos de la empresa", () => {
 
   it("ofrece tres formas de registrar a la gente y envía el enlace a Recursos Humanos", async () => {
     render(<Onboarding />);
-    fireEvent.click(await screen.findByRole("button", { name: "Crear un puesto" }));
-    expect(screen.getByText("Áreas y puestos", { selector: "h3" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Crear un puesto" })).toHaveAttribute("href", "/m/ten?t=positions#registros");
     expect(screen.getByRole("link", { name: "Agregar a una persona" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
     fireEvent.change(screen.getByLabelText("Nombre completo"), { target: { value: "Ana Ruiz" } });

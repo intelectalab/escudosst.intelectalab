@@ -1,22 +1,20 @@
 "use client";
 
 // Primeros pasos de una empresa nueva (docs/07 §3.3 «onboarding», M-TEN y M-USR): tarjetas con el avance, como en el panel
-// de la plataforma. «Ir ahora» abre el paso debajo; «Ya lo hice» lo marca a mano. Se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
+// de la plataforma. Cada tarjeta manda a su módulo; «Ya lo hice» la marca a mano. Se muestra en el Inicio mientras la empresa no tenga sedes, puestos o trabajadores, hasta terminarla u ocultarla.
 // 1 Datos de la empresa · 2 Sedes · 3 Áreas y puestos · 4 Trabajadores (Excel) · 5 Invitar usuarios · 6 Línea base.
-// Cada paso se completa aquí mismo o enlaza a su módulo. Avance: GET /ten/onboarding.
+// Lo que falta se llena en su módulo; aquí no se abre ningún formulario. Avance: GET /ten/onboarding.
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { api } from "@/lib/api";
-import { records, recordsHref, uploadFile } from "@/lib/records";
+import { recordsHref, uploadFile } from "@/lib/records";
 import { clearBrandCache } from "@/components/addons/WhiteLabel";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/Form";
 import { Icon } from "@/components/ui/Icon";
 import { STEP_GRID, StepCard } from "@/components/ui/StepCard";
-import { LbaWizard } from "./LbaWizard";
-import { RefSelect } from "./RefSelect";
 import { TrbImport } from "./TrbImport";
 import { BTN, errorText } from "./Wizard";
 
@@ -54,6 +52,16 @@ const TITLES: Record<string, [string, string]> = {
   baseline: ["Diagnóstico de línea base", "Mide dónde está tu sistema de gestión y genera las brechas a cerrar."],
 };
 
+/** El módulo donde se llena cada paso. */
+const HREF: Record<string, string> = {
+  company: "/m/ten",
+  sites: `${recordsHref("TEN", "sites")}#registros`,
+  positions: `${recordsHref("TEN", "positions")}#registros`,
+  workers: recordsHref("TRB", "workers"),
+  users: "/m/usr",
+  baseline: "/m/lba",
+};
+
 const storage = () => {
   try {
     return window.localStorage;
@@ -66,14 +74,10 @@ export function Onboarding() {
   const { user, company } = useApp();
   const key = `escudo.onboarding.${user.id}.${company.company_id}`;
   const [s, setS] = useState<State | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const [seen, setSeen] = useState<string[]>([]);   // pasos ya abiertos: conservan lo escrito al ir y volver
   const [hidden, setHidden] = useState(false);
-  const [wizard, setWizard] = useState<"trb" | "lba" | null>(null);
+  const [wizard, setWizard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (open) panel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [open]);
 
   const load = useCallback(() => {
     api<{ data: State }>("/ten/onboarding", { withCompany: true })
@@ -97,26 +101,11 @@ export function Onboarding() {
 
   const done = s.steps.filter((x) => x.done).length;
   const pct = Math.round((done / s.steps.length) * 100);
-  const go = (code: string) => {
-    setSeen((x) => [...new Set([...x, code])]);
-    setOpen(code === open ? null : code);
-  };
-  // A dónde lleva cada tarjeta: su formulario aquí mismo, su asistente o su módulo.
-  const target = (st: State["steps"][number]): string | (() => void) => {
-    if (st.code === "users") return "/m/usr";
-    if (st.code === "workers") {
-      if (st.auto || !s.can.workers) return "/m/trb";
-      if (s.counts.sites && s.counts.positions) return () => setWizard("trb");
-    }
-    if (st.code === "baseline") return st.auto || !s.can.baseline ? "/m/lba" : () => setWizard("lba");
-    return () => go(st.code);
-  };
   const mark = async (code: string, on: boolean) => {
     setBusy(true);
     setError(null);
     try {
       setS((await api<{ data: State }>(`/ten/onboarding/steps/${code}`, { method: on ? "PUT" : "DELETE", withCompany: true })).data);
-      if (on && open === code) setOpen(null);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -131,7 +120,7 @@ export function Onboarding() {
 
   return (
     <div className="space-y-4">
-    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard("trb")} onStep={(c) => { if (open !== c) go(c); }} onSaved={load} />}
+    {s.counts.workers === 0 && s.can.workers && <PeopleWays s={s} onImport={() => setWizard(true)} onSaved={load} />}
     <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-label="Primeros pasos">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -146,45 +135,12 @@ export function Onboarding() {
       {error && <p role="alert" className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
       <ul className={STEP_GRID}>
         {s.steps.map((st) => (
-          <StepCard key={st.code} title={TITLES[st.code][0]} text={TITLES[st.code][1]} done={st.done} go={target(st)} open={st.code === open} busy={busy}
+          <StepCard key={st.code} title={TITLES[st.code][0]} text={TITLES[st.code][1]} done={st.done} href={HREF[st.code]} busy={busy}
             note={st.done && !st.auto ? "Marcado a mano. El sistema aún no lo detecta." : null}
             onMark={s.can.company ? () => mark(st.code, true) : undefined} onUnmark={s.can.company && st.done && !st.auto ? () => mark(st.code, false) : undefined} />
         ))}
       </ul>
-      <div ref={panel} hidden={!open} className="scroll-mt-20 rounded-xl border border-brand/40 p-4">
-        {s.steps.map((st) => {
-          const [title, hint] = TITLES[st.code];
-          if (!seen.includes(st.code)) return null;
-          return (
-            <div key={st.code} hidden={st.code !== open}>
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-semibold">{title}</h3>
-                <button type="button" className="text-sm font-semibold text-muted hover:text-fg" onClick={() => setOpen(null)}>Cerrar</button>
-              </div>
-              <p className="mb-3 text-sm text-muted">{hint}</p>
-              <div className="space-y-3">
-                {st.code === "company" && <CompanyStep s={s} onSaved={load} />}
-                {st.code === "sites" && <SiteStep s={s} onSaved={load} />}
-                {st.code === "positions" && <PositionStep s={s} onSaved={load} />}
-                {st.code === "workers" && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {!s.counts.sites || !s.counts.positions ? (
-                      <>
-                        <span className="text-sm text-amber-ink">Primero crea al menos una sede y un puesto.</span>
-                        <Button variant="primary" onClick={() => go(s.counts.sites ? "positions" : "sites")}>{s.counts.sites ? "Crear un puesto" : "Crear una sede"}</Button>
-                      </>
-                    ) : (
-                      <Button variant="primary" icon="download" onClick={() => setWizard("trb")}>Importar desde Excel</Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {wizard === "trb" && <TrbImport onClose={() => setWizard(null)} onDone={load} />}
-      {wizard === "lba" && <LbaWizard onClose={() => setWizard(null)} onDone={load} />}
+      {wizard && <TrbImport onClose={() => setWizard(false)} onDone={load} />}
     </section>
     </div>
   );
@@ -207,7 +163,7 @@ function Way({ icon, title, text, children }: { icon: string; title: string; tex
 }
 
 /** Empresa sin trabajadores: tres formas de registrarlos. El enlace es una invitación real con el rol de Recursos Humanos. */
-function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () => void; onStep: (code: string) => void; onSaved: () => void }) {
+function PeopleWays({ s, onImport, onSaved }: { s: State; onImport: () => void; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ full_name: "", email: "" });
   const [busy, setBusy] = useState(false);
@@ -238,7 +194,9 @@ function PeopleWays({ s, onImport, onStep, onSaved }: { s: State; onImport: () =
       </div>
       <ul className={`grid gap-3 ${s.can.users ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         <Way icon="file" title="Tengo una lista en Excel" text={missing ? `Antes crea al menos ${missing === "sites" ? "una sede" : "un puesto"}: la lista ubica a cada persona en su lugar.` : "La subes y revisas los datos antes de guardarlos."}>
-          <Button variant="primary" onClick={() => (missing ? onStep(missing) : onImport())}>{missing === "sites" ? "Crear una sede" : missing === "positions" ? "Crear un puesto" : "Subir mi lista"}</Button>
+          {missing
+            ? <Link href={HREF[missing]} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-strong">{missing === "sites" ? "Crear una sede" : "Crear un puesto"}</Link>
+            : <Button variant="primary" onClick={onImport}>Subir mi lista</Button>}
         </Way>
         <Way icon="user" title="Prefiero escribirlos" text="Los agregas uno por uno.">
           <Link href={recordsHref("TRB", "workers")} className={BTN}>Agregar a una persona</Link>
@@ -324,107 +282,6 @@ function CompanyStep({ s, onSaved }: { s: State; onSaved: () => void }) {
         <Button variant="primary" loading={busy} onClick={save}>Guardar datos</Button>
         {msg && <span role="status" className={`text-sm ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</span>}
       </div>
-    </div>
-  );
-}
-
-function SiteStep({ s, onSaved }: { s: State; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", address: "" });
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<[string, boolean] | null>(null);
-  const add = async () => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      await records.create("TEN", "sites", { code: f.code.trim(), name: f.name.trim(), address: f.address.trim() || null, is_main: s.counts.sites === 0 });
-      setF({ code: "", name: "", address: "" });
-      setMsg([`Sede «${f.name.trim()}» creada.`, true]);
-      onSaved();
-    } catch (e) {
-      setMsg([errorText(e), false]);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">{s.counts.sites} sede(s) registradas. <Link className="font-semibold text-brand hover:underline" href={recordsHref("TEN", "sites")}>Ver sedes</Link></p>
-      {s.can.sites && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-[120px_1fr_1fr]">
-            <FormField label="Código"><input className="input" value={f.code} maxLength={20} placeholder="ATE" onChange={(e) => setF({ ...f, code: e.target.value })} /></FormField>
-            <FormField label="Nombre"><input className="input" value={f.name} maxLength={200} placeholder="Planta Ate" onChange={(e) => setF({ ...f, name: e.target.value })} /></FormField>
-            <FormField label="Dirección"><input className="input" value={f.address} maxLength={300} onChange={(e) => setF({ ...f, address: e.target.value })} /></FormField>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" icon="plus" loading={busy} disabled={!f.code.trim() || !f.name.trim()} onClick={add}>Agregar sede</Button>
-            {msg && <span role="status" className={`text-sm ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</span>}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function PositionStep({ s, onSaved }: { s: State; onSaved: () => void }) {
-  const [a, setA] = useState({ site_id: "", code: "", name: "" });
-  const [p, setP] = useState({ area_id: "", code: "", name: "", is_critical: false });
-  const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<[string, boolean] | null>(null);
-  const [v, setV] = useState(0);
-  const run = async (what: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(what);
-    setMsg(null);
-    try {
-      await fn();
-      setMsg([ok, true]);
-      setV((x) => x + 1);
-      onSaved();
-    } catch (e) {
-      setMsg([errorText(e), false]);
-    } finally {
-      setBusy(null);
-    }
-  };
-  if (!s.counts.sites) return <p className="text-sm text-amber-ink">Primero crea al menos una sede.</p>;
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted">
-        {s.counts.areas} área(s) y {s.counts.positions} puesto(s).{" "}
-        <Link className="font-semibold text-brand hover:underline" href={recordsHref("TEN", "positions")}>Ver puestos</Link>
-      </p>
-      {s.can.sites && (
-        <div className="space-y-2 rounded-xl border border-line p-3">
-          <p className="text-sm font-semibold">Nueva área</p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <FormField label="Sede"><RefSelect key={`s${v}`} module="TEN" table="areas" field="site_id" label="Sede" value={a.site_id} onChange={(id) => setA({ ...a, site_id: id })} /></FormField>
-            <FormField label="Código"><input className="input" value={a.code} maxLength={20} placeholder="PRD" onChange={(e) => setA({ ...a, code: e.target.value })} /></FormField>
-            <FormField label="Nombre"><input className="input" value={a.name} maxLength={200} placeholder="Producción" onChange={(e) => setA({ ...a, name: e.target.value })} /></FormField>
-          </div>
-          <Button icon="plus" loading={busy === "a"} disabled={!a.site_id || !a.code.trim() || !a.name.trim()}
-            onClick={() => run("a", () => records.create("TEN", "areas", { site_id: a.site_id, code: a.code.trim(), name: a.name.trim() }).then(() => setA({ ...a, code: "", name: "" })), `Área «${a.name.trim()}» creada.`)}>
-            Agregar área
-          </Button>
-        </div>
-      )}
-      {s.can.positions && (
-        <div className="space-y-2 rounded-xl border border-line p-3">
-          <p className="text-sm font-semibold">Nuevo puesto</p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <FormField label="Área"><RefSelect key={`a${v}`} module="TEN" table="positions" field="area_id" label="Área" value={p.area_id} onChange={(id) => setP({ ...p, area_id: id })} /></FormField>
-            <FormField label="Código"><input className="input" value={p.code} maxLength={20} placeholder="OP-PRE" onChange={(e) => setP({ ...p, code: e.target.value })} /></FormField>
-            <FormField label="Nombre"><input className="input" value={p.name} maxLength={200} placeholder="Operador de prensa" onChange={(e) => setP({ ...p, name: e.target.value })} /></FormField>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={p.is_critical} onChange={(e) => setP({ ...p, is_critical: e.target.checked })} /> Puesto crítico (alto riesgo)
-          </label>
-          <Button icon="plus" loading={busy === "p"} disabled={!p.code.trim() || !p.name.trim()}
-            onClick={() => run("p", () => records.create("TEN", "positions", { area_id: p.area_id || null, code: p.code.trim(), name: p.name.trim(), is_critical: p.is_critical }).then(() => setP({ ...p, code: "", name: "" })), `Puesto «${p.name.trim()}» creado.`)}>
-            Agregar puesto
-          </Button>
-        </div>
-      )}
-      {msg && <p role="status" className={`text-sm ${msg[1] ? "text-ok" : "text-bad"}`}>{msg[0]}</p>}
     </div>
   );
 }

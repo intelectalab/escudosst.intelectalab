@@ -14,9 +14,8 @@ export type StepCardProps = {
   missing?: string | null;
   /** «Marcado a mano…»: solo en los que el sistema no detecta. */
   note?: string | null;
-  /** A dónde lleva «Ir ahora»: otra página o algo que se abre aquí mismo. */
-  go: string | (() => void);
-  open?: boolean;
+  /** La página donde se llena. */
+  href: string;
   busy?: boolean;
   onMark?: () => void;
   onUnmark?: () => void;
@@ -29,15 +28,12 @@ const WHOLE = "after:absolute after:inset-0 after:rounded-xl focus-visible:outli
 
 export const STEP_GRID = "grid gap-2.5 md:grid-cols-2";
 
-export function StepCard({ title, text, done, missing, note, go, open, busy, onMark, onUnmark }: StepCardProps) {
-  const target = (className: string, label: string, content: React.ReactNode) =>
-    typeof go === "string" ? (
-      <Link href={go} aria-label={label} className={className}>{content}</Link>
-    ) : (
-      <button type="button" onClick={go} aria-expanded={!!open} aria-label={label} className={className}>{content}</button>
-    );
+export function StepCard({ title, text, done, missing, note, href, busy, onMark, onUnmark }: StepCardProps) {
+  const target = (className: string, label: string, content: string) => (
+    <Link href={href} aria-label={label} className={className}>{content}</Link>
+  );
   return (
-    <li className={`relative flex gap-3 rounded-xl border px-3.5 py-3 transition-colors hover:border-brand ${done ? "border-ok/30 bg-ok-soft/40" : open ? "border-brand bg-brand-soft/40" : "border-line"}`}>
+    <li className={`relative flex gap-3 rounded-xl border px-3.5 py-3 transition-colors hover:border-brand ${done ? "border-ok/30 bg-ok-soft/40" : "border-line"}`}>
       <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${done ? "bg-ok text-white" : "border-2 border-line bg-surface"}`} aria-hidden="true">
         {done && <Icon name="check" size={13} />}
       </span>

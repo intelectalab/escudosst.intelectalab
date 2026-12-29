@@ -59,7 +59,7 @@ export function SetupSteps({ initial }: { initial: SetupStep[] }) {
   const list = (items: SetupView[]) => (
     <ul className={STEP_GRID}>
       {items.map((s) => (
-        <StepCard key={s.key} title={s.title} text={s.why} done={s.done} go={s.href} busy={busy !== null} missing={missingText(s.missing)}
+        <StepCard key={s.key} title={s.title} text={s.why} done={s.done} href={s.href} busy={busy !== null} missing={missingText(s.missing)}
           note={s.done && !s.auto ? `Marcado a mano${s.marked_by ? ` por ${s.marked_by}` : ""}. El sistema aún no lo detecta.` : null}
           onMark={() => mark(s, true)} onUnmark={s.done && !s.auto ? () => mark(s, false) : undefined} />
       ))}

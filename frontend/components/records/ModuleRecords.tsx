@@ -87,6 +87,19 @@ export function ModuleRecords({ code, readOnly, createExtra }: {
     if (schema) setTab(tabs.find((r) => r.table === urlTab)?.table ?? tabs[0]?.table ?? null);
   }, [schema, tabs, urlTab]);
 
+  // «#registros»: baja hasta la lista cuando el módulo tiene otros bloques arriba, que terminan de cargar un poco después.
+  const ready = !!schema;
+  useEffect(() => {
+    if (!ready || window.location.hash !== "#registros") return;
+    const down = () => document.getElementById("registros")?.scrollIntoView({ block: "start" });
+    down();
+    const again = window.setTimeout(down, 900);
+    const stop = () => window.clearTimeout(again);   // si la persona ya se está moviendo, no se le mueve la página
+    window.addEventListener("wheel", stop, { once: true });
+    window.addEventListener("touchstart", stop, { once: true });
+    return () => { stop(); window.removeEventListener("wheel", stop); window.removeEventListener("touchstart", stop); };
+  }, [ready, urlTab]);
+
   const choose = (t: string) => {
     setTab(t);
     const url = new URL(window.location.href);
@@ -104,7 +117,7 @@ export function ModuleRecords({ code, readOnly, createExtra }: {
   const current = tabs.find((r) => r.table === tab) ?? tabs[0];
 
   return (
-    <div className="space-y-4">
+    <div id="registros" className="scroll-mt-20 space-y-4">
       <ModuleKpis code={code} refresh={kpiTick} />
       {tabs.length > 1 && (
         <div role="tablist" aria-label="Registros del módulo" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
