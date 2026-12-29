@@ -19489,3 +19489,6 @@ GRANT USAGE ON SCHEMA public TO escudo_purge;
 GRANT EXECUTE ON FUNCTION public.web_partition_month(text, date) TO escudo_owner;
 GRANT EXECUTE ON FUNCTION public.purge_web_partitions(text, integer), public.purge_cookie_consents(integer),
   public.purge_xapi_statements(uuid, uuid[]), public.purge_access_events(uuid, integer) TO escudo_purge;
+
+-- Primeros pasos de la empresa marcados a mano («Ya lo hice»)
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS onboarding_marks jsonb NOT NULL DEFAULT '{}'::jsonb;
