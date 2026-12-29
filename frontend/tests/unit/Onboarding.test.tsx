@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...a: unknown[]) => api(...a), ApiError: class extends Error {} }));
 vi.mock("@/components/AppContext", () => ({ useApp: () => ({ user: { id: "u" }, company: { company_id: "c", name: "Don Guando" } }) }));
-vi.mock("@/components/modules/TrbImport", () => ({ TrbImport: () => null }));
-vi.mock("@/components/modules/LbaWizard", () => ({ LbaWizard: () => null }));
+vi.mock("@/components/modules/TrbImport", () => ({ TrbImport: () => <p>Asistente de Excel</p> }));
+vi.mock("@/components/modules/LbaWizard", () => ({ LbaWizard: () => <p>Asistente de diagnóstico</p> }));
 vi.mock("@/components/modules/RefSelect", () => ({ RefSelect: () => null }));
 
 import { Onboarding } from "@/components/modules/Onboarding";
@@ -31,7 +31,7 @@ describe("primeros pasos de la empresa", () => {
   it("muestra los seis pasos en tarjetas, con el avance y el hecho sin «Ir ahora»", async () => {
     render(<Onboarding />);
     expect(await screen.findByText(/1 de 6 listos/)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Ir ahora/ })).toHaveLength(5);
+    expect(screen.getAllByText("Ir ahora")).toHaveLength(5);
     expect(await step(/^Abrir: Sedes \(hecho\)/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Código CIIU")).toBeNull();
   });
@@ -47,6 +47,26 @@ describe("primeros pasos de la empresa", () => {
     expect(screen.getByLabelText("Código CIIU")).toHaveValue("0141");
     fireEvent.click(screen.getAllByRole("button", { name: "Cerrar" })[0]);
     expect(screen.getByLabelText("Código CIIU")).not.toBeVisible();
+  });
+
+  it("cada tarjeta lleva a su módulo o a su formulario", async () => {
+    render(<Onboarding />);
+    expect(await screen.findByRole("link", { name: /^Ir ahora: Invitar usuarios/ })).toHaveAttribute("href", "/m/usr");
+    fireEvent.click(await step(/^Ir ahora: Trabajadores/));   // sin puestos: dice qué falta y lleva a crearlo
+    expect(screen.getByText(/Primero crea al menos una sede y un puesto/)).toBeVisible();
+    fireEvent.click(await step(/^Ir ahora: Diagnóstico/));
+    expect(screen.getByText("Asistente de diagnóstico")).toBeInTheDocument();
+  });
+
+  it("con sedes y puestos, Trabajadores abre la carga de Excel; si ya hay, va a su módulo", async () => {
+    api.mockResolvedValue({ data: { ...state, counts: { ...state.counts, positions: 1 } } });
+    const { unmount } = render(<Onboarding />);
+    fireEvent.click(await step(/^Ir ahora: Trabajadores/));
+    expect(screen.getByText("Asistente de Excel")).toBeInTheDocument();
+    unmount();
+    api.mockResolvedValue({ data: { ...state, counts: { ...state.counts, workers: 3 }, steps: state.steps.map((x) => (x.code === "workers" ? { ...x, done: true, auto: true } : x)) } });
+    render(<Onboarding />);
+    expect(await screen.findByRole("link", { name: /^Abrir: Trabajadores/ })).toHaveAttribute("href", "/m/trb");
   });
 
   it("marca y desmarca a mano", async () => {

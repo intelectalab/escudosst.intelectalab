@@ -101,6 +101,16 @@ export function Onboarding() {
     setSeen((x) => [...new Set([...x, code])]);
     setOpen(code === open ? null : code);
   };
+  // A dónde lleva cada tarjeta: su formulario aquí mismo, su asistente o su módulo.
+  const target = (st: State["steps"][number]): string | (() => void) => {
+    if (st.code === "users") return "/m/usr";
+    if (st.code === "workers") {
+      if (st.auto || !s.can.workers) return "/m/trb";
+      if (s.counts.sites && s.counts.positions) return () => setWizard("trb");
+    }
+    if (st.code === "baseline") return st.auto || !s.can.baseline ? "/m/lba" : () => setWizard("lba");
+    return () => go(st.code);
+  };
   const mark = async (code: string, on: boolean) => {
     setBusy(true);
     setError(null);
@@ -136,7 +146,7 @@ export function Onboarding() {
       {error && <p role="alert" className="rounded-lg bg-bad-soft px-4 py-2 text-sm text-bad">{error}</p>}
       <ul className={STEP_GRID}>
         {s.steps.map((st) => (
-          <StepCard key={st.code} title={TITLES[st.code][0]} text={TITLES[st.code][1]} done={st.done} go={() => go(st.code)} open={st.code === open} busy={busy}
+          <StepCard key={st.code} title={TITLES[st.code][0]} text={TITLES[st.code][1]} done={st.done} go={target(st)} open={st.code === open} busy={busy}
             note={st.done && !st.auto ? "Marcado a mano. El sistema aún no lo detecta." : null}
             onMark={s.can.company ? () => mark(st.code, true) : undefined} onUnmark={s.can.company && st.done && !st.auto ? () => mark(st.code, false) : undefined} />
         ))}
@@ -158,23 +168,14 @@ export function Onboarding() {
                 {st.code === "positions" && <PositionStep s={s} onSaved={load} />}
                 {st.code === "workers" && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-muted">{s.counts.workers} trabajador(es) registrados.</span>
-                    {s.can.workers && <Button variant="primary" icon="download" disabled={!s.counts.sites || !s.counts.positions} onClick={() => setWizard("trb")}>Importar desde Excel</Button>}
-                    <Link className={BTN} href="/m/trb">Ver trabajadores</Link>
-                    {(!s.counts.sites || !s.counts.positions) && <p className="w-full text-xs text-amber-ink">Primero crea al menos una sede y un puesto.</p>}
-                  </div>
-                )}
-                {st.code === "users" && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-muted">{s.counts.users} usuario(s) con acceso o invitados.</span>
-                    <Link className={BTN} href="/m/usr">{s.can.users ? "Invitar usuarios" : "Ver usuarios"}</Link>
-                  </div>
-                )}
-                {st.code === "baseline" && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-muted">{s.counts.assessments ? `${s.counts.assessments} diagnóstico(s).` : "Aún no hay diagnóstico."}</span>
-                    {s.can.baseline && <Button variant="primary" icon="checklist" onClick={() => setWizard("lba")}>Nuevo diagnóstico</Button>}
-                    <Link className={BTN} href="/m/lba">Ir a línea base</Link>
+                    {!s.counts.sites || !s.counts.positions ? (
+                      <>
+                        <span className="text-sm text-amber-ink">Primero crea al menos una sede y un puesto.</span>
+                        <Button variant="primary" onClick={() => go(s.counts.sites ? "positions" : "sites")}>{s.counts.sites ? "Crear un puesto" : "Crear una sede"}</Button>
+                      </>
+                    ) : (
+                      <Button variant="primary" icon="download" onClick={() => setWizard("trb")}>Importar desde Excel</Button>
+                    )}
                   </div>
                 )}
               </div>
