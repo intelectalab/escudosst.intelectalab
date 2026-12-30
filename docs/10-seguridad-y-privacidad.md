@@ -135,7 +135,7 @@ EscudoSST (GRUPO DE SOLUCIONES CREATIVAS SAC) es **titular** del banco de datos 
 | Recuperación | Enlace de un solo uso con vencimiento; avisa al usuario por correo. No salta el MFA |
 | Celular perdido | Código de recuperación o, en las empresas, código por correo. Si no, el Dueño de la plataforma reinicia el MFA con motivo, después de comprobar quién lo pide |
 | Cambio de correo | Contraseña actual y código enviado al correo nuevo, antes del cambio; aviso al correo anterior |
-| Sesiones | Cookies `HttpOnly`, `Secure`, `SameSite=Lax`. Inactividad: parámetro (más corto para roles médicos). Lista de sesiones activas con cierre remoto |
+| Sesiones | Cookies `HttpOnly`, `Secure`, `SameSite=Lax`. Inactividad: parámetro de 5 a 120 minutos (más corto para roles médicos): el general lo pone el Dueño en Panel › Catálogos globales › Parámetros legales (sin valor, rige el del servidor: 30 y 15) y cada empresa puede poner el suyo; con varias empresas rige el más corto. Aviso 60 segundos antes con «Seguir trabajando» y «Salir». Solo cuenta el uso real (teclado, clics, toques, rueda, ratón), un video en marcha o una subida; lo que la página pide sola va con `X-Background: 1` y no cuenta. El uso de una pestaña vale para todas. Sin conexión no se cierra hasta que vuelva. Lista de sesiones activas con cierre remoto |
 | Dispositivos offline | Registrados en `devices`; revocables (ver `16`) |
 | SSO | No en V1 |
 

@@ -9,6 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AppContext, type AppState } from "@/components/AppContext";
 import { useI18n } from "@/components/I18nProvider";
+import { IdleGuard } from "@/components/IdleGuard";
 import { LegalPendingGate } from "@/components/LegalPendingGate";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
 import { OfflinePinGate } from "@/components/OfflinePinGate";
@@ -103,6 +104,7 @@ export default function WorkerLayout({ children }: { children: React.ReactNode }
   return (
     <AppContext.Provider value={app}>
       <WorkerContext.Provider value={{ home, reload }}>
+        <IdleGuard onLogout={logout} />
         <div className="flex min-h-screen bg-bg text-fg">
           <aside className="sticky top-0 hidden h-screen w-[17rem] shrink-0 bg-side text-white md:block">
             <WorkerMenu home={home} companyId={app.company.company_id} onLogout={logout} />

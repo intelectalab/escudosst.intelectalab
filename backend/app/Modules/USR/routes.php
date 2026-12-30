@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\USR\Http\Controllers\AccountSecurityController;
+use App\Modules\USR\Http\Controllers\ActivityController;
 use App\Modules\USR\Http\Controllers\AuthController;
 use App\Modules\USR\Http\Controllers\CompanyUsersController;
 use App\Modules\USR\Http\Controllers\CustomRolesController;
@@ -36,6 +37,7 @@ Route::middleware('throttle:mfa')->group(function () {
 // Con sesión, sin empresa activa
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout']);
+    Route::post('auth/activity', ActivityController::class);
     Route::get('auth/sessions', [SessionsController::class, 'index']);
     Route::delete('auth/sessions/{id}', [SessionsController::class, 'destroy'])->whereUuid('id');
     Route::post('auth/sessions/close-others', [SessionsController::class, 'closeOthers']);

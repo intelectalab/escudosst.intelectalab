@@ -11,6 +11,7 @@ import { Suspense, useEffect, useState } from "react";
 import { CompanyBrand } from "@/components/addons/WhiteLabel";
 import { AppContext, type AppState } from "@/components/AppContext";
 import { useI18n } from "@/components/I18nProvider";
+import { IdleGuard } from "@/components/IdleGuard";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { HelpButton } from "@/components/HelpButton";
 import { ProductUpdatesButton } from "@/components/ProductUpdatesButton";
@@ -143,6 +144,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <AppContext.Provider value={state}>
+      <IdleGuard onLogout={logout} />
       {isSupport && (
         <div className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-ink px-4 py-2 text-sm text-white">
           <Icon name="eye" size={16} />

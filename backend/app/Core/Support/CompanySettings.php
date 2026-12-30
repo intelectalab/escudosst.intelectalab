@@ -44,14 +44,15 @@ final class CompanySettings
         'refund_second_approval' => ['module' => 'VTA', 'type' => 'boolean', 'read' => 'vta.orders.read', 'edit' => 'vta.orders.update',
             'label' => 'El reembolso lo confirma otra persona',
             'help' => 'Quien registra el reembolso deja la solicitud y otra persona con permiso de ventas la confirma (recién ahí se devuelve el dinero) o la rechaza con motivo. Sin activar, el reembolso se ejecuta al registrarlo.'],
-        'idle_minutes' => ['module' => 'USR', 'type' => 'integer', 'min' => 5, 'max' => 120, 'unit' => 'minutos',
+        // «server»: sin valor propio ni general rige el del servidor (config).
+        'idle_minutes' => ['module' => 'USR', 'type' => 'integer', 'min' => 5, 'max' => 120, 'unit' => 'minutos', 'general' => null, 'server' => 'escudo.auth.idle_minutes',
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Minutos sin uso para cerrar la sesión',
-            'help' => 'Si nadie usa el sistema durante estos minutos, la sesión se cierra y hay que volver a ingresar. Si la persona trabaja en varias empresas, rige el valor más corto. Sin valor, rige el del servidor (30 minutos).'],
-        'idle_minutes_medical' => ['module' => 'USR', 'type' => 'integer', 'min' => 5, 'max' => 120, 'unit' => 'minutos',
+            'help' => 'Si nadie usa el sistema durante estos minutos, la sesión se cierra y hay que volver a ingresar. Si la persona trabaja en varias empresas, rige el valor más corto. Un minuto antes sale un aviso para seguir trabajando. Sin valor, rige el general de EscudoSST.'],
+        'idle_minutes_medical' => ['module' => 'USR', 'type' => 'integer', 'min' => 5, 'max' => 120, 'unit' => 'minutos', 'general' => null, 'server' => 'escudo.auth.idle_minutes_medical',
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Minutos sin uso para cerrar la sesión de médicos y personal de salud',
-            'help' => 'Para quienes ven datos de salud (médico ocupacional, personal de salud y roles basados en ellos). Sin valor, rige el del servidor (15 minutos).'],
+            'help' => 'Para quienes ven datos de salud (médico ocupacional, personal de salud y roles basados en ellos). Sin valor, rige el general de EscudoSST.'],
         'offline_pin_lock_minutes' => ['module' => 'USR', 'type' => 'integer', 'min' => 1, 'max' => 240, 'unit' => 'minutos',
             'read' => 'usr.roles.read', 'edit' => 'usr.roles.update',
             'label' => 'Minutos sin uso para pedir el PIN en la app sin señal',
@@ -238,6 +239,12 @@ final class CompanySettings
         return ['value' => $general, 'origin' => $general === null ? 'none' : 'platform'];
     }
 
+    /** Valor general que rige en la plataforma (con el del servidor de respaldo, si el ajuste lo tiene). */
+    public static function platformValue(string $key): int|bool|string|null
+    {
+        return self::general($key, self::DEFS[$key]);
+    }
+
     /** Valor general de la plataforma, sin mirar el propio de la empresa. */
     private static function general(string $key, array $d): int|bool|string|null
     {
@@ -247,7 +254,7 @@ final class CompanySettings
         return match ($d['type']) {
             'boolean' => filter_var($v, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $d['general'],
             'choice' => isset($d['options'][(string) $v]) ? $v : $d['general'],
-            default => is_numeric($v) ? (int) $v : $d['general'],
+            default => is_numeric($v) ? (int) $v : (isset($d['server']) ? (int) config($d['server']) : $d['general']),
         };
     }
 

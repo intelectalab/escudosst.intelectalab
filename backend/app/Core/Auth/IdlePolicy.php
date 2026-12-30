@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Minutos de inactividad tras los que se cierra la sesión (decisión del 15/12/2026): cada empresa los ajusta en
- * Mi empresa › Configuración (general y roles médicos, 5 a 120). Sin ajuste rige el valor del servidor
- * (escudo.auth.idle_minutes y idle_minutes_medical). Si la persona está en varias empresas rige el más estricto; el de
+ * Mi empresa › Configuración (general y roles médicos, 5 a 120). Sin ajuste rige el general que puso el
+ * Dueño en Panel › Catálogos globales › Parámetros legales y, si no puso ninguno, el del servidor (escudo.auth.idle_minutes
+ * y idle_minutes_medical). Si la persona está en varias empresas rige el más estricto; el de
  * roles médicos solo cuenta en las empresas donde tiene rol médico. Se recalcula como mucho una vez por minuto.
  */
 final class IdlePolicy
@@ -21,8 +22,8 @@ final class IdlePolicy
     public static function minutesFor(string $userId): int
     {
         return Cache::remember("idle-policy:{$userId}", 60, function () use ($userId) {
-            $general = (int) config('escudo.auth.idle_minutes');
-            $medical = (int) config('escudo.auth.idle_minutes_medical');
+            $general = (int) CompanySettings::platformValue('idle_minutes');
+            $medical = (int) CompanySettings::platformValue('idle_minutes_medical');
             // La empresa y el usuario de la conexión se dejan como estaban al terminar (con conexiones persistentes no
             // sobreviven a esta consulta).
             $prevUser = DbContext::userId();

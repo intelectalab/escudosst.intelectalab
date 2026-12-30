@@ -6,6 +6,8 @@
 // Todas las llamadas a la API (api() y los fetch directos de descargas y subidas) pasan por apiFetchGuard: van con la
 // cookie (credentials: include), llevan el token CSRF (X-XSRF-TOKEN) en las escrituras y no mandan la marca como token.
 
+import { isBackground, watchActivity, whileBusy } from "./idle";
+
 const TOKEN_KEY = "escudo.token";
 const COMPANY_KEY = "escudo.companyId";
 const EXPIRED_KEY = "escudo.expired";
@@ -37,6 +39,9 @@ function apiFetchGuard() {
     const auth = headers.get("Authorization");
     if (auth && !auth.includes("|")) headers.delete("Authorization");   // la marca no es un token
     headers.set("X-Session-Cookie", "1");
+    // Lo que la página pide sola (la campana, un tablero que se refresca) no cuenta como uso de la sesión.
+    const background = isBackground();
+    if (background && !headers.has("X-Background")) headers.set("X-Background", "1");
     const key = window.sessionStorage.getItem(SESSION_KEY);
     if (key) headers.set("X-Session-Key", key);
     const method = (init?.method ?? "GET").toUpperCase();
@@ -44,10 +49,23 @@ function apiFetchGuard() {
       const xsrf = readCookie("XSRF-TOKEN");
       if (xsrf) headers.set("X-XSRF-TOKEN", xsrf);
     }
-    return original(input, { ...init, headers, credentials: "include" });
+    const sent = original(input, { ...init, headers, credentials: "include" });
+    const upload = !background && (init?.body instanceof FormData || init?.body instanceof Blob);
+    return upload ? whileBusy(sent) : sent;
   };
 }
 apiFetchGuard();
+watchActivity();
+
+/** Ingreso que le toca a este equipo: la app del trabajador ya activada entra con DNI y PIN. */
+function loginPath(): string {
+  try {
+    if (window.location.pathname.startsWith("/mi") && localStorage.getItem("escudo.worker_device")) return "/mi/ingresar";
+  } catch {
+    /* sin almacenamiento local */
+  }
+  return "/login";
+}
 
 function store(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -103,4 +121,13 @@ export const session = {
   /** La API cerró la sesión (inactividad o vencimiento): se avisa en la pantalla de ingreso. */
   markExpired: () => store()?.setItem(EXPIRED_KEY, "1"),
   wasExpired: () => store()?.getItem(EXPIRED_KEY) === "1",
+  /** La sesión ya se cerró en el servidor: limpia este equipo y va al ingreso con el aviso. Lo guardado sin conexión se queda, cifrado. */
+  expire: () => {
+    const path = loginPath();
+    session.clear();
+    session.markExpired();
+    // «¿Salir sin guardar?» dejaría la pantalla abierta con los datos a la vista.
+    window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), { capture: true });
+    window.location.assign(path);
+  },
 };

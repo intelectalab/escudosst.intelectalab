@@ -70,6 +70,8 @@ class CatalogsService
             'Trabajadores: no deja asignar a un menor a un puesto cuyo IPERC tenga estas familias de peligro.',
             'Grupos vulnerables: bloquea la reubicación de un menor a esos puestos y lo muestra en la compatibilidad.',
         ],
+        'idle_minutes' => ['Cierre de sesión por inactividad de todos, también del panel. Cada empresa puede poner su propio valor en Usuarios, roles y permisos › Ajustes. Si una persona está en varias empresas, rige el más corto.'],
+        'idle_minutes_medical' => ['Cierre de sesión por inactividad del médico ocupacional y el personal de salud. Cada empresa puede poner su propio valor en Usuarios, roles y permisos › Ajustes.'],
         'aul_idle_minutes' => ['Aula virtual: deja de contar el tiempo de una lección abierta sin usar. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
         'aul.passing_score_default' => ['Aula virtual: nota mínima de los cursos que no tienen la suya. Sin valor, un curso con evaluación no se publica hasta ponerle una. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
         'aul.quiz_max_attempts' => ['Aula virtual: intentos de las evaluaciones que no tienen los suyos. Cada empresa puede poner su propio valor en Aula virtual › Ajustes.'],
@@ -121,15 +123,24 @@ class CatalogsService
 
     public function legalParameters(): array
     {
-        return array_map(fn ($r) => (array) $r + ['is_current' => (bool) $r->is_current, 'used_in' => self::USAGE[$r->key] ?? [], 'platform_only' => in_array($r->key, self::PLATFORM_ONLY, true)] + self::classify($r), $this->db()->select(
-            'select p.id, p.key, p.value, p.value_type, p.unit, p.description, p.legal_reference, p.source, p.sector,
+        return array_map(fn ($r) => (array) $r + ['is_current' => (bool) $r->is_current, 'used_in' => self::USAGE[$r->key] ?? [], 'platform_only' => in_array($r->key, self::PLATFORM_ONLY, true),
+            'server_value' => self::serverValue((string) $r->key), 'min' => CompanySettings::DEFS[$r->key]['min'] ?? null, 'max' => CompanySettings::DEFS[$r->key]['max'] ?? null] + self::classify($r), $this->db()->select(
+                'select p.id, p.key, p.value, p.value_type, p.unit, p.description, p.legal_reference, p.source, p.sector,
                     p.valid_from, p.valid_to, p.to_confirm, p.confirmed_by, p.confirmed_at,
                     n.id as norm_id, n.number as norm_number, n.title as norm_title,
                     (p.valid_from <= current_date and (p.valid_to is null or p.valid_to >= current_date)) as is_current
                from legal_parameters p left join legal_norms n on n.id = p.legal_norm_id
               where p.company_id is null and p.deleted_at is null
               order by p.key, p.valid_from desc'
-        ));
+            ));
+    }
+
+    /** Valor del servidor que rige mientras el parámetro está «por definir»; null si no tiene respaldo. */
+    private static function serverValue(string $key): ?int
+    {
+        $path = CompanySettings::DEFS[$key]['server'] ?? null;
+
+        return $path ? (int) config($path) : null;
     }
 
     /**
@@ -144,7 +155,7 @@ class CatalogsService
     {
         $key = (string) $p->key;
         $area = match (true) {
-            in_array($key, self::PLATFORM_ONLY, true) => 'platform',
+            in_array($key, self::PLATFORM_ONLY, true), self::serverValue($key) !== null => 'platform',
             str_starts_with($key, 'web.') => 'web',
             str_starts_with($key, 'sus.') => 'billing',
             str_starts_with($key, 'arco_') || str_starts_with($key, 'data_breach') => 'privacy',
@@ -155,6 +166,7 @@ class CatalogsService
         $desc = mb_strtolower((string) $p->description);
         $kind = match (true) {
             $key === 'web.business_holidays' => 'reference',
+            self::serverValue($key) !== null => 'internal',   // «por definir» no es un pendiente: rige el del servidor
             $value === 'por_definir' || str_contains($value, '"rows": []') || str_contains($value, '"rows":[]') => 'pending',
             str_contains($desc, 'no legal') || str_contains($desc, 'parámetro de plataforma') || str_contains($desc, 'valor interno')
                 || str_contains($desc, 'términos vigentes del proveedor') => 'internal',
@@ -168,6 +180,14 @@ class CatalogsService
     {
         $p = $this->find('legal_parameters', $id, 'El parámetro no existe.');
         $data['value'] = $this->assertParameterValue($p, $data['value']);
+        // Un valor interno con respaldo del servidor se puede corregir el mismo día; los legales, nunca: cada cambio es una versión.
+        if (self::serverValue((string) $p->key) !== null && $data['valid_from'] === $p->valid_from) {
+            $this->db()->update('update legal_parameters set value = ?, updated_by = ? where id = ?', [$data['value'], $actor, $p->id]);
+            $this->accounts->audit($actor, 'legal_parameter_versioned', 'legal_parameters', $p->id, ['key' => $p->key,
+                'before' => ['value' => $p->value, 'valid_from' => $p->valid_from], 'after' => ['value' => $data['value'], 'valid_from' => $data['valid_from']]], $data['reason']);
+
+            return ['id' => $p->id];
+        }
         if ($data['valid_from'] <= $p->valid_from) {
             throw $this->validation('valid_from', 'La nueva vigencia debe empezar después del '.date('d/m/Y', strtotime($p->valid_from)).'.');
         }
@@ -457,6 +477,9 @@ class CatalogsService
     /** Valida el valor según el tipo del parámetro (y su forma, si se conoce) y lo devuelve normalizado. */
     public function assertParameterValue(object $p, string $value): string
     {
+        if (self::serverValue((string) $p->key) !== null && ($p->company_id ?? null) === null && trim($value) === 'por_definir') {
+            return 'por_definir';   // vuelve al valor del servidor
+        }
         $this->assertValue($p->value_type, $value);
         $value = trim($value);
         if (in_array($p->key, self::FAMILY_LIST_KEYS, true)) {

@@ -1,5 +1,7 @@
 // Video propio de la empresa (M-AUL SCR-AUL-20 a 22): tipos, medición de lo visto y subida directa del navegador al proveedor.
 
+import { noteActivity } from "./idle";
+
 export type VideoWatch = { seconds: number; position: number; last: number };
 
 /** RN-AUL-04: suma solo la reproducción continua (un salto adelante no cuenta) y guarda la posición máxima alcanzada viéndolo. */
@@ -80,7 +82,7 @@ function send(method: string, url: string, headers: Record<string, string>, body
     const x = new XMLHttpRequest();
     x.open(method, url);
     Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
-    if (onProgress) x.upload.onprogress = (e) => onProgress(e.loaded);
+    if (onProgress) x.upload.onprogress = (e) => { noteActivity("busy"); onProgress(e.loaded); };
     x.onload = () => resolve({ status: x.status, header: (k) => x.getResponseHeader(k) });
     x.onerror = () => reject(new Error("red"));
     signal.addEventListener("abort", () => { x.abort(); reject(new DOMException("Cancelado", "AbortError")); }, { once: true });

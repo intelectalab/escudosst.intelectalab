@@ -64,14 +64,13 @@ export async function api<T>(path: string, { method = "GET", body, withCompany =
   if (!res.ok) {
     if (res.status === 401 && data.type === "unauthenticated") {
       const had = !!session.getToken();
-      session.clear();
       // La sesión se cerró (inactividad o tiempo máximo): se vuelve al ingreso con el aviso, sin mostrar un error.
       // La promesa queda pendiente a propósito: la pantalla se va y nada más debe reaccionar.
       if (had && typeof window !== "undefined") {
-        session.markExpired();
-        window.location.assign("/login");
+        session.expire();
         return new Promise<T>(() => undefined);
       }
+      session.clear();
     }
     // Aprobar lo que uno mismo preparó, por ser la única persona con ese permiso: se pide el motivo y se reintenta
     // (servidor: Core/Support/Approvers::secondPerson).

@@ -102,8 +102,12 @@
   // Actividad real dentro del paquete: el aula la cuenta para la permanencia, igual que en el resto de lecciones.
   var lastMove = 0;
   var active = function () { var n = Date.now(); if (n - lastMove > 1000) { lastMove = n; send("activity"); } };
+  // Un video o audio del paquete en marcha: no suma permanencia, pero evita que la sesión se cierre a mitad de la lección.
+  var lastPlay = 0;
+  var playing = function (ev) { var n = Date.now(); if (ev.target && ev.target.paused === false && !ev.target.loop && n - lastPlay > 5000) { lastPlay = n; send("playing"); } };
   function listen(win) {
     try {
+      win.addEventListener("timeupdate", playing, true);
       ["click", "keydown", "scroll", "touchstart", "pointermove", "wheel"].forEach(function (e) { win.addEventListener(e, active, { passive: true, capture: true }); });
       // Muchos paquetes ponen su contenido en marcos propios.
       for (var i = 0; i < win.frames.length; i++) listen(win.frames[i]);

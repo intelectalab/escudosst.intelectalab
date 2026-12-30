@@ -127,6 +127,7 @@ done
 \$DC exec -T -u postgres pg-main pgbackrest check </dev/null >/dev/null 2>&1 && echo "OK    P61 El respaldo continuo responde con la imagen nueva" || echo "FALLA P61 pgbackrest check no pasa"
 \$DC exec -T web sh -c 'grep -rqE "get\(.pin_check.\)\)\.catch\(" .next/static/chunks' </dev/null 2>/dev/null && echo "OK    P78 Entrar al sistema no pide crear el PIN de la app sin señal" || echo "FALLA P78 La página todavía pide el PIN al entrar"
 \$DC exec -T web sh -c 'grep -rq "crear un PIN para protegerlos" .next/static/chunks' </dev/null 2>/dev/null && echo "OK    P78 «Preparar paquete» avisa que pedirá el PIN" || echo "FALLA P78 «Preparar paquete» no avisa del PIN"
+\$DC exec -T web sh -c 'grep -rq "Seguir trabajando" .next/static/chunks && grep -rq "X-Background" .next/static/chunks' </dev/null 2>/dev/null && echo "OK    P79 La página avisa antes de cerrar por inactividad" || echo "FALLA P79 La página no trae el aviso de inactividad"
 for i in \$(seq 12); do curl -s -o /dev/null 'https://escudosst.com/api/v1/public/brand-by-host?host=revision.test'; done
 c=\$(curl -s -o /dev/null -w '%{http_code}' https://escudosst.com/api/v1/public/report/00000000-0000-7000-8000-000000000000/revision)
 [ "\$c" = "404" ] && echo "OK    P62 Abrir otras páginas públicas no gasta el límite del reporte por QR" || echo "FALLA P62 El reporte por QR respondió \$c después de abrir otras páginas públicas"

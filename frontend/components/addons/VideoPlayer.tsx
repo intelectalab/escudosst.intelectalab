@@ -5,6 +5,7 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
+import { noteActivity } from "@/lib/idle";
 import { countWatch, type Playback, type VideoWatch } from "@/lib/video";
 
 type Watch = MutableRefObject<VideoWatch>;
@@ -14,6 +15,7 @@ export function FramePlayer({ url, kind, title, watch }: { url: string; kind: "v
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     const origin = new URL(url).origin;
+    let at = -1;
     const send = (msg: object) => frame.current?.contentWindow?.postMessage(JSON.stringify(kind === "playerjs" ? { context: "player.js", version: "0.0.11", listener: "aula", ...msg } : msg), origin);
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== origin || ev.source !== frame.current?.contentWindow) return;
@@ -21,7 +23,10 @@ export function FramePlayer({ url, kind, title, watch }: { url: string; kind: "v
       try { d = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch { return; }
       if (d?.event === "ready") { send({ method: "addEventListener", value: "timeupdate" }); return; }
       const now = kind === "vimeo" ? d?.data?.seconds : d?.value?.seconds;
-      if (d?.event === "timeupdate" && typeof now === "number" && watch) countWatch(watch.current, now);
+      if (d?.event !== "timeupdate" || typeof now !== "number") return;
+      if (now !== at) noteActivity("busy");   // el video avanza: la sesión no se cierra
+      at = now;
+      if (watch) countWatch(watch.current, now);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

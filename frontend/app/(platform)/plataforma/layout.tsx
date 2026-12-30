@@ -10,6 +10,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppBrand } from "@/components/AppBrand";
+import { IdleGuard } from "@/components/IdleGuard";
 import { NotificationsBell } from "@/components/platform/NotificationsBell";
 import { UserMenu } from "@/components/platform/UserMenu";
 import { canManage, canView, type PlatformSection, PlatformUserContext, roleLabel } from "@/components/PlatformContext";
@@ -229,6 +230,7 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
 
   return (
     <PlatformUserContext.Provider value={user}>
+      <IdleGuard onLogout={logout} />
       <div className="flex min-h-screen">
         {/* Hueco que ocupa el menú en escritorio; el menú va fijo encima para poder desplegarse sobre el contenido. */}
         <div className={`hidden shrink-0 transition-[width] duration-200 md:block ${collapsed ? "w-[68px]" : "w-60"}`} aria-hidden="true" />

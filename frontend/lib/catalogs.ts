@@ -23,6 +23,10 @@ export type LegalParameter = {
   /** Solo lo usa el panel: no lleva valor por empresa. */
   platform_only?: boolean;
   kind: "legal" | "internal" | "pending" | "reference";
+  /** Valor del servidor que rige mientras el parámetro no tenga uno propio. */
+  server_value?: number | null;
+  min?: number | null;
+  max?: number | null;
   /** Dónde lo usa el sistema, en lenguaje simple. */
   used_in: string[];
 };

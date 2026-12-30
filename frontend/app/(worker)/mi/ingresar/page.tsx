@@ -21,7 +21,9 @@ export default function WorkerPinLoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => setDevice(workerDevice.get()), []);
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => { setDevice(workerDevice.get()); setExpired(session.wasExpired()); }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -73,6 +75,7 @@ export default function WorkerPinLoginPage() {
                   className="h-12 w-full rounded-xl border border-line bg-surface px-4 text-lg focus:border-brand focus:outline-none" required />
               </label>
               <PinField id="pin-pin" label="Tu PIN" value={pin} onChange={setPin} />
+              {expired && !error && <Alert tone="amber">Tu sesión se cerró por seguridad (inactividad o tiempo máximo). Vuelve a ingresar.</Alert>}
               {error && <Alert>{error}</Alert>}
               <BigButton type="submit" loading={busy} disabled={dni.length < 8 || pin.length < 4}>Ingresar</BigButton>
             </form>

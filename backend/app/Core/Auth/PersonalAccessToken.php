@@ -20,6 +20,9 @@ use Laravel\Sanctum\PersonalAccessToken as SanctumToken;
  *
  * Rapidez: Sanctum anota last_used_at en cada petición (una escritura por cada llamada del panel). Se anota como mucho
  * una vez por minuto; para la inactividad (minutos) esa precisión basta.
+ *
+ * Lo que la página pide sola (la campana, un tablero que se refresca) llega con X-Background: 1 y no cuenta como uso; si
+ * contara, una pestaña olvidada abierta nunca se cerraría.
  */
 class PersonalAccessToken extends SanctumToken
 {
@@ -57,8 +60,8 @@ class PersonalAccessToken extends SanctumToken
     {
         $dirty = array_keys($this->getDirty());
         $prev = $this->getOriginal('last_used_at');
-        if ($this->exists && $prev !== null && array_diff($dirty, ['last_used_at', 'updated_at']) === []
-            && Carbon::parse($prev)->gt(now()->subMinute())) {
+        if ($this->exists && in_array('last_used_at', $dirty, true) && array_diff($dirty, ['last_used_at', 'updated_at']) === []
+            && (request()->headers->get('X-Background') === '1' || ($prev !== null && Carbon::parse($prev)->gt(now()->subMinute())))) {
             $this->syncOriginal();
 
             return true;

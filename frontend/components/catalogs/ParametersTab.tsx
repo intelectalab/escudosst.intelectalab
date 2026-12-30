@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/accounts";
+import { limaDay } from "@/lib/limaDay";
 import { dateOnly, FAMILY_LIST_PARAMS, HAZARD_FAMILIES, type Hazard, type LegalParameter, PARAM_AREAS, type ParamOverride, VALUE_TYPES } from "@/lib/catalogs";
 
 const isFamilyList = (p: LegalParameter) => FAMILY_LIST_PARAMS.includes(p.key);
@@ -28,12 +29,16 @@ function parseFamilies(value: string): string[] {
   }
 }
 
+/** Sin valor general propio: rige el del servidor. */
+const usesServer = (p: LegalParameter, value = p.value) => p.server_value != null && value === "por_definir";
+
 /** Valor legible: familias con su nombre en castellano; el resto, tal cual con su unidad. */
 function readable(p: LegalParameter, value = p.value): string {
   if (isFamilyList(p)) {
     const f = parseFamilies(value);
     return f.length ? f.map((x) => HAZARD_FAMILIES[x] ?? x).join(", ") : "Ninguna";
   }
+  if (usesServer(p, value)) return `${p.server_value} ${p.unit ?? ""} (valor del servidor)`;
   return `${value} ${p.unit ?? ""}`.trim();
 }
 
@@ -161,11 +166,11 @@ export function ParametersTab({
                         <span className="text-base">Tabla configurada</span>
                       ) : (
                         <>
-                          {c.value} <span className="text-sm font-normal text-muted">{c.unit ?? ""}</span>
+                          {usesServer(c) ? c.server_value : c.value} <span className="text-sm font-normal text-muted">{c.unit ?? ""}</span>
                         </>
                       )}
                     </p>
-                    <p className="text-xs text-muted">Desde {dateOnly(c.valid_from)}</p>
+                    <p className="text-xs text-muted">{usesServer(c) ? "Valor del servidor" : `Desde ${dateOnly(c.valid_from)}`}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                     <Chip tone="na">{PARAM_AREAS[c.area]}</Chip>
@@ -202,13 +207,13 @@ export function ParametersTab({
                     <span className="text-xs text-muted">Solo el Dueño de la plataforma cambia este valor.</span>
                   ) : (
                     <>
-                      {c.to_confirm && c.kind !== "pending" && (
+                      {c.to_confirm && c.kind !== "pending" && !usesServer(c) && (
                         <Button variant="soft" size="sm" icon="check" onClick={() => setConfirm(c)}>
                           {c.kind === "internal" ? "Marcar como revisado" : "Confirmar valor"}
                         </Button>
                       )}
                       <Button variant={c.kind === "pending" ? "primary" : "secondary"} size="sm" icon="pen" onClick={() => setEdit(c)}>
-                        {c.kind === "pending" ? "Registrar valor" : "Nueva versión"}
+                        {c.kind === "pending" ? "Registrar valor" : c.server_value != null ? "Cambiar valor" : "Nueva versión"}
                       </Button>
                     </>
                   )}
@@ -284,7 +289,9 @@ function FamilyPicker({ value, onChange, hazards }: { value: string[]; onChange:
 }
 
 function VersionModal({ param: p, hazards, onClose, onDone }: { param: LegalParameter; hazards: Hazard[]; onClose: () => void; onDone: (m: string) => void }) {
-  const [form, setForm] = useState({ value: p.value, valid_from: "", legal_reference: p.legal_reference ?? "", reason: "" });
+  const internal = p.server_value != null;   // valor de EscudoSST con respaldo del servidor: ni norma ni especialista
+  const [form, setForm] = useState({ value: usesServer(p) ? "" : p.value, valid_from: internal ? limaDay() : "", legal_reference: p.legal_reference ?? "", reason: "" });
+  const toServer = internal && form.value === "por_definir";
   const families = isFamilyList(p);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saving, setSaving] = useState(false);
@@ -322,8 +329,14 @@ function VersionModal({ param: p, hazards, onClose, onDone }: { param: LegalPara
     >
       <form id="param-version" onSubmit={submit} className="space-y-4" noValidate>
         <p className="rounded-lg bg-bg px-3 py-2 text-sm">
-          Hoy rige <b>{readable(p)}</b> desde el {dateOnly(p.valid_from)}. La versión actual se cierra el día anterior a la nueva fecha; antes de esa fecha, las empresas siguen usando el valor
-          actual.
+          {internal ? (
+            <>Hoy rige <b>{readable(p)}</b>. La empresa que puso su propio valor lo conserva.</>
+          ) : (
+            <>
+              Hoy rige <b>{readable(p)}</b> desde el {dateOnly(p.valid_from)}. La versión actual se cierra el día anterior a la nueva fecha; antes de esa fecha, las empresas siguen usando el
+              valor actual.
+            </>
+          )}
         </p>
         {families && (
           <FormField label="Familias de peligro prohibidas" hint="Un menor no se asigna a un puesto cuyo IPERC tenga peligros de estas familias." error={errors.value?.[0]}>
@@ -332,21 +345,26 @@ function VersionModal({ param: p, hazards, onClose, onDone }: { param: LegalPara
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           {!families && (
-            <FormField label={`Nuevo valor (${VALUE_TYPES[p.value_type] ?? p.value_type})`} error={errors.value?.[0]}>
-              <input className="input tabular-nums" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
+            <FormField label={internal ? `Minutos (${p.min} a ${p.max})` : `Nuevo valor (${VALUE_TYPES[p.value_type] ?? p.value_type})`} error={errors.value?.[0]}>
+              <input className="input tabular-nums" inputMode={internal ? "numeric" : undefined} disabled={toServer} value={toServer ? "" : form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
             </FormField>
           )}
           <FormField label="Rige desde" error={errors.valid_from?.[0]}>
             <input className="input" type="date" value={form.valid_from} onChange={(e) => setForm({ ...form, valid_from: e.target.value })} />
           </FormField>
         </div>
-        <FormField label="Referencia legal" hint="Norma y artículo que lo establecen." error={errors.legal_reference?.[0]}>
+        {internal && !usesServer(p) && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={toServer} onChange={(e) => setForm({ ...form, value: e.target.checked ? "por_definir" : p.value })} /> Volver al valor del servidor ({p.server_value} {p.unit})
+          </label>
+        )}
+        {!internal && <FormField label="Referencia legal" hint="Norma y artículo que lo establecen." error={errors.legal_reference?.[0]}>
           <input className="input" maxLength={200} value={form.legal_reference} onChange={(e) => setForm({ ...form, legal_reference: e.target.value })} />
-        </FormField>
+        </FormField>}
         <FormField label="Motivo del cambio" counter={`${form.reason.length}/300`} error={errors.reason?.[0]}>
           <textarea className="input min-h-20" maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
         </FormField>
-        <p className="text-xs text-muted">La nueva versión queda «a confirmar» hasta que un especialista la valide.</p>
+        <p className="text-xs text-muted">{internal ? "El cambio llega a las sesiones abiertas en un minuto." : "La nueva versión queda «a confirmar» hasta que un especialista la valide."}</p>
       </form>
     </Modal>
   );
@@ -416,7 +434,7 @@ function CompanyValues({ param: p, hazards, canEdit, onChanged }: { param: Legal
   const [data, setData] = useState<CompanyData | null>(null);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ company: "", value: p.value, reason: "" });
+  const [form, setForm] = useState({ company: "", value: usesServer(p) ? "" : p.value, reason: "" });
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saving, setSaving] = useState(false);
   const families = isFamilyList(p);
@@ -439,7 +457,7 @@ function CompanyValues({ param: p, hazards, canEdit, onChanged }: { param: Legal
     try {
       await api(`/internal/catalogs/legal-parameters/${p.id}/companies/${form.company}`, { method: "PUT", body: { value: form.value, reason: form.reason.trim() } });
       setAdding(false);
-      setForm({ company: "", value: p.value, reason: "" });
+      setForm({ company: "", value: usesServer(p) ? "" : p.value, reason: "" });
       load();
       onChanged("Valor propio de la empresa guardado: rige desde hoy.");
     } catch (err) {

@@ -831,7 +831,25 @@ try {
     $mark = collect(app('router')->getRoutes()->getRoutes())->first(fn ($r) => $r->uri() === 'api/v1/ten/onboarding/steps/{step}');
     check('P77 Marcar un paso pide permiso para cambiar la empresa', $mark !== null && in_array('permission:ten.companies.update', $mark->gatherMiddleware(), true));
 
-    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P78...).
+    // ------------------------------------------------ P79 · Cierre por inactividad: valor general, aviso y uso real
+    foreach (['idle_minutes', 'idle_minutes_medical'] as $k) {
+        $row = DB::connection('platform')->selectOne('select value from legal_parameters where company_id is null and key = ? and deleted_at is null and valid_from <= current_date and (valid_to is null or valid_to >= current_date) order by valid_from desc limit 1', [$k]);
+        check("P79 {$k}: está en los valores generales del panel", $row !== null);
+        $v = (int) \App\Core\Support\CompanySettings::platformValue($k);
+        check("P79 {$k}: el valor general que rige es válido", $v >= 5 && $v <= 120, "{$v} min");
+    }
+    check('P79 La página puede avisar que la persona sigue trabajando', $routeHas('api/v1/auth/activity', 'auth:sanctum'));
+    $tok = \App\Core\Auth\PersonalAccessToken::query()->whereNotNull('last_used_at')->first();
+    if ($tok) {
+        // Con X-Background: 1 no se escribe nada: no cambia la sesión de nadie.
+        request()->headers->set('X-Background', '1');
+        $prev = DB::table('personal_access_tokens')->where('id', $tok->id)->value('last_used_at');
+        $tok->forceFill(['last_used_at' => now()->addMinutes(2)])->save();
+        check('P79 Las consultas automáticas no cuentan como uso', DB::table('personal_access_tokens')->where('id', $tok->id)->value('last_used_at') < now()->addMinute()->toDateTimeString(), 'antes '.$prev);
+        request()->headers->remove('X-Background');
+    }
+
+    // ------------------------------------------------ Pasos siguientes: agregar aquí su bloque (P80...).
 } catch (Throwable $e) {
     check('Error inesperado: '.$e->getMessage().' @ '.basename($e->getFile()).':'.$e->getLine(), false);
 } finally {

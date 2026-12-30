@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
+import { noteActivity } from "@/lib/idle";
 import { AULA_ACTIVITY } from "@/lib/scorm";
 
 export type ScormLaunch = { url: string; href: string; title: string; standard: string; part: string; attempt: number; cmi: Record<string, string>; run_token?: string };
@@ -45,6 +46,8 @@ export function ScormFrame({ launch, commitPath, onClose }: { launch: ScormLaunc
         frame.current?.contentWindow?.postMessage({ escudoScorm: 1, type: "init", cmi: launch.cmi, standard: launch.standard, href: launch.href, title: launch.title }, origin);
       } else if (type === "activity") {
         window.dispatchEvent(new Event(AULA_ACTIVITY));
+      } else if (type === "playing") {
+        noteActivity("busy");
       } else if ((type === "commit" || type === "finish") && data) {
         commit(data, type === "finish");
       }
