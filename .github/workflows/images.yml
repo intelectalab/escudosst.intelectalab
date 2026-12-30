@@ -39,7 +39,7 @@ jobs:
       REGISTRY: ghcr.io
       APP_URL: ${{ inputs.app_url || vars.PROD_APP_URL || 'https://escudosst.com' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preparar nombres de imagen en minúsculas
         id: meta
